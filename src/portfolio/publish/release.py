@@ -464,7 +464,10 @@ def main():
         elif args.command == "materialize":
             result = materialize(s3, bucket, args.root,
                                  json.loads(args.spec.read_text(encoding="utf-8")),
-                                 json.loads(args.catalog.read_text(encoding="utf-8")), args.prefer_active)
+                                 # A restored root has no catalogue until portfolio.publish.catalog writes
+                                 # one; the active releases then name every file.
+                                 json.loads(args.catalog.read_text(encoding="utf-8")) if args.catalog.is_file()
+                                 else {"files": []}, args.prefer_active)
         elif args.command == "activate":
             choices = dict(item.split("=", 1) for item in args.release)
             result = activate(s3, bucket, {g: release_pointer(s3, bucket, g, r) for g, r in choices.items()})
