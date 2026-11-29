@@ -44,6 +44,12 @@ on:
         description: Also build every subject the named ones need (platform/pipeline.py --with-needs)
         type: boolean
         default: false
+      releases:
+        description: >-
+          Active groups to restore before the build, space-separated; empty restores every group
+          but politics-archive. A subject that reads only its own group names it (job-assistant).
+        type: string
+        default: ''
 
 permissions:
   contents: read
@@ -92,9 +98,15 @@ jobs:
       # they are (platform/pipeline.py, publish). The politics shards are restored only for the
       # subject that publishes them. Public reads, checked against the release manifests.
       - name: Restore the active releases
+        env:
+          RELEASES: ${{ inputs.releases }}
         run: |
-          case " $SUBJECTS " in *" politics_archive "*) skip='' ;; *) skip='--skip-group politics-archive' ;; esac
-          python src/portfolio/publish/restore.py frontend/public/data $skip
+          if [ -n "$RELEASES" ]; then
+            args=(); for group in $RELEASES; do args+=(--group "$group"); done
+          else
+            case " $SUBJECTS " in *" politics_archive "*) args=() ;; *) args=(--skip-group politics-archive) ;; esac
+          fi
+          python src/portfolio/publish/restore.py frontend/public/data "${args[@]}"
       - name: Summary SDK (optional)
         if: env.SUMMARY_KEY_SET == 'true'
         run: pip install --require-hashes -r platform/requirements-news.lock || echo "::warning::Optional summary SDK could not be installed."

@@ -298,7 +298,11 @@ def command_run(args, config: dict) -> int:
     if args.results:
         pipeline_lanes.write_results(Path(args.results), names, {**stale, **failed})
     if "publish" in phases:
-        publish(config, names, failed, phases, run)
+        # A need is built for its tables, not republished: only the named subjects' groups publish,
+        # with every subject of this run in those groups (their exports changed the group's files).
+        groups = {subjects[n].get("group") for n in args.named} if args.named and not args.all else None
+        publish(config, [n for n in names if groups is None or subjects[n].get("group") in groups],
+                failed, phases, run)
     for path in dict.fromkeys(run.missing):
         failed[path] = "file not found"
     if stale := {n: r for n, r in stale.items() if n not in failed}:
@@ -383,7 +387,8 @@ def main() -> int:
     args = parser.parse_args()
     config = registry()
     # run-subject.yml: a subject built alone also builds what it needs (pipeline_lanes.with_needs).
-    if getattr(args, "subjects", None) and (args.with_needs or os.environ.get("PORTFOLIO_WITH_NEEDS") == "1"):
+    args.named = list(getattr(args, "subjects", None) or [])
+    if args.named and (args.with_needs or os.environ.get("PORTFOLIO_WITH_NEEDS") == "1"):
         args.subjects = pipeline_lanes.with_needs(config["subjects"], args.subjects)
         print("Subjects with their needs: " + " ".join(args.subjects), flush=True)
     if args.command == "list":

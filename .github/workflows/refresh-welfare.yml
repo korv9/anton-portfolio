@@ -132,6 +132,20 @@ jobs:
           R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY || secrets.R2_SECRET_ACCESS_KEY_ID }}
           R2_BUCKET: ${{ secrets.R2_BUCKET }}
         run: python platform/pipeline.py run welfare parliament taxes --only publish
+      # Under the same writer lock: each group keeps its active release and the two previous approved
+      # ones (docs/platform/r2-delivery-contract.md). A dry run, whose plan lands in the step summary,
+      # until the repository variable RETENTION_APPLY is 'true'.
+      - name: Plan or delete superseded releases
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
+        env:
+          APPLY: ${{ vars.RETENTION_APPLY == 'true' && '--apply' || '' }}
+          R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
+          R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY || secrets.R2_SECRET_ACCESS_KEY_ID }}
+          R2_BUCKET: ${{ secrets.R2_BUCKET }}
+        run: |
+          plan=$(python -m portfolio.publish.retention $APPLY)
+          { echo '### Release retention'; echo '```json'; echo "$plan"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
 
   # A failed or timed-out run opens (or comments on) an issue; a successful one closes it.
   alert:

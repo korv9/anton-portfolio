@@ -140,3 +140,10 @@ def test_a_subject_published_alone_needs_only_its_own_results(target, monkeypatc
     assert g.dq("baseline")["status"] == "pass"
     monkeypatch.setenv("PORTFOLIO_PUBLISH_SUBJECTS", "philosophy sfs")
     assert g.dq("baseline")["not_run"] == ["sfs"]
+
+
+def test_a_subject_that_left_no_results_blocks_even_when_no_member_has_any(target, monkeypatch):
+    monkeypatch.setenv("PORTFOLIO_PUBLISH_SUBJECTS", "philosophy")
+    assert g.dq("baseline")["status"] == "error"
+    with pytest.raises(ValueError, match=r"philosophy \(not run\)"):
+        g.gate("baseline", {})

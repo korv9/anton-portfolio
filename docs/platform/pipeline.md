@@ -324,7 +324,7 @@ bucket's `r2.dev` address.
 4. `python platform/pipeline.py run <subject> --with-needs --dry-run`, then run it: Actions →
    Run subjects, with its name. Nothing else is rebuilt.
 
-No workflow changes: `schedule: on demand` with `sla: {fresh_within: none}`, and a full rebuild
+No workflow changes: `schedule: on demand` with `sla: {fresh_within: 90d}`, and a full rebuild
 picks it up too. A subject that must refresh on a clock gets a cron in a refresh workflow.
 
 What then protects it, without more code:

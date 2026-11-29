@@ -12,6 +12,10 @@ locally, in CI and in the data workflows. Every file is checked against the size
 its group manifest, and each group manifest against its pointer, so a wrong byte fails the
 restore instead of reaching a test or a release. A local file that already matches is kept.
 Standard library only: CI's site job runs it before any Python package is installed.
+
+ponytail: restore never deletes. A file an export stops writing comes back from the active
+release and is published again; retire it with an `exclude` in its group's configs/delivery spec.
+Per-subject path ownership would make that automatic, if retirements become frequent.
 """
 from __future__ import annotations
 

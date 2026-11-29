@@ -14,7 +14,8 @@
 # commit being published.
 #
 # Subject keys: schedule (cron of the workflow that runs it; `on demand` for a subject run by hand
-# with run-subject.yml or in a full build-warehouse.yml rebuild; or manual), group (the delivery
+# with run-subject.yml or in a full build-warehouse.yml rebuild, whose sla only makes the heartbeat
+# report one nobody has run for a long time; or manual), group (the delivery
 # group in configs/delivery that owns its files), needs (subjects that must not have failed in
 # the same run), raw and features (paths under warehouse/raw and warehouse/features kept in R2),
 # prune (raw pushes delete remote files that are gone locally), target (dbt target folder when it
@@ -187,7 +188,7 @@ subjects:
 
   politics:
     schedule: on demand
-    sla: {fresh_within: none}
+    sla: {fresh_within: 90d}
     write: {warehouse: overwrite, delivery: versioned}
     group: baseline
     steps:
@@ -241,7 +242,7 @@ subjects:
 
   ai_act:
     schedule: on demand
-    sla: {fresh_within: none}
+    sla: {fresh_within: 90d}
     write: {raw: {merge: [path]}, warehouse: overwrite, delivery: versioned}
     group: baseline
     lane: ai_act
@@ -258,7 +259,7 @@ subjects:
   # export_sfs.py writes the statute-book page's numbers (#lagboken) from fct_sfs_document.
   sfs:
     schedule: on demand
-    sla: {fresh_within: none}
+    sla: {fresh_within: 90d}
     write: {raw: {merge: [path]}, warehouse: overwrite, delivery: versioned}
     group: baseline
     lane: sfs
@@ -276,7 +277,7 @@ subjects:
   # are built.
   ai_politics:
     schedule: on demand
-    sla: {fresh_within: none}
+    sla: {fresh_within: 90d}
     write: {raw: {merge: [path]}, features: {merge: [path]}, warehouse: overwrite, delivery: versioned}
     group: baseline
     lane: public
@@ -301,7 +302,7 @@ subjects:
 
   symbolic:
     schedule: on demand
-    sla: {fresh_within: none}
+    sla: {fresh_within: 90d}
     write: {raw: {merge: [path]}, features: {merge: [path]}, warehouse: overwrite, delivery: versioned}
     group: baseline
     lane: symbolic
@@ -320,7 +321,7 @@ subjects:
 
   philosophy:
     schedule: on demand
-    sla: {fresh_within: none}
+    sla: {fresh_within: 90d}
     write: {raw: {merge: [path]}, features: {merge: [path]}, warehouse: overwrite, delivery: versioned}
     group: baseline
     lane: philosophy
@@ -345,7 +346,7 @@ subjects:
 
   job_ai_governance:
     schedule: on demand
-    sla: {fresh_within: none}
+    sla: {fresh_within: 90d}
     write: {raw: {merge: [path]}, warehouse: overwrite, delivery: versioned}
     group: baseline
     lane: jobtech
@@ -359,7 +360,7 @@ subjects:
 
   concepts:
     schedule: on demand
-    sla: {fresh_within: none}
+    sla: {fresh_within: 90d}
     write: {features: {merge: [path]}, warehouse: overwrite, delivery: versioned}
     group: baseline
     needs: [ai_act, ai_politics, symbolic, philosophy, job_ai_governance]
@@ -374,7 +375,7 @@ subjects:
 
   cross_domain:
     schedule: on demand
-    sla: {fresh_within: none}
+    sla: {fresh_within: 90d}
     write: {warehouse: overwrite, delivery: versioned}
     group: baseline
     needs: [ai_politics, job_ai_governance]
@@ -407,7 +408,7 @@ subjects:
   # stay on the machine (LOCAL_ONLY in warehouse_store.py); only figures and vectors are stored.
   philosophy_moral:
     schedule: on demand
-    sla: {fresh_within: none}
+    sla: {fresh_within: 90d}
     write: {features: {merge: [path]}, warehouse: overwrite, delivery: versioned}
     group: baseline
     features: [philosophy/moral]
@@ -422,7 +423,7 @@ subjects:
   # Its gold joins the welfare panel, tax rates and election results built earlier in the run.
   sweden:
     schedule: on demand
-    sla: {fresh_within: none}
+    sla: {fresh_within: 90d}
     write: {raw: mirror, features: {merge: [path]}, warehouse: overwrite, delivery: versioned}
     group: sweden
     lane: sweden
@@ -465,7 +466,7 @@ subjects:
   # is skipped, so after the first run a week costs the newest quarter.
   sweden_language:
     schedule: on demand
-    sla: {fresh_within: none}
+    sla: {fresh_within: 90d}
     write: {raw: {merge: [path]}, features: {merge: [path]}, warehouse: overwrite, delivery: versioned}
     group: sweden
     lane: jobtech
@@ -482,7 +483,7 @@ subjects:
   # unchanged session is skipped.
   sweden_futures:
     schedule: on demand
-    sla: {fresh_within: none}
+    sla: {fresh_within: 90d}
     write: {features: {merge: [path]}, warehouse: overwrite, delivery: versioned}
     group: sweden
     lane: sweden_futures
@@ -510,7 +511,7 @@ subjects:
   # committed politics/parliament/sessions/*/umap.json, which no subject here writes.
   clusters:
     schedule: on demand
-    sla: {fresh_within: none}
+    sla: {fresh_within: 90d}
     write: {features: {merge: [path]}, warehouse: overwrite, delivery: versioned}
     group: sweden
     needs: [welfare, parliament, politics, taxes, sweden, sweden_language]
@@ -547,7 +548,7 @@ subjects:
 
   quality:
     schedule: on demand
-    sla: {fresh_within: none}
+    sla: {fresh_within: 90d}
     write: {warehouse: overwrite, delivery: versioned}
     group: baseline
     # evaluate.py keeps its own dbt test results in target/quality.

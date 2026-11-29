@@ -44,3 +44,9 @@ def test_one_subject_publishes_its_group_and_a_failed_one_does_not():
 def test_with_needs_adds_what_a_subject_reads_in_pipeline_order():
     result = cli("run", "parliament", "--with-needs", "--only", "publish", "--dry-run")
     assert "Subjects with their needs: welfare parliament" in result.stdout, result.stdout
+
+def test_with_needs_publishes_only_the_named_subjects_groups():
+    # clusters needs welfare, parliament, politics and taxes, which publish other groups.
+    result = cli("run", "clusters", "--with-needs", "--only", "publish", "--dry-run")
+    assert "== publish sweden" in result.stdout, result.stdout
+    assert "== publish public-data" not in result.stdout and "== publish baseline" not in result.stdout
