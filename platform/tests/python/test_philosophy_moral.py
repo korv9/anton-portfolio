@@ -119,6 +119,31 @@ def test_gate_holds_at_exactly_the_ratio_and_fails_just_below():
     assert not below["passed"] and not any(r["validated"] for r in below["foundations"])
 
 
+def test_gate_reports_intervals_and_the_positives_floor():
+    english = pd.Series(0.5, index=riksdag.FOUNDATIONS)
+    ci = pd.DataFrame({"tagger_f1_low": 0.4, "tagger_f1_high": 0.6}, index=riksdag.FOUNDATIONS)
+    truth = pd.DataFrame({f: [True] * 20 + [False] * 80 for f in riksdag.FOUNDATIONS})
+    truth["purity"] = [True] * 5 + [False] * 95
+    predicted = truth.to_numpy().copy()
+    predicted[:3, 0] = ~predicted[:3, 0]
+    result = riksdag.decide(truth, predicted, english, ci)
+    assert result["min_positives"] == 10 and result["below_floor"] == ["purity"]
+    low, high = result["swedish_macro_f1_ci"]
+    assert low <= result["swedish_macro_f1"] <= high <= 1
+    first = result["intervals"][0]
+    assert first["swedish_f1_low"] < 1 and first["english_f1_high"] == 0.6
+    assert "one rater" in result["comparison"]
+
+
+def test_english_test_split_holds_whole_subreddits():
+    groups = pd.Series([f"r{i % 11}" for i in range(1100)])
+    split = mfrc.grouped_split(groups)
+    test = set(groups[split == "test"])
+    assert test and not test & set(groups[split == "train"])
+    assert 0.2 <= (split == "test").mean() < 0.4
+    assert (mfrc.grouped_split(groups) == split).all()
+
+
 @pytest.mark.parametrize("bad", [2, 0.5, -1, "x", None])
 def test_gate_refuses_labels_other_than_zero_or_one(tmp_path, monkeypatch, bad):
     monkeypatch.setattr(riksdag, "RUN", tmp_path)

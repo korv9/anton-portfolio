@@ -27,10 +27,12 @@ concept's anchor sentence is a derived measure, and every published row carries 
    fairy tale is), so comparisons across corpora use the rank (within the chunk) or the
    z-score (within the corpus), never the raw score.
 4. Per corpus x concept: how often the concept is a chunk's closest (rank-1 share, chance
-   1/28), and the representative chunks: highest z-score among chunks where it ranks in the
-   top three.
+   1/28, with a 95 % interval and the chance share's 95th percentile), and the representative
+   chunks: highest z-score among chunks where it ranks in the top three and whose similarity
+   clears the corpus's absence floor (nulls.py), so an absent concept gets none.
 5. Cross-corpus pairs per concept: the most similar pair between two corpora's representative
-   chunks, kept only above the 95th percentile of random pairs between those corpora.
+   chunks, kept only above the 95th percentile of the most similar pair between random sets of
+   the same sizes from those corpora.
 6. Evaluation: how far nearest neighbours stay inside their own corpus or language (raw and
    with each corpus's mean removed), whether each Swedish anchor's nearest English anchor is
    the same concept, and how concentrated each corpus's rank-1 concepts are.
@@ -59,6 +61,9 @@ sys.path.insert(0, str(ROOT / "platform" / "nlp" / "text"))
 
 from staleness import digest, stands  # noqa: E402
 from vectors import MULTILINGUAL, embed  # noqa: E402
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import nulls  # noqa: E402
 
 DATABASE = Path(os.environ.get("PORTFOLIO_DB", ROOT / "warehouse/portfolio.duckdb"))
 RAW = Path(os.environ.get("PORTFOLIO_RAW", ROOT / "warehouse/raw"))
@@ -303,11 +308,10 @@ def main(if_stale: bool = False) -> int:
         "concept_id": np.tile(ids, len(chunks)),
         "similarity": sim.ravel(), "rank": rank.ravel(), "z_score": z.ravel(),
     })
-    # Representatives: within the concept's top TOP_RANK for the chunk, highest z in the corpus.
-    alignment["representative_rank"] = (
-        alignment.where(alignment["rank"] <= TOP_RANK)
-        .groupby(["corpus_id", "concept_id"])["z_score"].rank(ascending=False, method="first"))
-    alignment.loc[alignment.representative_rank > REPRESENTATIVES, "representative_rank"] = np.nan
+    # Representatives: within the concept's top TOP_RANK for the chunk, above the corpus's absence
+    # floor, highest z in the corpus.
+    floors = nulls.absent_floor(sim, corpus)
+    alignment["representative_rank"] = nulls.representative_rank(alignment, floors, TOP_RANK, REPRESENTATIVES)
 
     # Concept x concept: anchor similarity in each language, and cross-language agreement.
     concept_similarity = pd.DataFrame([{
@@ -319,11 +323,12 @@ def main(if_stale: bool = False) -> int:
     disagreements = [{"sv": ids[i], "nearest_en": ids[int(cross[i].argmax())]}
                      for i in range(len(ids)) if cross[i].argmax() != i]
 
-    # Random cross-corpus pairs as a baseline, then the best pair per concept and corpus pair.
+    # Random cross-corpus pairs as a description, then the best pair per concept and corpus pair
+    # against the best pair of random sets of the same sizes.
     rng = np.random.default_rng(SEED)
     index = {c: np.where(corpus == c)[0] for c in builders}
     corpora = list(builders)
-    baselines, pairs = {}, []
+    baselines, pairs, set_nulls = {}, [], {}
     for x in range(len(corpora)):
         for y in range(x + 1, len(corpora)):
             a, b = corpora[x], corpora[y]
@@ -338,11 +343,14 @@ def main(if_stale: bool = False) -> int:
                     continue
                 m = vectors[ia] @ vectors[ib].T
                 i, j = np.unravel_index(m.argmax(), m.shape)
+                sizes = (a, b, len(ia), len(ib))
+                if sizes not in set_nulls:
+                    set_nulls[sizes] = nulls.pair_max_null(vectors, index[a], index[b], len(ia), len(ib), rng)
+                null = set_nulls[sizes]
                 pairs.append({"concept_id": concept, "corpus_a": a, "corpus_b": b,
                               "chunk_a": chunks.chunk_id[ia[i]], "chunk_b": chunks.chunk_id[ib[j]],
-                              "similarity": float(m[i, j]), "baseline_mean": baselines[f"{a}|{b}"]["mean"],
-                              "baseline_p95": baselines[f"{a}|{b}"]["p95"],
-                              "above_baseline": bool(m[i, j] > baselines[f"{a}|{b}"]["p95"])})
+                              "similarity": float(m[i, j]), "baseline_mean": null["mean"],
+                              "baseline_p95": null["p95"], "above_baseline": bool(m[i, j] > null["p95"])})
     cross_pairs = pd.DataFrame(pairs)
 
     language = chunks.language.to_numpy()
@@ -357,6 +365,11 @@ def main(if_stale: bool = False) -> int:
                 "top": [[ids[k], v / int((corpus == c).sum())] for k, v in Counter(top1[corpus == c]).most_common(3)]}
             for c in corpora},
         "mean_similarity_by_corpus": {c: float(sim[corpus == c].mean()) for c in corpora},
+        "absent_floor": {"quantile": nulls.ABSENT_QUANTILE, "similarity": floors},
+        "rank1_intervals": {
+            c: {ids[k]: nulls.rank1_interval(int((top1[corpus == c] == k).sum()), int((corpus == c).sum()),
+                                             1 / len(ids)) for k in range(len(ids))}
+            for c in corpora},
     }
     print(json.dumps({k: v for k, v in evaluation.items() if k != "rank1_concentration"}, indent=1), flush=True)
 
@@ -368,7 +381,9 @@ def main(if_stale: bool = False) -> int:
     run = {"model": MULTILINGUAL, "chunks": chunks.groupby("corpus_id").size().to_dict(),
            "corpus_size": CORPUS_SIZE, "words": [MIN_WORDS, MAX_WORDS], "concepts": len(ids),
            "top_rank": TOP_RANK, "representatives": REPRESENTATIVES, "neighbours": NEIGHBOURS,
-           "act_version": CURRENT_ACT, "baselines": baselines, "evaluation": evaluation,
+           "act_version": CURRENT_ACT, "baselines": baselines, "pair_null": {
+               "rule": "95th percentile of the most similar pair between random sets of the representatives' sizes",
+               "rounds": nulls.NULL_ROUNDS}, "evaluation": evaluation,
            "ran_at": datetime.now(timezone.utc).isoformat(timespec="seconds"), "input_sha256": inputs}
     (OUT / "run.json").write_text(json.dumps(run, indent=1) + "\n", encoding="utf-8")
     return 0
