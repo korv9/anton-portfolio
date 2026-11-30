@@ -250,6 +250,44 @@ export const PROJECTS: ProjectEntry[] = [
     pages: ['concepts'],
   },
   {
+    id: 'jobs',
+    title: t('Arbetsförmedla', 'Arbetsförmedla'),
+    descriptor: t(
+      'Alla öppna Data/IT-annonser, matchade mot mitt CV.',
+      'Every open Data/IT job ad, matched against my CV.',
+    ),
+    summary: t(
+      'Platsannonser från JobTech, hämtade löpande och matchade mot mitt CV, med en marknadsvy över samma annonser.',
+      'Job ads from JobTech, fetched continuously and matched against my CV, with a market view over the same ads.',
+    ),
+    question: t(
+      'Kan ett offentligt annonsflöde bli en personlig, ärlig kortlista som inte döljer missarna?',
+      'Can a public job feed be turned into a personal, honest shortlist without hiding the misses?',
+    ),
+    built: t(
+      'En Python-pipeline som hämtar, analyserar, bygger och publicerar: Airflow läser JobStream var tionde minut, varje ny annons jämförs med den godkända CV-profilen och dbt-testerna måste gå igenom innan något släpps. Ett register för klustermodellen med befordran och återställning.',
+      'A Python pipeline that collects, analyses, builds and publishes: Airflow reads JobStream every ten minutes, each new ad is compared with the approved CV profile, and the dbt tests must pass before anything is released. A register for the cluster model with promote and rollback.',
+    ),
+    result: t(
+      'En granskningslista där varje bedömning pekar på meningen i annonsen och raden i CV:t, utan procentsats, och en sida som visar när annonserna senast hämtades och publicerades.',
+      'A review list where every judgement points at the sentence in the ad and the line in the CV, with no percentage, and a page that shows when the ads were last fetched and published.',
+    ),
+    tech: [
+      'Python',
+      'Airflow',
+      'dbt',
+      'DuckDB',
+      'Workers AI',
+      'Cloudflare R2',
+      'React',
+    ],
+    href: '#jobs',
+    category: 'ai',
+    status: 'live',
+    code: 'https://github.com/korv9/anton-portfolio/blob/main/docs/products/jobs/job-assistant.md',
+    pages: ['jobs'],
+  },
+  {
     id: 'ask-the-law',
     title: t('Allegora', 'Allegora'),
     descriptor: t(
@@ -422,7 +460,7 @@ export const PROJECTS: ProjectEntry[] = [
 export const PROJECT_GROUPS = [
   {
     label: 'Selected projects',
-    ids: ['ask-the-law', 'thesis', 'replik'],
+    ids: ['jobs', 'ask-the-law', 'thesis', 'replik'],
   },
   {
     label: 'Labs',
@@ -451,6 +489,7 @@ export const PROJECT_WORKSPACE: Record<string, 'labs' | 'engineering'> = {
   'ai-act-clock': 'labs',
   dooh: 'labs',
   thesis: 'engineering',
+  jobs: 'engineering',
   homie: 'engineering',
   platform: 'engineering',
 }

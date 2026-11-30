@@ -16,9 +16,13 @@ import {
 } from 'react'
 import { l } from '../i18n'
 import type { Geometry } from './map'
-import { reducedMotion } from './stage'
 
 const MunicipalityField = lazy(() => import('./MunicipalityField'))
+
+// Kept here, not imported from stage.ts, so the three.js chunk loads only with the 3D scene.
+const reducedMotion = () =>
+  typeof matchMedia !== 'undefined' &&
+  matchMedia('(prefers-reduced-motion: reduce)').matches
 
 /** The finer split's four groups; categorical colours, legible on the dark and light page. */
 // Charcoal only: the four groups as ivory to grey, light to dark.
