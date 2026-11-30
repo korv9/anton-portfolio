@@ -6,7 +6,6 @@
 import AxeBuilder from '@axe-core/playwright'
 import { test, expect } from './test'
 import {
-  CHECKED,
   DEBATE,
   LAW,
   serveExports,
@@ -126,19 +125,18 @@ test('a question streams a draft, then the checked answer and its fable, sources
   const panel = page.locator('.lq-panel')
   await expect(panel).toBeVisible()
   await expect(page.locator('.lq-law')).toHaveCount(0)
+  await expect(panel).toContainText('Law text as of 2026-10-14')
   await expect(panel.locator('.lq-passages li:visible')).toHaveCount(3)
   await turn.locator('.lq-quote button').click()
   await expect(panel.locator('.lq-passages li:visible')).toHaveCount(8)
   await expect(panel.locator(`li[id$="-${LAW[0].id}"]`)).toBeFocused()
 
-  // A follow-up sends the checked turn as history.
+  // A follow-up sends the checked turn's question as history, never its answer.
   await box.fill('Och praktikanter?')
   await page.getByRole('button', { name: 'Ask', exact: true }).click()
   await expect(page.locator('.lq-turn')).toHaveCount(3)
   await expect.poll(() => asked.length).toBe(3)
-  expect(asked[2].history).toEqual([
-    { question: 'Och lärlingar?', answer: CHECKED },
-  ])
+  expect(asked[2].history).toEqual([{ question: 'Och lärlingar?' }])
 
   // A draft that fails the check is taken away; the owl says why.
   stream = [

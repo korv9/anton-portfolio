@@ -26,6 +26,10 @@ def test_every_subject_declares_an_sla_and_only_known_keys():
         if subject.get("manual"):
             assert within == "none", f"{name} runs by hand and promises no freshness"
             continue
+        if subject["schedule"] == "on demand":
+            # No clock to beat: the SLA only reports a subject nobody has run for a long time.
+            assert heartbeat.duration(within).days >= 30, name
+            continue
         # Longer than the schedule's period, so one run on time never reads as stale.
         period = (1 if subject["schedule"].split()[1] == "*" else
                   24 if subject["schedule"].endswith("* * *") else 7 * 24)
@@ -71,11 +75,12 @@ def test_source_freshness_warns_at_the_subject_sla():
                     continue
                 found.add(path.parent.name)
                 subject = SUBJECTS[folders.get(path.parent.name, path.parent.name)]
+                assert subject["schedule"] != "on demand", (path, "runs on demand: no source freshness")
                 sla = heartbeat.duration(subject["sla"]["fresh_within"]).total_seconds() / 3600
                 assert hours(freshness["warn_after"]) == sla, (path, table["name"])
                 assert hours(freshness["error_after"]) == 2 * sla, (path, table["name"])
                 assert table["config"]["loaded_at_field"], (path, table["name"])
-    assert {"news", "sfs"} <= found
+    assert "news" in found
 
 
 def test_heartbeat_runs_hourly_with_public_data_only():
