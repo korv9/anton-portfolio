@@ -6,8 +6,9 @@ Reads the published SBERT consensus topics (run 7ddccfed7864e26fe7aa90da, the na
 and the bge-m3 consensus run beside it in cluster_lab/public-consensus-2026-10-13, and the
 passages' year, party, speech and debate from the debate dataset. Writes features/clusters/
 debate-topics: topic shares per year (clustering debate-topics) and per party and decade
-(debate-topics-party), with 90 % intervals from resampling speeches within each cell (a speech's
-passages move together); noise is left out of the shares and its share stated. The inputs are
+(debate-topics-party), with 90 % intervals from resampling the cell's debates (a cluster bootstrap:
+a debate's passages move together, since a year holds about three debates; a one-debate cell
+gets no range); noise is left out of the shares and its share stated. The inputs are
 cluster_lab runs that no pipeline step writes; a missing one stops the script. Checks:
 - stability: `seed_ari`, the ARI between the 12 HDBSCAN seeds behind the consensus (66 pairs;
   nothing is refitted, so it is seed agreement, not a bootstrap).
@@ -76,9 +77,12 @@ def association_null(cluster: np.ndarray, year: np.ndarray, unit: np.ndarray, ro
 def cell_shares(frame: pd.DataFrame, by: list[str], k: int) -> pd.DataFrame:
     rows = []
     for key, cell in frame[frame.cluster >= 0].groupby(by):
-        counts = np.zeros((cell.speech_id.nunique(), k))
-        np.add.at(counts, (pd.factorize(cell.speech_id)[0], cell.cluster.to_numpy()), 1)
+        # Debates, not speeches, are the resampled unit: speeches in one debate share its agenda.
+        counts = np.zeros((cell.debate_id.nunique(), k))
+        np.add.at(counts, (pd.factorize(cell.debate_id)[0], cell.cluster.to_numpy()), 1)
         share, low, high = bootstrap_shares(counts)
+        if len(counts) < 2:  # one debate has no between-debate spread: the range is absent, not zero
+            low = high = np.full(k, np.nan)
         key = key if isinstance(key, tuple) else (key,)
         rows += [[*key, c, round(share[c], 4), round(low[c], 4), round(high[c], 4), len(cell)] for c in range(k)]
     return pd.DataFrame(rows, columns=[*by, "cluster", "share", "low", "high", "passages"])
@@ -149,7 +153,7 @@ def main() -> None:
         "title": "Leader-debate topics over time",
         "method": {"features": "sentence-bert-swedish-cased passage vectors, centred per speaker",
                    "algorithm": "consensus of 12 UMAP-5D + HDBSCAN seeds (existing run)",
-                   "source_run": result["run_id"], "shares": "noise left out; 90 % range from speeches resampled in each cell",
+                   "source_run": result["run_id"], "shares": "noise left out; 90 % range from the cell's debates resampled (cluster bootstrap)",
                    "rounds": ROUNDS},
         "diagnostics": diagnostics, "clusters": clusters,
         "bge_m3": {"run_id": json.loads((RUN / "debate-bge-m3/result.json").read_text(encoding="utf-8"))["run_id"],

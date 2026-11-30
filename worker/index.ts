@@ -126,15 +126,17 @@ async function answer(request: Request, env: Env) {
     if (!env.QUOTA) return json({ error: 'quota is not configured' }, 503)
     const ip = request.headers.get('CF-Connecting-IP') ?? 'anonymous'
     const taken = await take(env.QUOTA, ip)
-    return taken.ok ? null : json({ reason: taken.reason }, 429)
+    if (taken.ok) return null
+    return json({ reason: taken.reason }, taken.reason === 'error' ? 503 : 429)
   }
   if (corpus === 'sfs-all' && question) {
     const refused = await allowance()
     if (refused) return refused
   }
-  const hits =
+  const searched =
     corpus === 'sfs-all' && question ? await search(env, question) : undefined
-  if (hits === null) return json({ reason: 'error' }, 503)
+  if (searched === null) return json({ reason: 'error' }, 503)
+  const hits = searched?.hits
   const passages = hits ?? input?.passages
   if (
     !question ||

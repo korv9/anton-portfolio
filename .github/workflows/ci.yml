@@ -115,6 +115,7 @@ jobs:
           cache-dependency-path: |
             platform/requirements-ci.lock
             platform/requirements-dev.lock
+            platform/requirements-drugcomb.lock
       - name: Restore the delivered data
         run: python src/portfolio/publish/restore.py --skip-group politics-archive
       - run: pip install --require-hashes -r platform/requirements-ci.lock
@@ -129,6 +130,13 @@ jobs:
         with:
           node-version: 22
       - run: python -m pytest platform/tests -q
+      # The DrugComb training pipeline, end to end on synthetic screens (RDKit, LightGBM).
+      - name: DrugComb pipeline tests
+        run: |
+          pip install --require-hashes -r platform/requirements-drugcomb.lock
+          python -m pytest platform/products/drugcomb/pipeline/tests -q -p no:cacheprovider
+        env:
+          PYTHONPATH: platform/products/drugcomb/pipeline/src
       # Every subject in platform/pipeline.yml resolves to commands whose files exist.
       - name: Pipeline registry (dry run of every subject)
         run: python platform/pipeline.py run --all --dry-run

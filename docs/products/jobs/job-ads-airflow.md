@@ -24,6 +24,13 @@ stage) and appends one line to `realtime_runs.jsonl` with its duration, outcome 
 Nothing reads `clusters.json` except the per-cluster signal counts that `analyse` writes into
 `pipeline.json`; a failed assignment still stops the run before `build` and `publish`.
 
+A cycle in which `collect` finds no new, changed or removed ad, on the same Stockholm date and with
+the same approved profile and model, skips `analyse`, `build` and `publish`, so no release is made.
+A build whose files equal the published ones apart from `generated_at` and `status.json` is not
+released either, until six hours have passed since the last publication; then it is, so the page's
+eight-hour stale note fires only when the flow has stopped. The cursor, the last fetch, the latency
+and the run counts are in the small `job-assistant/status.json`, not in `ads.json`.
+
 The page's last fetch is the last successful run in `runs.jsonl`, which both the hourly GitHub flow
 and `collect` write. Its median delay counts only publications uploaded to R2
 (`JOB_ADS_PUBLISH=r2`); local checks are left out.
@@ -254,7 +261,7 @@ rewritten each run (16 MB). The embedding cache is 30 MB.
    each run; the Airflow host keeps it on local disk. Schedule `realtime.py push` daily, or keep a
    disk backup, so a lost host does not lose the history.
 4. **Alerts.** Failed tasks are visible only in the Airflow UI. Add a failure callback or an
-   external check on `ads.json` `pipeline.last_fetch` (the page already warns after eight hours).
+   external check on `status.json` `pipeline.last_fetch` (the page already warns after eight hours).
 5. **Memory.** The idle stack uses about 1.3 GB and loading the model in a run about 1.7 GB more,
    so a 4 GB host is enough. A cold embedding cache costs about ten minutes once (2,224 texts). A model kept
    loaded in a long-running worker, or Workers AI embeddings, would cut both the peak and the 18 s.

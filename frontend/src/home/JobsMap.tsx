@@ -79,7 +79,7 @@ export default function JobsMap() {
           .then((data) => active && setPoints(data.points))
           .catch(() => {})
       },
-      { rootMargin: '600px' },
+      { rootMargin: '200px' },
     )
     observer.observe(el)
     return () => {

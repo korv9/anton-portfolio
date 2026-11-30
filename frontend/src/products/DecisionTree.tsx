@@ -305,8 +305,8 @@ export default function DecisionTree({
         ) : (
           <p>
             {l(
-              'Each point of light is a share of the training measurements; gold ones were synergistic. Point at a node or a leaf to read the rules that lead there.',
-              'Varje ljuspunkt är en andel av träningsmätningarna; de gyllene var synergistiska. Peka på en nod eller ett löv för att läsa reglerna som leder dit.',
+              'Each point of light is a share of the training measurements; gold ones were synergistic. Point at a node or a leaf, or follow a leaf with the menu above, to read the rules that lead there.',
+              'Varje ljuspunkt är en andel av träningsmätningarna; de gyllene var synergistiska. Peka på en nod eller ett löv, eller följ ett löv med menyn ovanför, för att läsa reglerna som leder dit.',
             )}
           </p>
         )}

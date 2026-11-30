@@ -17,11 +17,14 @@ const EMPTY: Record<Optional, unknown> = {
   demand: { skills: [] },
 }
 
-/** ads.json is required; a failed matches, texts or demand file is noted and left empty. */
+/**
+ * ads.json is required; a failed matches, texts or demand file is noted and left empty. status.json
+ * falls back to the same fields in ads.json, where releases before it kept them.
+ */
 export async function loadDelivered(): Promise<Delivered> {
   const optional = Object.keys(EMPTY) as Optional[]
-  const [ads, ...rest] = await Promise.allSettled(
-    ['ads', ...optional].map((n) =>
+  const [ads, status, ...rest] = await Promise.allSettled(
+    ['ads', 'status', ...optional].map((n) =>
       fetchJson<unknown>(`job-assistant/${n}.json`),
     ),
   )
@@ -30,7 +33,23 @@ export async function loadDelivered(): Promise<Delivered> {
   const [matches, texts, demand] = rest.map((r, i) =>
     r.status === 'fulfilled' ? r.value : EMPTY[optional[i]],
   )
-  return { ads: ads.value, matches, texts, demand, missing } as Delivered
+  const legacy = ads.value as Delivered['ads']
+  const current =
+    status.status === 'fulfilled'
+      ? status.value
+      : {
+          fetched_until: legacy.fetched_until ?? null,
+          pipeline: legacy.pipeline,
+          runs: legacy.runs ?? [],
+        }
+  return {
+    ads: ads.value,
+    status: current,
+    matches,
+    texts,
+    demand,
+    missing,
+  } as Delivered
 }
 
 const problem = (status: number): Records['problem'] =>

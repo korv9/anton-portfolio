@@ -49,6 +49,10 @@ def _polarization(job_dir: Path, result: dict) -> dict:
         "trend_per_session": {"all_parties": detail.get("trend"),
                               "seven_parties": detail.get("core_trend"),
                               "within_debate": detail.get("topic_trend")},
+        # Moving-block bootstrap standard errors of the three trends (polarization._trend).
+        "trend_se_per_session": {"all_parties": detail.get("trend_se"),
+                                 "seven_parties": detail.get("core_trend_se"),
+                                 "within_debate": detail.get("topic_trend_se")},
         "core_parties": detail.get("core_parties"),
         "bert": detail.get("bert") or None,
     }

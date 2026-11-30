@@ -215,8 +215,18 @@ def test_explain_timeout_keeps_its_estimate(store, profile, monkeypatch):
 
 
 def test_unquoted_claim_is_unverified():
-    assert ai.verified('It fits: "Python". You will surely be hired.', ["Python"]) is None
-    assert ai.verified('It fits: "Python". The gap is "dbt".', ["Python och dbt"]) == ["Python", "dbt"]
+    assert ai.verified('It fits: "Python". You will surely be hired.', ["Python"], ["Python"]) is None
+    assert ai.verified('It fits: "Python". The gap is "dbt".', ["Python och dbt"], ["Python", "dbt"]) == ["Python", "dbt"]
+
+
+def test_short_or_partial_quotes_are_not_evidence():
+    ad = "Vi söker en dataingenjör med PostgreSQL och Python. Du bygger pipelines i Azure."
+    # A common word or a skill name in the ad proves nothing, nor does part of a word.
+    for quote in ("och", "Python", "SQL", "ingenjör med PostgreSQL och"):
+        assert ai.verified(f'It fits: "{quote}".', [ad]) is None, quote
+    # Four whole words from the ad, or one of the judgement's own quotes, are evidence.
+    assert ai.verified('It fits: "du bygger pipelines i Azure".', [ad]) == ["du bygger pipelines i Azure"]
+    assert ai.verified('It fits: "PostgreSQL".', [ad], ["PostgreSQL."]) == ["PostgreSQL"]
 
 
 def test_daily_cap_counts_every_explanation(store, profile, monkeypatch):
@@ -263,7 +273,7 @@ def test_quoted_rule_labels_are_unquoted_not_trusted():
     facts = '{"role": "applied ai", "reasons": ["place given"]}'
     text = ai.unquote_labels('You fit "applied ai": the ad asks for "Python". The "place given" matches.', ["Python"], facts)
     assert text == 'You fit applied ai: the ad asks for "Python". The place given matches.'
-    assert ai.verified(text, ["Python"]) is None, "a sentence left with only a label has no checked quote"
-    assert ai.verified(text.split(" The ")[0], ["Python"]) == ["Python"]
+    assert ai.verified(text, ["Python"], ["Python"]) is None, "a sentence left with only a label has no checked quote"
+    assert ai.verified(text.split(" The ")[0], ["Python"], ["Python"]) == ["Python"]
     # A label the ad also contains stays a quote.
     assert ai.unquote_labels('"applied ai"', ["Applied AI team"], facts) == '"applied ai"'
