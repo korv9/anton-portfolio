@@ -9,8 +9,12 @@
 
 Each stage records its own state in warehouse/raw/job_assistant/pipeline.json, so a failed stage is
 run again without repeating the ones before it: collect owns the cursor (state.json, moved only after
-ads.json is written); analyse and build record the cursor they consumed, publish the build it shipped.
-A stage whose input has not changed since it last succeeded does nothing. Every stage holds one lock
+ads.json is written); analyse records the work it consumed (the last collect that changed the store and
+the Stockholm date, since deadlines expire at midnight), build the analysis it exported, publish the
+build it shipped. A stage whose input has not changed since it last succeeded does nothing, so a cycle
+without new, changed or removed ads publishes nothing; a build whose files equal the published ones
+apart from generated_at and status.json is not released either, until HEARTBEAT has passed since the
+last publication, so the page never looks stale while the flow runs. Every stage holds one lock
 file, so a manual run and a scheduled run never write the store at once. Each stage appends one line
 to realtime_runs.jsonl: duration, outcome, counts, embedding use and, for publish, the latency from
 the source's own change time to the published result.
@@ -22,6 +26,7 @@ Nothing is committed and the site is not rebuilt.
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import shutil
@@ -38,6 +43,11 @@ sys.path.insert(0, str(HERE))
 import ads  # noqa: E402
 
 LOCK_STALE = timedelta(minutes=45)  # longer than any stage's Airflow timeout
+# An unchanged release is still renewed after this long: below the page's 8-hour stale note
+# (frontend/src/job-assistant/query.ts STALE_HOURS), so a quiet night never reads as a stopped flow.
+HEARTBEAT = timedelta(hours=6)
+SPEC = ROOT / "configs/delivery/job-assistant.json"
+PUBLIC = ROOT / "frontend/public/data"
 
 
 def folder() -> Path:
@@ -127,9 +137,16 @@ def collect(status: dict, http=None) -> dict:
     # JobStream indexes an event a little after it happens; asking up to a minute ago keeps the window whole.
     until = datetime.now(ads.LOCAL).replace(tzinfo=None, second=0, microsecond=0) - timedelta(minutes=1)
     overlap = timedelta(minutes=int(os.environ.get("JOB_STREAM_OVERLAP_MINUTES", "10")))
-    record = ads.run(until, http=http, overlap=overlap)
+    try:
+        record = ads.run(until, http=http, overlap=overlap)
+    except BaseException:
+        # A failed run may have stored some windows already, without counts: analyse them next time.
+        status["changed_at"] = now().isoformat(timespec="seconds")
+        raise
     windows = record["windows"]
     total = {k: sum(w.get(k, 0) for w in windows) for k in ("items", "new", "changed", "removed", "unchanged", "stale")}
+    if total["new"] + total["changed"] + total["removed"] + (record.get("re_redacted") or 0):
+        status["changed_at"] = cursor()
     times = [t for w in windows for t in (w.get("earliest"), w.get("latest")) if t]
     # Changes not yet published accumulate until publish succeeds, so a failed publish keeps them.
     pending = status.get("pending_changes") or {}
@@ -142,20 +159,28 @@ def collect(status: dict, http=None) -> dict:
             **total, "ads": record["ads"], "current": record["current"]}
 
 
+def work(status: dict) -> str:
+    """What analyse depends on: the last collect that changed the store, and the Stockholm date
+    (an ad whose deadline passed at midnight leaves the open set without any event)."""
+    return f"{status.get('changed_at')}|{datetime.now(ads.LOCAL).date().isoformat()}"
+
+
 def analyse(status: dict, http=None) -> dict:
     done = (status.get("analyse") or {}).get("ok") or {}
-    if done.get("input") == cursor() and done.get("model") == current_model():
-        return {"outcome": "skipped", "input": cursor(), "model": done.get("model")}
     import rank
+    # A newly approved profile is matched at once, not at the next ad change.
+    profile, why = rank.approved_profile(None)
+    seen = profile and f"{profile.get('profile_version')}:{profile.get('cv_sha256')}"
+    if done.get("input") == work(status) and done.get("model") == current_model() and done.get("profile_seen") == seen:
+        return {"outcome": "skipped", "input": work(status), "model": done.get("model")}
     # ml/jobs/assign.py as a command: the job assistant never imports ml (ml/experiments/tests/test_separation.py).
     run([sys.executable, "-m", "ml.jobs.assign", "--store", str(ads.store_dir())], "realtime-assign.log")
     assigned = json.loads((ROOT / "tmp/realtime-assign.log").read_text(encoding="utf-8").strip().splitlines()[-1])
-    profile, why = rank.approved_profile(None)
     result = rank.run(profile, rank.ai.session() if profile else None, why=why)
     note = result["note"]
-    return {"input": cursor(), "model": assigned["model"], "assigned": assigned["assigned"],
+    return {"input": work(status), "model": assigned["model"], "assigned": assigned["assigned"],
             "embedding": assigned["embedding"], "signals": assigned["signals"],
-            "matches": len(result["matches"]), "profile": why["reason"],
+            "matches": len(result["matches"]), "profile": why["reason"], "profile_seen": seen,
             "workers_ai_neurons": round((note.get("neurons_after") or 0) - (note.get("neurons_before") or 0), 2)}
 
 
@@ -177,13 +202,33 @@ def run(argv: list[str], log: str, cwd: Path = ROOT) -> None:
         raise RuntimeError(f"{' '.join(argv[1:4])} exited {code}: " + " | ".join(tail))
 
 
+def recent(entry: dict) -> bool:
+    """Whether a publication is younger than HEARTBEAT."""
+    at = entry.get("published_at")
+    return bool(at) and now() - datetime.fromisoformat(at) < HEARTBEAT
+
+
+def content() -> str:
+    """The digest of the group's files apart from status.json and each file's generated_at: equal
+    digests are the same publication for a reader of the ads."""
+    digest = hashlib.sha256()
+    for name in sorted(json.loads(SPEC.read_text(encoding="utf-8"))["files"]):
+        if name.endswith("/status.json"):
+            continue
+        data = json.loads((PUBLIC / name).read_text(encoding="utf-8"))
+        data.pop("generated_at", None)
+        digest.update(name.encode() + json.dumps(data, sort_keys=True, ensure_ascii=False).encode())
+    return digest.hexdigest()
+
+
 def build(status: dict) -> dict:
-    analysed = ((status.get("analyse") or {}).get("ok") or {}).get("input")
+    analysed = (status.get("analyse") or {}).get("ok") or {}
     done = (status.get("build") or {}).get("ok") or {}
-    if analysed != cursor():
-        raise RuntimeError(f"analysis is at {analysed}, the store at {cursor()}: run analyse first")
-    if done.get("input") == analysed:
-        return {"outcome": "skipped", "input": analysed}
+    if analysed.get("input") != work(status):
+        raise RuntimeError(f"analysis is at {analysed.get('input')}, the store at {work(status)}: run analyse first")
+    published = (status.get("publish") or {}).get("ok") or {}
+    if done.get("analysed") == analysed.get("finished") and recent(published):
+        return {"outcome": "skipped", "input": analysed["input"]}
     py = sys.executable
     # The same dbt call as pipeline.py's job_assistant subject, without the site-wide catalogue steps.
     run([py, "-m", "dbt.cli.main", "build", "--profiles-dir", ".", "--indirect-selection", "buildable",
@@ -191,8 +236,9 @@ def build(status: dict) -> dict:
         ROOT / "platform")
     run([py, "platform/job_assistant/export.py"], "realtime-export.log")
     run([py, "platform/job_assistant/export.py", "--check", "frontend/public/data"], "realtime-check.log")
-    data = json.loads((ROOT / "frontend/public/data/job-assistant/ads.json").read_text(encoding="utf-8"))
-    return {"input": analysed, "generated_at": data["generated_at"], "counts": data["counts"]}
+    data = json.loads((PUBLIC / "job-assistant/ads.json").read_text(encoding="utf-8"))
+    return {"input": analysed["input"], "analysed": analysed.get("finished"), "generated_at": data["generated_at"],
+            "counts": data["counts"], "content": content()}
 
 
 def publish(status: dict) -> dict:
@@ -204,6 +250,11 @@ def publish(status: dict) -> dict:
     # A build only checked (local) is still uploaded once publication turns on.
     if done.get("generated_at") == built["generated_at"] and done.get("mode") in (mode, "r2"):
         return {"outcome": "skipped", "generated_at": built["generated_at"]}
+    if (built.get("content") and built["content"] == done.get("content") and done.get("mode") in (mode, "r2")
+            and recent(done)):
+        # The published files already say this; its changes count as published, not as waiting.
+        status.pop("pending_changes", None)
+        return {"outcome": "skipped", "generated_at": built["generated_at"], "reason": "unchanged"}
     if mode == "r2":
         run([sys.executable, "-m", "portfolio.publish.release", "publish", "--group", "job-assistant",
              "--root", "frontend/public/data", "--spec", "configs/delivery/job-assistant.json"], "realtime-release.log")
@@ -218,7 +269,7 @@ def publish(status: dict) -> dict:
             return round((at - source).total_seconds() / 60, 1)
         latency = {"changes": pending["count"], "max_minutes": minutes(pending["earliest"]),
                    "min_minutes": minutes(pending["latest"])}
-    return {"mode": mode, "generated_at": built["generated_at"], "input": built["input"],
+    return {"mode": mode, "generated_at": built["generated_at"], "input": built["input"], "content": built.get("content"),
             "published_at": at.isoformat(timespec="seconds"), "latency": latency}
 
 

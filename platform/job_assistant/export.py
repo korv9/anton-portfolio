@@ -4,8 +4,10 @@
     python platform/job_assistant/export.py --check <root>   # the delivery check of the group
 
 ads.json holds mart_job_assistant_ads (current ads and those removed in the last 30 days, without the
-text), the cursor and the last week of mart_job_assistant_runs_daily, which is the record of
-scheduled operation. time-to-close.json holds mart_job_assistant_time_to_close (days from
+text). status.json holds what moves on every run: the cursor, the last fetch, the latency and the
+last week of mart_job_assistant_runs_daily, which is the record of scheduled operation. Kept apart,
+ads.json stays the same while no ad changes, so realtime.py can leave an unchanged release alone.
+time-to-close.json holds mart_job_assistant_time_to_close (days from
 publication to removal of the removed ads, per occupation and outcome). matches.json, texts.json, texts-remaining.json and demand.json come from
 export_matches.py. The
 marts are built by `dbt build --select tag:job_assistant` (platform/models/*/job_assistant).
@@ -45,7 +47,8 @@ def pipeline(state: dict, now: datetime) -> dict:
     Both flows fetch through ads.py, which logs every run in runs.jsonl: the last ok run there is the
     last fetch. pipeline.json and realtime_runs.jsonl (realtime.py, Airflow) travel with the store, so
     after an Airflow session the hourly runs restore them: the flow is realtime only while Airflow's
-    last collect is what moved the cursor, and latency counts only publications uploaded to R2.
+    last collect is what moved the cursor, and latency counts only publications uploaded to R2 that
+    carried changes (realtime.publish records a latency only then).
     """
     folder = store_dir()
     status = json.loads((folder / "pipeline.json").read_text(encoding="utf-8")) if (folder / "pipeline.json").exists() else {}
@@ -67,38 +70,44 @@ def pipeline(state: dict, now: datetime) -> dict:
 
 
 def last_day(entries: list[dict]) -> dict:
-    """The last day's stage runs from realtime_runs.jsonl: cycles that reached publish, failed stages,
-    changes collected, the median seconds of a cycle (collect to publish) and Workers AI neurons."""
+    """The last day's stage runs from realtime_runs.jsonl: cycles (collects), publications, failed
+    stages, changes collected, the median seconds from collect to publish of the cycles that published
+    changes (a cycle without changes publishes nothing and would only dilute it) and Workers AI neurons."""
     cycles, seconds = [], 0.0
     for e in entries:
         seconds = (0.0 if e["stage"] == "collect" else seconds) + e.get("seconds", 0)
-        if e["stage"] == "publish" and e["outcome"] == "ok":
+        if e["stage"] == "publish" and e["outcome"] == "ok" and (e.get("latency") or {}).get("changes"):
             cycles.append(seconds)
     cycles.sort()
-    return {"runs": len(cycles), "failed": sum(1 for e in entries if e["outcome"].startswith("failed")),
+    return {"runs": sum(1 for e in entries if e["stage"] == "collect" and e["outcome"] == "ok"),
+            "published": sum(1 for e in entries if e["stage"] == "publish" and e["outcome"] == "ok"),
+            "failed": sum(1 for e in entries if e["outcome"].startswith("failed")),
             "changes": sum(e.get("new", 0) + e.get("changed", 0) + e.get("removed", 0)
                            for e in entries if e["stage"] == "collect" and e["outcome"] == "ok"),
             "run_seconds_median": round(cycles[len(cycles) // 2], 1) if cycles else None,
             "workers_ai_neurons": round(sum(e.get("workers_ai_neurons") or 0 for e in entries), 2)}
 
 
-def build(db, state: dict, now: datetime) -> dict:
-    ads = [{"id" if k == "ad_id" else k: iso(v) for k, v in r.items()}
-           for r in rows(db, "select * from gold.mart_job_assistant_ads order by published desc nulls last, ad_id desc")]
+def status(db, state: dict, now: datetime) -> dict:
+    """status.json: the cursor, the pipeline's freshness and the last week of runs."""
     since = (now - timedelta(days=RUN_DAYS)).date()
     runs = [{k: iso(v) for k, v in r.items()}
             for r in rows(db, f"select * from gold.mart_job_assistant_runs_daily where day >= '{since}' order by day")]
+    return {"schema_version": 1, "generated_at": now.isoformat(timespec="seconds"),
+            "fetched_until": state.get("fetched_until"), "pipeline": pipeline(state, now), "runs": runs}
+
+
+def build(db, now: datetime) -> dict:
+    ads = [{"id" if k == "ad_id" else k: iso(v) for k, v in r.items()}
+           for r in rows(db, "select * from gold.mart_job_assistant_ads order by published desc nulls last, ad_id desc")]
     return {
         "schema_version": 1,
         "generated_at": now.isoformat(timespec="seconds"),
         "source": {"name": "Arbetsförmedlingen JobTech, JobSearch and JobStream", "url": STREAM_URL,
                    "licence": "CC0 1.0", "occupation_field": {"id": IT_FIELD, "label": "Data/IT"}},
-        "fetched_until": state.get("fetched_until"),
-        "pipeline": pipeline(state, now),
         "counts": {"current": sum(1 for r in ads if not r["removed_at"] and not r["expired"]),
                    "removed": sum(1 for r in ads if r["removed_at"]),
                    "duplicates": sum(1 for r in ads if r["duplicate_of"])},
-        "runs": runs,
         "ads": ads,
     }
 
@@ -147,10 +156,15 @@ def problems(data: dict, now: datetime) -> list[str]:
             out.append(f"ad {a['id']}: duplicate_of points at a missing ad")
     if re.search(r"[\w.+-]+@[\w-]+\.[a-z]{2,}", json.dumps(data["ads"], ensure_ascii=False), re.I):
         out.append("ads.json: an e-mail address is present")
-    if not ((data.get("pipeline") or {}).get("last_fetch") or {}).get("at"):
-        out.append("ads.json: pipeline.last_fetch is missing")
-    if not any(r["runs_ok"] for r in data.get("runs") or []):
-        out.append("ads.json: no successful run in the last week")
+    return out
+
+
+def status_problems(status: dict) -> list[str]:
+    out = []
+    if not ((status.get("pipeline") or {}).get("last_fetch") or {}).get("at"):
+        out.append("status.json: pipeline.last_fetch is missing")
+    if not any(r["runs_ok"] for r in status.get("runs") or []):
+        out.append("status.json: no successful run in the last week")
     return out
 
 
@@ -164,7 +178,8 @@ def main() -> None:
             return json.loads((args.check / "job-assistant" / name).read_text(encoding="utf-8"))
         data = read("ads.json")
         texts = read("texts.json")
-        found = (problems(data, now) + export_matches.problems(read("matches.json"), texts, export_matches.open_ids(data))
+        found = (problems(data, now) + status_problems(read("status.json"))
+                 + export_matches.problems(read("matches.json"), texts, export_matches.open_ids(data))
                  + export_matches.remaining_problems(texts, read("texts-remaining.json"), data))
         print("\n".join(found) or "job-assistant: valid")
         sys.exit(1 if found else 0)
@@ -172,18 +187,21 @@ def main() -> None:
     db = duckdb.connect(str(DATABASE), read_only=True)
     db.execute("set memory_limit = '1GB'")
     db.execute("set TimeZone = 'UTC'")
-    data = build(db, state, now)
+    data = build(db, now)
+    current = status(db, state, now)
     closing = time_to_close(db, now)
     # rank.py's note on the profile route is provenance of the run, read from the raw store as state is.
     note = json.loads((store_dir() / "matches.json").read_text(encoding="utf-8")).get("note")
     matches, texts, demand, remaining = export_matches.build(db, data["generated_at"], note)
     db.close()
-    found = (problems(data, now) + export_matches.problems(matches, texts, export_matches.open_ids(data))
+    found = (problems(data, now) + status_problems(current)
+             + export_matches.problems(matches, texts, export_matches.open_ids(data))
              + export_matches.remaining_problems(texts, remaining, data))
     if found:
         sys.exit("\n".join(found))
     for name, value in (("matches.json", matches), ("texts.json", texts), ("texts-remaining.json", remaining),
-                        ("demand.json", demand), ("time-to-close.json", closing), ("ads.json", data)):
+                        ("demand.json", demand), ("time-to-close.json", closing), ("ads.json", data),
+                        ("status.json", current)):
         write_atomic(OUT / name, value)
     print(f"{OUT}: {len(data['ads'])} ads, {len(matches['matches'])} matches, {len(texts['texts'])}+{len(remaining['texts'])} texts, "
           f"{data['counts']}")

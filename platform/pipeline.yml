@@ -580,8 +580,10 @@ subjects:
       # jobs/employer-top.json: names and ad counts only, legal entities only (export_employer_top.py).
       - export: python platform/publish/export_employer_top.py
 
-  # The job assistant (docs/products/jobs/job-assistant.md): Data/IT ads from JobStream on an hourly schedule, with
-  # changes and removals, kept under warehouse/raw/job_assistant and published as their own group.
+  # The job assistant (docs/products/jobs/job-assistant.md): Data/IT ads from JobStream, with changes and
+  # removals, kept under warehouse/raw/job_assistant and published as their own group. Airflow runs the
+  # flow every ten minutes (platform/job_assistant/realtime.py); this subject is the hourly GitHub
+  # fallback while the repository variable JOB_ADS_SCHEDULER is not airflow.
   # GitHub starts scheduled runs late or drops them: from 2026-10-23 to 10-25 these runs began 2.4 to
   # 5.7 hours apart, and the hourly data heartbeat's runs were as sparse, so the SLA is 8h, not 1h.
   job_assistant:
