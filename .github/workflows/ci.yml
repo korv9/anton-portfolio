@@ -132,6 +132,10 @@ jobs:
       # Every subject in platform/pipeline.yml resolves to commands whose files exist.
       - name: Pipeline registry (dry run of every subject)
         run: python platform/pipeline.py run --all --dry-run
+      # The restored gold is what the last legacy run published. A pull request is checked
+      # with its own builder, so gold is rebuilt from the restored sources first.
+      - name: Rebuild gold with this branch's builder
+        run: python platform/legacy/build_gold.py
       - name: Data contracts (gold, budget, products, politics)
         run: npm run data:check
       - name: dbt parse and compile
