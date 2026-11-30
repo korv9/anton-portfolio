@@ -29,6 +29,7 @@ test('regrouping the menu keeps each page theme', () => {
       replik: 'labs',
       'symbolic-atlas': 'labs',
       thesis: 'engineering',
+      jobs: 'engineering',
       'philosophy-atlas': 'labs',
       'concept-constellation': 'labs',
       'ask-the-law': 'labs',
@@ -65,9 +66,10 @@ test('the withdrawn observatories are not listed', () => {
     PROJECT_GROUPS.map((group) => group.label),
     ['Selected projects', 'Labs'],
   )
+  // `jobs` is now the job assistant; the withdrawn Job Intelligence observatory had its own page.
   for (const id of [
     'politics',
-    'jobs',
+    'job-intelligence',
     'compliance',
     'welfare',
     'ai-act',
