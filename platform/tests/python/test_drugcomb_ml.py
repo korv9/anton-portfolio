@@ -10,7 +10,7 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "publish"))
 
 pytest.importorskip("sklearn")
-from drugcomb_ml import export_tree, featurise, pair_key  # noqa: E402
+from drugcomb_ml import export_tree, featurise, featurise_oof, pair_key  # noqa: E402
 
 
 def rows(data):
@@ -26,6 +26,17 @@ def test_features_use_training_statistics_only():
     assert x["weaker_drug_zip"].iloc[0] == pytest.approx(10 / 3)
     assert x["cell_zip"].iloc[0] == pytest.approx(10 / 3)
     assert x["tissue=Bone"].iloc[0] == 1.0
+
+
+def test_training_features_are_out_of_fold():
+    train = rows([("A", "B", "c1", 20, "Bone"), ("A", "C", "c1", 0, "Bone"), ("B", "C", "c2", -10, "Skin")])
+    x = featurise_oof(train, ["Bone"], n_splits=3)
+    # Each pair is its own fold: changing a row's label must not change that row's features.
+    y = featurise_oof(train.assign(ZIP=[999, 0, -10]), ["Bone"], n_splits=3)
+    assert x.index.equals(train.index)
+    pd.testing.assert_series_equal(x.iloc[0], y.iloc[0])
+    # A-B is held out, so A's mean comes from A-C only (0) and B's from B-C only (-10).
+    assert (x["stronger_drug_zip"].iloc[0], x["weaker_drug_zip"].iloc[0]) == (0, -10)
 
 
 def test_pair_key_ignores_order():

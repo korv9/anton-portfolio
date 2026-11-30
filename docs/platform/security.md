@@ -54,6 +54,7 @@ uv pip compile platform/requirements.txt --upgrade --python-version 3.12 --pytho
 uv pip compile platform/requirements-ml.in --upgrade --python-version 3.12 --python-platform linux --generate-hashes --no-emit-index-url -o platform/requirements-ml.lock
 uv pip compile platform/requirements-news.in --upgrade --python-version 3.12 --python-platform linux --generate-hashes --no-emit-index-url -o platform/requirements-news.lock
 uv pip compile platform/requirements-security.in --upgrade --python-version 3.12 --python-platform linux --generate-hashes --no-emit-index-url -o platform/requirements-security.lock
+uv pip compile platform/requirements-drugcomb.in -c platform/requirements-ci.lock --upgrade --python-version 3.12 --python-platform linux --generate-hashes --no-emit-index-url -o platform/requirements-drugcomb.lock
 ```
 
 Install the security tools with
