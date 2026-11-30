@@ -47,8 +47,10 @@ or removed in a time window, in the archives' shape.
    month enters the monthly series only when the stream covers it from its first day. The
    months between the latest archive and the stream's first whole month stay empty until their
    quarterly archive is published.
-2. **Model**: dbt, tag `market` (`platform/models/{bronze,gold}/market`):
-   - `stg_market_ads`, `stg_market_conditions`: each archive counts only its own year or
+2. **Model**: dbt, tag `market` (`platform/models/{bronze,silver,gold}/market`):
+   - `stg_market_ads`, `stg_market_conditions` (bronze): the archive rows as typed, with the
+     archive each came from.
+   - `int_market_ads`, `int_market_conditions` (silver, `macros/market.sql`): each archive counts only its own year or
      quarter, so an ad republished across a turn of the year counts once; the stream
      (archive `stream`) counts only the months after the archives end, so a new quarterly
      archive replaces it for its months; months before 2020 and after today are dropped; the 2020–2021 archives' upper-case codes

@@ -8,6 +8,6 @@ select
     arg_max(field, month) as field,
     min(month) as first_month,
     max(month) as last_month
-from {{ ref('stg_market_ads') }}
+from {{ ref('int_market_ads') }}
 where group_id is not null
 group by group_id

@@ -5,5 +5,5 @@ select
     sum(ads)::bigint as ads,
     sum(vacancies)::bigint as vacancies,
     bool_or(archive = 'stream') as preliminary
-from {{ ref('stg_market_ads') }}
+from {{ ref('int_market_ads') }}
 group by month

@@ -84,6 +84,27 @@ before, so the last writer wins for them. Folders listed in `LOCAL_ONLY` in
 `src/portfolio/storage/warehouse_store.py` are never pushed (see
 [storage-and-serving.md](storage-and-serving.md)).
 
+## Medallion layers
+
+Each layer has one job, and a model belongs to the layer whose job it does.
+
+- Bronze (`models/bronze`, `stg_*`) reads one source as it is: one row per source record,
+  every column typed and named, the file or archive it came from kept as a column. It parses but
+  does not decide anything. Deduplication, label mapping, period rules and joins belong in silver.
+- Silver (`models/silver`, `int_*`) holds the business entities and events, one model per
+  entity at a declared grain, for example an ad count per month and occupation group, or a
+  party's vote in a roll call. It deduplicates, applies the source's rules, conforms codes and
+  labels, and joins sources that describe the same thing. Every silver model has a test on its
+  grain. A rule used by several models is written once, as a silver model or a macro
+  (`macros/market.sql` is one).
+- Gold (`models/gold`, `dim_*`, `fct_*`, `mart_*`) shapes silver for a product: dimensions,
+  facts and the marts the exports read. Gold reads silver, seeds and other gold, never bronze.
+
+Gold models that still read bronze are listed in `platform/architecture/gold_reads_bronze.txt`.
+`platform/tests/architecture/test_medallion_layers.py` fails on a new one, and on a listed read
+that no longer exists, so the list only shrinks. A move into silver changes no gold output: build
+the subject before and after, and compare every gold table (`except all` in both directions).
+
 ## Subjects
 
 Times are UTC. Only what changes on a clock runs on one: the jobs (market daily, the job
