@@ -737,7 +737,6 @@ exposures:
       - ref('fct_language_coverage')
       - ref('mart_budget_language_gap')
       - ref('fct_topic_session_party')
-      - ref('mart_job_trends_monthly')
       - ref('fct_party_activity')
       - ref('fct_budget_outturn')
       - ref('fct_rfc_version')
@@ -753,7 +752,6 @@ exposures:
             - {from: fact_activity.party, to: dim_party.party, type: many_to_one, status: validated}
             - {from: fact_language_area.party, to: dim_party.party, type: many_to_one, status: validated}
             - {from: fact_topic_session_party.party, to: dim_party.party, type: many_to_one, status: validated}
-            - {from: fact_job_month_role.role, to: dim_role.role, type: many_to_one, status: validated}
             - {from: fact_budget_frame.expenditure_area, to: dim_expenditure_area.expenditure_area, type: many_to_one, status: code_validated_historical_name_varies}
             - {from: fact_party_vote.point_id, to: fact_decision_point.point_id, type: many_to_one, status: validated}
             - {from: fact_point_citation.point_id, to: fact_decision_point.point_id, type: many_to_one, status: validated}
@@ -768,4 +766,3 @@ exposures:
             - {from: "fact_topic_session_party.model_id,topic_id", to: "dim_topic.model_id,topic_id", type: many_to_one, status: validated}
             - {from: "fact_umap_sample.model_id,topic_id", to: "dim_topic.model_id,topic_id", type: many_to_one, status: validated}
             - {from: "fact_law_provision.pool,document_id", to: "dim_law_snapshot.pool,document_id", type: many_to_one, status: validated}
-            - {from: "fact_job_junior_month.month,role", to: "fact_job_month_role.month,role", type: conditional, status: shared_aggregate_grain_not_individual_ads}

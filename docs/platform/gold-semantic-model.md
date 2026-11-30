@@ -1,15 +1,15 @@
 # Gold semantic model
 
-The portfolio serves a **static, versioned gold layer** at `frontend/public/data/gold/`. It is rebuilt from the checked-in Parliament, budget, language, JobTech, Allegoria and RFC exports with `python platform/legacy/build_gold.py`. It requires no live API or database. `semantic-model.json` is the machine-readable contract: table paths, row counts, observed column types, grains, primary keys, relationships, metric definitions, source hashes and output hashes.
+The portfolio serves a **static, versioned gold layer** at `frontend/public/data/gold/`. It is rebuilt from the checked-in Parliament, budget, language, Allegoria and RFC exports with `python platform/legacy/build_gold.py`. It requires no live API or database. `semantic-model.json` is the machine-readable contract: table paths, row counts, observed column types, grains, primary keys, relationships, metric definitions, source hashes and output hashes.
 
-**Two builders, one definition.** dbt builds nine of the 31 tables (`fact_language_area`, `fact_language_coverage`, `mart_budget_language_gap`, `fact_topic_session_party`, `fact_activity`, `fact_budget_outturn`, `fact_rfc_version`, `mart_party_session_vote`, `mart_party_agreement`) and the vote marts in `platform/models/gold/politics/`; `platform/publish/export_politics.py` delivers them and reconciles them byte for byte (`--check`). The other 22 tables and the budget-report, jobs, debate, RFC and overview marts are still built in Python by `build_gold.py`, outside dbt. The metrics and relationships are defined once, in dbt YAML: each metric is a dbt (MetricFlow) metric whose `gold` meta is its entry here, and the relationships and the unavailable `validated_vote_direction_pairs` sit on the `gold_semantic_model` exposure (`platform/models/gold/politics/schema.yml`). `export_politics.py` writes both from the dbt manifest; `build_gold.py` carries them forward.
+**Two builders, one definition.** dbt builds nine of the 26 tables (`fact_language_area`, `fact_language_coverage`, `mart_budget_language_gap`, `fact_topic_session_party`, `fact_activity`, `fact_budget_outturn`, `fact_rfc_version`, `mart_party_session_vote`, `mart_party_agreement`) and the vote marts in `platform/models/gold/politics/`; `platform/publish/export_politics.py` delivers them and reconciles them byte for byte (`--check`). The other 17 tables and the budget-report, debate, RFC and overview marts are still built in Python by `build_gold.py`, outside dbt. The metrics and relationships are defined once, in dbt YAML: each metric is a dbt (MetricFlow) metric whose `gold` meta is its entry here, and the relationships and the unavailable `validated_vote_direction_pairs` sit on the `gold_semantic_model` exposure (`platform/models/gold/politics/schema.yml`). `export_politics.py` writes both from the dbt manifest; `build_gold.py` carries them forward.
 
 ## Layers and ownership
 
 | Layer | Location | Role |
 | --- | --- | --- |
 | Source / bronze | `frontend/public/data/politics/parliament/`, `platform/sources/allegoria/` | Original exported snapshots and offline law documents; keep for audit. |
-| Curated / silver | `frontend/public/data/politics/decisions/`, `frontend/public/data/politics/laws/`, `frontend/public/data/debates/budgets/`, `frontend/public/data/reports/`, `frontend/public/data/jobs/` | Parsed, corrected or indexed material. The exact-year budget correction lives here. |
+| Curated / silver | `frontend/public/data/politics/decisions/`, `frontend/public/data/politics/laws/`, `frontend/public/data/debates/budgets/`, `frontend/public/data/reports/` | Parsed, corrected or indexed material. The exact-year budget correction lives here. |
 | Gold facts and dimensions | `frontend/public/data/gold/tables/` | One explicit grain and key per table. No double-counting the source partitions or v1/v2 law overlap. |
 | Gold presentation marts | `frontend/public/data/gold/marts/` | Small, stable JSON contracts consumed by the site; document and transcript details remain lazy-loaded from their curated source shards. |
 
@@ -43,12 +43,11 @@ npm run test:e2e
 | `fact_budget_outturn` | 783 | `budget_year + expenditure_area`; no automatic historical-area join |
 | `fact_language_area` | 10,368 | `corpus + method + session + party + expenditure_area` |
 | `mart_budget_language_gap` | 3,780 | Same language grain, **only** where a party has all 27 budget areas |
-| `fact_job_month_role` | 192 | `month + role`; unique ad IDs, not hires |
 | `fact_topic_session_party` | 4,285 | `model_id + session + party + topic_id` |
 | `fact_umap_sample` | 14,800 | `model_id + chunk_id`; sample points, not a population count |
 | `fact_law_provision` | 20,788 | `pool + document_id + provision_id`; source text is fetched through its snapshot shard |
 
-All 31 table schemas, including the smaller job, activity, RFC and precomputed vote-measure tables, are in [`semantic-model.json`](../../frontend/public/data/gold/semantic-model.json).
+All 26 table schemas, including the smaller activity, RFC and precomputed vote-measure tables, are in [`semantic-model.json`](../../frontend/public/data/gold/semantic-model.json).
 
 ## Joins and measure semantics
 
@@ -77,7 +76,7 @@ The chart feed reads `gold/overview.json` (`frontend/src/meaning/posts/txt-plat-
 
 ## Refresh and checks
 
-`build_gold.py` is deterministic: it writes no wall-clock build timestamp. It refuses duplicate or missing primary keys, unknown parties, orphaned vote points, incomplete eight-party roll calls, orphaned citations/reservations, unknown topic/model pairs and provisions without law snapshots. `validate_gold.py` independently checks source/output hashes, every table's declared key and row count, key relationships, party positions, corrected budget arithmetic, eligible budget-language joins, law provision totals and monthly/yearly job-ad reconciliation. Source-text hashes normalize CRLF to LF across operating systems; checked-in gold JSON is pinned to LF.
+`build_gold.py` is deterministic: it writes no wall-clock build timestamp. It refuses duplicate or missing primary keys, unknown parties, orphaned vote points, incomplete eight-party roll calls, orphaned citations/reservations, unknown topic/model pairs and provisions without law snapshots. `validate_gold.py` independently checks source/output hashes, every table's declared key and row count, key relationships, party positions, corrected budget arithmetic, eligible budget-language joins and law provision totals. Source-text hashes normalize CRLF to LF across operating systems; checked-in gold JSON is pinned to LF.
 
 Gold keeps **facts, dimensions and marts distinct**. Do not add their row counts together: marts are materialized views of the facts. Legacy source exports stay available for reproducibility but are not interchangeable with the corrected and versioned gold tables.
 

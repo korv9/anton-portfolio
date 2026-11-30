@@ -218,10 +218,11 @@ subjects:
 
   # The builders not yet moved into dbt. build_politics.py is not here: it needs three local
   # sources (--parliament, --allegoria, --local-corpus), one of them in no repository.
-  # Not dbt: build_gold.py writes 22 of gold/semantic-model.json's 31 tables in Python (dims
-  # party, actor, session, expenditure_area, role, topic, law_snapshot; the decision-point,
-  # vote, citation, reservation, speech/motion/proposition link, law mention/provision, budget
-  # frame, job and UMAP facts) and marts/budget-report, jobs, debate, rfc-drift and overview.
+  # Not dbt: build_gold.py writes 17 of gold/semantic-model.json's 26 tables in Python (dims
+  # party, actor, session, expenditure_area, topic, law_snapshot; the decision-point, vote,
+  # citation, reservation, speech/motion/proposition link, law mention/provision, budget frame
+  # and UMAP facts) and marts/budget-report, debate, rfc-drift and overview. Politics only:
+  # gold is the baseline group's, and no other subject writes into it.
   # dbt builds the other nine and the vote marts (models/gold/politics, export_politics.py),
   # and defines the model's metrics and relationships (docs/platform/gold-semantic-model.md).
   legacy:
@@ -571,8 +572,6 @@ subjects:
     manual: true
     steps:
       - ingest: python platform/ingest/jobtech/run_history_pipeline.py
-      # Not dbt: rewrites the gold job tables and marts/jobs.json in Python from the CSVs above.
-      - export: python platform/legacy/build_gold.py
       # jobs/ads-{week,month,year}.json and jobs/skill-trends.json from the history database.
       - export: python platform/publish/export_job_history.py
       # jobs/rising-terms.json: terms and counts only, never ad text.

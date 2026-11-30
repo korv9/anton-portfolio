@@ -229,7 +229,7 @@ def test_publication_specs_have_disjoint_real_file_owners():
     assert owners["jobs/market.json"] == "jobs"
     assert owners["parliament/news.json"] == "news"
     assert owners["sweden/measurement/summary.json"] == "sweden"
-    assert owners["gold/marts/jobs.json"] == "jobs-analysis"
+    assert not any(path.startswith("gold/") for path, group in owners.items() if group != "baseline")
 
 
 def test_release_cli_staging_uses_one_activation_and_preserves_snapshot_on_failure(tmp_path, monkeypatch, capsys):

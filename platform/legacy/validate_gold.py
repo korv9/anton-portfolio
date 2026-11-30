@@ -119,12 +119,6 @@ def main():
     provision_counts = Counter((row["pool"], row["document_id"]) for row in tables["fact_law_provision"])
     require(laws == provision_counts, "Law provision counts do not match snapshot index")
 
-    monthly = Counter()
-    for row in tables["fact_job_month_role"]:
-        monthly[(int(row["month"][:4]), row["role"])] += row["new_ads"]
-    require(all(monthly[(row["year"], row["role"])] == row["ads"] for row in tables["fact_job_year_role"]),
-            "Monthly and yearly job-ad counts disagree")
-
     overview = read(GOLD / "overview.json")
     for session in overview["sessions"]:
         mart = read(GOLD / session["path"])
