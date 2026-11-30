@@ -146,7 +146,7 @@ export default function Sections({
             'Schemalagda körningar, senaste sju dagarna',
           )}
         </h2>
-        <Freshness ads={data.ads} />
+        <Freshness ads={data.ads} status={data.status} />
         <div className="ja-table-wrap">
           <table className="ja-table">
             <thead>
@@ -161,7 +161,7 @@ export default function Sections({
               </tr>
             </thead>
             <tbody>
-              {data.ads.runs.map((r) => (
+              {data.status.runs.map((r) => (
                 <tr key={r.day}>
                   <th scope="row">{r.day}</th>
                   <td className="num">{r.runs}</td>
@@ -187,10 +187,16 @@ export default function Sections({
 }
 
 /** The last successful fetch and publication, and the measured delay from the source's change time. */
-function Freshness({ ads }: { ads: Delivered['ads'] }) {
-  const fetch = ads.pipeline?.last_fetch
-  const median = ads.pipeline?.latency_minutes.median
-  const runs = ads.pipeline?.last_day
+function Freshness({
+  ads,
+  status,
+}: {
+  ads: Delivered['ads']
+  status: Delivered['status']
+}) {
+  const fetch = status.pipeline?.last_fetch
+  const median = status.pipeline?.latency_minutes.median
+  const runs = status.pipeline?.last_day
   const day = new Intl.DateTimeFormat('sv-SE', {
     timeZone: 'Europe/Stockholm',
   }).format(new Date())
@@ -214,8 +220,8 @@ function Freshness({ ads }: { ads: Delivered['ads'] }) {
         runs.runs + runs.failed > 0 &&
         ' ' +
           l(
-            `Last day: ${runs.runs} runs, ${runs.failed} failed stages, ${runs.changes} changes${runs.run_seconds_median != null ? `, ${Math.round(runs.run_seconds_median)} s a run` : ''}, ${Math.round(runs.workers_ai_neurons)} Workers AI neurons.`,
-            `Senaste dygnet: ${runs.runs} körningar, ${runs.failed} misslyckade steg, ${runs.changes} ändringar${runs.run_seconds_median != null ? `, ${Math.round(runs.run_seconds_median)} s per körning` : ''}, ${Math.round(runs.workers_ai_neurons)} neurons i Workers AI.`,
+            `Last day: ${runs.runs} runs, ${runs.failed} failed stages, ${runs.changes} changes${runs.run_seconds_median != null ? `, ${Math.round(runs.run_seconds_median)} s from fetch to publication of a change` : ''}, ${Math.round(runs.workers_ai_neurons)} Workers AI neurons.`,
+            `Senaste dygnet: ${runs.runs} körningar, ${runs.failed} misslyckade steg, ${runs.changes} ändringar${runs.run_seconds_median != null ? `, ${Math.round(runs.run_seconds_median)} s från hämtning till publicering av en ändring` : ''}, ${Math.round(runs.workers_ai_neurons)} neurons i Workers AI.`,
           )}
     </p>
   )

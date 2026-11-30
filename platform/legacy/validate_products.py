@@ -1,6 +1,7 @@
 """Check published product data against pinned upstream exports."""
 import csv
 import json
+import re
 from pathlib import Path
 
 # Line-ending-normalised, so a hash taken on a Windows checkout matches on Linux and in CI.
@@ -42,10 +43,13 @@ def main():
         rows = [row for row in report["metrics"] if row["model"] == model]
         assert {row["scheme"] for row in rows} == {"random", "cold_pair", "cold_drug", "cold_cell"}
         assert all(row["pearson"] is None or -1 <= row["pearson"] <= 1 for row in rows)
-    for figure in ('an_01_zip_distribution', 'an_02_replicate_agreement', 'ml_06_enrichment', 'ml_07_calibration'):
-        assert (PUBLIC / f'data/products/drugcomb/figures/{figure}.png').is_file()
-        assert (PUBLIC / f'data/products/drugcomb/figures/{figure}.svg').is_file()
-    print('Verified eight project contracts, 22 DrugComb tables, evaluation splits and figure links.')
+    # Every figure the report links, and only those, ships as a PNG and SVG pair.
+    drugcomb = PUBLIC / 'data/products/drugcomb'
+    linked = set(re.findall(r'\(figures/([\w-]+)\.png\)', (drugcomb / 'REPORT.md').read_text(encoding='utf-8')))
+    assert len(linked) == 17, sorted(linked)
+    assert {f.stem for f in (drugcomb / 'figures').glob('*.png')} == linked
+    assert {f.stem for f in (drugcomb / 'figures').glob('*.svg')} == linked
+    print('Verified eight project contracts, 22 DrugComb tables, evaluation splits and 17 figure pairs.')
 
 
 if __name__ == '__main__':

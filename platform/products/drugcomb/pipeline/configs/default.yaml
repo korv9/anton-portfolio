@@ -48,7 +48,7 @@ features:
 model:
   seed: 42
   n_folds: 5
-  eval_folds: 3              # evaluate the first k folds of each scheme (compute budget)
+  eval_folds: 5              # evaluate the first k folds of each scheme; published results used 3
   max_rows: null             # subsample the fact table for quick runs, e.g. 50000
   splits: [random, cold_pair, cold_drug, cold_cell]
   # LightGBM variants = cumulative ablation ladder over feature groups

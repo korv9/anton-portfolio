@@ -84,7 +84,7 @@ test('fold matches platform/legal/parse.py text_hash', async () => {
 })
 
 test('quotes: verbatim after folding, missing, and under the wrong id', () => {
-  const other = { id: 'sfs-1982-80-2', text: 'Annan text.' }
+  const other = { id: 'sfs-1982-80-2', text: 'Annan text om något annat.' }
   const q = (answer: string) =>
     checkQuotes(answer, [LAW, other]).map((x) => x.verbatim)
   assert.deepEqual(
@@ -93,30 +93,32 @@ test('quotes: verbatim after folding, missing, and under the wrong id', () => {
   )
   assert.deepEqual(q('[[sfs-1982-80-1]]"privat tjänst"'), [false])
   assert.deepEqual(q('[[sfs-1982-80-2]]"allmän och enskild tjänst"'), [false])
-  assert.deepEqual(q('[[sfs-9-9]]"Annan text."'), [false])
+  assert.deepEqual(q('[[sfs-9-9]]"Annan text om något annat."'), [false])
 })
 
 test('quotes: a quote written before its [[id]] is turned around and checked', () => {
-  const other = { id: 'sfs-1982-80-2', text: 'Annan text.' }
+  const other = { id: 'sfs-1982-80-2', text: 'Annan text om något annat.' }
   const q = (answer: string) =>
     checkQuotes(answer, [LAW, other]).map((x) => [x.id, x.verbatim])
   assert.equal(
-    canonical('Den gäller "enskild tjänst" [[sfs-1982-80-1]].'),
-    'Den gäller [[sfs-1982-80-1]]"enskild tjänst".',
+    canonical('Den gäller "allmän och enskild tjänst" [[sfs-1982-80-1]].'),
+    'Den gäller [[sfs-1982-80-1]]"allmän och enskild tjänst".',
   )
-  assert.deepEqual(q('"enskild tjänst" [[sfs-1982-80-2]]'), [
+  assert.deepEqual(q('"allmän och enskild tjänst" [[sfs-1982-80-2]]'), [
     ['sfs-1982-80-2', false],
   ])
   // In the usual order the quote after an [[id]] stays with that id, not the next one.
   assert.deepEqual(
-    q('[[sfs-1982-80-1]]"enskild tjänst" [[sfs-1982-80-2]]"Annan text."'),
+    q(
+      '[[sfs-1982-80-1]]"allmän och enskild tjänst" [[sfs-1982-80-2]]"Annan text om något annat."',
+    ),
     [
       ['sfs-1982-80-1', true],
       ['sfs-1982-80-2', true],
     ],
   )
   assert.deepEqual(
-    q('Ord som "lagen" står [[sfs-1982-80-1]]"enskild tjänst"'),
+    q('Ord som "lagen" står [[sfs-1982-80-1]]"allmän och enskild tjänst"'),
     [['sfs-1982-80-1', true]],
   )
 })
@@ -134,16 +136,33 @@ test('quotes: Markdown marks are ignored on both sides, the words are not', () =
   assert.deepEqual(q('| **'), [false])
 })
 
+test('quotes: fewer than four words, or a cut through a word, do not verify', () => {
+  const law = {
+    id: 'sfs-1982-80-7',
+    text: 'Arbetsgivaren ska inte säga upp en arbetstagare utan saklig grund.',
+  }
+  const q = (quote: string) =>
+    checkQuotes(`[[${law.id}]]"${quote}"`, [law]).map((x) => x.verbatim)
+  assert.deepEqual(q('ska'), [false])
+  assert.deepEqual(q('säga upp en'), [false])
+  assert.deepEqual(q('säga upp en arbetstagare'), [true])
+  assert.deepEqual(q('ska inte säga upp en arbetstagare'), [true])
+  // Four words, but starting and ending inside words of the passage.
+  assert.deepEqual(q('givaren ska inte säg'), [false])
+  assert.deepEqual(q('utan saklig grund.'), [false])
+  assert.deepEqual(q('arbetstagare utan saklig grund.'), [true])
+})
+
 test('quotes: harmless format variants pass, a citation without a quote fails', () => {
   const q = (answer: string) =>
     checkQuotes(answer, [LAW]).map((x) => x.verbatim)
-  assert.deepEqual(q('[[sfs-1982-80-1]]: "enskild tjänst"'), [true])
-  assert.deepEqual(q('[[sfs-1982-80-1]] ”enskild tjänst”'), [true])
+  assert.deepEqual(q('[[sfs-1982-80-1]]: "allmän och enskild tjänst"'), [true])
+  assert.deepEqual(q('[[sfs-1982-80-1]] ”allmän och enskild tjänst”'), [true])
   assert.deepEqual(
-    q('Ja [[sfs-1982-80-1]]. Och [[sfs-1982-80-1]]"enskild tjänst"'),
+    q('Ja [[sfs-1982-80-1]]. Och [[sfs-1982-80-1]]"allmän och enskild tjänst"'),
     [false, true],
   )
-  assert.deepEqual(q('[[sfs-1982-80-1]]"Enskild tjänst"'), [false])
+  assert.deepEqual(q('[[sfs-1982-80-1]]"Allmän och enskild tjänst"'), [false])
 })
 
 test('assets pass through untouched', async () => {
@@ -232,7 +251,7 @@ test('answer: passages must be published ids with verbatim text', async () => {
         text: ' Lagen gäller arbetstagare i  allmän och enskild\ntjänst. ',
       },
     ]),
-    await env({ response: '[[sfs-1982-80-1]]"enskild tjänst"' }),
+    await env({ response: '[[sfs-1982-80-1]]"allmän och enskild tjänst"' }),
   )
   assert.equal(spaced.status, 200)
 })

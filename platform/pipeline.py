@@ -34,6 +34,7 @@ import yaml
 
 sys.path.insert(0, str(Path(__file__).resolve().parent / "publish"))
 import ingest_status  # noqa: E402
+from portfolio.core.config import DATABASE  # noqa: E402
 from portfolio.storage import rawstore  # noqa: E402
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -142,6 +143,9 @@ class Runner:
         env["DBT_SEND_ANONYMOUS_USAGE_STATS"] = "false"
         # Steps write under this checkout even when the portfolio package is installed from another.
         env.setdefault("PORTFOLIO_ROOT", str(ROOT))
+        # DuckDB creates the database file, not its folder; a fresh runner whose first step
+        # is dbt has no warehouse/ yet.
+        Path(env.get("PORTFOLIO_DB", DATABASE)).parent.mkdir(parents=True, exist_ok=True)
         code = subprocess.run(argv, cwd=cwd, env=env).returncode
         if code and code not in ok_exit:
             raise RuntimeError(f"exit {code}: {shown}")

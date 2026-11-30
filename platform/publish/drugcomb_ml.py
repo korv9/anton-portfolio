@@ -7,7 +7,8 @@ are synergistic.
   warehouse/drugcomb/ (never committed).
 - Tree: label is ZIP > 10. The pairs are split 80/20 by drug pair, so the test pairs are pairs the
   tree has never seen. Features are computed on the training pairs only: each drug's mean ZIP (the
-  stronger and weaker drug of the pair), the cell line's mean ZIP, and its tissue. Depth 4, at
+  stronger and weaker drug of the pair), the cell line's mean ZIP, and its tissue. The training
+  rows' own features are out of fold (5 folds grouped by pair), so no row's label feeds its features. Depth 4, at
   least 2,000 measurements per leaf, so every rule can be read.
 - Clusters: drugs tested in at least 300 measurements, described by their mean ZIP in each tissue;
   standardised, k-means for k = 3…8, the k with the best silhouette kept, placed on a plane by PCA.
@@ -101,6 +102,18 @@ def featurise(rows: pd.DataFrame, train: pd.DataFrame, tissues: list[str]) -> pd
     return x
 
 
+def featurise_oof(train: pd.DataFrame, tissues: list[str], n_splits: int = 5) -> pd.DataFrame:
+    """Features for the training rows, each from the other folds' rows. The folds are grouped by
+    drug pair, as the test split is, so a training row sees its pair as unseen just as a test row
+    does."""
+    from sklearn.model_selection import GroupKFold
+
+    groups = pair_key(train["Drug1"], train["Drug2"])
+    folds = GroupKFold(n_splits).split(train, groups=groups)
+    parts = [featurise(train.iloc[te], train.iloc[tr], tissues) for tr, te in folds]
+    return pd.concat(parts).loc[train.index]
+
+
 def feature_label(name: str) -> tuple[str, str]:
     if name.startswith("tissue="):
         t = name.split("=", 1)[1]
@@ -143,7 +156,7 @@ def train_tree(data: pd.DataFrame) -> dict:
     train_idx, test_idx = next(GroupShuffleSplit(n_splits=1, test_size=0.2, random_state=SEED).split(data, groups=groups))
     train, test = data.iloc[train_idx], data.iloc[test_idx]
     tissues = [t for t, n in train["lineage"].value_counts().items() if n >= 5000 and t != "Unknown"]
-    x_train, x_test = featurise(train, train, tissues), featurise(test, train, tissues)
+    x_train, x_test = featurise_oof(train, tissues), featurise(test, train, tissues)
     y_train, y_test = (train["ZIP"] > SYNERGY).astype(int), (test["ZIP"] > SYNERGY).astype(int)
     tree = DecisionTreeClassifier(max_depth=4, min_samples_leaf=2000, random_state=SEED).fit(x_train, y_train)
     p = tree.predict_proba(x_test)[:, 1]
