@@ -178,7 +178,11 @@ async function bootstrap(): Promise<Delivery> {
 }
 
 function load(): Promise<Delivery> {
-  return (pending ??= bootstrap())
+  // A failed start is retried on the next read instead of breaking every page until a reload.
+  return (pending ??= bootstrap().catch((error: unknown) => {
+    pending = null
+    throw error
+  }))
 }
 
 export async function resolveDataUrl(path: string): Promise<string> {
@@ -188,7 +192,12 @@ export async function resolveDataUrl(path: string): Promise<string> {
     !delivery.current &&
     delivery.live?.prefixes.some((p) => clean.startsWith(p))
   )
-    delivery = await (pendingLive ??= snapshot(delivery.live.manifest_url))
+    delivery = await (pendingLive ??= snapshot(
+      delivery.live.manifest_url,
+    ).catch((error: unknown) => {
+      pendingLive = null
+      throw error
+    }))
   if (delivery.current) {
     const routes = delivery.current.routes.filter(
       (r) => clean >= r.first && clean <= r.last,

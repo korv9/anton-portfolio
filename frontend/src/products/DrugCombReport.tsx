@@ -1007,10 +1007,20 @@ function Method({ report }: { report: Report }) {
         )}
       </p>
       <div className="product-actions">
-        <a href={reportUrl} download>
+        <a
+          href={reportUrl}
+          target="_blank"
+          rel="noreferrer"
+          aria-disabled={!reportUrl}
+        >
           {l('Full upstream report', 'Hela rapporten')}
         </a>
-        <a href={manifestUrl} download>
+        <a
+          href={manifestUrl}
+          target="_blank"
+          rel="noreferrer"
+          aria-disabled={!manifestUrl}
+        >
           {l('Input manifest', 'Indatamanifest')}
         </a>
         <a
