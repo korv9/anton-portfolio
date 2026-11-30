@@ -21,8 +21,7 @@ export type Kv = {
 const hash = async (text: string) =>
   (await hex(new TextEncoder().encode(text))).slice(0, 24)
 
-/** Takes one question from the visitor's and the site's allowance, or says which is spent. */
-export async function take(kv: Kv, ip: string, now = new Date()) {
+async function count(kv: Kv, ip: string, now: Date) {
   const day = now.toISOString().slice(0, 10)
   const visitorKey = `q:${day}:${await hash(ip)}`
   const totalKey = `q:${day}:total`
@@ -41,3 +40,16 @@ export async function take(kv: Kv, ip: string, now = new Date()) {
   ])
   return { ok: true as const }
 }
+
+/**
+ * Takes one question from the visitor's and the site's allowance, or says which is spent. A count
+ * that cannot be read or written fails closed ('error'): a paid call is never made uncounted.
+ * KV allows about one write a second per key, so in a busy second the site total can refuse one.
+ * ponytail: KV read-then-write is no atomic counter; a Durable Object per day is the upgrade if
+ * bursts past the allowance or refused writes show up.
+ */
+export const take = (kv: Kv, ip: string, now = new Date()) =>
+  count(kv, ip, now).catch(() => ({
+    ok: false as const,
+    reason: 'error' as const,
+  }))
