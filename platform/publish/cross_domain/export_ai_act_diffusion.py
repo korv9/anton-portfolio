@@ -71,14 +71,14 @@ def data_departures(con, corpora: list[dict]) -> list[str]:
     out = []
     riksdag = next((c for c in corpora if c["corpus"] == "riksdag"), None)
     last = con.sql("select max(last_date) from bronze.stg_ai_act_diffusion_sources "
-                   "where corpus = 'riksdag'").fetchone()[0]
+                   "where corpus = 'riksdag'").fetchall()[0][0]
     if riksdag and last:
         out.append(f"The Riksdag lane ends with the {session(last.isoformat())} speech archive (last speech "
                    f"{last.day} {MONTHS_EN[last.month - 1]} {last.year}), so its last whole month is "
                    f"{month_name(riksdag['last_month'])}; no later archive had been published when the "
                    "speeches were counted.")
     ads, first, end = con.sql("""select sum(documents), min(month), max(month) from bronze.stg_ai_act_diffusion_months
-                                 where corpus = 'job_ads' and month < date '2020-01-01'""").fetchone()
+                                 where corpus = 'job_ads' and month < date '2020-01-01'""").fetchall()[0]
     if ads:
         out.append(f"Job ads start in January 2020 as pre-registered. The counted archives also hold {int(ads):,} "
                    f"ads from {month_name(first.strftime('%Y-%m'))} to {month_name(end.strftime('%Y-%m'))}, "
