@@ -4,7 +4,7 @@ with periods as (select * from {{ ref('int_market_periods') }}),
 base as (
     select year(a.month) as year, a.region, coalesce(a.field_id, 'unknown') as field_id,
            a.month, a.ads, a.vacancies
-    from {{ ref('stg_market_ads') }} as a
+    from {{ ref('int_market_ads') }} as a
 ), by_field as (
     select year, region, field_id,
            sum(ads) as ads, sum(vacancies) as vacancies,

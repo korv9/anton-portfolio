@@ -9,7 +9,7 @@ yearly as (
         sum(a.vacancies) as vacancies,
         sum(a.ads) filter (where month(a.month) <= p.last_month_of_latest_year) as ads_ytd,
         count(distinct a.month) as months
-    from {{ ref('stg_market_ads') }} as a, periods as p
+    from {{ ref('int_market_ads') }} as a, periods as p
     where a.group_id is not null
     group by all
 )

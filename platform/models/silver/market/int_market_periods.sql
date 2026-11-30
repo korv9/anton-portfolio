@@ -10,7 +10,7 @@
 
 with bounds as (
     select max(month)::date as last_month
-    from {{ ref('stg_market_ads') }}
+    from {{ ref('int_market_ads') }}
     where month < date_trunc('month', current_date)
 )
 select
