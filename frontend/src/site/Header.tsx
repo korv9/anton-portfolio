@@ -14,7 +14,6 @@ const TECHNICAL: Partial<Record<Route['page'], Bilingual>> = {
   },
   projects: { en: 'Projects', sv: 'Projekt' },
   labs: { en: 'Labs', sv: 'Labb' },
-  jobs: { en: 'Arbetsförmedla', sv: 'Arbetsförmedla' },
   sweden: { en: 'SWEDEN Lab', sv: 'SWEDEN Lab' },
 }
 

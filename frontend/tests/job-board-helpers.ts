@@ -47,7 +47,8 @@ export async function board(
     if (failed) return route.fulfill({ status: failed, body: 'down' })
     if (name === 'texts-remaining.json') o.remaining?.push(name)
     return route.fulfill({
-      json: key in f ? f[key as 'ads' | 'texts-remaining'] : market[key],
+      json:
+        key in f ? f[key as 'ads' | 'status' | 'texts-remaining'] : market[key],
     })
   })
   if (o.market !== 'served')

@@ -35,6 +35,12 @@ REVIEW = REPO / "tmp/mf-review.csv"
 YEARS, PER_YEAR, REVIEW_SIZE, MIN_CELL, MIN_POSITIVES, RATIO = (1993, 2026), 1500, 300, 50, 10, 0.8
 # Party cells: the Riksdag parties; KDS is KD before its 1996 name. Speaker titles count only in the year.
 PARTIES = {"S", "M", "L", "V", "C", "MP", "KD", "SD", "NYD", "KDS"}
+# What the Swedish F1 is compared with; written into gate.json beside the numbers.
+COMPARISON = ("The Swedish F1 is against one rater (the owner) on 300 Riksdag passages; the English F1 is "
+              "against the majority of several MFRC annotators on Reddit comments. One rater's labels are "
+              "noisier than a majority label, so the ratio is stricter than like with like, and the two F1s "
+              "come from different texts. The intervals are 95 % bootstraps over passages (Swedish) and "
+              "over test comments (English); the stop rule reads the point estimates.")
 # Float slack for the stop rule: a mean of six F1s of 0.8 comes out as 0.7999999999999999.
 EPS = 1e-9
 WORD = re.compile(r"\w+")
@@ -148,7 +154,9 @@ def pending() -> None:
     """Until the owner's labels exist: the gate says so and the Riksdag tables are empty."""
     FEATURES.mkdir(parents=True, exist_ok=True)
     gate = {"status": "awaiting labels", "passages": None, "raters": None, "swedish_macro_f1": None,
-            "english_macro_f1": None, "ratio_required": RATIO, "passed": None, "foundations": []}
+            "english_macro_f1": None, "ratio_required": RATIO, "passed": None, "foundations": [],
+            "min_positives": MIN_POSITIVES, "swedish_macro_f1_ci": None, "intervals": [],
+            "below_floor": [], "comparison": COMPARISON}
     (FEATURES / "gate.json").write_text(json.dumps(gate, indent=1), encoding="utf-8")
     for name, columns in EMPTY.items():
         pd.DataFrame({c: pd.Series(dtype=t) for c, t in columns.items()}).to_parquet(
@@ -194,27 +202,53 @@ def gate(labels_path: Path) -> dict:
     vectors = embed(list(picked.index), picked.text.tolist(), "riksdag-review", "moral-review")
     if vectors is None:
         raise SystemExit("Review passages are not all embedded yet; run again after the quota resets.")
-    english = pd.read_parquet(FEATURES / "agreement.parquet").set_index("foundation").tagger_f1
-    result = decide(truth, flags(vectors), english)
+    agreement = pd.read_parquet(FEATURES / "agreement.parquet").set_index("foundation")
+    english_ci = agreement if {"tagger_f1_low", "tagger_f1_high"} <= set(agreement.columns) else None
+    result = decide(truth, flags(vectors), agreement.tagger_f1, english_ci)
     # The owner's labels are kept without the text, so the gate can be recomputed.
     truth.astype(int).reset_index().to_parquet(FEATURES / "review_labels.parquet", index=False)
     (FEATURES / "gate.json").write_text(json.dumps(result, indent=1), encoding="utf-8")
     return result
 
 
-def decide(truth: pd.DataFrame, predicted: np.ndarray, english: pd.Series) -> dict:
-    """The stop rule. The Swedish F1 is against one rater (the owner), the English F1 against the
-    majority of several, so the comparison is stricter than like with like."""
+def f1_intervals(truth: pd.DataFrame, predicted: np.ndarray, rounds: int = 1000) -> tuple[dict, tuple]:
+    """95 % bootstrap intervals over passages: per foundation, and for the macro F1 (a foundation
+    with no positive and no flag in a resample counts 0, as in the stop rule)."""
+    y = truth[FOUNDATIONS].to_numpy(bool)
+
+    def one(i):
+        return lambda idx: np.nan if (score := f1(y[idx, i], predicted[idx, i])) is None else score
+
+    def macro(idx):
+        return float(np.mean([f1(y[idx, i], predicted[idx, i]) or 0 for i in range(len(FOUNDATIONS))]))
+
+    rows = np.arange(len(y))
+    return ({f: bootstrap(rows, one(i), rounds) for i, f in enumerate(FOUNDATIONS)},
+            bootstrap(rows, macro, rounds))
+
+
+def decide(truth: pd.DataFrame, predicted: np.ndarray, english: pd.Series,
+           english_ci: pd.DataFrame | None = None) -> dict:
+    """The stop rule, on point estimates as pre-registered; intervals and the positives floor are
+    reported beside it. See COMPARISON for why the Swedish and English F1 are not like with like."""
     rows = [{"foundation": f, "positives": int(truth[f].sum()), "swedish_f1": f1(truth[f], predicted[:, i]),
              "english_f1": float(english[f])} for i, f in enumerate(FOUNDATIONS)]
+    per, macro_ci = f1_intervals(truth, predicted)
     for r in rows:
         r["validated"] = bool(r["positives"] >= MIN_POSITIVES and r["swedish_f1"] is not None
                               and r["swedish_f1"] >= RATIO * r["english_f1"] - EPS)
     swedish = float(np.mean([r["swedish_f1"] or 0 for r in rows]))
     passed = swedish >= RATIO * float(english[FOUNDATIONS].mean()) - EPS
+    intervals = [{"foundation": f, "swedish_f1_low": per[f][0], "swedish_f1_high": per[f][1],
+                  **({"english_f1_low": float(english_ci.loc[f, "tagger_f1_low"]),
+                      "english_f1_high": float(english_ci.loc[f, "tagger_f1_high"])}
+                     if english_ci is not None else {})} for f in FOUNDATIONS]
     return {"status": "passed" if passed else "failed", "passages": len(truth), "raters": 1, "swedish_macro_f1": swedish,
             "english_macro_f1": float(english[FOUNDATIONS].mean()), "ratio_required": RATIO,
-            "passed": bool(passed), "foundations": rows}
+            "passed": bool(passed), "foundations": rows, "min_positives": MIN_POSITIVES,
+            "swedish_macro_f1_ci": list(macro_ci), "intervals": intervals,
+            "below_floor": [r["foundation"] for r in rows if r["positives"] < MIN_POSITIVES],
+            "comparison": COMPARISON}
 
 
 def shares(frame: pd.DataFrame, flagged: np.ndarray) -> tuple[pd.DataFrame, pd.DataFrame]:

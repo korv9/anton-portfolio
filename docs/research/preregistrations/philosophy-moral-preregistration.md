@@ -149,3 +149,11 @@ users, so only counts and agreement figures leave the machine.
   test comments come from the same subreddits and threads as training comments; the English F1 is
   in-domain. The Swedish check compares the tagger's F1 against one rater (the owner) with its
   English F1 against the majority of several, which makes the check stricter than like with like.
+- 2026-11-29, split and intervals (after review, for the next fit). The English test split now
+  holds whole subreddits, taken in hash order until they reach 20 % of comments
+  (`mfrc.grouped_split`). MFRC has no thread id, so grouping by subreddit is the only way to keep
+  every thread on one side. The F1 from that fit is out-of-domain and is not comparable with the
+  published in-domain F1. The tagger and `agreement.parquet` must be refitted before the Swedish
+  gate runs. `gate.json` also reports 95 % bootstrap intervals over the 300 passages for each
+  foundation's F1 and for the macro F1, the English intervals beside them, the 10-positive floor
+  and the foundations below it. The stop rule still reads the point estimates.

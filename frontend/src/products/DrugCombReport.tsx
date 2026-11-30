@@ -17,6 +17,7 @@ import './drugcomb.css'
 import BodyMap, { type Lineage } from './BodyMap'
 import DecisionTree, { leavesOf, type TreeNode } from './DecisionTree'
 import DrugConstellation, {
+  DrugTable,
   type DrugCluster,
   type DrugPoint,
 } from './DrugConstellation'
@@ -116,7 +117,14 @@ type Tables = {
     train_r: number
     test_r: number
   }[]
-  calibration: { decile: number; pred: number; obs: number; scheme: string }[]
+  calibration: {
+    decile: number
+    pred: number
+    obs: number
+    obs_q25: number
+    obs_q75: number
+    scheme: string
+  }[]
   pairs: {
     pair_name: string
     cell_lines: number
@@ -317,6 +325,11 @@ export default function DrugCombReport({ route }: { route: Route }) {
   }
   // The full model on unseen drug pairs: the headline KPI.
   const pairAll = metric('cold_pair', 'lgbm_all')?.pearson
+  // Unseen drugs, with and without single-drug responses read from the same wells as the label.
+  const r2 = (v: number | null | undefined) => (v == null ? '–' : num(v, 2))
+  const drugBare = r2(metric('cold_drug', 'lgbm_chem_bio')?.pearson)
+  const drugAll = r2(metric('cold_drug', 'lgbm_all')?.pearson)
+  const topTenth = calibration.at(-1)
   const source = l(
     'DrugCombDB screens with DepMap 24Q4; the published results of the pinned pipeline revision',
     'Försök från DrugCombDB med DepMap 24Q4; publicerade resultat från den fastlåsta versionen av pipelinen',
@@ -508,8 +521,8 @@ export default function DrugCombReport({ route }: { route: Route }) {
       deeper={DEEPER()}
       head={{
         sentence: l(
-          'Predicting how two drugs work together on cancer cells, also for drugs the model has never seen.',
-          'Förutsäger hur två läkemedel samverkar på cancerceller, även för läkemedel modellen aldrig sett.',
+          `Predicting how two drugs work together on cancer cells. On drugs it has never seen: Pearson r ${drugBare} from chemistry and biology, ${drugAll} once single-drug responses from the same screens are added.`,
+          `Förutsäger hur två läkemedel samverkar på cancerceller. På läkemedel den aldrig sett: Pearsons r ${drugBare} från kemi och biologi, ${drugAll} med effekterna av varje läkemedel ensamt från samma försök.`,
         ),
         kpis: [
           {
@@ -521,8 +534,8 @@ export default function DrugCombReport({ route }: { route: Route }) {
           {
             value: pairAll == null ? '–' : num(pairAll, 2),
             label: l(
-              'Pearson r, unseen drug pairs',
-              'Pearsons r, osedda läkemedelspar',
+              'Pearson r, unseen drug pairs, with single-drug responses',
+              'Pearsons r, osedda läkemedelspar, med läkemedel ensamma',
             ),
           },
         ],
@@ -587,7 +600,10 @@ export default function DrugCombReport({ route }: { route: Route }) {
                     },
                     {
                       key: 'base',
-                      label: l('Among all pairs', 'Bland alla par'),
+                      label: l(
+                        'Among all measurements from a named study',
+                        'Bland alla mätningar från en namngiven studie',
+                      ),
                       values: enrichment.map((e) => e.base_rate * 100),
                     },
                   ]}
@@ -608,8 +624,8 @@ export default function DrugCombReport({ route }: { route: Route }) {
                 'Förutsagd mot uppmätt synergi',
               )}
               lead={l(
-                'Mean predicted and measured ZIP per tenth of the predictions.',
-                'Medel av förutsagd och uppmätt ZIP per tiondel av förutsägelserna.',
+                `Mean predicted and measured ZIP per tenth of the predictions. The means hide the spread${topTenth ? `: in the top tenth the middle half of the measurements runs from ${num(topTenth.obs_q25, 1)} to ${num(topTenth.obs_q75, 1)}` : ''}.`,
+                `Medel av förutsagd och uppmätt ZIP per tiondel av förutsägelserna. Medelvärdena döljer spridningen${topTenth ? `: i översta tiondelen ligger mittersta hälften av mätningarna mellan ${num(topTenth.obs_q25, 1)} och ${num(topTenth.obs_q75, 1)}` : ''}.`,
               )}
               source={source}
             >
@@ -804,44 +820,49 @@ export default function DrugCombReport({ route }: { route: Route }) {
                   'Varje stjärna är ett läkemedel, placerat efter var det är synergistiskt. Linjer binder ihop läkemedel i samma k-means-kluster.',
                 )}
                 table={
-                  <table className="board-table">
-                    <thead>
-                      <tr>
-                        <th scope="col">{l('Cluster', 'Kluster')}</th>
-                        <th scope="col">
-                          {l('Highest ZIP in', 'Högst ZIP i')}
-                        </th>
-                        <th scope="col">{l('For example', 'Till exempel')}</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {sky.clusters.map((c) => (
-                        <tr key={c.id}>
-                          <th scope="row">
-                            {
-                              [
-                                'I',
-                                'II',
-                                'III',
-                                'IV',
-                                'V',
-                                'VI',
-                                'VII',
-                                'VIII',
-                              ][c.id]
-                            }
-                            , {c.size}
+                  <>
+                    <table className="board-table">
+                      <thead>
+                        <tr>
+                          <th scope="col">{l('Cluster', 'Kluster')}</th>
+                          <th scope="col">
+                            {l('Highest ZIP in', 'Högst ZIP i')}
                           </th>
-                          <td>
-                            {c.highest
-                              .map((h) => `${h.tissue} (${num(h.zip, 1)})`)
-                              .join(', ')}
-                          </td>
-                          <td>{c.examples.slice(0, 3).join(', ')}</td>
+                          <th scope="col">
+                            {l('For example', 'Till exempel')}
+                          </th>
                         </tr>
-                      ))}
-                    </tbody>
-                  </table>
+                      </thead>
+                      <tbody>
+                        {sky.clusters.map((c) => (
+                          <tr key={c.id}>
+                            <th scope="row">
+                              {
+                                [
+                                  'I',
+                                  'II',
+                                  'III',
+                                  'IV',
+                                  'V',
+                                  'VI',
+                                  'VII',
+                                  'VIII',
+                                ][c.id]
+                              }
+                              , {c.size}
+                            </th>
+                            <td>
+                              {c.highest
+                                .map((h) => `${h.tissue} (${num(h.zip, 1)})`)
+                                .join(', ')}
+                            </td>
+                            <td>{c.examples.slice(0, 3).join(', ')}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                    <DrugTable drugs={sky.drugs} />
+                  </>
                 }
                 source={l(
                   `Drugs with at least 300 measurements, mean ZIP per tissue; k-means, k chosen by silhouette (${num(sky.silhouette[String(sky.k)] ?? 0, 2)})`,
@@ -976,8 +997,8 @@ function Method({ report }: { report: Report }) {
       </p>
       <p>
         {l(
-          'Published results of the pinned pipeline revision.',
-          'Publicerade resultat från den fastlåsta versionen av pipelinen.',
+          'Published results of the pinned pipeline revision. They predate two fixes in the pipeline code: training rows now get their screen history from inner folds split the same way as the test (by pair, drug or cell line), and all five folds are evaluated instead of three. The decision tree’s training features are now out of fold too. A rerun can change the baseline, the models with screen history and the tree.',
+          'Publicerade resultat från den fastlåsta versionen av pipelinen. De är äldre än två rättningar i koden: träningsraderna får nu sin försökshistorik från inre omgångar uppdelade på samma sätt som testet (efter par, läkemedel eller cellinje), och alla fem omgångar utvärderas i stället för tre. Beslutsträdets träningsegenskaper räknas nu också utanför den egna omgången. En ny körning kan ändra baslinjen, modellerna med försökshistorik och trädet.',
         )}
       </p>
       <div className="product-actions">

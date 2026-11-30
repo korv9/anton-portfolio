@@ -193,7 +193,10 @@ function PartySection({ topics }: { topics: DebateTopics | null }) {
                     label: tn(topics, t.id),
                     value: t.value,
                     text: sh(t.value),
-                    note: ` ${range(t.low * 100, t.high * 100)}`,
+                    note:
+                      t.low == null || t.high == null
+                        ? ''
+                        : ` ${range(t.low * 100, t.high * 100)}`,
                   }))}
                 />
                 {p.distinctive && (
@@ -239,7 +242,7 @@ function AgendaSection({ topics }: { topics: DebateTopics | null }) {
   const partial = partialYears(series)
   const top = Math.max(
     ...PARTIES.flatMap((party) =>
-      byDecade(topics, party, migration).map((s) => s.high),
+      byDecade(topics, party, migration).map((s) => s.high ?? s.value),
     ),
   )
   return (
@@ -292,8 +295,8 @@ function AgendaSection({ topics }: { topics: DebateTopics | null }) {
                 ? l(`${s.period}, part of the year`, `${s.period}, del av året`)
                 : s.period,
               value: s.value * 100,
-              low: s.low * 100,
-              high: s.high * 100,
+              low: s.low == null ? null : s.low * 100,
+              high: s.high == null ? null : s.high * 100,
             })),
           },
         ]}

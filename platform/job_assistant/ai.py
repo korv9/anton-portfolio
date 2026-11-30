@@ -133,15 +133,28 @@ def unquote_labels(answer: str, sources: list[str], facts: str) -> str:
     return re.sub(r'"([^"]{3,})"', label, answer)
 
 
-def verified(answer: str, sources: list[str]) -> list[str] | None:
-    """The answer's quotes when every sentence has one and every one is found in a source; else None."""
+MIN_QUOTE_WORDS = 4  # "och" or "SQL" is in almost every ad: too short to show the model read this one
+
+
+def verified(answer: str, sources: list[str], exact: list[str] = ()) -> list[str] | None:
+    """The answer's quotes when every sentence has one and every one is checked; else None. A quote is
+    checked when it is one of the judgements' own quotes (`exact`), or has at least MIN_QUOTE_WORDS
+    words and stands in a source on word boundaries."""
     answer = answer.replace("“", '"').replace("”", '"')
     quotes = re.findall(r'"([^"]{3,})"', answer)
-    pool = [fold(s) for s in sources]
+    trim = " .,;:!?"
+    pool, own = [fold(s) for s in sources], {fold(q).strip(trim) for q in exact}
+
+    def found(quote: str) -> bool:
+        q = fold(quote)
+        if q.strip(trim) in own:
+            return True
+        pattern = r"(?<!\w)" + re.escape(q) + r"(?!\w)"
+        return len(q.split()) >= MIN_QUOTE_WORDS and any(re.search(pattern, s) for s in pool)
     # A sentence without a quote is a claim nobody checked.
     masked = re.sub(r'"[^"]{3,}"', "\0", answer)
     claims = [s for s in re.split(r"(?<=[.!?])\s+", masked) if s.strip()]
-    if not quotes or not all("\0" in s for s in claims) or not all(any(fold(q) in s for s in pool) for q in quotes):
+    if not quotes or not all("\0" in s for s in claims) or not all(found(q) for q in quotes):
         return None
     return quotes
 
@@ -183,7 +196,8 @@ def explain(match: dict, ad: dict, http, explained_today: int, now: datetime | N
     sources = [ad.get("description") or "", ad.get("headline") or ""] + [
         q["quote"] for j in match["skills"] for q in j["cv_quotes"]]
     text = unquote_labels(text, sources, prompt)
-    quotes = verified(text, sources)
+    own = [q["quote"] for j in match["skills"] for q in j["ad_quotes"] + j["cv_quotes"]]
+    quotes = verified(text, sources, own)
     # Every made explanation counts toward EXPLAIN_PER_DAY, checked or not.
     at = (now or datetime.now(timezone.utc)).isoformat(timespec="seconds")
     if quotes is None:

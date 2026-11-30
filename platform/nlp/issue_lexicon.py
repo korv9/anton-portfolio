@@ -39,6 +39,9 @@ OUT = PUBLIC / "politics/parliament/issue-lexicon.json"
 
 STEM = snowballstemmer.stemmer("swedish")
 WORD = re.compile(r"[a-zåäöéü]+")
+# Field codes from word processors that survive in some older protocols' text; the one list,
+# read by politics_story, issue_debates and (checked by a unit test) frontend/src/replik/compute.ts.
+ARTIFACTS = frozenset({"mergeformat", "styleref", "kantrubrik", "charformat", "pageref", "hyperlink"})
 
 # Words that say how a debate is run, not what it is about, and party and office names, which
 # would teach the lexicon who speaks rather than the subject.

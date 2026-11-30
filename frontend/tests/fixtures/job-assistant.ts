@@ -84,10 +84,13 @@ export function jobAssistantFixture() {
   return {
     ads: {
       ...head,
-      fetched_until: head.generated_at,
       counts: { current: ads.length, removed: 0, duplicates: 0 },
-      runs: [{ day: day(0), runs: 10, runs_ok: 10, runs_failed: 0 }],
       ads,
+    },
+    status: {
+      ...head,
+      fetched_until: head.generated_at,
+      runs: [{ day: day(0), runs: 10, runs_ok: 10, runs_failed: 0 }],
     },
     matches: {
       ...head,

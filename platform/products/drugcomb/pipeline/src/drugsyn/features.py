@@ -16,9 +16,9 @@ from __future__ import annotations
 
 import numpy as np
 import pandas as pd
-from sklearn.model_selection import KFold
 
 from .drugs import DESCRIPTORS
+from .splits import make_folds
 
 FAMILIES = {
     "fps_": "Chemistry: fingerprint bits",
@@ -203,10 +203,18 @@ def history_features(train: pd.DataFrame, y_train: np.ndarray, apply: pd.DataFra
 
 
 def history_features_oof(train: pd.DataFrame, y_train: np.ndarray, m: float,
-                         n_splits: int = 5, seed: int = 0) -> pd.DataFrame:
-    """Out-of-fold history features for the training rows themselves."""
+                         scheme: str = "random", n_splits: int = 5,
+                         seed: int = 0) -> pd.DataFrame:
+    """Out-of-fold history features for the training rows themselves.
+
+    The inner folds follow the outer CV ``scheme`` so a training row's history
+    is computed the way a test row's is: under ``cold_pair`` its own pair is
+    unseen, under ``cold_drug`` one of its drugs, under ``cold_cell`` its cell
+    line. A ``cold_drug`` row can fall in two inner folds; the first is kept.
+    """
     parts = []
-    for fit_idx, oof_idx in KFold(n_splits, shuffle=True, random_state=seed).split(train):
+    for _, fit_idx, oof_idx in make_folds(train, scheme, n_splits, seed):
         parts.append(history_features(train.iloc[fit_idx], y_train[fit_idx],
                                       train.iloc[oof_idx], m))
-    return pd.concat(parts).loc[train.index]
+    out = pd.concat(parts)
+    return out[~out.index.duplicated()].loc[train.index]
