@@ -24,6 +24,8 @@ type Delivery = {
   // Legacy delivery with a few groups already read from the versioned R2 manifest.
   live?: { manifest_url: string; prefixes: string[] }
 }
+const PRODUCTION_MANIFEST =
+  'https://data.antonernstsson.com/manifests/current.json'
 const LOCAL: Delivery = {
   bases: { json: 'data/', parquet: 'data/', shard: 'data/' },
   shardPrefixes: [],
@@ -153,7 +155,11 @@ async function fileIndex(
 
 async function bootstrap(): Promise<Delivery> {
   if (localMode) return LOCAL
-  const override = import.meta.env.VITE_R2_MANIFEST_URL
+  // A production build reads every file from the active R2 releases; no data is in Git. A test
+  // build sets VITE_DELIVERY_MODE=local to read the restored copy (npm run data:restore).
+  const override =
+    import.meta.env.VITE_R2_MANIFEST_URL ??
+    (import.meta.env.PROD ? PRODUCTION_MANIFEST : undefined)
   if (override) return snapshot(override)
   let manifest
   try {
@@ -172,7 +178,11 @@ async function bootstrap(): Promise<Delivery> {
 }
 
 function load(): Promise<Delivery> {
-  return (pending ??= bootstrap())
+  // A failed start is retried on the next read instead of breaking every page until a reload.
+  return (pending ??= bootstrap().catch((error: unknown) => {
+    pending = null
+    throw error
+  }))
 }
 
 export async function resolveDataUrl(path: string): Promise<string> {
@@ -182,7 +192,12 @@ export async function resolveDataUrl(path: string): Promise<string> {
     !delivery.current &&
     delivery.live?.prefixes.some((p) => clean.startsWith(p))
   )
-    delivery = await (pendingLive ??= snapshot(delivery.live.manifest_url))
+    delivery = await (pendingLive ??= snapshot(
+      delivery.live.manifest_url,
+    ).catch((error: unknown) => {
+      pendingLive = null
+      throw error
+    }))
   if (delivery.current) {
     const routes = delivery.current.routes.filter(
       (r) => clean >= r.first && clean <= r.last,
