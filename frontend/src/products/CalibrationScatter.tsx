@@ -105,6 +105,7 @@ export default function CalibrationScatter({
               <th className="num">{l('Tenth', 'Tiondel')}</th>
               <th className="num">{l('Predicted', 'Förutsagt')}</th>
               <th className="num">{l('Measured', 'Uppmätt')}</th>
+              <th className="num">{l('Middle half', 'Mittersta hälften')}</th>
             </tr>
           </thead>
           <tbody>
@@ -114,6 +115,11 @@ export default function CalibrationScatter({
                 <td className="num">{p.decile + 1}</td>
                 <td className="num">{f1(p.pred)}</td>
                 <td className="num">{f1(p.obs)}</td>
+                <td className="num">
+                  {p.obs_q25 != null && p.obs_q75 != null
+                    ? `${f1(p.obs_q25)} ${l('to', 'till')} ${f1(p.obs_q75)}`
+                    : '–'}
+                </td>
               </tr>
             ))}
           </tbody>

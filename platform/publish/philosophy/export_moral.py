@@ -53,6 +53,10 @@ DEPARTURES = [
     "2026-10-23: the registration says the wordings were fixed before the first call, but ml/moral/ethics.py "
     "was first committed after the calls, so the history cannot show it. Added after review: the bootstrap "
     "resamples items that share a scenario together.",
+    "2026-11-29: for the next fit, the English test split holds whole subreddits (about 20 % of comments, "
+    "in hash order) instead of a hash of the text, so no test comment shares a thread with a training "
+    "comment; MFRC has no thread id. Results published before this date used the text hash. The Swedish "
+    "check now reports 95 % bootstrap intervals and the 10-positive floor per foundation in gate.json.",
 ]
 
 

@@ -106,11 +106,11 @@ export default function AskTheLaw({ route }: { route: Route }) {
     const update = (patch: Partial<Turn>) =>
       setTurns((all) => all.map((t) => (t.id === id ? { ...t, ...patch } : t)))
     const streamed = choice === 'sfs'
-    // The thread's last checked turns, so a follow-up is read in its context.
+    // The questions of the thread's last checked turns, so a follow-up is read in its context.
     const history: Said[] = turns
       .flatMap((t) =>
         t.reply && typeof t.reply === 'object' && t.reply.status === 'verified'
-          ? [{ question: t.question, answer: t.reply.answer }]
+          ? [{ question: t.question }]
           : [],
       )
       .slice(-2)
@@ -269,6 +269,7 @@ export default function AskTheLaw({ route }: { route: Route }) {
                 turn={panel.id}
                 question={panel.question}
                 hits={panel.hits}
+                fetched={panel.fetched}
                 lang={lang}
                 target={shown?.turn === panel.id ? shown.passage : null}
               />

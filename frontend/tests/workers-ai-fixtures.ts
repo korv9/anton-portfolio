@@ -218,7 +218,7 @@ const HITS = LAW.slice(0, 8).map(({ id, title, url, text, law }, i) => ({
 }))
 export const CHECKED = `Det gäller [[${LAW[0].id}]]"Fixture paragraph 1."`
 export const VERIFIED: [string, unknown][] = [
-  ['hits', { query: 'q', hits: HITS }],
+  ['hits', { query: 'q', hits: HITS, fetched: '2026-10-14' }],
   ['delta', { text: 'Det gäller ' }],
   ['delta', { text: `[[${LAW[0].id}]]"Fixture paragraph 1."` }],
   [
