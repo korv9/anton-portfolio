@@ -8,7 +8,8 @@ av Workern. Svaret och fabeln skrivs av Claude Sonnet 5.5 utan thinking (`worker
 ## Flödet
 
 1. Webbläsaren skickar frågan till `POST /api/ask` (`worker/ask.ts`), med de två senaste
-   kontrollerade turerna som `history` när det är en följdfråga. Den laddar inte ned någon korpus.
+   kontrollerade turernas frågor som `history` när det är en följdfråga, aldrig deras svar. Den
+   laddar inte ned någon korpus.
 2. Workern drar en fråga från dagskvoten och skickar sökfrågan till Cloud Run-tjänsten
    `allegora-search` med headern `X-Allegora-Key`. Vid en följdfråga är sökfrågan den förra
    frågan och den nya ihop. Nyckeln finns som Cloudflare-secret `ALLEGORA_SEARCH_KEY` och i
@@ -20,11 +21,11 @@ av Workern. Svaret och fabeln skrivs av Claude Sonnet 5.5 utan thinking (`worker
 
 | Händelse | Innehåll |
 | --- | --- |
-| `hits` | sökfrågan och de åtta paragraferna |
+| `hits` | sökfrågan, de åtta paragraferna och `fetched`, datumet då lagtexten hämtades |
 | `delta` | svaret medan Claude skriver det, i bitar om minst 48 tecken; ett utkast |
 | `result` | `verified` med svar, citat och tokens, eller `unverified`, eller `no_answer` |
 | `fable` | fabeln, skriven ur det kontrollerade svaret, bara efter `verified` |
-| `error` | ett fel efter att strömmen börjat |
+| `error` | ett fel efter att strömmen börjat; `timeout` när Claude inte svarat i tid |
 | `done` | slut |
 
 Sidan visar utkastet märkt "Utkast, inte kontrollerat än". Varje citat får sitt ✓ först när
