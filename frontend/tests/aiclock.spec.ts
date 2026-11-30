@@ -38,8 +38,27 @@ test('the AI Act clock shows its sections with figures from the data @mobile', a
     diffusion.diagnostics.primary.p_at_most_0_05 +
       diffusion.diagnostics.amended.p_at_most_0_05,
   )
+  // The KPI counts one test per corpus, term list, term, language and milestone month.
+  type Row = Record<string, string | number | null>
+  const distinct = new Map<string, Row>()
+  for (const x of diffusion.lags as Row[])
+    if (x.placebo_p !== null) {
+      const key = [
+        'corpus',
+        'term_list',
+        'term_id',
+        'language',
+        'milestone_month',
+      ]
+        .map((k) => x[k])
+        .join('|')
+      if (!distinct.has(key)) distinct.set(key, x)
+    }
+  const distinctSig = [...distinct.values()].filter(
+    (x) => (x.placebo_p as number) <= 0.05,
+  ).length
   const kpis = page.locator('.page-head-kpis')
-  await expect(kpis).toContainText(`${sig} / ${diffusion.lags.length}`)
+  await expect(kpis).toContainText(`${distinctSig} / ${distinct.size}`)
   await expect(kpis).toContainText(String(speeches.counts.ai_act_speeches))
   await expect(page.locator('#aiclock-question li')).toHaveCount(
     diffusion.milestones.length,

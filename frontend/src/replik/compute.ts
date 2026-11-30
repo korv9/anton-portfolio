@@ -8,8 +8,17 @@ export const PARTIES = ['C', 'KD', 'L', 'M', 'MP', 'S', 'SD', 'V'] as const
 
 // ---------------------------------------------------------------- clusters/debate-topics.json
 
-/** [clustering, period, segment, cluster, share, low, high, passages] */
-type ShareRow = [string, string, string, number, number, number, number, number]
+/** [clustering, period, segment, cluster, share, low, high, passages]; a one-debate cell has no range. */
+type ShareRow = [
+  string,
+  string,
+  string,
+  number,
+  number,
+  number | null,
+  number | null,
+  number,
+]
 export type DebateTopics = {
   clusters: { id: number; name: [string | null, string | null]; size: number }[]
   diagnostics: { n: number; noise_share: number; seed_ari: { mean: number } }
@@ -19,8 +28,8 @@ export type DebateTopics = {
 type Share = {
   period: string
   value: number
-  low: number
-  high: number
+  low: number | null
+  high: number | null
   passages: number
 }
 
@@ -252,8 +261,9 @@ export type Story = {
   }
 }
 
-/** Word-processor field codes that survive in some protocols (politics_story.py ARTIFACTS). */
-const ARTIFACTS = [
+/** Word-processor field codes that survive in some protocols; a unit test holds it equal to
+ * ARTIFACTS in platform/nlp/issue_lexicon.py. */
+export const ARTIFACTS = [
   'mergeformat',
   'styleref',
   'kantrubrik',
