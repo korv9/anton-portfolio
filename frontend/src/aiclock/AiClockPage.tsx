@@ -234,8 +234,8 @@ function LagSection({ d }: { d: Diffusion | null }) {
       />
       <Legend source="ai-act/diffusion.json">
         {l(
-          `Lags from the Act’s dates to a jump in a term’s share, by outcome against ${t.rounds} random dates, count of ${num(t.total)}`,
-          `Fördröjningar från förordningens datum till ett skutt i ett begrepps andel, efter utfall mot ${t.rounds} slumpade datum, antal av ${num(t.total)}`,
+          `Lags from the Act’s dates to a jump in a term’s share, by outcome against ${t.rounds} random dates, count of ${num(t.total)}. Dates in the same month test the same jump: ${num(t.distinct)} distinct tests with a p, ${num(t.distinctSig)} at most 0.05, ${num(t.distinctBh)} after a Benjamini–Hochberg adjustment`,
+          `Fördröjningar från förordningens datum till ett skutt i ett begrepps andel, efter utfall mot ${t.rounds} slumpade datum, antal av ${num(t.total)}. Datum i samma månad prövar samma skutt: ${num(t.distinct)} skilda test med p, ${num(t.distinctSig)} högst 0,05, ${num(t.distinctBh)} efter Benjamini–Hochberg-justering`,
         )}
       </Legend>
     </ProjectSection>
@@ -319,8 +319,11 @@ export default function AiClockPage() {
   const t = d ? lagTest(d) : null
   if (t)
     kpis.push({
-      value: `${num(t.sig)} / ${num(t.total)}`,
-      label: l('lags beat chance', 'fördröjningar slår slumpen'),
+      value: `${num(t.distinctSig)} / ${num(t.distinct)}`,
+      label: l(
+        'distinct tested lags beat chance',
+        'skilda prövade fördröjningar slår slumpen',
+      ),
     })
   return (
     <article className="project-page aiclock">

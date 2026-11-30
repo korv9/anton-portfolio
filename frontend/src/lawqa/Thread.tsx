@@ -25,6 +25,8 @@ export type Turn = {
   id: number
   question: string
   hits: Hit[] | null
+  /** A streamed turn: the newest date the searched law text was fetched (YYYY-MM-DD). */
+  fetched?: string | null
   /** 'example': an example whose checked answer is not published, asked while the Worker is out. */
   reply: Answer | 'waiting' | 'example' | null
   notice?: string

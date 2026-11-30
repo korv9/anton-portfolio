@@ -386,8 +386,8 @@ subjects:
       - export: python platform/publish/cross_domain/export_ai_governance_timeline.py
 
   # The AI Act diffusion clock (docs/research/preregistrations/ai-act-diffusion-preregistration.md). The term counts are
-  # made by hand: speeches locally with `python -m ml.ai_act.diffusion speeches`, the 2.79M ads in
-  # heavy-compute.yml (module `ml.ai_act.diffusion ads`, path ai_act/diffusion). This builds the
+  # made by hand: speeches locally with `python -m ml.ai_act.diffusion speeches`, the ads of every
+  # JobTech archive from 2020 in heavy-compute.yml (module `ml.ai_act.diffusion ads`, path ai_act/diffusion). This builds the
   # mart and the export from the stored counts.
   ai_act_diffusion:
     schedule: manual
@@ -579,8 +579,10 @@ subjects:
       # jobs/employer-top.json: names and ad counts only, legal entities only (export_employer_top.py).
       - export: python platform/publish/export_employer_top.py
 
-  # The job assistant (docs/products/jobs/job-assistant.md): Data/IT ads from JobStream on an hourly schedule, with
-  # changes and removals, kept under warehouse/raw/job_assistant and published as their own group.
+  # The job assistant (docs/products/jobs/job-assistant.md): Data/IT ads from JobStream, with changes and
+  # removals, kept under warehouse/raw/job_assistant and published as their own group. Airflow runs the
+  # flow every ten minutes (platform/job_assistant/realtime.py); this subject is the hourly GitHub
+  # fallback while the repository variable JOB_ADS_SCHEDULER is not airflow.
   # GitHub starts scheduled runs late or drops them: from 2026-10-23 to 10-25 these runs began 2.4 to
   # 5.7 hours apart, and the hourly data heartbeat's runs were as sparse, so the SLA is 8h, not 1h.
   job_assistant:

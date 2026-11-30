@@ -1,4 +1,4 @@
-"""Bring the Worker's profile records up to date, before each hourly match.
+"""Bring the Worker's profile records up to date, before the next matching run.
 
     python platform/job_assistant/sync.py
 

@@ -2,7 +2,11 @@
 import numpy as np
 import pandas as pd
 
+import pytest
+
 from ml.experiments import accept, contract
+from ml.experiments import evaluate as ev
+from ml.experiments import symbolic
 from ml.experiments import symbolic_data as data
 from ml.experiments import symbolic_fit as sf
 from ml.experiments.registry import Registry
@@ -65,7 +69,7 @@ def make_run(metrics, min_cluster_size, seeds=(10, 11)):
 
 def test_candidate_failing_a_frozen_criterion_is_rejected(tmp_path):
     rules, sha = accept.criteria('symbolic')
-    base = {'noise_share': 0.5, 'cluster_count': 60, 'seed_stability': {'ari_mean': 0.6},
+    base = {'noise_share': 0.5, 'cluster_count': 60, 'seed_stability': {'ari_mean': 0.6, 'co_assigned_mean': 0.45},
             'separation_representation': 0.05,
             'dominance': {'book': {'weighted_top_share': 0.5}, 'symbol': {'weighted_top_share': 0.3}}}
     champion = make_run(base, 20)
@@ -75,7 +79,49 @@ def test_candidate_failing_a_frozen_criterion_is_rejected(tmp_path):
     registry = Registry('symbolic', tmp_path)
     registry.register(champion, 'champion')
     registry.register(worse, 'candidate')
-    report = accept.check(worse, registry.champion(), rules, sha)
+    common = {'book': {'gain': 0.05, 'spread': 0.01}}
+    report = accept.check(worse, registry.champion(), rules, sha, common)
     assert not report['passed'] and report['failed'] == ['symbol-word dominance not worse']
     assert registry.decide(worse['run_id'], report) == 'rejected'
     assert registry.champion()['run_id'] == champion['run_id']
+
+
+def test_sending_hard_cases_to_noise_does_not_buy_stability():
+    rng = np.random.default_rng(0)
+    truth = np.repeat(np.arange(6), 100)
+    honest = [np.where(rng.random(600) < 0.15, rng.integers(0, 6, 600), truth) for _ in range(3)]
+    # Each seed keeps a different 45 % of rows and calls the rest noise: ARI on what both keep is
+    # perfect, but the seeds agree on few rows.
+    gamed = [np.where(rng.random(600) < 0.45, truth, -1) for _ in range(3)]
+    fair, game = ev.seed_stability(honest), ev.seed_stability(gamed)
+    assert game['ari_mean'] > fair['ari_mean'] and game['co_assigned_mean'] < 0.3 < fair['co_assigned_mean']
+    rules, sha = accept.criteria('symbolic')
+    base = {'cluster_count': 6, 'separation_representation': 0.05,
+            'dominance': {'book': {'weighted_top_share': 0.5}, 'symbol': {'weighted_top_share': 0.3}}}
+    champion = make_run({**base, 'noise_share': 0.0, 'seed_stability': fair}, 20)
+    candidate = make_run({**base, 'noise_share': 0.55, 'seed_stability': game}, 50)
+    report = accept.check(candidate, champion, rules, sha, {'book': {'gain': 0.05, 'spread': 0.01}})
+    assert report['failed'] == ['co-assigned share not worse']
+
+
+def test_no_common_row_gain_fails_the_symbolic_gate():
+    rules, sha = accept.criteria('symbolic')
+    metrics = {'noise_share': 0.3, 'cluster_count': 60, 'separation_representation': 0.05,
+               'seed_stability': {'ari_mean': 0.7, 'co_assigned_mean': 0.6},
+               'dominance': {'book': {'weighted_top_share': 0.3}, 'symbol': {'weighted_top_share': 0.3}}}
+    champion = make_run({**metrics, 'dominance': {'book': {'weighted_top_share': 0.4},
+                                                  'symbol': {'weighted_top_share': 0.3}}}, 20)
+    candidate = make_run(metrics, 50)
+    within = accept.check(candidate, champion, rules, sha, {'book': {'gain': 0.01, 'spread': 0.02}})
+    assert within['failed'] == ['gain beyond seed spread on common rows']
+    assert accept.check(candidate, champion, rules, sha, {'book': {'gain': 0.03, 'spread': 0.02}})['passed']
+
+
+def test_a_minilm_revision_other_than_the_pinned_one_stops_the_run(tmp_path):
+    name, revision = symbolic.MODELS['minilm']
+    pinned = tmp_path / 'symbolic_atlas.yaml'
+    pinned.write_text(f'representation:\n  model: {name}\n  revision: {revision}\n', encoding='utf-8')
+    symbolic.check_revision(pinned)
+    pinned.write_text(f'representation:\n  model: {name}\n  revision: 1110a243\n', encoding='utf-8')
+    with pytest.raises(SystemExit, match='1110a243'):
+        symbolic.check_revision(pinned)

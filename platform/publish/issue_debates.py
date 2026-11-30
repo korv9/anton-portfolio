@@ -26,14 +26,13 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "platform/nlp"))
 from portfolio.storage import delivery  # noqa: E402
-from issue_lexicon import STEM, WORD, stems  # noqa: E402
+from issue_lexicon import ARTIFACTS, STEM, WORD, stems  # noqa: E402
 
 PUBLIC = ROOT / "frontend/public/data"
 OUT = PUBLIC / "politics/parliament/sakdebatter.json"
 PARTIES = ["S", "SD", "M", "V", "C", "KD", "MP", "L"]
 TERM_SESSIONS = 4
 TOP = 1200
-ARTIFACTS = {"mergeformat", "styleref", "kantrubrik", "charformat", "pageref", "hyperlink"}
 
 
 def topic_weights(debates: list[dict]) -> dict:

@@ -74,12 +74,14 @@ export function SourcePanel({
   turn,
   question,
   hits,
+  fetched,
   lang,
   target,
 }: {
   turn: number
   question: string
   hits: Hit[] | null
+  fetched?: string | null
   lang?: string
   target: string | null
 }) {
@@ -96,6 +98,11 @@ export function SourcePanel({
     <aside className="lq-panel" aria-label={l('Sources', 'Källor')}>
       <h2 className="lq-law-title">{l('Sources', 'Källor')}</h2>
       <p className="lq-caption">{question}</p>
+      {fetched && (
+        <p className="lq-caption">
+          {l(`Law text as of ${fetched}`, `Lagtext per ${fetched}`)}
+        </p>
+      )}
       {hits ? (
         <Sources
           turn={turn}

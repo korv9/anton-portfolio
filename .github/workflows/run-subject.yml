@@ -17,6 +17,10 @@ on:
         description: The data job's timeout
         type: number
         default: 300
+      allow-row-drop:
+        description: Logical paths whose row drop is intended, comma-separated (PORTFOLIO_ALLOW_ROW_DROP)
+        type: string
+        default: ''
 
 permissions:
   contents: read
@@ -41,7 +45,8 @@ jobs:
     with:
       subjects: ${{ inputs.subjects }}
       store: ${{ inputs.subjects }}
-      timeout-minutes: ${{ inputs.timeout-minutes }}
+      timeout-minutes: ${{ fromJSON(inputs.timeout-minutes) }}
       with-needs: true
+      allow-row-drop: ${{ inputs.allow-row-drop }}
       scb-key: true
       workers-ai: true
