@@ -8,6 +8,12 @@ test(
     page.on('pageerror', (e) => errors.push(e.message))
     await page.goto('/#drugcomb')
     await expect(page.locator('.page-head-kpis')).toContainText('396,498')
+    // The unseen-drug claim names its condition: with and without single-drug responses.
+    await expect(
+      page.getByText(
+        'On drugs it has never seen: Pearson r 0.44 from chemistry and biology, 0.52 once single-drug responses',
+      ),
+    ).toBeVisible()
     // One question per tab: the splits, then what it finds and whether it is calibrated.
     await expect(page.locator('.report-tab .feature')).toHaveCount(3)
     // The default split is the one the tab asks about: an unseen drug pair.
@@ -62,6 +68,11 @@ test(
     await expect(
       stageSky.locator('.dsky-legend button').first(),
     ).toHaveAttribute('aria-pressed', 'true')
+    // Every star is also a table row, for keyboard and touch.
+    await stageSky.locator('.feature-table summary').click()
+    await expect(stageSky.locator('.feature-table tbody tr')).toHaveCount(
+      sky.clusters.length + sky.drugs.length,
+    )
     // The checks and the method are deep dives of their own.
     await page.goto('/#drugcomb-quality')
     await expect(page.locator('.dc-checks li.ok')).toHaveCount(10)

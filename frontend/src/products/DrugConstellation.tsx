@@ -250,3 +250,39 @@ export default function DrugConstellation({
     </div>
   )
 }
+
+/** Every star as a row, for keyboard and screen-reader users and anyone who would rather read. */
+export function DrugTable({ drugs }: { drugs: DrugPoint[] }) {
+  const rows = [...drugs].sort((a, b) => a.cluster - b.cluster || b.n - a.n)
+  return (
+    <table className="board-table">
+      <caption>{l('Every drug', 'Varje läkemedel')}</caption>
+      <thead>
+        <tr>
+          <th scope="col">{l('Drug', 'Läkemedel')}</th>
+          <th scope="col">{l('Cluster', 'Kluster')}</th>
+          <th scope="col" className="num">
+            {l('Measurements', 'Mätningar')}
+          </th>
+          <th scope="col" className="num">
+            {l('Mean ZIP', 'Medel-ZIP')}
+          </th>
+          <th scope="col" className="num">
+            {l('Synergistic', 'Synergistiska')}
+          </th>
+        </tr>
+      </thead>
+      <tbody>
+        {rows.map((d) => (
+          <tr key={d.drug}>
+            <th scope="row">{d.drug}</th>
+            <td>{ROMAN[d.cluster]}</td>
+            <td className="num">{num(d.n)}</td>
+            <td className="num">{num(d.mean_zip, 1)}</td>
+            <td className="num">{num(d.share * 100, 1)} %</td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  )
+}

@@ -148,6 +148,9 @@ share is far above its size-preserving null p95 (book 0.049 to 0.065, symbol 0.0
 - The MiniLM weights are revision `c9745ed1…`, the local cache's version. It reproduces the published
   `occurrence_embeddings.parquet` vectors (max absolute difference 1e-7 on 50 checked rows).
   `configs/cluster_lab/symbolic_atlas.yaml` pins `1110a243…`, which is not in the cache, so it was not used.
+  Since 2026-11-29 every `ml.experiments.symbolic` command stops while the two pins disagree, and
+  the gate also checks the co-assigned share and the common-row gain on books
+  ([amendment](../ml-gate-amendments.md#2026-11-29-symbol-lab-stability-common-rows-and-model-revision)).
 - The 2-D maps are separate UMAP fits per run. One fell back from spectral to random initialisation
   (identical repeated contexts give a small eigengap).
 
