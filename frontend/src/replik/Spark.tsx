@@ -6,8 +6,8 @@
 type SparkPoint = {
   period: string
   value: number
-  low?: number
-  high?: number
+  low?: number | null
+  high?: number | null
 }
 
 export default function Spark({

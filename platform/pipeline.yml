@@ -366,8 +366,8 @@ subjects:
       - export: python platform/publish/cross_domain/export_ai_governance_timeline.py
 
   # The AI Act diffusion clock (docs/research/preregistrations/ai-act-diffusion-preregistration.md). The term counts are
-  # made by hand: speeches locally with `python -m ml.ai_act.diffusion speeches`, the 2.79M ads in
-  # heavy-compute.yml (module `ml.ai_act.diffusion ads`, path ai_act/diffusion). This builds the
+  # made by hand: speeches locally with `python -m ml.ai_act.diffusion speeches`, the ads of every
+  # JobTech archive from 2020 in heavy-compute.yml (module `ml.ai_act.diffusion ads`, path ai_act/diffusion). This builds the
   # mart and the export from the stored counts.
   ai_act_diffusion:
     schedule: manual

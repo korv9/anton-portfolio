@@ -82,7 +82,18 @@ def test_save_writes_features_and_registers_a_stable_run(tmp_path, monkeypatch):
         stats.save("demo", inputs, rows, {"diagnostics": {"ari": float("nan")}})
 
 
-def test_debate_share_intervals_come_from_resampled_speeches():
+def test_debate_share_cells_resample_debates_and_leave_one_debate_without_range():
+    import pandas as pd
+    # Year 2000: two debates, each one topic, many speeches; year 2001: one debate.
+    frame = pd.DataFrame({"year": [2000] * 8 + [2001] * 2, "debate_id": ["a"] * 4 + ["b"] * 4 + ["c"] * 2,
+                          "speech_id": [f"s{i}" for i in range(10)], "cluster": [0] * 4 + [1] * 4 + [0, 1]})
+    cells = debate_topics.cell_shares(frame, ["year"], 2).set_index(["year", "cluster"])
+    # Debates as the unit: a draw can be all of debate a, so the range reaches 0 and 1.
+    assert cells.loc[(2000, 0), "low"] == 0 and cells.loc[(2000, 0), "high"] == 1
+    assert cells.loc[(2001, 0), "share"] == 0.5 and np.isnan(cells.loc[(2001, 0), "low"])
+
+
+def test_debate_share_intervals_come_from_resampled_units():
     counts = np.array([[5, 0], [0, 5], [5, 0], [0, 5]], float)
     share, low, high = debate_topics.bootstrap_shares(counts, rounds=200)
     assert share.tolist() == [0.5, 0.5]
