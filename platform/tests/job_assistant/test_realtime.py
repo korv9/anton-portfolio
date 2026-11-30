@@ -12,6 +12,7 @@ ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(ROOT / "platform/job_assistant"))
 import ads as store  # noqa: E402
 from portfolio.storage import rawstore  # noqa: E402
+import rank  # noqa: E402
 import realtime  # noqa: E402
 
 IT = {"concept_id": store.IT_FIELD}
@@ -48,6 +49,7 @@ class Http:
 def raw(tmp_path, monkeypatch):
     monkeypatch.setattr(rawstore, "RAW", tmp_path)
     monkeypatch.setattr(store, "pause", lambda seconds: None)
+    monkeypatch.setattr(rank, "approved_profile", lambda path: (None, {"reason": "no approved profile"}))
     (tmp_path / "job_assistant").mkdir()
     cursor("2026-10-23T12:00:00")
     return tmp_path / "job_assistant"
@@ -171,7 +173,7 @@ def test_stages_rerun_only_what_failed(monkeypatch, raw):
         calls.append(1)
         if len(calls) == 1:
             raise OSError("model cache unreadable")
-        return {"input": realtime.cursor(), "model": "m1"}
+        return {"input": realtime.work(status), "model": "m1"}
 
     with pytest.raises(OSError):
         realtime.stage("analyse", analyse)
@@ -182,7 +184,7 @@ def test_stages_rerun_only_what_failed(monkeypatch, raw):
     with pytest.raises(RuntimeError, match="run analyse first"):
         realtime.stage("build", realtime.build)
     realtime.stage("analyse", analyse)
-    # Same cursor and model: the real analyse stage has nothing to do.
+    # No change since and the same model: the real analyse stage has nothing to do.
     assert realtime.stage("analyse", realtime.analyse)["outcome"] == "skipped"
     log = [json.loads(line)["outcome"][:6] for line in (raw / "realtime_runs.jsonl").read_text().splitlines()]
     assert log == ["ok", "failed", "failed", "ok", "skippe"]
@@ -206,6 +208,73 @@ def test_unpublished_changes_carry_over_a_failed_publication(monkeypatch, raw):
     assert "pending_changes" not in json.loads((raw / "pipeline.json").read_text())
     assert realtime.stage("publish", realtime.publish)["outcome"] == "skipped"
 
+
+def published_cycle(monkeypatch, raw):
+    """A store whose last cycle was analysed, built and uploaded a minute ago."""
+    fake_collect(monkeypatch, [{"items": 1, "new": 1, "earliest": "2026-10-23T12:01:00", "latest": "2026-10-23T12:01:00"}])
+    realtime.stage("collect", realtime.collect)
+    monkeypatch.setattr(realtime, "current_model", lambda: "m1")
+    status = json.loads((raw / "pipeline.json").read_text())
+    analysed = {"input": realtime.work(status), "model": "m1", "finished": "a1"}
+    status.update({"analyse": {"ok": analysed},
+                   "build": {"ok": {"generated_at": "g1", "input": analysed["input"], "analysed": "a1", "content": "c1"}},
+                   "publish": {"ok": {"generated_at": "g1", "mode": "r2", "content": "c1",
+                                      "published_at": (realtime.now() - timedelta(minutes=1)).isoformat()}}})
+    status.pop("pending_changes")
+    (raw / "pipeline.json").write_text(json.dumps(status))
+    calls = []
+    monkeypatch.setattr(realtime, "run", lambda argv, log, cwd=None: calls.append(argv[1:3]))
+    monkeypatch.setenv("JOB_ADS_PUBLISH", "r2")
+    return calls
+
+
+def test_a_cycle_without_changes_publishes_nothing(monkeypatch, raw):
+    calls = published_cycle(monkeypatch, raw)
+    # The cursor moves on, but nothing was new, changed or removed.
+    fake_collect(monkeypatch, [{"items": 3, "unchanged": 3}])
+    realtime.stage("collect", realtime.collect)
+    outcomes = [realtime.stage(s, getattr(realtime, s))["outcome"] for s in ("analyse", "build", "publish")]
+    assert outcomes == ["skipped"] * 3 and calls == []
+    # A newly approved profile is matched without waiting for an ad to change.
+    monkeypatch.setattr(rank, "approved_profile", lambda path: ({"profile_version": 2, "cv_sha256": "x"}, {}))
+    monkeypatch.setattr(realtime, "run", lambda argv, log, cwd=None: (_ for _ in ()).throw(RuntimeError(argv[2])))
+    with pytest.raises(RuntimeError, match="ml.jobs.assign"):
+        realtime.stage("analyse", realtime.analyse)
+
+
+def test_a_build_equal_to_the_published_files_is_not_released(monkeypatch, raw):
+    calls = published_cycle(monkeypatch, raw)
+    fake_collect(monkeypatch, [{"items": 1, "changed": 1, "earliest": "2026-10-23T12:20:00", "latest": "2026-10-23T12:20:00"}])
+    realtime.stage("collect", realtime.collect)
+    status = json.loads((raw / "pipeline.json").read_text())
+    assert status["changed_at"] == realtime.cursor() and status["pending_changes"]["count"] == 1
+    # A new generated_at over the same files: no release, and the change no longer waits.
+    status["build"]["ok"]["generated_at"] = "g2"
+    (raw / "pipeline.json").write_text(json.dumps(status))
+    assert realtime.stage("publish", realtime.publish)["reason"] == "unchanged"
+    assert calls == [] and "pending_changes" not in json.loads((raw / "pipeline.json").read_text())
+    # Past the heartbeat the same files are released again, so the page does not look stale.
+    status = json.loads((raw / "pipeline.json").read_text())
+    status["publish"]["ok"]["published_at"] = (realtime.now() - realtime.HEARTBEAT).isoformat()
+    (raw / "pipeline.json").write_text(json.dumps(status))
+    assert realtime.stage("publish", realtime.publish)["outcome"] == "ok"
+    assert calls == [["-m", "portfolio.publish.release"]]
+
+
+def test_content_ignores_generated_at_and_status(monkeypatch, tmp_path):
+    spec = tmp_path / "spec.json"
+    spec.write_text(json.dumps({"files": ["job-assistant/ads.json", "job-assistant/status.json"]}))
+    (tmp_path / "job-assistant").mkdir()
+    monkeypatch.setattr(realtime, "SPEC", spec)
+    monkeypatch.setattr(realtime, "PUBLIC", tmp_path)
+
+    def write(generated, ads, fetched):
+        (tmp_path / "job-assistant/ads.json").write_text(json.dumps({"generated_at": generated, "ads": ads}))
+        (tmp_path / "job-assistant/status.json").write_text(json.dumps({"fetched_until": fetched}))
+        return realtime.content()
+
+    first = write("g1", [1], "t1")
+    assert write("g2", [1], "t2") == first and write("g2", [1, 2], "t2") != first
 
 
 def test_steps_start_python_from_this_interpreter(monkeypatch, tmp_path):
@@ -286,14 +355,18 @@ def test_page_last_day_counts_runs_failures_changes_time_and_neurons(raw):
         {"stage": "collect", "outcome": "ok", "seconds": 4, "new": 2, "changed": 1, "removed": 0},
         {"stage": "analyse", "outcome": "ok", "seconds": 2, "workers_ai_neurons": 0.5},
         {"stage": "build", "outcome": "ok", "seconds": 12},
-        {"stage": "publish", "outcome": "ok", "seconds": 13},
+        {"stage": "publish", "outcome": "ok", "seconds": 13, "latency": {"changes": 3}},
+        # A heartbeat publication without changes counts as published, not in the cycle time.
+        {"stage": "collect", "outcome": "ok", "seconds": 1},
+        {"stage": "build", "outcome": "ok", "seconds": 60},
+        {"stage": "publish", "outcome": "ok", "seconds": 9, "latency": {}},
         {"stage": "collect", "outcome": "ok", "seconds": 5, "new": 0, "changed": 0, "removed": 1},
         {"stage": "analyse", "outcome": "failed: RuntimeError: x", "seconds": 1},
         {"stage": "collect", "outcome": "ok", "seconds": 1, "finished": "2026-10-21T10:00:00+00:00", "new": 9},
     ]
     (raw / "realtime_runs.jsonl").write_text("".join(json.dumps({"finished": at, **e}) + "\n" for e in entries))
     out = export.pipeline({}, datetime.fromisoformat("2026-10-23T14:10:00+00:00"))
-    assert out["last_day"] == {"runs": 1, "failed": 1, "changes": 4, "run_seconds_median": 31.0,
+    assert out["last_day"] == {"runs": 3, "published": 2, "failed": 1, "changes": 4, "run_seconds_median": 31.0,
                                "workers_ai_neurons": 0.5}
 
 

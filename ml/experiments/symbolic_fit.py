@@ -33,13 +33,15 @@ def metrics_of(labelings: list[np.ndarray], first_space: np.ndarray, rep: np.nda
 
 def fit_grid(vectors: np.ndarray, representation: dict, reduction: dict, clusterings: dict, seeds: list[int],
              confounders: dict, groups=None) -> dict:
-    """{name: (labels of first seed, metrics)} for every clustering spec in `clusterings`."""
+    """{name: (labels of first seed, metrics)} for every clustering spec in `clusterings`; every seed's
+    labels are under '_labelings', for the common-row comparison."""
     rep = fit.represent(vectors, representation['kind'], groups)
     spaces = [fit.reduce(rep, reduction, seed) for seed in seeds]
-    out = {}
+    out = {'_labelings': {}}
     for name, spec in clusterings.items():
         labelings = [fit.cluster(space, spec, seed) for space, seed in zip(spaces, seeds)]
         out[name] = (labelings[0], metrics_of(labelings, spaces[0], rep, confounders))
+        out['_labelings'][name] = labelings
     out['_space'] = spaces[0]
     out['_rep'] = rep
     return out

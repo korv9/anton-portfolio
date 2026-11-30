@@ -7,10 +7,15 @@ the criteria in `configs/experiments/philosophy.yaml` (frozen 2026-10-29, not ed
 
 ## Result in short
 
-Two of three candidates passed every frozen criterion against the refitted champion. The registry
-champion is now **K-means k=10 on the champion's own space** (run `2938d83298589cc8`). The
-bge-small candidate (`f367c26d34300562`) also passed and stays a candidate. The HDBSCAN
-min_cluster_size 40 candidate (`426875670a55f5f2`) was rejected on separation.
+The registry champion is **bge-small-en-v1.5, work-centred, HDBSCAN 40/8** (run
+`f367c26d34300562`), the runner's decision of 2026-10-30. K-means k=10 (`2938d83298589cc8`) and
+HDBSCAN min_cluster_size 40 (`426875670a55f5f2`) are rejected, and the original pipeline
+(`6efd7326ea66b9c3`) is retired. The rest of this page records the local run of 2026-10-29 and how
+the decision moved.
+
+In the local run, two of three candidates passed every frozen criterion against the refitted
+champion, and K-means k=10 on the champion's own space was promoted. bge-small also passed. The
+HDBSCAN min_cluster_size 40 candidate was rejected on separation.
 
 **Rolled back on 2026-10-30.** The CPU rerun of `final` on the runner rejected K-means 10 on
 separation and passed bge-small instead
@@ -121,6 +126,9 @@ stable but more work-dominated than the champion on HDBSCAN; mpnet, which was le
 (ARI 0.306 at mcs 12) and more work-dominated than bge-small at each setting.
 
 ## Final evaluation (evaluation side, seeds 10 to 14)
+
+The numbers and decisions in this section are from the local run of 2026-10-29. The runner's
+decision, which the registry holds, is in [The runner decides](method.md#the-runner-decides-2026-10-30).
 
 Each run was fitted with `fit.evaluate_candidate` and judged with `accept.check` against the
 refitted champion (criteria sha256 is in each report).

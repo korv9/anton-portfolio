@@ -4,6 +4,7 @@
  */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
 import {
   PROJECT_GROUPS,
   PROJECT_WORKSPACE,
@@ -95,4 +96,19 @@ test('a route finds its project, including sub-views', () => {
     projectForRoute({ page: 'meaning', path: '#what-does-it-even-mean' }),
     undefined,
   )
+})
+
+test('the AI Act clock quotes the document counts of the delivered diffusion file', () => {
+  const diffusion = JSON.parse(
+    readFileSync('frontend/public/data/ai-act/diffusion.json', 'utf-8'),
+  ) as { corpora: { corpus: string; documents: [string, number][] }[] }
+  const built = PROJECTS.find((p) => p.id === 'ai-act-clock')!.built
+  for (const corpus of ['job_ads', 'riksdag']) {
+    const n = diffusion.corpora
+      .find((c) => c.corpus === corpus)!
+      .documents.reduce((a, [, d]) => a + d, 0)
+    const en = n.toLocaleString('en-US')
+    assert.ok(built.en.includes(en), `${corpus}: ${en}`)
+    assert.ok(built.sv.includes(en.replaceAll(',', ' ')), `${corpus}: ${en}`)
+  }
 })

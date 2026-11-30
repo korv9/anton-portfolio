@@ -2,8 +2,9 @@
 
     python platform/publish/cross_domain/export_ai_act_diffusion.py
 
-Reads gold.mart_ai_act_term_diffusion, gold.mart_ai_act_timeline, seeds.ai_act_terms and
-seeds.ai_act_term_precision and writes frontend/public/data/ai-act/diffusion.json: per corpus its
+Reads gold.mart_ai_act_term_diffusion, gold.mart_ai_act_timeline, seeds.ai_act_terms,
+seeds.ai_act_term_precision and, for the departures' dates and counts, bronze.stg_ai_act_diffusion_months
+and bronze.stg_ai_act_diffusion_sources, and writes frontend/public/data/ai-act/diffusion.json: per corpus its
 whole months and monthly rows per term, and per corpus, term and milestone the adoption lag with
 its placebo p, all as docs/research/preregistrations/ai-act-diffusion-preregistration.md fixes. The primary (pre-registered)
 and the amended term list are reported side by side, never one in place of the other. The corpora
@@ -27,25 +28,62 @@ DATABASE = Path(os.environ.get("PORTFOLIO_DB", ROOT / "warehouse/portfolio.duckd
 OUT = ROOT / "frontend/public/data/ai-act/diffusion.json"
 SEED, ROUNDS, MIN_PRE, PERCENTILE = 20261022, 200, 12, 95
 FEW = 5  # a lag whose adoption window holds this many matches or fewer gives no informative p
+# A departure from the pre-registration: a second placebo p with random months from this month on only.
+# The Riksdag lane starts in 2016-10, years before AI talk grew, so whole-corpus placebo months sit
+# mostly on a flat stretch where any jump is rare; from 2021 the share is rising in both corpora.
+PLACEBO_FROM = "2021-01"
 LISTS = ("primary", "amended")
 MONTHS_EN = "Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec".split()
 DEPARTURES = [
     "The EN-SV cosine per article (I-9) is not computed: the stored bge-m3 vectors of the English and "
     "the Swedish text are compressed with separate PCA fits, so their cosines are not comparable.",
-    "Riksdagen has not yet published the 2026/27 speech archive; the Riksdag lane ends with the "
-    "2025/26 archive (last speech 13 August 2026), so its last whole month is July 2026.",
     "Amendment of 2026-10-22 (docs/research/preregistrations/ai-act-diffusion-preregistration.md): review had dropped ai-system, "
     "ai-modell and the sandbox terms as general_language, a reason meant for common phrases with uses "
     "outside AI. Re-reviewed against the reason definitions, with every token allowed four letters of "
     "inflection and a precision check of up to 50 matched speeches per re-admitted term (kept at 0.8 or "
     "more), they form the amended list. It is reported beside the primary list, which stays as "
     "pre-registered.",
-    "Job ads start in January 2020 as pre-registered. The 2020 archive also holds 117 ads from October to "
-    "December 2019, whose other ads sit in archives that are not counted, so those months are left out.",
+    f"Placebo from {PLACEBO_FROM} (not pre-registered): each lag also gets placebo_p_from_2021, the same "
+    f"test with the random months drawn from {PLACEBO_FROM} on only, because the whole-corpus null mixes "
+    "the flat years before AI talk grew with the rising years after. The pre-registered placebo_p stays "
+    "the primary result; for job ads, which start in January 2020, the two coincide.",
+    "Milestones that fall in the same month give the same lag, so the diagnostics also count distinct "
+    "tests (corpus, term, language and milestone month) and, over those, how many stay at 0.05 after a "
+    "Benjamini-Hochberg adjustment. Not pre-registered; descriptive.",
     "Ad precision: the 50 ads per re-admitted term were drawn (seed 20261022) from the matches in the 2022 to "
     "2026-Q3 archives, 323 of 347 for ai-system and 420 of 427 for ai-modell, because the local read stopped "
     "before the 2020 and 2021 archives. All nine ads behind each of the two longer primary terms were read.",
 ]
+
+
+def session(day: str) -> str:
+    """The Riksdag session (September to August) a date falls in, e.g. 2026-08-13 -> 2025/26."""
+    y = int(day[:4]) - (int(day[5:7]) < 9)
+    return f"{y}/{str(y + 1)[-2:]}"
+
+
+def month_name(month: str) -> str:
+    return f"{MONTHS_EN[int(month[5:7]) - 1]} {month[:4]}"
+
+
+def data_departures(con, corpora: list[dict]) -> list[str]:
+    """The departures whose dates and counts come from the counted data, not from the text."""
+    out = []
+    riksdag = next((c for c in corpora if c["corpus"] == "riksdag"), None)
+    last = con.sql("select max(last_date) from bronze.stg_ai_act_diffusion_sources "
+                   "where corpus = 'riksdag'").fetchall()[0][0]
+    if riksdag and last:
+        out.append(f"The Riksdag lane ends with the {session(last.isoformat())} speech archive (last speech "
+                   f"{last.day} {MONTHS_EN[last.month - 1]} {last.year}), so its last whole month is "
+                   f"{month_name(riksdag['last_month'])}; no later archive had been published when the "
+                   "speeches were counted.")
+    ads, first, end = con.sql("""select sum(documents), min(month), max(month) from bronze.stg_ai_act_diffusion_months
+                                 where corpus = 'job_ads' and month < date '2020-01-01'""").fetchall()[0]
+    if ads:
+        out.append(f"Job ads start in January 2020 as pre-registered. The counted archives also hold {int(ads):,} "
+                   f"ads from {month_name(first.strftime('%Y-%m'))} to {month_name(end.strftime('%Y-%m'))}, "
+                   "whose other ads sit in archives that are not counted, so those months are left out.")
+    return out
 
 
 def adoption_lag(values: list, start: int) -> tuple[float, int | None]:
@@ -57,9 +95,12 @@ def adoption_lag(values: list, start: int) -> tuple[float, int | None]:
     return threshold, None
 
 
-def placebo_p(values: list, lag: int | None, key: str, rounds: int = ROUNDS) -> tuple[float | None, int]:
-    """One-sided p of `lag` against the same rule at random months that could show it; and the eligible months."""
-    eligible = [s for s in range(MIN_PRE, len(values)) if lag is not None and s + lag < len(values)]
+def placebo_p(values: list, lag: int | None, key: str, rounds: int = ROUNDS,
+              first: int = MIN_PRE) -> tuple[float | None, int]:
+    """One-sided p of `lag` against the same rule at random months that could show it; and the eligible months.
+
+    `first` is the earliest placebo month (MIN_PRE as pre-registered; later for the PLACEBO_FROM variant)."""
+    eligible = [s for s in range(max(MIN_PRE, first), len(values)) if lag is not None and s + lag < len(values)]
     if not eligible:
         return None, 0
     rng = np.random.default_rng([SEED, int.from_bytes(hashlib.sha256(key.encode()).digest()[:8], "big")])
@@ -99,6 +140,7 @@ def result(lags: list[dict]) -> str:
 
 def lags(corpus: str, months: list[str], series: dict, milestones: list[dict]) -> list[dict]:
     out = []
+    since = next((i for i, m in enumerate(months) if m >= PLACEBO_FROM), len(months))
     for (term_list, term_id, language), rows in series.items():
         values = [r[3] for r in rows]
         for m in milestones:
@@ -109,6 +151,8 @@ def lags(corpus: str, months: list[str], series: dict, milestones: list[dict]) -
             # The primary key is as pre-registered; the amended list has generators of its own.
             key = f"{corpus}|{term_id}|{language}|{m['milestone_id']}" + ("" if term_list == "primary" else "|amended")
             p, eligible = placebo_p(values, lag, key)
+            # The same generator, so where both draw from the same months the two p agree.
+            p_since, eligible_since = placebo_p(values, lag, key, first=since)
             end = start + lag if lag is not None else None
             window = sum(r[1] for r in rows[max(0, end - 2):end + 1]) if end is not None else None
             out.append({"corpus": corpus, "term_list": term_list, "term_id": term_id, "language": language,
@@ -116,6 +160,8 @@ def lags(corpus: str, months: list[str], series: dict, milestones: list[dict]) -
                         "threshold": round(threshold, 7), "lag_months": lag,
                         "adoption_month": months[start + lag] if lag is not None else None,
                         "placebo_p": round(p, 4) if p is not None else None, "placebo_months": eligible,
+                        "placebo_p_from_2021": round(p_since, 4) if p_since is not None else None,
+                        "placebo_months_from_2021": eligible_since,
                         "window_matches": window, "reading": reading(window)})
     return out
 
@@ -126,15 +172,40 @@ def side_by_side(all_lags: list[dict]) -> list[dict]:
     for x in all_lags:
         row = rows.setdefault((x["corpus"], x["term_id"], x["language"], x["milestone_id"]),
                               {k: x[k] for k in ("corpus", "term_id", "language", "milestone_id")})
-        row[x["term_list"]] = {k: x[k] for k in ("lag_months", "placebo_p", "window_matches", "reading")}
+        row[x["term_list"]] = {k: x[k] for k in ("lag_months", "placebo_p", "placebo_p_from_2021",
+                                                  "window_matches", "reading")}
     return list(rows.values())
+
+
+def benjamini_hochberg(ps: list[float], q: float = 0.05) -> int:
+    """How many of the p-values stay at q after the Benjamini-Hochberg step-up."""
+    ranked = sorted(ps)
+    return max((k for k, p in enumerate(ranked, 1) if p <= k / len(ranked) * q), default=0)
+
+
+def distinct(lags: list[dict]) -> list[dict]:
+    """One lag per corpus, term list, term, language and milestone month: milestones in one month test the
+    same jump, so only the first (by date and id) is kept."""
+    seen, out = set(), []
+    for x in lags:
+        key = (x["corpus"], x["term_list"], x["term_id"], x["language"], x["milestone_month"])
+        if key not in seen:
+            seen.add(key)
+            out.append(x)
+    return out
 
 
 def diagnostics(lags: list[dict]) -> dict:
     with_p = [x for x in lags if x["placebo_p"] is not None]
+    unique = [x for x in distinct(lags) if x["placebo_p"] is not None]
     return {"tests": len(lags), "with_p": len(with_p), "censored": sum(x["lag_months"] is None for x in lags),
             "p_at_most_0_05": sum(x["placebo_p"] <= 0.05 for x in with_p),
-            f"lags_on_at_most_{FEW}_matches": sum(x["window_matches"] <= FEW for x in with_p)}
+            f"lags_on_at_most_{FEW}_matches": sum(x["window_matches"] <= FEW for x in with_p),
+            "distinct_tests": len(distinct(lags)), "distinct_with_p": len(unique),
+            "distinct_p_at_most_0_05": sum(x["placebo_p"] <= 0.05 for x in unique),
+            "distinct_bh_at_most_0_05": benjamini_hochberg([x["placebo_p"] for x in unique]),
+            "distinct_p_from_2021_at_most_0_05": sum(x["placebo_p_from_2021"] is not None
+                                                     and x["placebo_p_from_2021"] <= 0.05 for x in unique)}
 
 
 def swedish_share(series: dict) -> list[dict]:
@@ -220,13 +291,17 @@ def build(con) -> dict:
             "adoption": f"First month from the milestone month whose 3-month rolling share is above the "
                         f"{PERCENTILE}th percentile of the earlier months; at least {MIN_PRE} earlier months.",
             "placebo": f"{ROUNDS} random months per lag, each able to show the observed lag; "
-                       f"p = (1 + placebo lags <= observed) / {ROUNDS + 1}; no multiple-test adjustment.",
+                       f"p = (1 + placebo lags <= observed) / {ROUNDS + 1}; p_at_most_0_05 is not adjusted. "
+                       f"placebo_p_from_2021 draws the months from {PLACEBO_FROM} on (a departure); the distinct_* "
+                       "diagnostics count one test per milestone month, with a Benjamini-Hochberg count beside "
+                       "the raw one (descriptive).",
             "term_lists": "primary: the pre-registered terms and matching; amended: the 2026-10-22 amendment. "
                           "Both are reported, side by side in lags_side_by_side.",
             "precision": "Up to 50 random matched speeches or ads per re-admitted term and language, read by "
                          "hand; a term is kept at 0.8 or more. For ads, employers counts the distinct employers "
                          "among the ads read. Only the counts are stored.",
-            "never_pooled": True, "partial_months": "excluded", "departures": DEPARTURES,
+            "never_pooled": True, "partial_months": "excluded",
+            "departures": DEPARTURES[:1] + data_departures(con, corpora) + DEPARTURES[1:],
         },
         "caveat_en": "A shorter lag than at random dates is timing, not proof that the Act caused it. A lag whose "
                      f"three-month window holds {FEW} matches or fewer gives a p-value that says nothing.",

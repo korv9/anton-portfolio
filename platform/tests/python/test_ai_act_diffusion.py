@@ -48,6 +48,12 @@ def test_the_amended_list_is_counted_beside_the_primary_list():
     assert "ai_system:sv:amended" in keys and "ai_system:sv" not in keys
 
 
+def test_ads_without_an_id_are_keyed_by_content_not_collapsed():
+    assert df.ad_key({"id": 7}, b"{}") == "7"
+    a, b = df.ad_key({}, b'{"headline": "a"}\n'), df.ad_key({"id": None}, b'{"headline": "b"}')
+    assert a.startswith("sha256:") and a != b and a == df.ad_key({}, b'{"headline": "a"}')
+
+
 def test_counts_skip_future_dates_and_count_each_document_once_per_term():
     counts = df.Counts([("t:sv", re.compile(df.pattern("ai-byrån"), re.I))])
     counts.add("2025-03-02", "AI-byrån, AI-byrån")
@@ -74,6 +80,21 @@ def test_placebo_separates_a_step_at_the_milestone_from_a_steady_trend():
     assert trend_p == 1.0  # every random month shows lag 0 too
     assert ex.placebo_p(STEP, None, "censored") == (None, 0)
     assert ex.placebo_p(STEP, 0, "step") == ex.placebo_p(STEP, 0, "step")  # seeded
+    # The later-start variant draws only from month 60 on, and equals the primary when that is MIN_PRE.
+    assert ex.placebo_p(STEP, 0, "step", first=60)[1] == 60
+    assert ex.placebo_p(STEP, 0, "step", first=ex.MIN_PRE) == ex.placebo_p(STEP, 0, "step")
+
+
+def test_milestones_in_one_month_count_once_and_bh_adjusts_the_distinct_tests():
+    lag = {"corpus": "riksdag", "term_list": "primary", "term_id": "t", "language": "sv", "lag_months": 1,
+           "window_matches": 10, "placebo_p_from_2021": 0.2}
+    lags = [{**lag, "milestone_month": "2026-07", "milestone_id": m, "placebo_p": p}
+            for m, p in (("a", 0.01), ("b", 0.02), ("c", 0.03))]
+    lags.append({**lag, "milestone_month": "2024-08", "milestone_id": "d", "placebo_p": 0.04})
+    d = ex.diagnostics(lags)
+    assert d["p_at_most_0_05"] == 4 and d["distinct_tests"] == 2 and d["distinct_p_at_most_0_05"] == 2
+    assert d["distinct_bh_at_most_0_05"] == 2 and d["distinct_p_from_2021_at_most_0_05"] == 0
+    assert ex.benjamini_hochberg([0.01, 0.04, 0.5]) == 1 and ex.benjamini_hochberg([]) == 0
 
 
 def test_year_labels_mark_partial_years_with_their_months():
@@ -84,8 +105,14 @@ def test_year_labels_mark_partial_years_with_their_months():
 
 def gold_fixture() -> duckdb.DuckDBPyConnection:
     con = duckdb.connect()
-    for schema in ("seeds", "gold"):
+    for schema in ("seeds", "gold", "bronze"):
         con.execute(f"create schema {schema}")
+    con.execute("""create table bronze.stg_ai_act_diffusion_sources as select * from (values
+        ('riksdag', 'speeches', date '2016-01-01', date '2026-08-13'))
+        t(corpus, source, first_date, last_date)""")
+    con.execute("""create table bronze.stg_ai_act_diffusion_months as select * from (values
+        ('job_ads', date '2019-11-01', 40), ('job_ads', date '2019-12-01', 77), ('job_ads', date '2020-01-01', 900))
+        t(corpus, month, documents)""")
     terms = pd.DataFrame([
         {"term_id": "ai_byran", "term_sv": "ai-byrån", "term_en": "ai office", "act_count": 120, "sfs_count": 0,
          "z": 12.3, "decision": "keep", "reason": None, "en_decision": "keep",
@@ -123,6 +150,10 @@ def test_export_gives_every_uncensored_lag_a_placebo_p_from_200_dates():
     assert payload["dropped"] == [{"term_sv": "hög", "reason": "general_language"}]
     assert payload["corpora"][0]["swedish_share"][0]["rows"][0] == ["2023-01", 10, 10]  # months with a match only
     assert {"method", "diagnostics", "generated_at"} <= payload.keys()
+    departures = " ".join(payload["method"]["departures"])
+    assert "117 ads from Nov 2019 to Dec 2019" in departures
+    assert "2025/26 speech archive (last speech 13 Aug 2026)" in departures
+    assert all(x["placebo_months_from_2021"] < x["placebo_months"] for x in lags)
 
 
 def test_a_lag_on_one_match_is_labelled_uninformative_and_kept_beside_the_primary_one():

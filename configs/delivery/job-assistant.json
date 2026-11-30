@@ -6,7 +6,8 @@
     "job-assistant/texts-remaining.json",
     "job-assistant/demand.json",
     "job-assistant/ads.json",
-    "job-assistant/time-to-close.json"
+    "job-assistant/time-to-close.json",
+    "job-assistant/status.json"
   ],
   "schemas": {
     "job-assistant/time-to-close.json": "configs/delivery/schemas/job-assistant-time-to-close.json"

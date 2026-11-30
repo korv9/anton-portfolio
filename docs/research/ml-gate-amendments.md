@@ -59,6 +59,28 @@ largest per-seed gain minus the smallest. When several candidates pass, the one 
 margin of gain over spread is promoted, instead of the first in the list. `configs/experiments/`
 carries the criterion for debates (party) and philosophy (work), as `common_gain`.
 
+## 2026-11-29: Symbol Lab stability, common rows and model revision
+
+For future decisions only. The registry champion `a224a1756ec00889` and its recorded reports
+stand. Already known when this was written: the runner's `final` (2026-10-30) passed all three
+candidates against the refitted v4 run. Their co-assigned shares and common-row gains were never
+computed, because the seed labels were not kept.
+
+**Co-assigned share.** Seed ARI is computed on the rows both fits assign. A fit that sends its
+hard cases to noise therefore scores higher, and the noise ceiling of 0.6 leaves room for that.
+`seed_stability` now reports `co_assigned_mean`, the mean share of rows that both seeds of a pair
+assign. A candidate's share may be at most 0.02 below the champion's.
+
+**Common rows.** `configs/experiments/symbolic.yaml` gets the `common_gain` criterion that
+philosophy and debates got on 2026-11-01, on the book field. Among passed candidates, the one with
+the largest margin of gain over seed spread is promoted, instead of the first in the list.
+`final` now keeps every seed's labels so that the comparison can be made.
+
+**Model revision.** The runs used MiniLM revision `c9745ed1…`, while
+`configs/cluster_lab/symbolic_atlas.yaml` pins `1110a243…`. Every `ml.experiments.symbolic`
+command now stops while the two disagree. Which revision is right is the owner's decision. The
+runs so far used `c9745ed1…` because it reproduces the published vectors.
+
 ## Outcomes, 2026-11-01
 
 `government_defeat`, run `20261101-0258`: **failed**. Masked model 0.646, flags 0.661, difference

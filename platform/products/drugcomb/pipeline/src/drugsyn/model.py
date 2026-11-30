@@ -62,7 +62,7 @@ def evaluate(fact: pd.DataFrame, static: pd.DataFrame, cfg: dict):
                 break
             t0 = time.time()
             ftr, fte = fact.iloc[tr], fact.iloc[te]
-            h_tr = history_features_oof(ftr, y[tr], m, seed=seed)
+            h_tr = history_features_oof(ftr, y[tr], m, scheme, mcfg["n_folds"], seed)
             h_te = history_features(ftr, y[tr], fte, m)
 
             out = {"mean": np.full(len(te), y[tr].mean())}

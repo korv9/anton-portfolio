@@ -141,11 +141,12 @@ test('How it works shows the last fetch, the delay and the last day of runs', as
     flow: 'realtime',
     last_fetch: {
       at: base.ads.generated_at,
-      fetched_until: base.ads.fetched_until,
+      fetched_until: base.ads.generated_at,
     },
     latency_minutes: { median: 5.5, publications: 9 },
     last_day: {
       runs: 49,
+      published: 12,
       failed: 0,
       changes: 29,
       run_seconds_median: 31.8,
@@ -154,13 +155,13 @@ test('How it works shows the last fetch, the delay and the last day of runs', as
   }
   await board(page, '#jobs?tab=about', {
     ...base,
-    ads: { ...base.ads, pipeline } as typeof base.ads,
+    status: { ...base.status, pipeline } as typeof base.status,
   })
   const line = page.locator('.ja-freshness')
   await expect(line).toContainText('Median delay')
   await expect(line).toContainText(': 6 min')
   await expect(line).toContainText(
-    'Last day: 49 runs, 0 failed stages, 29 changes, 32 s a run, 1109 Workers AI neurons.',
+    'Last day: 49 runs, 0 failed stages, 29 changes, 32 s from fetch to publication of a change, 1109 Workers AI neurons.',
   )
 })
 

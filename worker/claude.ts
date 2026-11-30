@@ -23,16 +23,35 @@ const request = (system: string, user: string, maxTokens: number) => ({
   fallbacks: 'default' as const,
 })
 
+/**
+ * How long one call may take, end to end, before it is abandoned with Error('timeout'). A whole
+ * answer of 2,048 tokens at effort low takes well under a minute; a fable is shorter.
+ */
+export const LIMIT_MS = { answer: 60_000, fable: 30_000 }
+
+/** A signal that aborts after ms, and the error a failure under it is rethrown as. */
+function deadline(ms: number) {
+  const signal = AbortSignal.timeout(ms)
+  return {
+    signal,
+    late: (error: unknown) => (signal.aborted ? new Error('timeout') : error),
+  }
+}
+
 export async function claude(
   apiKey: string,
   system: string,
   user: string,
   maxTokens: number,
+  ms = LIMIT_MS.answer,
 ) {
   const client = new Anthropic({ apiKey })
-  const response = await client.beta.messages.create(
-    request(system, user, maxTokens),
-  )
+  const { signal, late } = deadline(ms)
+  const response = await client.beta.messages
+    .create(request(system, user, maxTokens), { signal })
+    .catch((error) => {
+      throw late(error)
+    })
   if (response.stop_reason === 'refusal') throw new Error('refusal')
   const text = response.content
     .map((block) => (block.type === 'text' ? block.text : ''))
@@ -47,27 +66,35 @@ export async function* claudeStream(
   system: string,
   user: string,
   maxTokens: number,
+  ms = LIMIT_MS.answer,
 ) {
   const client = new Anthropic({ apiKey })
-  const events = await client.beta.messages.create({
-    ...request(system, user, maxTokens),
-    stream: true,
-  })
+  // One signal for the whole stream: the request and every event after it.
+  const { signal, late } = deadline(ms)
+  const events = await client.beta.messages
+    .create({ ...request(system, user, maxTokens), stream: true }, { signal })
+    .catch((error) => {
+      throw late(error)
+    })
   let model: string = CLAUDE_MODEL
   const usage = { input_tokens: 0, output_tokens: 0 }
-  for await (const event of events) {
-    if (event.type === 'message_start') {
-      model = event.message.model
-      usage.input_tokens = event.message.usage.input_tokens
-    } else if (
-      event.type === 'content_block_delta' &&
-      event.delta.type === 'text_delta'
-    ) {
-      yield event.delta.text
-    } else if (event.type === 'message_delta') {
-      usage.output_tokens = event.usage.output_tokens
-      if (event.delta.stop_reason === 'refusal') throw new Error('refusal')
+  try {
+    for await (const event of events) {
+      if (event.type === 'message_start') {
+        model = event.message.model
+        usage.input_tokens = event.message.usage.input_tokens
+      } else if (
+        event.type === 'content_block_delta' &&
+        event.delta.type === 'text_delta'
+      ) {
+        yield event.delta.text
+      } else if (event.type === 'message_delta') {
+        usage.output_tokens = event.usage.output_tokens
+        if (event.delta.stop_reason === 'refusal') throw new Error('refusal')
+      }
     }
+  } catch (error) {
+    throw late(error)
   }
   return { model, usage }
 }

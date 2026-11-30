@@ -56,5 +56,13 @@ because those pages were withdrawn on 2026-10-21.
   corpora.
 - "Closest passages" are what the model ranks highest. No reader has judged them to be about
   the concept.
+- The published pairs compare the best of up to 8 × 8 representative pairs with the 95th
+  percentile of single random pairs, which lets too many through. From the next build
+  (`platform/nlp/concepts/nulls.py`, 2026-11-29), a pair must beat the 95th percentile of the
+  best pair between random sets of the same sizes. A representative must also clear its corpus's
+  absence floor, the 90th percentile of all passage × concept similarities there, so a concept
+  the corpus never touches gets none. `run.json` gains a 95 % interval for every rank-1 share
+  beside the 95th percentile of the share under chance. The page copy about random pairs
+  changes with that build.
 - The constellation's layout is fixed by family. The distance between two nodes on the circle
   carries no meaning; only the lines do.
