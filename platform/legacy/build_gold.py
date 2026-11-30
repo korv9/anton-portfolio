@@ -149,11 +149,6 @@ def main():
     budget_coverage = source(SOURCE / "debates/budgets/coverage.json")
     budget_speech = rows(SOURCE / "debates/budgets/speech-keywords-all-parties.json")
     language = source(SOURCE / "reports/budget-language.json")
-    jobs_month = source(SOURCE / "jobs/03_ads_by_month.csv")
-    jobs_year = source(SOURCE / "jobs/02_ads_by_year_role.csv")
-    jobs_junior = source(SOURCE / "jobs/05_junior_by_month.csv")
-    jobs_technology = source(SOURCE / "jobs/06_top_technologies.csv")
-    jobs_overview = source(SOURCE / "jobs/01_overview.csv")
     topics = {
         LEGACY_TOPIC_MODEL: rows(SOURCE / "debates/summary.json"),
         PARLIAMENT_TOPIC_MODEL: rows(SOURCE / "politics/parliament/topics/summary.json"),
@@ -234,7 +229,6 @@ def main():
         area_dim.append({"expenditure_area": area,
                          "latest_name_sv": observed[-1]["expenditure_area_name"],
                          "historical_names_vary": len({row["expenditure_area_name"] for row in observed}) > 1})
-    role_dim = [{"role": role} for role in sorted({row["role"] for row in jobs_month})]
     topic_dim = [{"model_id": model_id, **row} for model_id, group in topics.items() for row in group]
     law_dim = [{"pool": row["pool"], "document_id": row["id"], "title": row["title"],
                 "version": row["version"], "provision_count": row["provisions"],
@@ -244,7 +238,6 @@ def main():
     model_tables["dim_actor"] = table("dim_actor", actor_dim, "One budget proposer", ["actor"], ["party"], "GOV is a collective government proposal, not an individual party")
     model_tables["dim_session"] = table("dim_session", session_dim, "One parliamentary session", ["session"], [], "Union of observed report sessions")
     model_tables["dim_expenditure_area"] = table("dim_expenditure_area", area_dim, "One current area code", ["expenditure_area"], [], "Corrected budget export", "Historical area names and definitions may change; fact rows preserve source names")
-    model_tables["dim_role"] = table("dim_role", role_dim, "One job-role family", ["role"], [], "Job-market role labels")
     model_tables["dim_topic"] = table("dim_topic", topic_dim, "One topic in one model run", ["model_id", "topic_id"], [], "Two independent topic models", "Never join on topic_id alone")
     model_tables["dim_law_snapshot"] = table("dim_law_snapshot", law_dim, "One parsed statute snapshot in one pool", ["pool", "document_id"], [], "Allegoria parsed provision index", "v1 and v2 overlap; not verified effective law at speech date")
 
@@ -280,14 +273,6 @@ def main():
         budget_groups[(row["session"], row["actor"])].add(row["expenditure_area"])
     complete_frames = {key for key, areas in budget_groups.items()
                        if key[1] in PARTIES and areas == set(range(1, 28))}
-    job_month = [{**row, "new_ads": int(row["new_ads"]), "unique_employers": int(row["unique_employers"])} for row in jobs_month]
-    job_year = [{**row, "year": int(row["year"]), "ads": int(row["ads"]), "unique_employers": int(row["unique_employers"])} for row in jobs_year]
-    job_junior = [{**row, "junior_ads": int(row["junior_ads"]), "total_ads": int(row["total_ads"]), "junior_share_pct": float(row["junior_share_pct"])} for row in jobs_junior]
-    job_technology = [{**row, "ads_mentioning": int(row["ads_mentioning"]), "share_pct": float(row["share_pct"])} for row in jobs_technology]
-    model_tables["fact_job_month_role"] = table("fact_job_month_role", job_month, "One month and role", ["month", "role"], ["role"], "JobTech historical-ad aggregate", "Ads are not hires")
-    model_tables["fact_job_year_role"] = table("fact_job_year_role", job_year, "One year and role", ["year", "role"], ["role"], "JobTech historical-ad aggregate", "Annual distinct-ad counts; do not sum employer counts across months")
-    model_tables["fact_job_junior_month"] = table("fact_job_junior_month", job_junior, "One month and role with junior data", ["month", "role"], ["role"], "JobTech title-rule aggregate", "Absent rows are missing, not zero")
-    model_tables["fact_job_technology"] = table("fact_job_technology", job_technology, "One cohort and technology", ["cohort", "technology"], [], "JobTech mention aggregate", "A mention may be optional or negated")
     umap_facts = [{field: row.get(field) for field in ("model_id", "chunk_id", "speech_id", "topic_id", "x", "y", "party", "session", "speech_date", "source_url", "session_population")} for row in umap]
     model_tables["fact_umap_sample"] = table("fact_umap_sample", umap_facts, "One sampled text segment in a model run", ["model_id", "chunk_id"], ["model_id", "topic_id", "session", "party", "speech_id"], "Deterministic UMAP export", "Sample coordinates are not comparable across model runs or ideological positions")
     model_tables["fact_law_provision"] = table("fact_law_provision", provisions, "One parsed provision in a snapshot", ["pool", "document_id", "provision_id"], ["pool", "document_id"], "Allegoria provision snapshots", "Metadata only; full text remains in versioned source shard")
@@ -296,8 +281,6 @@ def main():
         raise ValueError("Unknown party in a party-grain fact")
     if any(row["actor"] not in {actor["actor"] for actor in actor_dim} for row in budget):
         raise ValueError("Unknown budget actor")
-    if any(row["role"] not in {role["role"] for role in role_dim} for row in job_year + job_junior):
-        raise ValueError("Unknown job role outside the monthly role dimension")
     if any(row["session"] not in sessions for row in activities + umap):
         raise ValueError("Unknown session outside the session dimension")
     if any((row["model_id"], row["topic_id"]) not in {(t["model_id"], t["topic_id"]) for t in topic_dim} for row in topic_session + umap):
@@ -309,46 +292,6 @@ def main():
         "budgets": budget, "alignment": budget_alignment, "coverage": budget_coverage,
         "speech_rows": budget_speech, "language": language,
     })
-    # Headline figures are derived from the yearly and junior tables, so a new year of data
-    # moves them without a contract change. Baseline is the first year, comparison the last.
-    job_metrics = {row["metric"]: float(row["value"]) for row in jobs_overview}
-    job_years = sorted({row["year"] for row in job_year})
-    baseline_year, comparison_year = job_years[0], job_years[-1]
-    ads_by_role_year = defaultdict(int)
-    for row in job_year:
-        ads_by_role_year[row["role"], row["year"]] += row["ads"]
-    junior_by_role_year = defaultdict(int)
-    for row in job_junior:
-        junior_by_role_year[row["role"], int(row["month"][:4])] += row["junior_ads"]
-
-    def change_pct(before, after):
-        return round(100 * (after - before) / before, 1) if before else None
-
-    software = ("Software Developer", baseline_year), ("Software Developer", comparison_year)
-    job_kpis = {
-        "baseline_year": baseline_year,
-        "comparison_year": comparison_year,
-        "ads_total": sum(row["ads"] for row in job_year),
-        "employers_unique": job_metrics["Unique employers"],
-        "software_baseline": ads_by_role_year[software[0]],
-        "software_comparison": ads_by_role_year[software[1]],
-        "software_change_pct": change_pct(ads_by_role_year[software[0]], ads_by_role_year[software[1]]),
-        "junior_share_pct": round(100 * sum(r["junior_ads"] for r in job_junior)
-                                  / sum(r["total_ads"] for r in job_junior), 1),
-        "junior_software_baseline": junior_by_role_year[software[0]],
-        "junior_software_comparison": junior_by_role_year[software[1]],
-        "junior_software_change_pct": change_pct(junior_by_role_year[software[0]],
-                                                 junior_by_role_year[software[1]]),
-    }
-    # Roles ordered by volume, largest first, so the default selection is the largest role.
-    role_totals = defaultdict(int)
-    for row in job_year:
-        role_totals[row["role"]] += row["ads"]
-    emit("marts/jobs.json", {"years": job_years,
-                              "roles": sorted(role_totals, key=lambda role: (-role_totals[role], role)),
-                              "monthly": job_month, "yearly": job_year,
-                              "junior": job_junior, "technologies": job_technology,
-                              "overview": jobs_overview, "kpis": job_kpis})
     umap_sessions = []
     for path in sorted(SOURCE.glob("debates/sessions/*/umap.json")):
         slug = path.parent.name

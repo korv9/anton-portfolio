@@ -232,7 +232,7 @@ def test_daily_jobs_do_not_depend_on_the_heavy_manual_report():
     daily = str(commands("market"))
     manual = str(commands("jobs_analysis"))
     assert "run_history_pipeline.py" not in daily and "legacy/build_gold.py" not in daily
-    assert "run_history_pipeline.py" in manual and "legacy/build_gold.py" in manual
+    assert "run_history_pipeline.py" in manual and "legacy/build_gold.py" not in manual
     assert SUBJECTS["jobs_analysis"]["manual"] is True
     assert any("configs/delivery/jobs-analysis.json" in c and "materialize" in c
                for c in flat(GROUPS["jobs-analysis"]["publish"]))

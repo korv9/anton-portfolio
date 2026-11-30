@@ -32,6 +32,8 @@
     "parliament/news-summaries.json",
     "jobs/*",
     "gold/marts/jobs.json",
+    "gold/tables/dim_role.json",
+    "gold/tables/fact_job_*.json",
     "parliament/workspace/*",
     "politics/parliament/parties/*",
     "politics/parliament/similarity/*",

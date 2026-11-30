@@ -20,8 +20,6 @@ models:
       - unique_combination:
           arguments:
             columns: [publication_month, role_family]
-    # Semantic layer: new_job_ads is gold/semantic-model.json's metric (the `gold` meta);
-    # gold/tables/fact_job_month_role.json is these rows for the four site roles.
     semantic_model:
       enabled: true
       name: job_month_role
@@ -35,9 +33,6 @@ models:
         type: simple
         agg: sum
         expr: total_ads
-        config:
-          meta:
-            gold: {source_column: fact_job_month_role.new_ads, unit: unique ad IDs per month and role, limitation: not hires}
     columns:
       - name: ads_yoy_pct
         description: 'Change in ads from the same month a year before, as a fraction (0.05 = 5 %), despite the _pct suffix.'

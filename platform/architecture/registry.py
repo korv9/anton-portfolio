@@ -232,7 +232,6 @@ PUBLISHERS = [
     {"path": "platform/legacy/build_gold.py", "domain": "politics", "legacy": True, "outputs": [
         {"pattern": "gold/tables/**", "inputs": ["ingest:riksdagen"]},
         {"pattern": "gold/marts/debate/**", "inputs": ["ingest:riksdagen"]},
-        {"pattern": "gold/marts/jobs.json", "inputs": ["out:jobs/*.csv"], "domain": "jobs"},
         {"pattern": "politics/decisions/**", "inputs": ["ingest:riksdagen"]},
         {"pattern": "politics/laws/**", "inputs": ["ingest:riksdagen"]},
         {"pattern": "debates/**", "inputs": ["ingest:riksdagen"]},
