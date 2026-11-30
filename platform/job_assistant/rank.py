@@ -1,4 +1,4 @@
-"""Match every current ad with the latest approved profile, after each hourly ad update.
+"""Match every current ad with the latest approved profile, after each ad update (realtime.py analyse).
 
     python platform/job_assistant/rank.py [--profile v3.json]
 
