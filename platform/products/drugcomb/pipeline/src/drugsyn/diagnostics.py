@@ -27,11 +27,12 @@ BEST = "lgbm_all"
 BASELINE = "history_ridge"
 
 
-def _xy(fact, static, tr, te, cfg, groups, y):
+def _xy(fact, static, tr, te, cfg, groups, y, scheme):
     m = cfg["features"]["target_encoding_smoothing"]
     seed = cfg["model"]["seed"]
     ftr, fte = fact.iloc[tr], fact.iloc[te]
-    x_tr = pd.concat([static.iloc[tr], history_features_oof(ftr, y[tr], m, seed=seed)], axis=1)
+    h_tr = history_features_oof(ftr, y[tr], m, scheme, cfg["model"]["n_folds"], seed)
+    x_tr = pd.concat([static.iloc[tr], h_tr], axis=1)
     x_te = pd.concat([static.iloc[te], history_features(ftr, y[tr], fte, m)], axis=1)
     cols = select(x_tr.columns, groups)
     return x_tr[cols], x_te[cols]
@@ -48,7 +49,7 @@ def learning_curves(fact, static, cfg, scheme="cold_pair") -> tuple[pd.DataFrame
     sizes, rounds = [], None
     for frac in (0.05, 0.15, 0.4, 1.0):
         tr = np.sort(rng.choice(tr_all, int(len(tr_all) * frac), replace=False))
-        x_tr, x_te = _xy(fact, static, tr, te, cfg, groups, y)
+        x_tr, x_te = _xy(fact, static, tr, te, cfg, groups, y, scheme)
         model = _lgbm(mcfg["lgbm"], mcfg["seed"])
         model.fit(x_tr, y[tr], eval_set=[(x_tr, y[tr]), (x_te, y[te])], eval_metric="l2")
         sizes.append({
@@ -73,7 +74,7 @@ def y_scramble(fact, static, cfg, scheme="cold_pair") -> pd.DataFrame:
     y = fact["zip"].to_numpy(np.float64)
     y_perm = np.random.default_rng(0).permutation(y)
     _, tr, te = next(make_folds(fact, scheme, mcfg["n_folds"], mcfg["seed"]))
-    x_tr, x_te = _xy(fact, static, tr, te, cfg, mcfg["feature_sets"][BEST], y_perm)
+    x_tr, x_te = _xy(fact, static, tr, te, cfg, mcfg["feature_sets"][BEST], y_perm, scheme)
     p = _lgbm(mcfg["lgbm"], mcfg["seed"]).fit(x_tr, y_perm[tr]).predict(x_te)
     return pd.DataFrame([{"scheme": scheme, "labels": "shuffled",
                           "test_r": pearsonr(y_perm[te], p)[0]}])
