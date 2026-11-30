@@ -44,6 +44,12 @@ on:
         description: Also build every subject the named ones need (platform/pipeline.py --with-needs)
         type: boolean
         default: false
+      allow-row-drop:
+        description: >-
+          Logical paths whose row drop is intended, comma-separated (PORTFOLIO_ALLOW_ROW_DROP,
+          src/portfolio/publish/dq_gate.py); the manifest records them under reconcile.drops.
+        type: string
+        default: ''
       releases:
         description: >-
           Active groups to restore before the build, space-separated; empty restores every group
@@ -76,6 +82,7 @@ jobs:
       STORE: ${{ inputs.store }}
       # pipeline.py run, pull and push add the subjects' needs when this is 1.
       PORTFOLIO_WITH_NEEDS: ${{ inputs.with-needs && '1' || '0' }}
+      PORTFOLIO_ALLOW_ROW_DROP: ${{ inputs.allow-row-drop }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
