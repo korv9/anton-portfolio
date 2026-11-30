@@ -16,9 +16,11 @@ from __future__ import annotations
 
 import argparse
 import json
+from pathlib import Path
 
 import numpy as np
 import pandas as pd
+import yaml
 
 from ml.experiments.io import atomic_json, atomic_parquet, now, read_json
 from . import accept, contract, embed, evaluate as ev, export as ex, fit, runtime
@@ -33,6 +35,8 @@ CORPUS = '101 public-domain Project Gutenberg books, 20 symbols with aliases (si
 MODELS = {'minilm': ('sentence-transformers/all-MiniLM-L6-v2', 'c9745ed1d9f207416be6d2e6f8de32d1f16199bf'),
           'multilingual': ('sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2',
                            'e8f8c211226b894fcb81acc59f3b34ba3efd5f42')}
+# The Symbol Lab config's pin; a run whose MiniLM revision differs from it stops (check_revision).
+PINNED = Path(__file__).resolve().parents[2] / 'configs' / 'cluster_lab' / 'symbolic_atlas.yaml'
 REDUCTION = {'kind': 'umap', 'dims': 10, 'neighbors': 15, 'min_dist': 0.0, 'metric': 'cosine'}
 MAP = {'kind': 'umap', 'dims': 2, 'neighbors': 15, 'min_dist': 0.1, 'metric': 'cosine'}
 CHAMPION_CLUSTERING = {'method': 'hdbscan', 'min_cluster_size': 20, 'min_samples': 10}
@@ -59,6 +63,25 @@ LIMITATIONS = [
     'Fitted on the evaluation half of the books only; the published map uses all books with seed 42.',
     'English translations dominate; translator wording is part of what a book contributes.',
 ]
+
+
+def check_revision(pinned: Path = PINNED) -> None:
+    """Stop when the MiniLM revision here is not the one the Symbol Lab config pins, so a run cannot
+    silently use other weights than the documented ones."""
+    spec = yaml.safe_load(pinned.read_text(encoding='utf-8'))['representation']
+    name, revision = MODELS['minilm']
+    if spec['model'] == name and spec['revision'] != revision:
+        raise SystemExit(f"{name}: this run would use revision {revision[:8]}, but {pinned.name} pins "
+                         f"{spec['revision'][:8]}. Align the two pins before running.")
+
+
+def common_with_champion(marks, key: str, champion_key: str, books: np.ndarray) -> dict | None:
+    """Common-row comparison from the saved seed labels; None for runs fitted before they were kept."""
+    paths = [marks.folder / f'{k}.seed-labels.npy' for k in (key, champion_key)]
+    if not all(p.exists() for p in paths):
+        return None
+    mine, theirs = (list(np.load(p)) for p in paths)
+    return accept.common_rows(mine, theirs, {'book': books})
 
 
 def observations() -> pd.DataFrame:
@@ -146,6 +169,7 @@ def final(args) -> None:
     deadline, marks = runtime.Deadline(args.deadline_minutes), runtime.Checkpoints(data.RESULTS / 'final')
     registry, (rules, sha) = Registry(DOMAIN), accept.criteria(DOMAIN)
     conf = confounders(side)
+    reports, champion_key = {}, '-'.join(CHAMPION[1:])
     for label, text, model, rep, clustering in [CHAMPION, *CANDIDATES]:
         key = f'{text}-{model}-{rep}-{clustering}'
         if not marks.done(key):
@@ -160,6 +184,7 @@ def final(args) -> None:
                 metrics['neighbours'] = {f: ev.neighbour_share(grid['_rep'], v) for f, v in conf.items()}
                 metrics['book_specific_terms'] = sf.terms(side.context.tolist(), labels, side.document_id.to_numpy())[1]
             np.save(marks.folder / f'{key}.space.npy', grid['_space'])
+            np.save(marks.folder / f'{key}.seed-labels.npy', np.stack(grid['_labelings'][clustering]))
             marks.put(key, {'metrics': metrics, 'labels': labels.tolist(), 'resources': used})
             print(key, used, flush=True)
         done = marks.get(key)
@@ -181,13 +206,16 @@ def final(args) -> None:
             continue
         entry = registry.register(run, 'candidate', 'chosen on the selection side')
         if entry['status'] == 'candidate' and 'acceptance' not in entry:
-            # Every candidate is judged against the refitted v4 run; only the first to pass, in
-            # CANDIDATES order, is promoted.
-            report = accept.check(run, champion, rules, sha)
+            # Every candidate is judged against the refitted v4 run. At most one is promoted: the
+            # passed candidate with the largest gain over seed spread on commonly assigned rows.
+            common = common_with_champion(marks, key, champion_key, conf['book'])
+            report = accept.check(run, champion, rules, sha, common)
             status = registry.decide(run['run_id'], report)
             print(label, status, report['failed'])
-            if report['passed'] and registry.champion()['run_id'] == champion['run_id']:
-                registry.promote(run['run_id'], 'met every frozen criterion on the evaluation side')
+            reports[run['run_id']] = report
+    chosen = accept.pick(reports)
+    if chosen and registry.champion()['run_id'] == champion['run_id']:
+        registry.promote(chosen, 'largest gain over seed spread among passed candidates')
     state = registry.load()
     print(json.dumps({r: {'status': e['status'], 'label': e['run'].get('label'),
                           'failed': (e.get('acceptance') or {}).get('failed')} for r, e in state['runs'].items()},
@@ -242,6 +270,7 @@ def main(argv=None) -> None:
     parser.add_argument('command', choices=['prepare', 'select', 'final', 'export'])
     parser.add_argument('--deadline-minutes', type=float, default=None)
     args = parser.parse_args(argv)
+    check_revision()
     {'prepare': prepare, 'select': select, 'final': final, 'export': export}[args.command](args)
 
 

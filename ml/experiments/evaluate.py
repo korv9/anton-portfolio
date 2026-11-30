@@ -2,7 +2,9 @@
 
 The measures answer separate questions and are reported side by side, never summed:
 - structure: how many groups, how large, how much noise;
-- stability: whether other seeds and resamples find the same groups (ARI, noise excluded);
+- stability: whether other seeds and resamples find the same groups (ARI, noise excluded), with the
+  share of observations both fits assign beside it, since ARI on what is left rewards a fit that
+  sends the hard cases to noise;
 - separation: silhouette in the space that was clustered *and* in the original embedding space
   (the 2-D map is never used, a tidy map is not evidence);
 - dominance: how far groups follow a confounder (work, book, employer, speaker), against a null
@@ -40,22 +42,33 @@ def pair_ari(a: np.ndarray, b: np.ndarray) -> float | None:
     return float(adjusted_rand_score(a[both], b[both]))
 
 
+def co_assigned(a: np.ndarray, b: np.ndarray) -> float:
+    """Share of observations both labelings assign: the rows `pair_ari` is computed on."""
+    return float(((a >= 0) & (b >= 0)).mean()) if len(a) else 0.0
+
+
 def seed_stability(labelings: list[np.ndarray]) -> dict:
     """Agreement between fits that differ only in seed, all on the same observations."""
-    values = [v for a, b in combinations(labelings, 2) if (v := pair_ari(a, b)) is not None]
+    pairs = list(combinations(labelings, 2))
+    values = [v for a, b in pairs if (v := pair_ari(a, b)) is not None]
+    shared = [co_assigned(a, b) for a, b in pairs]
     if not values:
-        return {'pairs': 0, 'ari_mean': None, 'ari_min': None}
+        return {'pairs': 0, 'ari_mean': None, 'ari_min': None,
+                'co_assigned_mean': float(np.mean(shared)) if shared else None}
     return {'pairs': len(values), 'ari_mean': float(np.mean(values)), 'ari_min': float(np.min(values)),
-            'noise_excluded': True}
+            'noise_excluded': True, 'co_assigned_mean': float(np.mean(shared)),
+            'co_assigned_min': float(np.min(shared))}
 
 
 def resample_stability(full: np.ndarray, resamples: list[tuple[np.ndarray, np.ndarray]]) -> dict:
     """Agreement of the full fit with refits on subsamples: [(indices into full, labels of refit)]."""
     values = [v for idx, labels in resamples if (v := pair_ari(full[idx], labels)) is not None]
+    shared = [co_assigned(full[idx], labels) for idx, labels in resamples]
     if not values:
         return {'resamples': 0, 'ari_mean': None, 'ari_p05': None}
     return {'resamples': len(values), 'ari_mean': float(np.mean(values)),
-            'ari_p05': float(np.percentile(values, 5)), 'noise_excluded': True}
+            'ari_p05': float(np.percentile(values, 5)), 'noise_excluded': True,
+            'co_assigned_mean': float(np.mean(shared))}
 
 
 def separation(vectors: np.ndarray, labels: np.ndarray, metric: str, sample: int = 5000,

@@ -46,21 +46,36 @@ def fetch() -> None:
 
 def comments() -> tuple[pd.DataFrame, pd.DataFrame]:
     """(one row per comment with gold labels and split, one row per annotator and comment)."""
-    rows = pd.read_parquet(RAW / "mfrc.parquet", columns=["text", "annotator", "annotation"])
+    rows = pd.read_parquet(RAW / "mfrc.parquet", columns=["text", "subreddit", "annotator", "annotation"])
     rows["comment_id"] = [rank("mfrc", t) for t in rows.text]
     for f in FOUNDATIONS:
         rows[f] = rows.annotation.str.lower().str.split(",").apply(lambda labels, f=f: f in [x.strip() for x in labels])
     # One row per annotator and comment; a duplicated annotator row counts once.
     rows = rows.groupby(["comment_id", "annotator"], as_index=False).agg(
-        text=("text", "first"), **{f: (f, "max") for f in FOUNDATIONS})
-    gold = rows.groupby("comment_id").agg(text=("text", "first"), annotators=("annotator", "size"),
+        text=("text", "first"), subreddit=("subreddit", "first"), **{f: (f, "max") for f in FOUNDATIONS})
+    gold = rows.groupby("comment_id").agg(text=("text", "first"), subreddit=("subreddit", "first"),
+                                          annotators=("annotator", "size"),
                                           **{f: (f, "mean") for f in FOUNDATIONS}).reset_index()
     for f in FOUNDATIONS:
         gold[f] = gold[f] > 0.5
     gold["fairness"] = gold.equality | gold.proportionality
     rows["fairness"] = rows.equality | rows.proportionality
-    gold["split"] = np.where([rank(t) % 5 == 0 for t in gold.text], "test", "train")
+    gold["split"] = grouped_split(gold.subreddit)
     return gold, rows
+
+
+def grouped_split(groups: pd.Series, share: float = 0.2) -> np.ndarray:
+    """'test' for whole groups, taken in hash order until they hold `share` of the rows; 'train' for
+    the rest. MFRC has no thread id, so the group is the subreddit: no test comment shares a
+    subreddit, and so no thread, with a training comment (departure of 2026-11-29)."""
+    sizes = groups.value_counts()
+    test, taken = set(), 0
+    for group in sorted(sizes.index, key=lambda g: rank("mfrc-split", g)):
+        if taken >= share * len(groups):
+            break
+        test.add(group)
+        taken += sizes[group]
+    return np.where(groups.isin(test), "test", "train")
 
 
 def best_threshold(truth, scores) -> tuple[float, float]:
