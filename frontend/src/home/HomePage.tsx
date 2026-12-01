@@ -4,6 +4,8 @@
  * way on to the projects (#projects) beside the job-ads map.
  */
 import { useEffect, useRef } from 'react'
+import Lenis from 'lenis'
+import 'lenis/dist/lenis.css'
 import { profile } from '../content'
 import { ABOUT, PLATFORM } from './content'
 import { l, currentLocale } from '../i18n'
@@ -197,6 +199,23 @@ function Profile() {
 }
 
 export default function HomePage({ path }: { path: string }) {
+  // Slow, eased wheel scrolling on the start page only; touch keeps the native feel, reduced
+  // motion keeps plain scrolling, and scrolling boxes (the CV viewer) scroll on their own.
+  const lenis = useRef<Lenis | null>(null)
+  useEffect(() => {
+    if (matchMedia('(prefers-reduced-motion: reduce)').matches) return
+    const smooth = new Lenis({
+      autoRaf: true,
+      lerp: 0.1,
+      allowNestedScroll: true,
+    })
+    lenis.current = smooth
+    return () => {
+      smooth.destroy()
+      lenis.current = null
+    }
+  }, [])
+
   // A section address (from the header, the footer or a shared link) scrolls to its section:
   // a glide within the page, a jump when the page opens on it.
   const last = useRef<string | null>(null)
@@ -204,9 +223,12 @@ export default function HomePage({ path }: { path: string }) {
     const glide = last.current !== null && last.current !== path
     last.current = path
     if (!SECTIONS.includes(path)) return
-    const frame = requestAnimationFrame(() =>
-      scrollToElement(document.getElementById(path.slice(1)), { glide }),
-    )
+    const frame = requestAnimationFrame(() => {
+      const el = document.getElementById(path.slice(1))
+      if (glide && el && lenis.current)
+        lenis.current.scrollTo(el, { offset: -100, duration: 1.4 })
+      else scrollToElement(el, { glide })
+    })
     return () => cancelAnimationFrame(frame)
   }, [path])
   return (
