@@ -3,9 +3,12 @@
     python platform/job_assistant/ads.py [--until 2026-10-23T14:00]
 
 The first run reads every current Data/IT ad from JobSearch, one publication day at a time over the
-last 60 days (JobStream's snapshot ignores the occupation filter). An ad published earlier and still
-open is missed until it changes, when the stream brings it in; later runs ask the stream for
-every change since the stored cursor, in windows of at most six hours. Each answer is kept as
+last 190 days, longer than an ad stays open (JobStream's snapshot ignores the occupation filter);
+later runs ask the stream for every change since the stored cursor, in windows of at most six hours.
+JobStream indexes some ads well after their timestamp, past any overlap, so the first run of each
+day repeats the JobSearch sweep and adds the current ads the store lacks (`reconciled` in the run
+log); ads it already holds are left to the stream. Before the sweep, 8 % of current ads were missing
+(2026-12-01: 2,414 of 2,633), found by comparing the store with JobAd Links (links.py). Each answer is kept as
 served, with its provenance line (src/portfolio/storage/rawstore.py), under warehouse/raw/job_assistant/. The store:
 
     ads.json     a JSON array, one row per JobTech ad id: headline, employer, place, full public text, source
@@ -51,7 +54,7 @@ LOCAL = ZoneInfo("Europe/Stockholm")
 WINDOW = timedelta(hours=6)
 STAMP = "%Y-%m-%dT%H:%M:%S"
 ATTEMPTS = 4
-BOOTSTRAP_DAYS = 60
+BOOTSTRAP_DAYS = 190
 SPACING = 61  # seconds between JobStream requests; its rate limit is one a minute
 pause = time.sleep
 
@@ -179,7 +182,8 @@ def apply(ads: dict, items: list[dict], seen: str) -> dict:
             ads[key] = {**row, "removed_at": None, "history": [{"at": seen, "event": "new", "hash": row["content_hash"]}]}
             counts["new"] += 1
             times.append(at)
-        elif old["content_hash"] != row["content_hash"] or old.get("removed_at"):
+        # names.py rewrites a checked text; source_hash keeps the hash JobTech's text had.
+        elif (old.get("source_hash") or old["content_hash"]) != row["content_hash"] or old.get("removed_at"):
             history = old["history"] + [{"at": seen, "event": "changed", "hash": row["content_hash"]}]
             ads[key] = {**row, "first_seen": old["first_seen"], "removed_at": None, "history": history}
             counts["changed"] += 1
@@ -275,9 +279,9 @@ def run(until: datetime, http=None, now=None, overlap: timedelta = timedelta(0))
             counts = apply(ads, items, now())
             duplicates(ads)
             save_ads(ads_path, ads)
-            write_atomic(state_path, {"fetched_until": start.strftime(STAMP)})
+            state = {"fetched_until": start.strftime(STAMP), "reconciled_on": until.date().isoformat()}
+            write_atomic(state_path, state)
             record["windows"].append({"snapshot": until.strftime(STAMP), **counts})
-            state = {"fetched_until": start.strftime(STAMP)}
         cursor = datetime.strptime(state["fetched_until"], STAMP)
         start = cursor - overlap
         while start < until:
@@ -292,10 +296,19 @@ def run(until: datetime, http=None, now=None, overlap: timedelta = timedelta(0))
             save_ads(ads_path, ads)
             # The overlap reads behind the cursor; the cursor itself never moves back.
             cursor = max(cursor, end)
-            write_atomic(state_path, {"fetched_until": cursor.strftime(STAMP)})
+            state = {**state, "fetched_until": cursor.strftime(STAMP)}
+            write_atomic(state_path, state)
             record["windows"].append({"from": start.strftime(STAMP), "to": end.strftime(STAMP),
                                       "items": len(items), **counts})
             start = end
+        if state.get("reconciled_on") != until.date().isoformat():
+            missing = [ad for ad in bootstrap(http, until) if str(ad["id"]) not in ads]
+            counts = apply(ads, missing, now())
+            duplicates(ads)
+            save_ads(ads_path, ads)
+            state = {**state, "reconciled_on": until.date().isoformat()}
+            write_atomic(state_path, state)
+            record["windows"].append({"reconciled": until.date().isoformat(), **counts})
         record["outcome"] = "ok"
     except Exception as error:
         record["outcome"] = f"failed: {type(error).__name__}: {str(error)[:200]}"

@@ -1,0 +1,170 @@
+"""Keep one Data/IT extract per day of JobTech's JobAd Links, the ads job boards share with
+Arbetsförmedlingen, beside the JobStream store that ads.py keeps.
+
+    python platform/job_assistant/links.py [--since 2026-11-01] [--max-days 31]
+
+Source: https://data.arbetsformedlingen.se/annonser/jobtechlinks/<date>.tar.gz, a snapshot of
+every current ad on that day (about 40,000 ads, 38 MB), published once a day. The search API
+(links.api.jobtechdev.se) is not used: it stops at offset 2,000 and its pages overlap.
+
+Incremental: a day is fetched once. A date whose extract has a provenance line in
+raw/job_links/_manifest.jsonl is never fetched again (a snapshot does not change after its day),
+so each run fetches only the days published since the last one, oldest first, at most --max-days.
+Without --since the first run starts --max-days before today.
+
+Each extract keeps the ads whose SSYK group belongs to the Data/IT field, one JSON object per line,
+projected to the fields bronze reads. The archive itself is not kept; its URL, SHA-256, size and
+row count are in the manifest line. A day with no Data/IT rows, or one under half the previous
+day's, is refused and nothing is stored for it. Silver (int_job_links_ads) turns the snapshots
+into one row per ad and int_job_links_dedup ties each to the JobStream store.
+"""
+from __future__ import annotations
+
+import argparse
+import gzip
+import hashlib
+import io
+import json
+import re
+import sys
+import tarfile
+from datetime import date, timedelta
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "src"))
+from portfolio.storage import rawstore  # noqa: E402
+
+SOURCE = "job_links"
+INDEX = "https://data.arbetsformedlingen.se/annonser/jobtechlinks/"
+ARCHIVE_MEMBER = "jobtechdev/minio/arkiv/output.json"
+# The SSYK 2012 groups of the occupation field Data/IT (apaJ_2ja_LuF) in JobTech's taxonomy.
+DATA_IT = frozenset({"2511", "2512", "2513", "2514", "2515", "2516", "2519",
+                     "3511", "3512", "3513", "3514", "3515"})
+PLATSBANKEN = re.compile(r"arbetsformedlingen\.se/platsbanken/annonser/(\d+)")
+DAY = re.compile(r'jobtechlinks/(\d{4}-\d{2}-\d{2})\.tar\.gz"')
+
+
+def relative(day: str) -> str:
+    return f"data_it/{day}.jsonl.gz"
+
+
+def published_days(html: str) -> list[str]:
+    return sorted(set(DAY.findall(html)))
+
+
+def stored_days() -> list[str]:
+    folder = rawstore.RAW / SOURCE / "data_it"
+    return sorted(p.name.removesuffix(".jsonl.gz") for p in folder.glob("*.jsonl.gz")
+                  if rawstore.verified_record(SOURCE, relative(p.name.removesuffix(".jsonl.gz"))))
+
+
+def to_fetch(published: list[str], stored: list[str], since: str, max_days: int) -> list[str]:
+    have = set(stored)
+    return [d for d in published if d >= since and d not in have][:max_days]
+
+
+def project(row: dict) -> dict | None:
+    """The Data/IT fields bronze reads, or None for another field."""
+    if row.get("ssyk_lvl4") not in DATA_IT:
+        return None
+    posting = row.get("originalJobPosting") or {}
+    employer = posting.get("hiringOrganization") or {}
+    links = [{"site": link.get("displayName"), "url": link.get("link")} for link in row.get("sourceLinks") or []]
+    places = row.get("workplace_addresses") or []
+    first = places[0] if places else {}
+    platsbanken = next((m.group(1) for link in links if (m := PLATSBANKEN.search(link["url"] or ""))), None)
+    return {
+        "link_id": row["id"],
+        "platsbanken_id": platsbanken,
+        "headline": " ".join((posting.get("title") or "").split()) or None,
+        "brief": row.get("brief_description"),
+        "employer": employer.get("name"),
+        "employer_url": employer.get("url"),
+        "municipality": first.get("municipality"),
+        "region": first.get("region"),
+        "country": first.get("country"),
+        "municipalities": sorted({p.get("municipality") for p in places if p.get("municipality")}),
+        "ssyk": row["ssyk_lvl4"],
+        "language": row.get("detected_language"),
+        "employment_type": posting.get("employmentType"),
+        "scraper": posting.get("scraper"),
+        "links": links,
+        "first_seen": row.get("firstSeen"),
+        "published": row.get("date_to_display_as_publish_date"),
+        "application_deadline": row.get("application_deadline"),
+        "valid_through": posting.get("validThrough"),
+        "content_hash": row.get("hashsum"),
+    }
+
+
+def extract(archive: bytes) -> tuple[list[dict], int]:
+    """The projected Data/IT rows of one day's archive, and the archive's row count."""
+    rows, total, seen = [], 0, set()
+    with tarfile.open(fileobj=io.BytesIO(archive), mode="r:gz") as tar:
+        member = tar.extractfile(ARCHIVE_MEMBER)
+        if member is None:
+            raise ValueError(f"{ARCHIVE_MEMBER} is missing from the archive")
+        for line in member:
+            if not line.strip():
+                continue
+            total += 1
+            row = project(json.loads(line))
+            if row is None:
+                continue
+            if row["link_id"] in seen:
+                raise ValueError(f"ad {row['link_id']} occurs twice in one snapshot")
+            seen.add(row["link_id"])
+            rows.append(row)
+    return sorted(rows, key=lambda r: r["link_id"]), total
+
+
+def previous_rows(day: str) -> int | None:
+    earlier = [d for d in stored_days() if d < day]
+    if not earlier:
+        return None
+    with gzip.open(rawstore.RAW / SOURCE / relative(earlier[-1]), "rb") as handle:
+        return sum(1 for _ in handle)
+
+
+def check(rows: list[dict], previous: int | None, day: str) -> None:
+    if not rows:
+        raise ValueError(f"{day}: no Data/IT rows")
+    # ponytail: a fixed half-of-yesterday floor; a per-weekday baseline if holidays trip it.
+    if previous and len(rows) < previous / 2:
+        raise ValueError(f"{day}: {len(rows)} Data/IT rows, under half of the day before ({previous})")
+
+
+def ingest(day: str, http) -> Path:
+    url = f"{INDEX}{day}.tar.gz"
+    response = http.get(url, timeout=(30, 600))
+    response.raise_for_status()
+    archive = response.content
+    rows, total = extract(archive)
+    check(rows, previous_rows(day), day)
+    payload = "".join(json.dumps(r, ensure_ascii=False, sort_keys=True) + "\n" for r in rows).encode("utf-8")
+    body = {"filter": "ssyk_lvl4 in Data/IT", "archive_sha256": hashlib.sha256(archive).hexdigest(),
+            "archive_bytes": len(archive), "archive_rows": total, "rows": len(rows)}
+    path = rawstore.store(SOURCE, relative(day), payload, url=url, body=body, served=response.headers)
+    print(f"{day}: {len(rows)} of {total} ads are Data/IT", flush=True)
+    return path
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("--since", help="First snapshot day to keep (YYYY-MM-DD)")
+    parser.add_argument("--max-days", type=int, default=31, help="Most days fetched in one run")
+    args = parser.parse_args()
+    http = rawstore.session()
+    index = http.get(INDEX, timeout=60)
+    index.raise_for_status()
+    published, stored = published_days(index.text), stored_days()
+    since = args.since or (stored[-1] if stored else (date.today() - timedelta(days=args.max_days)).isoformat())
+    days = to_fetch(published, stored, since, args.max_days)
+    print(f"JobAd Links: {len(stored)} days stored, {len(days)} to fetch from {since}", flush=True)
+    for day in days:
+        ingest(day, http)
+
+
+if __name__ == "__main__":
+    main()

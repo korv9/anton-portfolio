@@ -77,6 +77,7 @@ groups:
   job-assistant:
     publish:
       - python platform/job_assistant/export.py --check frontend/public/data
+      - python platform/job_assistant/features.py --check frontend/public/data
       - python -m portfolio.publish.release publish --group job-assistant --root frontend/public/data --spec configs/delivery/job-assistant.json --code-sha {sha}
   # SWEDEN publishes on its own, so a failed SWEDEN source never holds back the baseline.
   sweden:
@@ -591,12 +592,24 @@ subjects:
     write: {raw: {merge: [path]}, warehouse: overwrite, delivery: versioned}
     group: job-assistant
     lane: job_assistant
-    raw: [job_assistant]
+    raw: [job_assistant, job_links]
     steps:
       # platform/job_assistant/sync.py turns a new CV upload into a draft and stores an approved
       # draft as the next version (worker/jobs.ts). It needs the owner token, so it runs in its own
       # step of data-subject.yml before this subject, not here.
       - ingest: python platform/job_assistant/ads.py
+      # JobAd Links: the day's snapshot of ads from other job boards, once per day (links.py).
+      - ingest: python platform/job_assistant/links.py
+      # The year before the store, from JobTech's archives; an archive is read again only when
+      # JobTech replaces it (history.py).
+      - ingest: python platform/job_assistant/history.py
+      # Whether an employer is public or a consultancy or staffing firm, from its own ads (industry.py;
+      # gemma on Workers AI for the ones the rules leave open, inside the project's neuron cap).
+      - ingest: python platform/job_assistant/industry.py
+        secrets: [CLOUDFLARE_API_TOKEN]
+      # People's names out of the texts the board shows, before matching quotes them (names.py; needs
+      # the ML dependencies). A text not yet checked is left out of the export.
+      - ingest: python platform/job_assistant/names.py
       # Matches the ads with the approved profile from the Worker into the raw match store, which
       # dbt reads next. A 200 without a profile empties the store; a route it cannot read keeps the
       # last matches (or writes an empty store) with the reason; both exit 0. An unexpected answer or
@@ -606,3 +619,6 @@ subjects:
         ok_exit: [1]
       - dbt: {select: [tag:job_assistant]}
       - export: python platform/job_assistant/export.py
+      # features.json and employers.json for the technology filter and the employer panel, from the
+      # store and the ads.json written just before (features.py).
+      - export: python platform/job_assistant/features.py

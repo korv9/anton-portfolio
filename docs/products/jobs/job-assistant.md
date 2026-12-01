@@ -13,16 +13,16 @@ rests on.
 The job assistant is built on the same platform as the rest of the site, so it can be traced the
 same way: raw files with provenance, dbt layers with tests, versioned delivery to R2.
 
-| Layer | What | Where |
-| --- | --- | --- |
-| Source | JobTech JobSearch (first run) and JobStream (every ten minutes by Airflow, or hourly), CC0; the owner's CV | `platform/job_assistant/ads.py`, `cv.py` |
-| Raw | Every answer as served with its provenance line (kept on the machine that fetched it); the ad store, match store and run log | `warehouse/raw/job_assistant/` |
-| Matching | Rules, bge-m3 vectors and checked explanations, run before dbt | `rank.py`, `match.py`, `ai.py` |
-| Bronze | Typed views of the stores: ads, ad events, matches, profile, runs | `platform/models/bronze/job_assistant/` |
-| Silver | Judgements, quotes and conditions unpacked to one row each | `platform/models/silver/job_assistant/` |
-| Gold | Nine tables with enforced contracts | `platform/models/gold/job_assistant/` |
-| Delivery | `job-assistant/{ads,matches,texts,texts-remaining,demand}.json`, checked, then released as the group `job-assistant` | `export.py`, `configs/delivery/job-assistant.json` |
-| Owner records | Profile drafts and versions, statuses, notes, labels | Worker and D1 (storage pull request) |
+| Layer         | What                                                                                                                         | Where                                              |
+| ------------- | ---------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------- |
+| Source        | JobTech JobSearch (first run) and JobStream (every ten minutes by Airflow, or hourly), CC0; the owner's CV                   | `platform/job_assistant/ads.py`, `cv.py`           |
+| Raw           | Every answer as served with its provenance line (kept on the machine that fetched it); the ad store, match store and run log | `warehouse/raw/job_assistant/`                     |
+| Matching      | Rules, bge-m3 vectors and checked explanations, run before dbt                                                               | `rank.py`, `match.py`, `ai.py`                     |
+| Bronze        | Typed views of the stores: ads, ad events, matches, profile, runs                                                            | `platform/models/bronze/job_assistant/`            |
+| Silver        | Judgements, quotes and conditions unpacked to one row each                                                                   | `platform/models/silver/job_assistant/`            |
+| Gold          | Nine tables with enforced contracts                                                                                          | `platform/models/gold/job_assistant/`              |
+| Delivery      | `job-assistant/{ads,matches,texts,texts-remaining,demand}.json`, checked, then released as the group `job-assistant`         | `export.py`, `configs/delivery/job-assistant.json` |
+| Owner records | Profile drafts and versions, statuses, notes, labels                                                                         | Worker and D1 (storage pull request)               |
 
 The subject `job_assistant` in `platform/pipeline.yml` runs these steps in order from
 `.github/workflows/refresh-job-assistant.yml`, which is scheduled every hour. GitHub starts the
@@ -48,12 +48,12 @@ runs every few hours in practice (see Monitoring). The export runs only when eve
 
 A CV fact has one of four levels. They are never merged into one number.
 
-| Level | Where it comes from | Example |
-| --- | --- | --- |
-| `practical` | A line inside an employment or internship (LIA) entry | "Built a Python and PySpark pipeline …" under Fora AB |
-| `education_or_project` | A line in an education entry or a project, including the thesis | Microsoft Fabric in the DiVA lakehouse project |
-| `listed` | Named only in the skills list or the summary, with no line that says where it was used | Azure DevOps |
-| `interest` | An owner wish with no documented experience; never read from the CV | a skill the owner wants to learn |
+| Level                  | Where it comes from                                                                    | Example                                               |
+| ---------------------- | -------------------------------------------------------------------------------------- | ----------------------------------------------------- |
+| `practical`            | A line inside an employment or internship (LIA) entry                                  | "Built a Python and PySpark pipeline …" under Fora AB |
+| `education_or_project` | A line in an education entry or a project, including the thesis                        | Microsoft Fabric in the DiVA lakehouse project        |
+| `listed`               | Named only in the skills list or the summary, with no line that says where it was used | Azure DevOps                                          |
+| `interest`             | An owner wish with no documented experience; never read from the CV                    | a skill the owner wants to learn                      |
 
 Each skill keeps every CV line that names it, with the entry it sits in. Its level is the
 strongest of those lines. The level of a line follows from the CV section it sits in, and
@@ -68,14 +68,14 @@ no entry in `corrections` names, and internships are not turned into years of em
 Each CV quote in a match also carries `source`, the kind of entry it comes from, read from the
 profile entry its ref names:
 
-| `source` | Ref | Rule |
-| --- | --- | --- |
-| `employment` | `experience-N`, `other-N` | the entry's `kind` is `employment` |
-| `internship` | `experience-N`, `other-N` | the entry's `kind` is `internship` (LIA); still `practical` |
-| `education` | `education-N`, `project-N` | an education entry, or a project whose `context` is `education` (the CV calls it a thesis) |
-| `project` | `project-N` | any other project |
-| `skills_list` | `skills` | the skills list |
-| `summary` | `summary` | the summary |
+| `source`      | Ref                        | Rule                                                                                       |
+| ------------- | -------------------------- | ------------------------------------------------------------------------------------------ |
+| `employment`  | `experience-N`, `other-N`  | the entry's `kind` is `employment`                                                         |
+| `internship`  | `experience-N`, `other-N`  | the entry's `kind` is `internship` (LIA); still `practical`                                |
+| `education`   | `education-N`, `project-N` | an education entry, or a project whose `context` is `education` (the CV calls it a thesis) |
+| `project`     | `project-N`                | any other project                                                                          |
+| `skills_list` | `skills`                   | the skills list                                                                            |
+| `summary`     | `summary`                  | the summary                                                                                |
 
 `cv_profile.py` refuses a profile with a ref that names no entry or an experience `kind` other
 than these two. The level rules above do not change.
@@ -99,24 +99,24 @@ versions included) never go to R2: they stay in D1 and only the owner token read
 approved profile, with its CV quotes, is public by the owner's choice; the draft is read only with
 the owner token.
 
-| Record | Store | Grain and main fields |
-| --- | --- | --- |
-| CV file | D1 `cv`, owner-only | One file per uploaded version: name, media type, size and the file itself; never published |
-| Draft profile | D1 `profile_draft` | One row: profile JSON (schema v1 in `cv_profile.py`), CV hash, updated time |
-| Approved profile | D1 `profile_version` | One row per version: version, profile JSON, `profile_sha256`, CV hash, approved time |
-| Ad store | R2 `warehouse/raw/job_assistant/ads.json` | One row per JobTech ad id: headline, employer, place, full public text, source and application links, published, last changed, first seen, removed time, content hash, duplicate group, and its history of new, changed and removed events |
-| Ad list | gold `mart_job_assistant_ads`; `job-assistant/ads.json` | Current ads and those removed in the last 30 days, without the text, with an `expired` flag (the deadline, a Stockholm local timestamp, has passed) |
-| Ad events | bronze `stg_job_assistant_ad_events` | One row per new, changed or removed event of an ad |
-| Match store | R2 `warehouse/raw/job_assistant/matches.json` | One row per current ad: role category, match class, reasons, skill judgements, gaps, conditions, similarity, explanation (optional), `profile_version`, CV hash, engine version, the ad's content hash |
-| Match | gold `mart_job_assistant_matches`; `job-assistant/matches.json` | One row per matched ad that is neither removed nor expired, in rank order: class, role, reasons, gaps, similarity, checked explanation, profile version and CV hash, and whether it is detailed (strong, possible, stretch or in the 30-ad evaluation sample) |
-| Judgement and evidence | gold `mart_job_assistant_judgements`, `mart_job_assistant_evidence` | One row per detailed ad and skill (strength, CV level), and one per quote behind it, from the ad or the CV |
-| Condition | gold `mart_job_assistant_checks` | Education and conditions a detailed ad states, with the sentence |
-| Ad text | gold `mart_job_assistant_texts`; `job-assistant/texts.json`, `job-assistant/texts-remaining.json` | The full public text (contact details redacted) of the detailed ads in `texts.json`, loaded with the page, and of every other open, non-duplicate ad in `texts-remaining.json`, loaded when such an ad is opened. Both are `{schema_version, generated_at, texts: {ad id: {description, text_origin, contact_redactions, content_hash}}}` |
-| Skill demand | gold `mart_job_assistant_skill_demand`; `job-assistant/demand.json` | Per skill: matched ads that require, prefer or name it, and the CV's level for it |
-| Profile used | gold `mart_job_assistant_profile` | The profile version, CV hash and the last run's Workers AI use |
-| Review status | D1 `review` | One row per ad: status, note, updated time |
-| Relevance label | D1 `label` | One row per labelled ad: relevant, maybe or not relevant, note, the class shown when labelled |
-| Run record | raw `runs.jsonl`; gold `mart_job_assistant_runs_daily` | One row per hourly run, and per UTC day: runs, failures, new, changed and removed ads |
+| Record                 | Store                                                                                             | Grain and main fields                                                                                                                                                                                                                                                                                                                     |
+| ---------------------- | ------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| CV file                | D1 `cv`, owner-only                                                                               | One file per uploaded version: name, media type, size and the file itself; never published                                                                                                                                                                                                                                                |
+| Draft profile          | D1 `profile_draft`                                                                                | One row: profile JSON (schema v1 in `cv_profile.py`), CV hash, updated time                                                                                                                                                                                                                                                               |
+| Approved profile       | D1 `profile_version`                                                                              | One row per version: version, profile JSON, `profile_sha256`, CV hash, approved time                                                                                                                                                                                                                                                      |
+| Ad store               | R2 `warehouse/raw/job_assistant/ads.json`                                                         | One row per JobTech ad id: headline, employer, place, full public text, source and application links, published, last changed, first seen, removed time, content hash, duplicate group, and its history of new, changed and removed events                                                                                                |
+| Ad list                | gold `mart_job_assistant_ads`; `job-assistant/ads.json`                                           | Current ads and those removed in the last 30 days, without the text, with an `expired` flag (the deadline, a Stockholm local timestamp, has passed)                                                                                                                                                                                       |
+| Ad events              | bronze `stg_job_assistant_ad_events`                                                              | One row per new, changed or removed event of an ad                                                                                                                                                                                                                                                                                        |
+| Match store            | R2 `warehouse/raw/job_assistant/matches.json`                                                     | One row per current ad: role category, match class, reasons, skill judgements, gaps, conditions, similarity, explanation (optional), `profile_version`, CV hash, engine version, the ad's content hash                                                                                                                                    |
+| Match                  | gold `mart_job_assistant_matches`; `job-assistant/matches.json`                                   | One row per matched ad that is neither removed nor expired, in rank order: class, role, reasons, gaps, similarity, checked explanation, profile version and CV hash, and whether it is detailed (strong, possible, stretch or in the 30-ad evaluation sample)                                                                             |
+| Judgement and evidence | gold `mart_job_assistant_judgements`, `mart_job_assistant_evidence`                               | One row per detailed ad and skill (strength, CV level), and one per quote behind it, from the ad or the CV                                                                                                                                                                                                                                |
+| Condition              | gold `mart_job_assistant_checks`                                                                  | Education and conditions a detailed ad states, with the sentence                                                                                                                                                                                                                                                                          |
+| Ad text                | gold `mart_job_assistant_texts`; `job-assistant/texts.json`, `job-assistant/texts-remaining.json` | The full public text (contact details redacted) of the detailed ads in `texts.json`, loaded with the page, and of every other open, non-duplicate ad in `texts-remaining.json`, loaded when such an ad is opened. Both are `{schema_version, generated_at, texts: {ad id: {description, text_origin, contact_redactions, content_hash}}}` |
+| Skill demand           | gold `mart_job_assistant_skill_demand`; `job-assistant/demand.json`                               | Per skill: matched ads that require, prefer or name it, and the CV's level for it                                                                                                                                                                                                                                                         |
+| Profile used           | gold `mart_job_assistant_profile`                                                                 | The profile version, CV hash and the last run's Workers AI use                                                                                                                                                                                                                                                                            |
+| Review status          | D1 `review`                                                                                       | One row per ad: status, note, updated time                                                                                                                                                                                                                                                                                                |
+| Relevance label        | D1 `label`                                                                                        | One row per labelled ad: relevant, maybe or not relevant, note, the class shown when labelled                                                                                                                                                                                                                                             |
+| Run record             | raw `runs.jsonl`; gold `mart_job_assistant_runs_daily`                                            | One row per hourly run, and per UTC day: runs, failures, new, changed and removed ads                                                                                                                                                                                                                                                     |
 
 Statuses are `new`, `review`, `interesting` (shown as Saved), `pass`, `applied`, `interview`,
 `offer`, `rejected` and `closed`. Saved, applied, interview, offer and rejected form the
@@ -130,11 +130,15 @@ sentence and its line) and the CV side (the level and the CV quotes, or "not in 
 
 `platform/job_assistant/ads.py` is scheduled every hour in `refresh-job-assistant.yml`, as the
 `job_assistant` subject of `platform/pipeline.yml`. The first run reads every current Data/IT ad
-from JobSearch, one publication day at a time over the last 60 days, with the client in
-`platform/ingest/jobtech/ingest_jobs.py`. An ad published earlier that is still open is missed
-until it changes and the stream brings it in; most Platsbanken ads close within that time. JobStream's snapshot is not used: it ignores the
+from JobSearch, one publication day at a time over the last 190 days, longer than an ad stays
+open, with the client in `platform/ingest/jobtech/ingest_jobs.py`. JobStream's snapshot is not used: it ignores the
 occupation filter and returns about 40,000 ads. Later runs ask JobStream for every change since
-the stored cursor, in windows of at most six hours, as `ingest_stream.py` does. Each answer is
+the stored cursor, in windows of at most six hours, as `ingest_stream.py` does. JobStream indexes
+some ads well after their own timestamp, later than the ten-minute overlap reaches back, so the
+first run of each day repeats the JobSearch sweep and adds the current ads the store lacks; ads it
+already holds are left to the stream. The gap was found by comparing the store with JobAd Links:
+on 2026-12-01 the store held 2,414 of the 2,633 current Data/IT ads, and after the sweep 2,562 (the
+rest are ads the search returns for Data/IT that JobTech files under another field). Each answer is
 stored with its provenance line (`src/portfolio/storage/rawstore.py`) under its own source,
 `job_assistant`, so its fetch log never mixes with the market subject's. These answers hold
 recruiters' e-mail addresses and phone numbers before redaction, so `warehouse_store.py` never
@@ -167,29 +171,54 @@ name made of words on the exclusion list for titles, teams and companies (`NOT_A
 - The store is written atomically before the cursor moves. A run that stops halfway asks for the
   same window again, and the id plus hash rule makes that harmless.
 
+### JobAd Links
+
+`platform/job_assistant/links.py` adds the ads that other job boards share with Arbetsförmedlingen
+(JobTech's JobAd Links): studentjob.se, ingenjorsjobb.se, thehub.io, ledigajobb.se, workmatch,
+intenso and offentligajobb.se. JobTech publishes one snapshot a day of every current ad, about
+40,000 ads in a 38 MB archive at `data.arbetsformedlingen.se/annonser/jobtechlinks/<day>.tar.gz`.
+The search API is not used: it stops at offset 2,000 and its pages overlap.
+
+- A day is fetched once. Its Data/IT extract (SSYK groups 2511–2519 and 3511–3515, about 3,100
+  ads) is stored as `raw/job_links/data_it/<day>.jsonl.gz`; the archive is not kept, and its URL,
+  SHA-256, size and row count are in the manifest line. Each run fetches the days published since
+  the last stored one, at most 31.
+- A snapshot with no Data/IT rows, under half the previous day's, or with an id twice is refused,
+  and nothing is stored for that day.
+- Silver turns the snapshots into one row per ad (`int_job_links_ads`): its latest content, the
+  first and last day it was seen, the day it was removed and how many versions its content had.
+- `int_job_links_dedup` ties each ad to the JobStream store. One whose links include a Platsbanken
+  ad is matched on that id (`platsbanken`, about 2,300 of 3,100 current ads). One that links a
+  Platsbanken ad the store does not hold is `platsbanken_not_in_store` (about 600): Links
+  classifies occupations with its own model, and Arbetsförmedlingen files most of these under
+  another field. Without a Platsbanken link, an ad with the same employer and headline key in the
+  same municipality, published within 30 days, is `probable` (about 15). The rest, about 190, are
+  `links_only`: ads only the other boards carry. Their text is a brief of about 250 characters;
+  the full ad is behind the board's link.
+
 ## Matching
 
 Matching is rules first. `platform/job_assistant/skills.py` holds one vocabulary for CVs and
 ads: the requirement taxonomy from `job_content.py` plus a few CV terms.
 
-| Aspect | Rule |
-| --- | --- |
+| Aspect        | Rule                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
+| ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Role category | Title patterns for Data Engineering, Analytics Engineering, Python Backend, Applied AI, BI, Frontend, Full stack, Data Analysis and ML Engineering ("deep learning" and "computer vision" count as ML); a body-only signal is marked as uncertain. "Analytiker"/"analyst" (also compounds) is Data Analysis only with data wording in the ad (SQL, BI, statistics, datasets); "backend" is Python Backend only when the title names Python or the ad requires it; a generic developer title ("Systemutvecklare", "Mjukvaruutvecklare", "Utvecklare", "Software Engineer/Developer") is Python Backend, read from the title, when the ad names Python; a bare "AI" in the body names no role |
-| Technique | Each required and preferred skill sentence against the profile level of that skill. Strength comes from `job_content.py` (`job-requirements-v5`): "Det är ett plus om …" and lines under a "Meriterande:" heading are preferred even when they say "du har"; lines under "Krav:", "Skallkrav", "Kvalifikationer", "Vi söker dig som har:" or "We believe you have:" are required. The job assistant reads the vocabulary of `skills.py`, which adds graph databases, Neo4j, knowledge graphs, ontologies and RDF/SPARQL. A spoken language other than Swedish and English ("Fluent Spanish …") is listed as a condition |
-| Seniority | Senior, lead and principal titles; senior wording in the text ("med din expertis och erfarenhet", "gedigen erfarenhet", "lång erfarenhet", "technical leadership", "as a lead", "som senior"), but not "erfarenhet av X" on its own; stated years of experience ("4+ years of professional … experience", "minst fem år", "flera (5+) års", "Minst 4 års arbete"; "flerårig", "flera års" and "several years" count as three; over 15 is read as a company's age), with the experience wording that lifted the senior/junior AUC by 0.15 in the feature study (`ml/feature_study/job_ads.py`, branch `korv9/ml-feature-engineering`) |
-| Wishes | Place, full-remote wording, the owner's role order and the seniority wish |
+| Technique     | Each required and preferred skill sentence against the profile level of that skill. Strength comes from `job_content.py` (`job-requirements-v5`): "Det är ett plus om …" and lines under a "Meriterande:" heading are preferred even when they say "du har"; lines under "Krav:", "Skallkrav", "Kvalifikationer", "Vi söker dig som har:" or "We believe you have:" are required. The job assistant reads the vocabulary of `skills.py`, which adds graph databases, Neo4j, knowledge graphs, ontologies and RDF/SPARQL. A spoken language other than Swedish and English ("Fluent Spanish …") is listed as a condition                                                                     |
+| Seniority     | Senior, lead and principal titles; senior wording in the text ("med din expertis och erfarenhet", "gedigen erfarenhet", "lång erfarenhet", "technical leadership", "as a lead", "som senior"), but not "erfarenhet av X" on its own; stated years of experience ("4+ years of professional … experience", "minst fem år", "flera (5+) års", "Minst 4 års arbete"; "flerårig", "flera års" and "several years" count as three; over 15 is read as a company's age), with the experience wording that lifted the senior/junior AUC by 0.15 in the feature study (`ml/feature_study/job_ads.py`, branch `korv9/ml-feature-engineering`)                                                        |
+| Wishes        | Place, full-remote wording, the owner's role order and the seniority wish                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
 
 `platform/job_assistant/match.py` sets one of four classes. "Practical" means the profile has the
 skill at `practical`; "shown" adds `education_or_project`. Only practical skills can make an ad
 strong or possible; skills shown only in projects or education are counted and reported apart. The
 shares count required skills, or every named skill when the ad marks none as required.
 
-| Class | Rule |
-| --- | --- |
-| `strong` | A wished role read from the title, in a wished place, not senior; at least three skills named and at least 60 % practical |
-| `possible` | A wished role read from the title, in a wished place, not senior, and at least 30 % of the named skills practical or no skill from the vocabulary named (noted as uncertain); or a strong case that names fewer than three skills or states no place |
-| `stretch` | A wished role in a wished place with at least 30 % shown (or no skill named, or a title-read role in an ad with a junior ask: "junior", "blivande", at most one year), but senior, three or more years of experience asked, under 30 % practical, or a role read only from the ad text |
-| `outside` | Another role, another place without full-remote wording, or under 30 % shown |
+| Class      | Rule                                                                                                                                                                                                                                                                                   |
+| ---------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `strong`   | A wished role read from the title, in a wished place, not senior; at least three skills named and at least 60 % practical                                                                                                                                                              |
+| `possible` | A wished role read from the title, in a wished place, not senior, and at least 30 % of the named skills practical or no skill from the vocabulary named (noted as uncertain); or a strong case that names fewer than three skills or states no place                                   |
+| `stretch`  | A wished role in a wished place with at least 30 % shown (or no skill named, or a title-read role in an ad with a junior ask: "junior", "blivande", at most one year), but senior, three or more years of experience asked, under 30 % practical, or a role read only from the ad text |
+| `outside`  | Another role, another place without full-remote wording, or under 30 % shown                                                                                                                                                                                                           |
 
 "Senior" lowers the class only under the default wish `seniority: junior`. With `seniority: any`
 a senior title or years asked keep the class; the reasons still name them and `uncertain` says
@@ -231,10 +260,10 @@ and its own ledger, `warehouse/raw/job_assistant/ledger.jsonl`, so the project c
 neurons per UTC day counts only this project. The Cloudflare quota error (4006) stops the AI part
 of a run the same way.
 
-| Use | Model | Estimate |
-| --- | --- | --- |
-| Embeddings of all new and changed ads | `@cf/baai/bge-m3`, 1,075 neurons per million tokens | about 200 ads a day at 500 tokens (headline and the first 1,500 characters), roughly 110 neurons; the first 2,200 ads take about a day of the cap |
-| Explanations for the top new candidates | `@cf/google/gemma-4-26b-a4b-it` | 30 to 80 neurons each; at most 12 a day |
+| Use                                     | Model                                               | Estimate                                                                                                                                          |
+| --------------------------------------- | --------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Embeddings of all new and changed ads   | `@cf/baai/bge-m3`, 1,075 neurons per million tokens | about 200 ads a day at 500 tokens (headline and the first 1,500 characters), roughly 110 neurons; the first 2,200 ads take about a day of the cap |
+| Explanations for the top new candidates | `@cf/google/gemma-4-26b-a4b-it`                     | 30 to 80 neurons each; at most 12 a day                                                                                                           |
 
 Vectors are cached per text hash in `warehouse/raw/job_assistant/vectors.sqlite`, so an ad is
 embedded once per text. When the project cap or the account quota is reached, or a call fails
@@ -253,12 +282,12 @@ the run uses rules and cached vectors only.
 on the answer, and the reason, the HTTP status (null when unreachable) and the time go into the
 match store's note and on to `matches.json` as `status`:
 
-| Answer | Match store | Exit |
-| --- | --- | --- |
-| 200 with `approved: null` | emptied: `profile: null`, no matches, `note.skipped` | 0 |
-| 403, 404 or 503 (503: D1 not set up), or the route cannot be reached | the last matches stand, with `note.kept`; without any, an empty store with `note.skipped` | 0 |
-| any other status, or a 200 that is not a JSON object | as above, and a `::error::` line | 1 |
-| an approved profile that fails the schema check | unchanged | 1 |
+| Answer                                                               | Match store                                                                               | Exit |
+| -------------------------------------------------------------------- | ----------------------------------------------------------------------------------------- | ---- |
+| 200 with `approved: null`                                            | emptied: `profile: null`, no matches, `note.skipped`                                      | 0    |
+| 403, 404 or 503 (503: D1 not set up), or the route cannot be reached | the last matches stand, with `note.kept`; without any, an empty store with `note.skipped` | 0    |
+| any other status, or a 200 that is not a JSON object                 | as above, and a `::error::` line                                                          | 1    |
+| an approved profile that fails the schema check                      | unchanged                                                                                 | 1    |
 
 dbt builds every model and test on zero matches, and the export publishes `ads.json`,
 `demand.json` and the other files with empty match lists, so the ad list is published without a
@@ -292,14 +321,14 @@ A body whose declared length is over the limit is refused before it is read, and
 without a length (chunked) stops being read once it passes the limit (`readCapped`). Two approvals of the
 same version number cannot both be stored: the second gets 409. There is no open write endpoint.
 
-| Route | Read | Write (token) |
-| --- | --- | --- |
-| `/api/jobs/profile` | latest approved profile, list of versions; the draft only with the token | |
-| `/api/jobs/profile/draft` | | `PUT {profile, approval_requested, problems}`; schema v1, status draft, no contact details (e-mail, phone, personnummer, street address) |
-| `/api/jobs/profile/versions` | | `POST` the next approved version only (the hourly run) |
-| `/api/jobs/cv`, `/api/jobs/cv/<sha256>` | owner only: list of uploads, the file | `POST` a PDF or DOCX up to 1.4 MB, checked by its first bytes; D1 holds at most 2 MB per value and base64 adds a third |
-| `/api/jobs/reviews`, `/reviews/<ad id>` | owner only: every status and note | `PUT {status, note}` |
-| `/api/jobs/labels`, `/labels/<ad id>` | owner only: every label | `PUT {label, note, shown_class}` |
+| Route                                   | Read                                                                     | Write (token)                                                                                                                            |
+| --------------------------------------- | ------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------- |
+| `/api/jobs/profile`                     | latest approved profile, list of versions; the draft only with the token |                                                                                                                                          |
+| `/api/jobs/profile/draft`               |                                                                          | `PUT {profile, approval_requested, problems}`; schema v1, status draft, no contact details (e-mail, phone, personnummer, street address) |
+| `/api/jobs/profile/versions`            |                                                                          | `POST` the next approved version only (the hourly run)                                                                                   |
+| `/api/jobs/cv`, `/api/jobs/cv/<sha256>` | owner only: list of uploads, the file                                    | `POST` a PDF or DOCX up to 1.4 MB, checked by its first bytes; D1 holds at most 2 MB per value and base64 adds a third                   |
+| `/api/jobs/reviews`, `/reviews/<ad id>` | owner only: every status and note                                        | `PUT {status, note}`                                                                                                                     |
+| `/api/jobs/labels`, `/labels/<ad id>`   | owner only: every label                                                  | `PUT {label, note, shown_class}`                                                                                                         |
 
 D1 holds one table, `records(kind, key, value, updated_at)` (`worker/migrations/0001_job_assistant.sql`).
 The Worker cannot read a PDF, so it never approves a profile. The owner asks for approval. The next
@@ -316,12 +345,12 @@ and for the Actions run. The owner pastes the token once per device; the page ke
 
 Every secret lives in the GitHub environment `anton-portfolio`; nothing is set from a laptop.
 
-| Secret | Used by | Token permissions |
-| --- | --- | --- |
-| `CLOUDFLARE_ACCOUNT_ID` | `ops-setup-job-assistant.yml`, the hourly run (`rank.py`) | none; it is the account id (a repository variable of the same name also works) |
-| `CLOUDFLARE_API_TOKEN` | `ops-setup-job-assistant.yml`; the hourly run when there is no `CLOUDFLARE_AI_TOKEN` | Account > D1 > Edit, Account > Workers Scripts > Edit and Account > Workers AI > Read and Edit, on this account only |
-| `CLOUDFLARE_AI_TOKEN` (optional) | `rank.py` in the hourly run, through `data-subject.yml`, in place of `CLOUDFLARE_API_TOKEN` | Account > Workers AI > Read and Edit, nothing else |
-| `JOB_ASSIST_TOKEN` | copied into the Worker by `ops-setup-job-assistant.yml`; `sync.py` | none; a long random value, also pasted on the review page |
+| Secret                           | Used by                                                                                     | Token permissions                                                                                                    |
+| -------------------------------- | ------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------- |
+| `CLOUDFLARE_ACCOUNT_ID`          | `ops-setup-job-assistant.yml`, the hourly run (`rank.py`)                                   | none; it is the account id (a repository variable of the same name also works)                                       |
+| `CLOUDFLARE_API_TOKEN`           | `ops-setup-job-assistant.yml`; the hourly run when there is no `CLOUDFLARE_AI_TOKEN`        | Account > D1 > Edit, Account > Workers Scripts > Edit and Account > Workers AI > Read and Edit, on this account only |
+| `CLOUDFLARE_AI_TOKEN` (optional) | `rank.py` in the hourly run, through `data-subject.yml`, in place of `CLOUDFLARE_API_TOKEN` | Account > Workers AI > Read and Edit, nothing else                                                                   |
+| `JOB_ASSIST_TOKEN`               | copied into the Worker by `ops-setup-job-assistant.yml`; `sync.py`                          | none; a long random value, also pasted on the review page                                                            |
 
 With a single Cloudflare token (chosen 2026-10-25), the hourly run uses `CLOUDFLARE_API_TOKEN`
 for Workers AI. That token also has D1 Edit and Workers Scripts Edit, which an unattended scheduled
@@ -425,37 +454,143 @@ fills the content area.
 
 ## Test plan
 
-- CV parsing: the public PDF, a DOCX with Swedish headings, a file that is neither, a CV without
-  sections, contact lines left out (`platform/tests/job_assistant/test_cv.py`).
-- Profile: a correction that invents experience is refused, wishes are accepted, approval numbers
-  versions and refuses an unchanged draft.
-- Ingestion: new, changed and repeated ads; a removed ad; duplicates under two ids; a run stopped
-  between fetch and store, then resumed.
-- Matching: each class rule, education requirements never lowering the class, and every
-  judgement carrying both quotes. Each answer of the profile route in the table under Workers AI
-  budget (`platform/tests/job_assistant/test_rank_profile.py`). The 2026-10-27 evaluation's ad
-  wording for years, remote, role context and requirement headings
-  (`platform/tests/job_assistant/test_match_rules.py`); the seniority wish, each CV quote's
-  `source`, and every CV quote found word for word in the CV text.
-- Budget: the cap is reached mid-run and the run still ranks every ad.
-- Worker: writes without the token, with a wrong token and from another origin are refused.
-- Review UI: filter, sort, keyboard status changes and the full ad text.
+One test runs the pipeline end to end on synthetic answers
+(`platform/tests/job_assistant/test_pipeline.py`):
+
+- The JobStream store fetches incrementally, and an overlapping repeat adds nothing.
+- Copies point at one id, and contact details are redacted before a row is stored.
+- A late, older event never undoes a newer one, and a removal keeps the row.
+- The cursor never moves back, and a failed window is read again.
+- The daily sweep adds only missing ads, once a day.
+- The feature catalogue counts each ad once, and a sole trader's number never keys an employer.
+- A full name and its later first name are replaced, a tool and the employer's name are kept, and
+  an unchanged ad sent again keeps its checked text.
+- JobAd Links stores a day once, keeps Data/IT, and refuses a shrunk day or an id twice.
+
+The board has one browser test (`frontend/tests/job-board.spec.ts`) and the query logic one unit
+file (`frontend/tests/unit/job-assistant.test.ts`). The security tests stay:
+
+- writes need the owner token (`worker/jobs.test.ts`);
+- private files are not served (`frontend/tests/job-profile-access.spec.ts`).
+
+## People's names
+
+`job_content.redact` replaces e-mail addresses, phone numbers and the names that a contact word
+marks. It misses some names:
+
+- a name written before its title ("<name>, Sektionschef");
+- the union representatives that public employers list;
+- a first name on its own ("kontakta <first name>").
+
+`platform/job_assistant/names.py` finds these with a Swedish NER model
+(KBLab/bert-base-swedish-cased-ner, MIT licence, pinned revision) and writes `[namn utelämnat]`
+in the stored text, before matching quotes it.
+
+- A name is two to four capitalised words on one line, with a score of at least
+  0.9. A later lone first name of such a name is replaced too. The model's one-word answers were
+  mostly tools, such as Jenkins and Kafka, and are not used.
+- The employer's own name is kept, and so are the two strings that recurred across three or more
+  employers (`NOT_PEOPLE`).
+- Run over the store on 2026-12-01, it replaced 3,194 names in 549 ads. Of 429
+  distinct full names, two were not people.
+- It runs in the hourly subject and at the start of Airflow's analyse stage. Each run
+  checks up to 400 rows, newest first; a full pass of the store took 11.5 minutes on CPU.
+- `export.py` leaves out the text, and the quoted detail, of an ad not yet
+  checked. Its id goes to `texts-remaining.json` `withheld`, and the ad links to Platsbanken
+  meanwhile.
+- A checked row keeps `source_hash`, the hash of JobTech's own text. An
+  unchanged ad sent again therefore keeps its checked text.
+
+The archive rows under `raw/job_assistant/history/` are not checked. They are never shown as text
+on the site.
+
+## Technologies and employers
+
+`platform/job_assistant/history.py` stores the year before the store. It reads JobTech's archives
+(a finished year's file, or the current year's quarters) and keeps their Data/IT ads, as public
+rows with contact details redacted, in `raw/job_assistant/history/<archive>.jsonl.gz`. An archive
+is read again only when JobTech replaces it (its size and Last-Modified are in the manifest).
+Archives have no removal date, so an archived ad is never counted as open.
+
+The archives end at the last published quarter, and the store began on 2026-10-23 with the ads
+still open then. Ads published in between and removed before 2026-10-23 are missing. JobStream
+returns them without text, and no stored stream answer holds one. `features.json` names these
+days in `window.gap` until the next quarterly archive covers them.
+
+The archives' `description.text` leaves out an ad's bulleted lists, where requirements and tools
+mostly stand, and JobSearch no longer serves closed ads. Of the 752 ads in both sources on
+2026-12-01, the archive text named Python in 106 and the store's text in 173. Archive and store
+texts are therefore never compared with each other. Each archive row is tagged with its features
+and role once, when it is stored, and tagged again without a download when the vocabulary changes.
+
+`platform/job_assistant/features.py` runs after `export.py`. It writes two files over the last
+365 days, with an ad in both sources counted once, as the store has it.
+
+`job-assistant/features.json`:
+
+- Every skill of the vocabulary (`skills.py`) that an ad names in its headline or text, with:
+  - its share of the store's ads and its open ads, from the whole text;
+  - the role families it marks (a log odds ratio against the other ads, z of at least 2);
+  - a trend inside the archives: their first three full months in the window against their
+    last three (`trend`). On 2026-12-01 that was December to February against July to September:
+    Databricks went from 0.99 % to 1.41 % and Terraform from 1.83 % to 2.83 %, while Angular fell
+    from 2.61 % to 1.98 %.
+- The features of each ad on the board. The **Technology** filter (`?skill=Databricks`) and the
+  technology buttons in an ad read this.
+
+### Employer kind
+
+No register gives an employer's industry here. SCB's company register needs a certificate, and that
+is not ordered. `platform/job_assistant/industry.py` therefore reads the employer's own ads. The
+first step that answers decides:
+
+1. Public: the organisation number's group digit is 2.
+2. Consultancy or staffing firm, by the employer's name ("Consulting", "Bemanning") or by its ads
+   speaking of clients and assignments at least once per ad.
+3. For the rest, gemma on Workers AI picks a consultancy or staffing firm or an industry from the
+   employer's name and the sentences that describe the company. An answer counts only when gemma
+   quotes words that are found in that text. A text is asked about once, at most 60 employers a
+   run, inside the project's neuron cap.
+
+The labels in `industry_labels.csv` are this project's reading of 147 employers, not a register:
+the 60 with the most ads and 90 drawn at random. Three said too little to label. A class is
+published only when at least 85 % of at least 20 labelled answers are right. On 2026-12-01 this
+held for public (27 of 28) and for consultancy or staffing (56 of 60). The industries did not pass
+(32 of 56 right), so they stay in `raw/job_assistant/industry.json` and are not shown.
+
+The consultancy and staffing firms posted 1,391 of the 2,356 current ads. The board has an
+**Employer** filter with two options. The second one is "not known as" a consultancy or staffing
+firm, because the employers gemma has not yet been asked about count there too.
+
+`job-assistant/employers.json`:
+
+- Per legal entity, keyed by organisation number, what its own ads in both sources give (top
+  technologies from the store's ads only):
+  - the sector, from the number's group digit;
+  - ads per month over the months the window covers;
+  - open ads, roles, top technologies and places;
+  - the median days its removed ads stayed up, over at least three.
+- It feeds the "About the employer" panel under an ad.
+- Sole traders are left out, and no workplace or address is published.
+- Industry and size are not here. They need SCB's Företagsregistret, whose certificate is not yet
+  ordered. Wikidata covered 143 of 646 current employers on 2026-12-01, and only 31 of them with
+  an industry.
 
 ## Market view
 
 The tab `#jobs?tab=market` shows the market around the ads, from published files only. A card
 whose file is missing, or whose figure falls under its volume limit, is left out.
 
-| Card | File | Built by |
-|---|---|---|
-| New ads this week against the week before | `jobs/market-weekly.json` | `mart_market_weekly`, `export_market.py` |
-| Median days from publication to removal | `job-assistant/time-to-close.json` | `mart_job_assistant_time_to_close`, `export.py` |
-| Largest rise in a technology's share | `jobs/skill-trends.json` | `mart_skill_trends_monthly`, `export_job_history.py` |
-| New ads per week, month and year | `jobs/market-weekly.json`, `jobs/market.json`, `jobs/ads-{week,month,year}.json` | `mart_job_ads_periods` |
-| Technologies rising and falling | `jobs/skill-trends.json` | as above |
-| Words and phrases rising and falling | `jobs/rising-terms.json` | `platform/nlp/rising_terms.py` |
-| Employers that posted the most IT ads | `jobs/employer-top.json` | `mart_job_employer_top`, `export_employer_top.py` |
-| Current ads by fit | `job-assistant/matches.json` | existing |
+| Card                                      | File                                                                             | Built by                                             |
+| ----------------------------------------- | -------------------------------------------------------------------------------- | ---------------------------------------------------- |
+| New ads this week against the week before | `jobs/market-weekly.json`                                                        | `mart_market_weekly`, `export_market.py`             |
+| Median days from publication to removal   | `job-assistant/time-to-close.json`                                               | `mart_job_assistant_time_to_close`, `export.py`      |
+| Largest rise in a technology's share      | `jobs/skill-trends.json`                                                         | `mart_skill_trends_monthly`, `export_job_history.py` |
+| New ads per week, month and year          | `jobs/market-weekly.json`, `jobs/market.json`, `jobs/ads-{week,month,year}.json` | `mart_job_ads_periods`                               |
+| Technologies rising and falling           | `jobs/skill-trends.json`                                                         | as above                                             |
+| Words and phrases rising and falling      | `jobs/rising-terms.json`                                                         | `platform/nlp/rising_terms.py`                       |
+| Employers that posted the most IT ads     | `jobs/employer-top.json`                                                         | `mart_job_employer_top`, `export_employer_top.py`    |
+| Current ads by fit                        | `job-assistant/matches.json`                                                     | existing                                             |
 
 - Weeks are ISO weeks. A week, month or year that is not complete is marked and never
   compared; an absent period breaks the line.
@@ -489,7 +624,6 @@ builds and exports without publishing and uploads the files as an artifact.
 - Cover letters, automatic applications and any chance-of-hire figure.
 - An LLM reading the CV; parsing is rules, and the owner corrects the draft.
 - E-mail or push alerts.
-- Ads from sources other than JobTech.
 
 ## Status
 

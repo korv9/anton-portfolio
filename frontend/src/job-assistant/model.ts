@@ -43,6 +43,8 @@ export type Ad = {
   id: string
   headline: string
   employer: string
+  /** A legal entity's number, the key of employers.json; null when JobTech gives none. */
+  organisation_number?: string | null
   municipality: string | null
   region: string | null
   occupation: string | null
@@ -163,11 +165,65 @@ export type Delivered = {
       cv_level: string | null
     }[]
   }
+  features: Features
   /** The optional files that failed to load. */
   missing: Optional[]
 }
+/** features.json (platform/job_assistant/features.py): the catalogue and each board ad's features. */
+export type Feature = {
+  name: string
+  kind: string
+  ads: number
+  share: number
+  open: number
+  share_recent: number | null
+  share_before: number | null
+  roles: [string, number][]
+}
+export type Features = {
+  window?: {
+    from: string
+    to: string
+    days: number
+    ads: number
+    covered_from: string
+  }
+  features: Feature[]
+  /** Ad id to indexes into features. */
+  ads: Record<string, number[]>
+  /** Organisation numbers of consultancy and staffing firms (platform/job_assistant/industry.py). */
+  intermediaries?: string[]
+}
+/** employers.json (features.py): what one legal entity's own Data/IT ads say about it. */
+export type Employer = {
+  name: string
+  /** A consultancy or staffing firm whose people work at its clients (industry.py). */
+  intermediary?: boolean
+  sector:
+    | 'public'
+    | 'company'
+    | 'cooperative'
+    | 'nonprofit'
+    | 'partnership'
+    | 'foreign'
+    | 'other'
+  ads: number
+  open: number
+  first: string
+  last: string
+  months: number[]
+  roles: [string, number][]
+  features: [string, number][]
+  municipalities: [string, number][]
+  median_days_up: number | null
+}
+export type Employers = {
+  months: string[]
+  method: string
+  employers: Record<string, Employer>
+}
 /** A released file other than ads.json that could not be read; the page goes on without it. */
-export type Optional = 'matches' | 'texts' | 'demand'
+export type Optional = 'matches' | 'texts' | 'demand' | 'features'
 export type Review = { status: Status; note: string; updated_at?: string }
 export type Records = {
   reviews: Record<string, Review>
@@ -196,7 +252,14 @@ export function recordsNote(p: Records['problem']): [string, string] {
 
 export { https } from '../links.ts'
 
-export type Row = { ad: Ad; match?: Match; mine?: Mine }
+export type Row = {
+  ad: Ad
+  match?: Match
+  mine?: Mine
+  features?: string[]
+  /** Posted by a consultancy or staffing firm. */
+  intermediary?: boolean
+}
 
 /**
  * The board's rows: every open ad (not removed, not expired, not a duplicate) with its match
@@ -204,9 +267,19 @@ export type Row = { ad: Ad; match?: Match; mine?: Mine }
  */
 export function rows(d: Delivered, mine: Record<string, Mine>): Row[] {
   const matches = new Map(d.matches.matches.map((m) => [m.id, m]))
+  const names = d.features.features.map((f) => f.name)
+  const middle = new Set(d.features.intermediaries)
   return d.ads.ads.flatMap((ad) =>
     (!ad.removed_at && !ad.expired && !ad.duplicate_of) || mine[ad.id]
-      ? [{ ad, match: matches.get(ad.id), mine: mine[ad.id] }]
+      ? [
+          {
+            ad,
+            match: matches.get(ad.id),
+            mine: mine[ad.id],
+            features: d.features.ads[ad.id]?.map((i) => names[i]),
+            intermediary: middle.has(ad.organisation_number ?? ''),
+          },
+        ]
       : [],
   )
 }

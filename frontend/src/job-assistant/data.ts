@@ -15,6 +15,7 @@ const EMPTY: Record<Optional, unknown> = {
   matches: { profile: null, matches: [] },
   texts: { texts: {} },
   demand: { skills: [] },
+  features: { features: [], ads: {} },
 }
 
 /**
@@ -30,7 +31,7 @@ export async function loadDelivered(): Promise<Delivered> {
   )
   if (ads.status === 'rejected') throw ads.reason
   const missing = optional.filter((_, i) => rest[i].status === 'rejected')
-  const [matches, texts, demand] = rest.map((r, i) =>
+  const [matches, texts, demand, features] = rest.map((r, i) =>
     r.status === 'fulfilled' ? r.value : EMPTY[optional[i]],
   )
   const legacy = ads.value as Delivered['ads']
@@ -48,6 +49,7 @@ export async function loadDelivered(): Promise<Delivered> {
     matches,
     texts,
     demand,
+    features,
     missing,
   } as Delivered
 }

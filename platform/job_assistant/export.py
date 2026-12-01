@@ -28,7 +28,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from publish.job_content import instant  # noqa: E402
 import export_matches  # noqa: E402
-from ads import IT_FIELD, STREAM_URL, store_dir, write_atomic  # noqa: E402
+from ads import IT_FIELD, STREAM_URL, load_ads, store_dir, write_atomic  # noqa: E402
 from export_matches import iso, rows  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -194,6 +194,9 @@ def main() -> None:
     note = json.loads((store_dir() / "matches.json").read_text(encoding="utf-8")).get("note")
     matches, texts, demand, remaining = export_matches.build(db, data["generated_at"], note)
     db.close()
+    store = load_ads(store_dir() / "ads.json")
+    export_matches.withhold(matches, texts, remaining,
+                            {k for k, r in store.items() if r.get("names_checked") != r["content_hash"]})
     found = (problems(data, now) + status_problems(current)
              + export_matches.problems(matches, texts, export_matches.open_ids(data))
              + export_matches.remaining_problems(texts, remaining, data))

@@ -67,6 +67,11 @@ const delivered = (ads: Ad[], matches: Match[]) =>
   ({
     ads: { ads },
     matches: { profile: null, matches },
+    features: {
+      features: [{ name: 'Databricks' }, { name: 'SQL' }],
+      ads: { '2': [0, 1], '4': [0] },
+      intermediaries: ['5560000004'],
+    },
   }) as unknown as Delivered
 
 test('the route has its own page and the withdrawn job addresses still redirect', () => {
@@ -85,7 +90,7 @@ const board = (mine = {}) => {
         municipality: 'Solna',
       }),
       ad('3'),
-      ad('4'),
+      ad('4', { organisation_number: '5560000004' }),
       ad('5', { removed_at: '2026-10-22T10:00:00' }),
       ad('6', { duplicate_of: '1' }),
       ad('7', { expired: true }),
@@ -128,6 +133,15 @@ test('good fit is strong and possible, sorted by fit and then the nearest deadli
   assert.deepEqual(ids(search(all, DEFAULT_QUERY)), ['1', '2'])
   // All: strong, possible, stretch, then the unmatched ad.
   assert.deepEqual(ids(search(all, q({ list: 'all' }))), ['1', '2', '3', '4'])
+  // A technology from features.json keeps the ads that name it, matched or not.
+  assert.deepEqual(ids(search(all, q({ list: 'all', skill: 'Databricks' }))), [
+    '2',
+    '4',
+  ])
+  // An ad of a consultancy or staffing firm is told apart from the others.
+  assert.deepEqual(ids(search(all, q({ list: 'all', hire: 'intermediary' }))), [
+    '4',
+  ])
 })
 
 test('the saved, applied and closed tabs hold the marks, and the counts follow the search', () => {

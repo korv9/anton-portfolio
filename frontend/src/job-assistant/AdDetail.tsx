@@ -1,11 +1,14 @@
 /**
  * One ad on the desk: title, employer and place, what the ad asks for (skills as tags, grouped
  * as the ad grades them), the ad itself, and an aside of quick facts with the reader's marks
- * (save, applied, close) and the way to apply. No CV comparison here: that is the matching's job.
+ * (save, applied, close) and the way to apply, and below it the employer (Company). Every
+ * technology is a button that filters the board on it. No CV comparison here: that is the
+ * matching's job.
  */
 import { l } from '../i18n'
 import { https, type Judgement, type Mine, type Row } from './data'
 import AdText from './AdText'
+import Company from './Company'
 import { day, fitLabel, left } from './labels'
 import { daysBetween } from './query'
 
@@ -19,6 +22,10 @@ type Props = {
   kept: string
   today: string
   onBack: () => void
+  /** Filters the board on a technology (features.json). */
+  onSkill: (name: string) => void
+  /** Searches the board for the employer's name. */
+  onEmployer: (name: string) => void
 }
 
 const GROUPS: [Judgement['strength'], [string, string]][] = [
@@ -40,13 +47,19 @@ export default function AdDetail({
   kept,
   today,
   onBack,
+  onSkill,
+  onEmployer,
 }: Props) {
   const { ad, match, mine } = row
   const source = https(ad.source_url)
   const apply = https(ad.application_url) ?? source
   const place = [ad.municipality, ad.region].filter(Boolean).join(', ')
   const days = daysBetween(today, ad.application_deadline)
-  const skills = match?.skills ?? []
+  // Without a match the ad's own features stand in, named in the ad and not graded.
+  const skills: Pick<Judgement, 'skill' | 'strength'>[] = match?.skills?.length
+    ? match.skills
+    : (row.features ?? []).map((skill) => ({ skill, strength: 'ambiguous' }))
+  const known = new Set(row.features)
   const graded = skills.some((s) => s.strength !== 'ambiguous')
 
   return (
@@ -91,7 +104,18 @@ export default function AdDetail({
                   )}
                   <ul className="ja-tags" data-strength={strength}>
                     {tags.map((s) => (
-                      <li key={s.skill}>{s.skill}</li>
+                      <li key={s.skill}>
+                        {known.has(s.skill) ? (
+                          <button
+                            type="button"
+                            onClick={() => onSkill(s.skill)}
+                          >
+                            {s.skill}
+                          </button>
+                        ) : (
+                          s.skill
+                        )}
+                      </li>
                     ))}
                   </ul>
                   {strength === 'ambiguous' && (
@@ -118,6 +142,11 @@ export default function AdDetail({
             )}
           </section>
         )}
+        <Company
+          number={ad.organisation_number}
+          onSkill={onSkill}
+          onEmployer={onEmployer}
+        />
       </div>
 
       <aside className="ja-facts" aria-label={l('Quick facts', 'Snabbfakta')}>

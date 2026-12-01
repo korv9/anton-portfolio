@@ -89,10 +89,6 @@ export async function board(
   if (!hash.includes('tab=') && !o.fail?.ads)
     await expect(page.locator('a.ja-item').first()).toBeVisible()
 }
-export const asOwner = (page: Page) =>
-  page.addInitScript(() =>
-    localStorage.setItem('job-assistant-owner-token', 'fixture-token'),
-  )
 /** The count on a list tab, e.g. tab(page, 'Saved'). */
 export const tab = (page: Page, name: string) =>
   page.getByRole('button', { name: new RegExp(`^${name} `) })

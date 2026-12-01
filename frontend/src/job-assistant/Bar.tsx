@@ -12,6 +12,7 @@ const MISSING: Record<Delivered['missing'][number], [string, string]> = {
   matches: ['the matches', 'matchningarna'],
   texts: ['the ad texts', 'annonstexterna'],
   demand: ['the skill demand', 'kompetensefterfrågan'],
+  features: ['the technologies', 'teknikerna'],
 }
 
 type Props = {

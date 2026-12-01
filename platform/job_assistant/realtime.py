@@ -173,6 +173,9 @@ def analyse(status: dict, http=None) -> dict:
     seen = profile and f"{profile.get('profile_version')}:{profile.get('cv_sha256')}"
     if done.get("input") == work(status) and done.get("model") == current_model() and done.get("profile_seen") == seen:
         return {"outcome": "skipped", "input": work(status), "model": done.get("model")}
+    # People's names out of the new and changed texts before anything quotes them (names.py); a text not
+    # yet checked is left out of the export.
+    run([sys.executable, "platform/job_assistant/names.py"], "realtime-names.log")
     # ml/jobs/assign.py as a command: the job assistant never imports ml (ml/experiments/tests/test_separation.py).
     run([sys.executable, "-m", "ml.jobs.assign", "--store", str(ads.store_dir())], "realtime-assign.log")
     assigned = json.loads((ROOT / "tmp/realtime-assign.log").read_text(encoding="utf-8").strip().splitlines()[-1])

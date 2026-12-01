@@ -86,13 +86,27 @@ def contacts(name: str, texts: dict) -> list[str]:
         if redact_names(t.get("description") or "")[1]]
 
 
+def withhold(matches: dict, texts: dict, remaining: dict, unchecked: set[str]) -> None:
+    """Leave out the text and the quoted detail of the ads names.py has not checked yet; their ids go
+    to texts-remaining.json `withheld`, and the board links them to Platsbanken meanwhile."""
+    for name in (texts, remaining):
+        name["texts"] = {k: v for k, v in name["texts"].items() if k not in unchecked}
+    for m in matches["matches"]:
+        if m["id"] in unchecked and m["detailed"]:
+            for key in ("gaps", "uncertain", "remote", "seniority", "explanation", "explanation_model", "skills", "checks"):
+                m.pop(key, None)
+            m["detailed"] = False
+    remaining["withheld"] = sorted(unchecked)
+
+
 def remaining_problems(texts: dict, remaining: dict, ads: dict) -> list[str]:
-    """texts-remaining.json: every open, non-duplicate ad without a detailed text, and no other."""
+    """texts-remaining.json: every open, non-duplicate ad without a detailed text and not withheld
+    (names.py has not checked it), and no other."""
     if remaining.get("schema_version") != 1:
         return ["texts-remaining.json needs schema_version 1"]
     wanted = {a["id"] for a in ads["ads"] if not a["removed_at"] and not a["expired"] and not a["duplicate_of"]}
     out = []
-    if set(remaining["texts"]) != wanted - set(texts["texts"]):
+    if set(remaining["texts"]) != wanted - set(texts["texts"]) - set(remaining.get("withheld", [])):
         out.append("texts-remaining.json: ids differ from the open, non-duplicate ads without a detailed text")
     out += contacts("texts-remaining.json", remaining["texts"])
     return out

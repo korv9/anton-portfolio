@@ -7,7 +7,9 @@
     "job-assistant/demand.json",
     "job-assistant/ads.json",
     "job-assistant/time-to-close.json",
-    "job-assistant/status.json"
+    "job-assistant/status.json",
+    "job-assistant/features.json",
+    "job-assistant/employers.json"
   ],
   "schemas": {
     "job-assistant/time-to-close.json": "configs/delivery/schemas/job-assistant-time-to-close.json"
@@ -19,6 +21,12 @@
     [
       "python",
       "platform/job_assistant/export.py",
+      "--check",
+      "{root}"
+    ],
+    [
+      "python",
+      "platform/job_assistant/features.py",
       "--check",
       "{root}"
     ]

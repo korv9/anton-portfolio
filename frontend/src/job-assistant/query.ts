@@ -9,6 +9,7 @@ import { CLASSES, type Row } from './model.ts'
 export const LISTS = ['good', 'saved', 'applied', 'closed', 'all'] as const
 export type List = (typeof LISTS)[number]
 export const LEVELS = ['junior', 'not_senior'] as const
+export const HIRES = ['direct', 'intermediary'] as const
 
 export type Query = {
   q: string
@@ -17,9 +18,13 @@ export type Query = {
   place: string
   role: string
   level: string
+  /** A feature of features.json the ad names, e.g. Databricks. */
+  skill: string
+  /** intermediary: posted by a consultancy or staffing firm; direct: not known to be one. */
+  hire: string
 }
 /** The filters that narrow a list, each a select in the Filters disclosure. */
-export const FACETS = ['place', 'role', 'level'] as const
+export const FACETS = ['skill', 'hire', 'place', 'role', 'level'] as const
 export type Facet = (typeof FACETS)[number]
 
 export const DEFAULT_QUERY: Query = {
@@ -28,11 +33,14 @@ export const DEFAULT_QUERY: Query = {
   place: '',
   role: '',
   level: '',
+  skill: '',
+  hire: '',
 }
 const KEYS = Object.keys(DEFAULT_QUERY) as (keyof Query)[]
 const CLOSED: Partial<Record<keyof Query, readonly string[]>> = {
   list: LISTS,
   level: LEVELS,
+  hire: HIRES,
 }
 
 /**
@@ -50,7 +58,7 @@ export function parseQuery(
     const v = params.get(k)?.trim()
     if (v && (!CLOSED[k] || CLOSED[k]!.includes(v))) out[k] = v
   }
-  for (const f of ['place', 'role'] as const)
+  for (const f of ['place', 'role', 'skill'] as const)
     if (out[f] && all.length && !all.some((r) => passes(r, f, out as Query)))
       out[f] = DEFAULT_QUERY[f]
   return out as Query
@@ -101,6 +109,8 @@ function passes(r: Row, f: Facet, q: Query): boolean {
   if (f === 'place')
     return v === 'remote' ? Boolean(r.match?.remote) : r.ad.municipality === v
   if (f === 'role') return r.match?.role === v
+  if (f === 'skill') return Boolean(r.features?.includes(v))
+  if (f === 'hire') return (v === 'intermediary') === Boolean(r.intermediary)
   // level: junior is the ad's own junior wording; not_senior has no senior title and states at
   // most two years, so an ad that names no years does not pass. Only detailed ads carry seniority.
   const s = r.match?.seniority
@@ -117,6 +127,7 @@ function haystack(r: Row) {
     r.ad.employer,
     r.ad.occupation ?? '',
     ...(r.match?.skills ?? []).map((j) => j.skill),
+    ...(r.features ?? []),
   ]
     .join(' ')
     .toLocaleLowerCase()
@@ -180,6 +191,10 @@ export function facetCounts(all: Row[], q: Query) {
         if (r.match?.remote) add('remote')
       } else if (f === 'role') {
         if (r.match) add(r.match.role)
+      } else if (f === 'skill') {
+        for (const s of r.features ?? []) add(s)
+      } else if (f === 'hire') {
+        add(r.intermediary ? 'intermediary' : 'direct')
       } else {
         for (const v of LEVELS) if (passes(r, f, { ...q, level: v })) add(v)
       }

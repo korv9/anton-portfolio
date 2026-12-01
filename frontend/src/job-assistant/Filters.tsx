@@ -8,6 +8,7 @@ import { ROLE_NAMES } from './model'
 import {
   DEFAULT_QUERY,
   FACETS,
+  HIRES,
   LEVELS,
   LISTS,
   isFiltered,
@@ -28,6 +29,21 @@ const NAMES: Record<
   Facet,
   { label: [string, string]; any: [string, string]; options?: Names }
 > = {
+  skill: {
+    label: ['Technology', 'Teknik'],
+    any: ['Any technology', 'Alla tekniker'],
+  },
+  hire: {
+    label: ['Employer', 'Arbetsgivare'],
+    any: ['Any employer', 'Alla arbetsgivare'],
+    options: {
+      direct: [
+        'Not known as a consultancy or staffing firm',
+        'Inte känd som konsult eller bemanning',
+      ],
+      intermediary: ['Consultancy or staffing firm', 'Konsult eller bemanning'],
+    },
+  },
   place: {
     label: ['Place', 'Ort'],
     any: ['Anywhere', 'Alla orter'],
@@ -116,16 +132,18 @@ export default function Filters({
               const values =
                 f === 'level'
                   ? [...LEVELS]
-                  : [
-                      ...(f === 'place' && c.has('remote') ? ['remote'] : []),
-                      ...[...c]
-                        .filter(([v]) => v !== 'remote')
-                        .sort(
-                          (a, b) =>
-                            b[1] - a[1] || a[0].localeCompare(b[0], 'sv'),
-                        )
-                        .map(([v]) => v),
-                    ]
+                  : f === 'hire'
+                    ? [...HIRES]
+                    : [
+                        ...(f === 'place' && c.has('remote') ? ['remote'] : []),
+                        ...[...c]
+                          .filter(([v]) => v !== 'remote')
+                          .sort(
+                            (a, b) =>
+                              b[1] - a[1] || a[0].localeCompare(b[0], 'sv'),
+                          )
+                          .map(([v]) => v),
+                      ]
               return (
                 <label key={f}>
                   <span>{l(...NAMES[f].label)}</span>

@@ -38,3 +38,14 @@ models:
     columns:
       - name: started
         data_tests: [unique, not_null]
+  - name: stg_job_links_snapshots
+    description: One row per JobAd Links ad and snapshot day, typed from the day's Data/IT extract.
+    data_tests:
+      - unique_combination:
+          arguments:
+            columns: [snapshot_date, link_id]
+    columns:
+      - name: snapshot_date
+        data_tests: [not_null]
+      - name: link_id
+        data_tests: [not_null]

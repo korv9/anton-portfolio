@@ -19,6 +19,7 @@ import Sections from './Sections'
 import { useJobData } from './useJobData'
 import { https, ownerToken, recordsNote, rows as joinRows } from './data'
 import {
+  DEFAULT_QUERY,
   daysBetween,
   facetCounts,
   listCounts,
@@ -238,6 +239,12 @@ export default function JobAssistantPage({ route }: { route: Route }) {
                   kept={kept}
                   today={day}
                   onBack={close}
+                  onSkill={(skill) =>
+                    setQuery({ ...query, skill, list: 'all' }, true)
+                  }
+                  onEmployer={(q) =>
+                    setQuery({ ...DEFAULT_QUERY, q, list: 'all' }, true)
+                  }
                 />
               ) : (
                 adId && (
