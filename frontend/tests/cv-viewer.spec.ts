@@ -118,7 +118,7 @@ test(
     const about = page.locator('#om-mig .home-about-text')
     await expect(about).toHaveCount(3)
     await expect(about.first()).toContainText(
-      'a junior developer with internship experience as a data engineer',
+      'a junior developer who builds data pipelines, AI features and the analytics',
     )
     // The old contact paragraph is gone; the email and links follow the About paragraphs.
     await expect(page.locator('.home-contact-intro')).toHaveCount(0)
