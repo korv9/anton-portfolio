@@ -67,7 +67,10 @@ SHARD_DIRECTORIES = (
 # BASES, until the whole site reads the manifest (manifest_url). job-assistant/ exists only as
 # an R2 release. schema/ is published whole by public-data (configs/delivery/public-data.json),
 # so its example rows follow each release instead of the copies committed under public/data.
-LIVE_PREFIXES = ("job-assistant/", "schema/")
+# The job market view's files (docs/products/jobs/job-assistant.md, Market view) exist only as
+# releases of jobs (market-weekly.json) and jobs-analysis (the rest), so they are read live too.
+LIVE_PREFIXES = ("job-assistant/", "schema/", "jobs/market-weekly.json", "jobs/ads-",
+                 "jobs/skill-trends.json", "jobs/rising-terms.json", "jobs/employer-top.json")
 
 SESSION_PATTERN = re.compile(r"/(?:session=)?(\d{4}-\d{2,4})/")
 
@@ -220,16 +223,9 @@ def register(paths: list[Path]) -> None:
     DELIVERY.write_text(json.dumps(delivery, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
 
 
-def main() -> None:
-    global PUBLIC, CATALOG, DELIVERY
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--root", type=Path, default=PUBLIC, help="public export staging root")
-    args = parser.parse_args()
-    PUBLIC = args.root
-    CATALOG = PUBLIC / "catalog.json"
-    DELIVERY = PUBLIC / "delivery.json"
-    catalog = build()
-    CATALOG.write_text(json.dumps(catalog, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
+def write_delivery(catalog: dict) -> None:
+    """delivery.json for a catalogue: bases, shard prefixes, the live prefixes and Parquet parts.
+    portfolio.publish.restore writes the same file for a restored root."""
     # DuckDB cannot glob over HTTP, so the parts of each Parquet dataset are listed here for
     # the browser to pass to read_parquet as an explicit array.
     datasets: dict[str, list[str]] = {}
@@ -253,6 +249,19 @@ def main() -> None:
                                          for name, parts in sorted(datasets.items())}},
                    ensure_ascii=False, indent=1) + "\n",
         encoding="utf-8")
+
+
+def main() -> None:
+    global PUBLIC, CATALOG, DELIVERY
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--root", type=Path, default=PUBLIC, help="public export staging root")
+    args = parser.parse_args()
+    PUBLIC = args.root
+    CATALOG = PUBLIC / "catalog.json"
+    DELIVERY = PUBLIC / "delivery.json"
+    catalog = build()
+    CATALOG.write_text(json.dumps(catalog, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
+    write_delivery(catalog)
     totals = {}
     for entry in catalog["files"]:
         current = totals.setdefault(entry["format"], [0, 0])

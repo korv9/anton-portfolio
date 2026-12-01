@@ -8,5 +8,5 @@ select
     experience_required,
     sum(ads)::bigint as ads,
     sum(vacancies)::bigint as vacancies
-from {{ ref('stg_market_conditions') }}
+from {{ ref('int_market_conditions') }}
 group by all

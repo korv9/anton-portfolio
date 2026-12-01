@@ -1,6 +1,6 @@
 name: Refresh the job assistant
 
-# Scheduled hourly; GitHub starts it every few hours (docs/job-assistant.md, Monitoring). The
+# Scheduled hourly; GitHub starts it every few hours (docs/products/jobs/job-assistant.md, Monitoring). The
 # job_assistant subject of platform/pipeline.yml:
 #  - restores warehouse/raw/job_assistant from R2 (the ad store, its cursor and the run log);
 #  - reads every Data/IT ad created, changed or removed in JobStream since the cursor;
@@ -41,6 +41,8 @@ jobs:
     with:
       subjects: job_assistant
       store: job_assistant
+      # The job assistant reads and publishes only its own group.
+      releases: job-assistant
       timeout-minutes: 30
       workers-ai: true
       job-assist-token: true

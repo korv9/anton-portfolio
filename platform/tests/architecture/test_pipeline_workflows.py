@@ -23,10 +23,9 @@ PHASES = ("ingest", "dbt", "ml", "export")
 # Workflow, the subjects it runs, and the delivery group it publishes.
 REFRESHERS = {"refresh-jobs.yml": (["market"], "jobs"), "refresh-news.yml": (["news"], "news"),
               "refresh-welfare.yml": (["welfare", "parliament", "taxes"], "public-data"),
-              "refresh-diva.yml": (["diva"], "diva"),
               "refresh-job-analysis.yml": (["jobs_analysis"], "jobs-analysis"),
               "refresh-job-assistant.yml": (["job_assistant"], "job-assistant")}
-DATA_WORKFLOWS = [*REFRESHERS, "build-warehouse.yml", "publish-r2.yml"]
+DATA_WORKFLOWS = [*REFRESHERS, "build-warehouse.yml", "ops-publish-r2.yml", "run-subject.yml"]
 
 
 
@@ -83,7 +82,9 @@ def test_data_workflows_share_the_writer_lock_and_the_setup(filename):
 def test_a_failed_data_job_opens_an_issue_from_a_job_of_its_own(filename):
     jobs = workflow(filename)["jobs"]
     alert = jobs.pop("alert")
-    (data,) = jobs
+    # The weekly build's lanes and plan feed its build job, which the alert follows.
+    data = "build" if filename == "build-warehouse.yml" else next(iter(jobs))
+    assert filename == "build-warehouse.yml" or len(jobs) == 1, filename
     assert alert["needs"] == data and f"needs.{data}.result" in alert["if"] and "!cancelled()" in alert["if"]
     assert alert["permissions"] == {"contents": "read", "actions": "read", "issues": "write"}
     assert "environment" not in alert, "the alert needs no data secrets"
@@ -101,8 +102,12 @@ def test_pipeline_schedules_match_the_workflow_crons():
         if config.get("manual"):
             assert config["schedule"] in ("manual", "every push"), subject
             continue
-        # A subject without manual: true runs in its refresh workflow or in the weekly --all.
-        name = runner.get(subject, "build-warehouse.yml")
+        # A subject on a clock runs in its refresh workflow; the others by hand (run-subject.yml)
+        # or in a full rebuild (build-warehouse.yml, which has no schedule).
+        if config["schedule"] == "on demand":
+            assert subject not in runner, f"{subject} has a refresh workflow, so it has its cron"
+            continue
+        name = runner[subject]
         assert config["schedule"] in crons[name], f"{subject}: {config['schedule']} is not a cron of {name}"
         used[name].add(config["schedule"])
     for name, schedule in crons.items():
@@ -128,7 +133,7 @@ def test_no_group_or_subject_uses_the_unversioned_uploader():
 
 
 def test_raw_pushes_wait_for_a_successful_restore():
-    for filename in ("refresh-jobs.yml", "refresh-welfare.yml", "refresh-diva.yml", "build-warehouse.yml"):
+    for filename in ("refresh-jobs.yml", "refresh-welfare.yml", "build-warehouse.yml"):
         setup = next(step for step in steps(filename) if step.get("uses") == "./.github/actions/data-setup")
         assert setup["id"] == "setup" and setup["with"]["pull"], f"{filename}: restore needs an outcome id"
         pushes = cli(filename, "push")
@@ -227,7 +232,7 @@ def test_daily_jobs_do_not_depend_on_the_heavy_manual_report():
     daily = str(commands("market"))
     manual = str(commands("jobs_analysis"))
     assert "run_history_pipeline.py" not in daily and "legacy/build_gold.py" not in daily
-    assert "run_history_pipeline.py" in manual and "legacy/build_gold.py" in manual
+    assert "run_history_pipeline.py" in manual and "legacy/build_gold.py" not in manual
     assert SUBJECTS["jobs_analysis"]["manual"] is True
     assert any("configs/delivery/jobs-analysis.json" in c and "materialize" in c
                for c in flat(GROUPS["jobs-analysis"]["publish"]))
@@ -245,7 +250,7 @@ def test_the_weekly_run_builds_every_dbt_subject_before_the_warehouse_is_stored(
     publish = next(i for i, _, argv in cli(filename, "run") if "publish" in argv[argv.index("--only") + 1])
     retention = next(i for i, s in enumerate(steps(filename)) if "portfolio.publish.retention" in s.get("run", ""))
     assert build < store < publish < retention
-    setup = steps(filename)[0:2][1]["with"]
+    setup = workflow(filename)["jobs"]["build"]["steps"][1]["with"]
     assert setup["pull"] == "--all" and setup["ml"] == "true"
     weekly = {name: s for name, s in SUBJECTS.items() if not s.get("manual")}
     selected = {sel.lstrip("+") for s in weekly.values() for step in s["steps"] if "dbt" in step
@@ -308,3 +313,20 @@ def test_dry_run_names_a_module_that_does_not_exist():
     cli = load_cli()
     assert cli.missing_files([sys.executable, "-m", "portfolio.publish.release", "--help"], ROOT) == []
     assert cli.missing_files([sys.executable, "-m", "portfolio.publish.relase"], ROOT) == ["-m portfolio.publish.relase"]
+
+
+def test_the_active_releases_are_restored_before_any_subject_runs():
+    """A group published from a run keeps its other subjects' files only if the root held them:
+    data-setup restores the active releases, and only a fetch-only lane turns that off."""
+    action = yaml.safe_load((ROOT / ".github/actions/data-setup/action.yml").read_text(encoding="utf-8"))
+    assert any("portfolio/publish/restore.py" in s.get("run", "") for s in action["runs"]["steps"])
+    for filename in DATA_WORKFLOWS + ["data-subject.yml", "export-proof.yml", "heavy-compute.yml",
+                                      "job-clusters.yml"]:
+        for step in steps(filename):
+            if step.get("uses") == "./.github/actions/data-setup" and step.get("with", {}).get("releases") == "false":
+                assert filename == "build-warehouse.yml", f"{filename} turns the restore off"
+
+
+def test_build_warehouse_runs_only_by_hand():
+    assert "schedule" not in workflow("build-warehouse.yml")[True]
+    assert "schedule" not in workflow("run-subject.yml")[True]

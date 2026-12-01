@@ -6,6 +6,6 @@ select
     sum(a.ads)::bigint as ads,
     sum(a.vacancies)::bigint as vacancies,
     bool_or(a.archive = 'stream') as preliminary
-from {{ ref('stg_market_ads') }} as a
+from {{ ref('int_market_ads') }} as a
 join {{ ref('dim_market_field') }} as f using (field_id)
 group by all

@@ -5,9 +5,10 @@
     python -m ml.ai_act.diffusion ads --archives 2025 --sample 20000   # a quick local check
 
 The terms are the kept rows of platform/seeds/cross_domain/ai_act_terms.csv, Swedish and English,
-matched as docs/ai-act-diffusion-preregistration.md fixes, and the amended list of its 2026-10-22
+matched as docs/research/preregistrations/ai-act-diffusion-preregistration.md fixes, and the amended list of its 2026-10-22
 amendment, counted beside it with every token inflected. A document is one speech (its full
-text) or one ad (headline and description, duplicate ad ids counted once). Nothing but counts is
+text) or one ad (headline and description, duplicate ad ids counted once; an ad without an id is
+keyed by the SHA-256 of its line, and how many lacked one is recorded). Nothing but counts is
 kept. Under $PORTFOLIO_FEATURES/ai_act/diffusion/, per source (speeches, or ads_<archive>):
 
     <source>_months.parquet   documents per month (the denominator)
@@ -153,24 +154,33 @@ def ads(terms, dictionary: str, names: list[str] | None, sample: int | None, for
             print(f"{name}: unchanged archive and terms, skipped", flush=True)
             continue
         path, url = download(name, ARCHIVES)
-        counts, seen = Counts(terms), set()
+        counts, seen, without_id = Counts(terms), set(), 0
         with zipfile.ZipFile(path) as archive, archive.open(
                 next(n for n in archive.namelist() if n.endswith(".jsonl"))) as lines:
             for line in lines:
                 if not line.strip():
                     continue
                 ad = json.loads(line)
-                key = str(ad.get("id"))
+                key = ad_key(ad, line)
+                without_id += key.startswith("sha256:")
                 if key in seen:
                     continue
                 seen.add(key)
                 counts.add((ad.get("publication_date") or "")[:10], ad_text(ad))
                 if sample and len(seen) >= sample:
                     break
-        counts.write(folder, source, {**stamp, "archive": name, "source_url": url, "sha256": sha256(path)})
+        counts.write(folder, source, {**stamp, "archive": name, "source_url": url, "sha256": sha256(path),
+                                      "ads_without_id": without_id})
         print(f"{name}: {len(seen):,} ads, {sum(counts.hits.values()):,} term matches", flush=True)
         if not sample:
             path.unlink()
+
+
+def ad_key(ad: dict, line: bytes) -> str:
+    """The ad's id; an ad without one is keyed by its content, so id-less ads are not one ad."""
+    if ad.get("id") not in (None, ""):
+        return str(ad["id"])
+    return "sha256:" + hashlib.sha256(line.strip()).hexdigest()
 
 
 def sha256(path: Path) -> str:

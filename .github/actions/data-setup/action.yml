@@ -1,6 +1,7 @@
 name: Data setup
 description: >-
-  Checks the R2 credentials, installs Python and the platform's requirements, and restores the
+  Checks the R2 credentials, installs Python and the platform's requirements, restores the active
+  releases into frontend/public/data (the site's data, which is not in Git), and restores the
   stored raw and feature files of the named subjects. Run actions/checkout first: a local action
   is read from the checkout. The job's env must carry the four R2 values.
 
@@ -11,12 +12,22 @@ inputs:
   ml:
     description: Install the ML dependencies (CPU PyTorch, sentence-transformers, UMAP)
     default: 'false'
+  r2:
+    description: Require the R2 credentials. 'false' only for a run that writes nothing to R2 and pulls nothing.
+    default: 'true'
+  releases:
+    description: >-
+      Restore the active releases into frontend/public/data: 'true' (all but the politics-archive
+      group's ~900 MB of document shards), 'all', 'false' (a job that only fetches), or the names of
+      the groups to restore, space-separated
+    default: 'true'
 
 runs:
   using: composite
   steps:
     # Without the bucket nothing outlives the run, so stop before any fetch.
     - name: Require R2 credentials
+      if: inputs.r2 != 'false'
       shell: bash
       run: |
         for name in R2_ACCOUNT_ID R2_ACCESS_KEY_ID R2_SECRET_ACCESS_KEY R2_BUCKET; do
@@ -24,7 +35,7 @@ runs:
           value="${value#"${value%%[![:space:]]*}"}"
           value="${value%"${value##*[![:space:]]}"}"
           export "$name=$value"
-          if [ -z "${!name}" ]; then echo "::error::$name is not set (docs/deploy.md)"; exit 1; fi
+          if [ -z "${!name}" ]; then echo "::error::$name is not set (docs/platform/deploy.md)"; exit 1; fi
         done
     - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
       with:
@@ -49,3 +60,17 @@ runs:
         SUBJECTS: ${{ inputs.pull }}
       # Unquoted on purpose: one argument per subject.
       run: python platform/pipeline.py pull $SUBJECTS
+    # Every export, check and publication reads or overwrites these files (portfolio.publish.restore):
+    # a group published from this run keeps its other subjects' files as they are.
+    - name: Restore the active releases
+      if: inputs.releases != 'false'
+      shell: bash
+      env:
+        RELEASES: ${{ inputs.releases }}
+      run: |
+        case "$RELEASES" in
+          true) args=(--skip-group politics-archive) ;;
+          all) args=() ;;
+          *) args=(); for group in $RELEASES; do args+=(--group "$group"); done ;;
+        esac
+        python src/portfolio/publish/restore.py frontend/public/data "${args[@]}"

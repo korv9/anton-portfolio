@@ -4,6 +4,7 @@
  */
 import { useEffect, useState } from 'react'
 import { l } from '../i18n'
+import { https } from '../links'
 import type { Hit } from './Thread'
 
 const WIDE = '(min-width: 1100px)'
@@ -50,7 +51,7 @@ export function Sources({
             hidden={!all && i >= FIRST}
           >
             <p className="lq-title">
-              <a href={item.url}>{item.title}</a>{' '}
+              <a href={https(item.url)}>{item.title}</a>{' '}
               <small translate="no">{item.id}</small>
             </p>
             {item.text.split(/\n\n+/).map((part, n) => (
@@ -73,12 +74,14 @@ export function SourcePanel({
   turn,
   question,
   hits,
+  fetched,
   lang,
   target,
 }: {
   turn: number
   question: string
   hits: Hit[] | null
+  fetched?: string | null
   lang?: string
   target: string | null
 }) {
@@ -95,6 +98,11 @@ export function SourcePanel({
     <aside className="lq-panel" aria-label={l('Sources', 'Källor')}>
       <h2 className="lq-law-title">{l('Sources', 'Källor')}</h2>
       <p className="lq-caption">{question}</p>
+      {fetched && (
+        <p className="lq-caption">
+          {l(`Law text as of ${fetched}`, `Lagtext per ${fetched}`)}
+        </p>
+      )}
       {hits ? (
         <Sources
           turn={turn}

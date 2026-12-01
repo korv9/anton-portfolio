@@ -72,17 +72,42 @@ const plain = (text: string) =>
     .replace(/ ([,.;:)])/g, '$1')
     .trim()
 
+// A quote must be at least MIN_WORDS whole words, so a fragment such as "ska" or "får säga upp"
+// (with the "inte" before it left out) does not verify on its own.
+// ponytail: a long fragment can still leave out a negation just outside it; checking that the
+// quote keeps its sentence's "inte"/"not" is the upgrade if such answers are seen.
+export const MIN_WORDS = 4
+const WORD = /[\p{L}\p{N}]/u
+const words = (text: string) => text.match(/[\p{L}\p{N}]+/gu)?.length ?? 0
+
+/** Whether quote is in text, starting and ending on word boundaries. */
+function within(text: string, quote: string) {
+  const head = WORD.test(quote[0])
+  const tail = WORD.test(quote.at(-1)!)
+  for (
+    let at = text.indexOf(quote);
+    at >= 0;
+    at = text.indexOf(quote, at + 1)
+  ) {
+    const before = text[at - 1] ?? ' '
+    const after = text[at + quote.length] ?? ' '
+    if (!(head && WORD.test(before)) && !(tail && WORD.test(after))) return true
+  }
+  return false
+}
+
 /** Every citation in the answer, and whether its quote is verbatim in the passage it names. */
 export function checkQuotes(answer: string, passages: Passage[]) {
   const texts = new Map(passages.map((p) => [p.id, plain(p.text)]))
-  return [...canonical(answer).matchAll(QUOTE)].map(([, id, quote]) => ({
-    id,
-    quote: quote ?? '',
-    verbatim:
-      quote != null &&
-      /\p{L}|\p{N}/u.test(plain(quote)) &&
-      (texts.get(id)?.includes(plain(quote)) ?? false),
-  }))
+  return [...canonical(answer).matchAll(QUOTE)].map(([, id, quote]) => {
+    const said = quote == null ? '' : plain(quote)
+    const text = texts.get(id)
+    return {
+      id,
+      quote: quote ?? '',
+      verbatim: words(said) >= MIN_WORDS && text != null && within(text, said),
+    }
+  })
 }
 
 /** The checked answer with its quotes kept as plain text: what a fable is told from. */

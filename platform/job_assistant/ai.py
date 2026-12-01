@@ -29,7 +29,7 @@ from ads import store_dir  # noqa: E402
 AGENT = "job-assistant"
 CAP = 1500  # neurons per UTC day for this project, of the 10,000 the account shares
 EXPLAIN_MODEL = "@cf/google/gemma-4-26b-a4b-it"
-# Neurons per token, fitted to the measured 30.2 neurons for 2,341 in and 331 out (docs/workers-ai.md).
+# Neurons per token, fitted to the measured 30.2 neurons for 2,341 in and 331 out (docs/products/allegora/workers-ai.md).
 GEMMA_IN, GEMMA_OUT = 9091 / 1e6, 27273 / 1e6
 EXPLAIN_PER_DAY = 12
 TEXT_CHARS = 1500
@@ -133,15 +133,28 @@ def unquote_labels(answer: str, sources: list[str], facts: str) -> str:
     return re.sub(r'"([^"]{3,})"', label, answer)
 
 
-def verified(answer: str, sources: list[str]) -> list[str] | None:
-    """The answer's quotes when every sentence has one and every one is found in a source; else None."""
+MIN_QUOTE_WORDS = 4  # "och" or "SQL" is in almost every ad: too short to show the model read this one
+
+
+def verified(answer: str, sources: list[str], exact: list[str] = ()) -> list[str] | None:
+    """The answer's quotes when every sentence has one and every one is checked; else None. A quote is
+    checked when it is one of the judgements' own quotes (`exact`), or has at least MIN_QUOTE_WORDS
+    words and stands in a source on word boundaries."""
     answer = answer.replace("“", '"').replace("”", '"')
     quotes = re.findall(r'"([^"]{3,})"', answer)
-    pool = [fold(s) for s in sources]
+    trim = " .,;:!?"
+    pool, own = [fold(s) for s in sources], {fold(q).strip(trim) for q in exact}
+
+    def found(quote: str) -> bool:
+        q = fold(quote)
+        if q.strip(trim) in own:
+            return True
+        pattern = r"(?<!\w)" + re.escape(q) + r"(?!\w)"
+        return len(q.split()) >= MIN_QUOTE_WORDS and any(re.search(pattern, s) for s in pool)
     # A sentence without a quote is a claim nobody checked.
     masked = re.sub(r'"[^"]{3,}"', "\0", answer)
     claims = [s for s in re.split(r"(?<=[.!?])\s+", masked) if s.strip()]
-    if not quotes or not all("\0" in s for s in claims) or not all(any(fold(q) in s for s in pool) for q in quotes):
+    if not quotes or not all("\0" in s for s in claims) or not all(found(q) for q in quotes):
         return None
     return quotes
 
@@ -158,10 +171,9 @@ def explain(match: dict, ad: dict, http, explained_today: int, now: datetime | N
     estimate = (len(SYSTEM) + len(prompt)) // 3 * GEMMA_IN + 300 * GEMMA_OUT
     if spent() + estimate > CAP:
         return None
-    url = (f"https://api.cloudflare.com/client/v4/accounts/{os.environ['CLOUDFLARE_ACCOUNT_ID'].strip()}"
-           f"/ai/run/{EXPLAIN_MODEL}")
+    # Not workers_ai.post: one attempt, so a timeout is ledgered at its estimate and re-raised as is.
     try:
-        response = http.post(url, timeout=120, json={
+        response = http.post(workers_ai.run_url(EXPLAIN_MODEL), timeout=120, json={
             "messages": [{"role": "system", "content": SYSTEM}, {"role": "user", "content": prompt}],
             "max_tokens": 300, "temperature": 0.1, "chat_template_kwargs": {"enable_thinking": False}})
     except OSError:
@@ -184,7 +196,8 @@ def explain(match: dict, ad: dict, http, explained_today: int, now: datetime | N
     sources = [ad.get("description") or "", ad.get("headline") or ""] + [
         q["quote"] for j in match["skills"] for q in j["cv_quotes"]]
     text = unquote_labels(text, sources, prompt)
-    quotes = verified(text, sources)
+    own = [q["quote"] for j in match["skills"] for q in j["ad_quotes"] + j["cv_quotes"]]
+    quotes = verified(text, sources, own)
     # Every made explanation counts toward EXPLAIN_PER_DAY, checked or not.
     at = (now or datetime.now(timezone.utc)).isoformat(timespec="seconds")
     if quotes is None:

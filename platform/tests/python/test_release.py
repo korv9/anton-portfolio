@@ -142,6 +142,13 @@ def test_atomic_bundle_and_forward_reverse_dependencies(exports):
     assert s3.objects[r.CURRENT]["Body"] == r.encoded(initial)
     with pytest.raises(ValueError, match="Path owned"):
         r.publish(s3, "bucket", "other", exports, spec("jobs/market.json"))
+    with pytest.raises(ValueError, match="Incompatible"):
+        r.activate(s3, "bucket", {}, retired=("jobs",))
+    left = r.activate(s3, "bucket", {}, retired=("news",))
+    assert list(left["groups"]) == ["jobs"]
+    assert all(route["group"] == "jobs" for route in left["routes"])
+    with pytest.raises(ValueError, match="not active"):
+        r.activate(s3, "bucket", {}, retired=("news",))
 
 
 def test_optional_files_and_catalog_materialization(exports):
@@ -353,6 +360,10 @@ def test_catalog_rebuild_keeps_explicit_live_connection(exports, monkeypatch):
     assert "live" not in json.loads((exports / "delivery.json").read_text())
 
 
+MARKET_LIVE = ["jobs/market-weekly.json", "jobs/ads-", "jobs/skill-trends.json",
+               "jobs/rising-terms.json", "jobs/employer-top.json"]
+
+
 def test_catalog_routes_release_only_groups_through_the_manifest(exports, monkeypatch):
     write(exports, "delivery.json", r.encoded({"schema_version": 1}))
     monkeypatch.setattr(catalog, "PUBLIC", exports)
@@ -365,12 +376,16 @@ def test_catalog_routes_release_only_groups_through_the_manifest(exports, monkey
     delivery = json.loads((exports / "delivery.json").read_text())
     assert "manifest_url" not in delivery
     assert delivery["live"] == {"manifest_url": catalog.OBJECT_STORAGE + "manifests/current.json",
-                                "prefixes": ["job-assistant/", "schema/"]}
+                                "prefixes": ["job-assistant/", "schema/", *MARKET_LIVE]}
     # Each live prefix is owned by a group spec, so the active manifest has its files.
     specs = Path(__file__).resolve().parents[3] / "configs/delivery"
     owned = json.loads((specs / "job-assistant.json").read_text())["files"]
     assert all(path.startswith(tuple(delivery["live"]["prefixes"])) for path in owned)
     assert "schema/*" in json.loads((specs / "public-data.json").read_text())["include"]
+    # The market view's files are named by the jobs and jobs-analysis specs, so a release has them.
+    named = [*json.loads((specs / "jobs.json").read_text())["files"],
+             *json.loads((specs / "jobs-analysis.json").read_text())["schemas"]]
+    assert all(any(path.startswith(p) for path in named) for p in MARKET_LIVE)
 
 
 def test_prefer_active_preserves_newer_summary_after_optional_failure(exports):
@@ -483,3 +498,35 @@ def test_job_assistant_release_carries_no_owner_records():
     assert export.problems(data, now) == []
     data["ads"] = [ad | {"status": "applied", "note": "sent"}]
     assert "ad 1: fields differ from the contract" in export.problems(data, now)
+
+
+def test_public_data_validator_loads_without_platform_publish_on_path():
+    # The pipeline runs python -m portfolio.publish.release; a bare import failed there from
+    # 2026-11-03 to 2026-11-17 while this suite passed, since other tests add platform/publish.
+    import subprocess
+    code = ("import sys; from pathlib import Path; from portfolio.publish import release; "
+            "assert not any(Path(p).as_posix().endswith('platform/publish') for p in sys.path); "
+            "validate, contracts = release.public_data_validator(); assert callable(validate) and contracts")
+    subprocess.run([sys.executable, "-c", code], check=True)
+
+
+def test_the_remainder_group_leaves_paths_another_group_owns(exports):
+    s3 = S3()
+    r.publish(s3, "bucket", "jobs", exports, spec("jobs/market.json"))
+    rest = {"schema_version": 2, "include": ["*"], "remainder": True}
+    published = r.publish(s3, "bucket", "baseline", exports, rest)
+    files = r.group_manifest(s3, "bucket", published["groups"]["baseline"])["files"]
+    assert list(files) == ["parliament/news.json"]
+    with pytest.raises(ValueError, match="owned by both"):
+        r.publish(s3, "bucket", "news", exports, spec("jobs/market.json", "parliament/news.json"))
+
+
+def test_an_unchanged_release_is_reused_without_reading_its_files(exports):
+    s3 = S3()
+    first = r.publish(s3, "bucket", "jobs", exports, spec("jobs/market.json"))
+    s3.reads.clear()
+    assert r.publish(s3, "bucket", "jobs", exports, spec("jobs/market.json")) == first
+    assert not any("/files/" in key for key in s3.reads)
+    write(exports, "jobs/market.json", b'{"data":[9]}')
+    changed = r.publish(s3, "bucket", "jobs", exports, spec("jobs/market.json"))
+    assert changed["groups"]["jobs"]["release"] != first["groups"]["jobs"]["release"]

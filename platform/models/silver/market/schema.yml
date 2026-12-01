@@ -1,9 +1,38 @@
 version: 2
 
 models:
+  - name: int_market_ads
+    description: Ads and vacancies per month, occupation group, county and archive, each ad counted once across overlapping archives.
+    data_tests:
+      - unique_combination:
+          arguments:
+            columns: [month, field_id, field, group_id, ssyk, occupation_group, region, archive]
+  - name: int_market_conditions
+    description: Ads per month and occupation field by employment type, working hours and experience, each ad counted once, labels conformed.
+    data_tests:
+      - unique_combination:
+          arguments:
+            columns: [month, field_id, employment_type, working_hours, experience_required]
   - name: int_market_periods
     description: One row with the latest year and its last complete month, for year-to-date comparisons.
     data_tests:
       - unique_combination:
           arguments:
             columns: [latest_year]
+
+unit_tests:
+  - name: market_period_skips_months_without_rows
+    description: >
+      The last month is the latest month with rows before the current one. A month with no rows
+      (the stream counts October 2026 from the 7th, so not at all) is skipped, and a month that
+      has not ended is never chosen.
+    model: int_market_periods
+    given:
+      - input: ref('int_market_ads')
+        rows:
+          - {month: '2020-08-01', ads: 1}
+          - {month: '2020-09-01', ads: 1}
+          - {month: '2999-01-01', ads: 1}
+    expect:
+      rows:
+        - {latest_year: 2020, last_month_of_latest_year: 9}

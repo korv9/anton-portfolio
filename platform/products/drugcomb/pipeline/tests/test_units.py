@@ -4,7 +4,7 @@ import pytest
 
 from drugsyn.download import resolve_depmap_release
 from drugsyn.drugs import display_name, name_variants, standardise
-from drugsyn.features import history_features, tanimoto
+from drugsyn.features import history_features, history_features_oof, tanimoto
 from drugsyn.ingest import norm_cell, norm_drug, stage_measurements
 from drugsyn.splits import make_folds
 
@@ -83,6 +83,17 @@ def test_history_features_use_only_training_labels():
     h2 = history_features(tr, y[:300], te.assign(zip=1e6), m=5)
     pd.testing.assert_frame_equal(h1, h2)
     assert np.allclose(h1.filter(like="te_"), 0)
+
+
+@pytest.mark.parametrize("scheme,count_col", [
+    ("cold_pair", "n_pair_log"), ("cold_cell", "n_cell_log"), ("cold_drug", "n_drug_min_log")])
+def test_oof_history_follows_outer_scheme(scheme, count_col):
+    # Training rows must get history the way test rows do: their held-out key is unseen.
+    fact = _toy_fact()
+    fact = fact[fact["drug_1"] != fact["drug_2"]]
+    h = history_features_oof(fact, np.ones(len(fact)), m=5, scheme=scheme, n_splits=3)
+    assert h.index.equals(fact.index)
+    assert np.allclose(h[count_col], 0)
 
 
 def test_unseen_keys_fall_back_to_prior():

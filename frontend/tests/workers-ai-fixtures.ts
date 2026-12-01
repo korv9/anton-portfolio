@@ -1,5 +1,5 @@
 /**
- * Small Workers AI exports for the e2e tests, in the contract's format (docs/workers-ai.md):
+ * Small Workers AI exports for the e2e tests, in the contract's format (docs/products/allegora/workers-ai.md):
  * 1024-dimensional vectors projected onto 4 PCA dimensions, int8 passage vectors, meta.json and
  * examples.json. Debate passages sit on two groups of the published debate map, so a placed
  * sentence lands among real coordinates. Routes are mocked; nothing here is published.
@@ -218,7 +218,7 @@ const HITS = LAW.slice(0, 8).map(({ id, title, url, text, law }, i) => ({
 }))
 export const CHECKED = `Det gäller [[${LAW[0].id}]]"Fixture paragraph 1."`
 export const VERIFIED: [string, unknown][] = [
-  ['hits', { query: 'q', hits: HITS }],
+  ['hits', { query: 'q', hits: HITS, fetched: '2026-10-14' }],
   ['delta', { text: 'Det gäller ' }],
   ['delta', { text: `[[${LAW[0].id}]]"Fixture paragraph 1."` }],
   [

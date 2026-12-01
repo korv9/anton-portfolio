@@ -15,9 +15,10 @@ stand alone:
   topic         AUC counting only comparisons within the same debate, where every party
                 talks about the same matter, so subject words cannot separate them
 
-Party names are masked before training. Members name their own party constantly ('vi
-socialdemokrater', 'Moderaterna anser', '(M)'), so without masking the classifier reads the
-label off the text: in 2020/21 that alone was worth 0.09 AUC.
+Party names, bloc names and party leaders are masked before training (tasks/party_mask.py).
+Members name their own party constantly ('vi socialdemokrater', 'Moderaterna anser', '(M)'), so
+without masking the classifier reads the label off the text: in 2020/21 that alone was worth
+0.09 AUC.
 
 Speeches from issue debates and party-leader debates are both used. Folds are grouped by the
 Riksdag's person id: the speaker string varies for one person across titles and sessions, so
@@ -31,7 +32,6 @@ from __future__ import annotations
 
 import hashlib
 import json
-import re
 from collections import Counter
 from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
@@ -42,6 +42,7 @@ from sklearn.linear_model import LogisticRegression
 from sklearn.pipeline import make_pipeline
 
 from mlkit import data, metrics, provenance, splits
+from mlkit.tasks.party_mask import mask_party_names as _mask_party_names
 
 BERT_SESSIONS = ["1993/94", "2002/03", "2010/11", "2015/16", "2020/21", "2025/26"]
 BERT_MODEL = "KB/bert-base-swedish-cased"
@@ -53,28 +54,36 @@ PERMUTATIONS = 999  # floor 0.001, under a Bonferroni limit of 0.05 / 33
 BOOTSTRAPS = 300
 SEEDS = [0, 1, 2]
 WORKERS = 3  # sessions at a time; the significance test takes most of a minute each
-# Party names, members' nouns and abbreviations, historical names included. Words that mark
-# government or opposition are left in: that is the role effect, reported separately.
-PARTY_NAMES = re.compile(
-    r"\b(socialdemokrat\w*|sossar\w*|moderat\w*|centerpartis?t?\w*|centern\w*|"
-    r"liberal\w*|folkpartis?t?\w*|kristdemokrat\w*|vänsterpartis?t?\w*|vänstern\w*|"
-    r"miljöpartis?t?\w*|sverigedemokrat\w*|ny\s+demokrati\w*|"
-    r"s|m|c|l|kd|v|mp|sd|fp|nyd)\b", re.IGNORECASE)
 
-
-def _mask_party_names(rows: list[dict]) -> list[dict]:
-    return [{**row, "text": PARTY_NAMES.sub(" ", row["text"])} for row in rows]
 # In the Riksdag every session measured, so a trend over them is not a change of cast.
 CORE_PARTIES = {"S", "M", "C", "L", "KD", "V", "MP"}
 SD_ENTRY = "2010/11"
 
 
-def _trend(values: list[float]) -> tuple[float, float | None]:
-    """OLS slope per session and its standard error (too small: sessions are correlated)."""
-    if len(values) < 3:
+TREND_BOOTSTRAPS = 2000
+
+
+def _trend(values: list[float], rounds: int = TREND_BOOTSTRAPS, seed: int = 0) -> tuple[float, float | None]:
+    """OLS slope per session and a moving-block bootstrap standard error.
+
+    Neighbouring sessions share members and issues, so the OLS standard error, which treats them
+    as independent, is too small. Blocks of about n^(1/3) consecutive sessions are drawn with
+    replacement (each keeping its session positions) and the slope refitted; the SE is the spread
+    of those slopes. It is still descriptive: 33 sessions are few for a block bootstrap."""
+    n = len(values)
+    if n < 3:
         return 0.0, None
-    (slope, _), covariance = np.polyfit(range(len(values)), values, 1, cov=True)
-    return float(slope), float(np.sqrt(covariance[0, 0]))
+    x, y = np.arange(n, dtype=float), np.asarray(values, dtype=float)
+    slope = float(np.polyfit(x, y, 1)[0])
+    block = max(2, round(n ** (1 / 3)))
+    starts = np.arange(n - block + 1)
+    rng = np.random.default_rng(seed)
+    slopes = []
+    for _ in range(rounds):
+        index = np.concatenate([np.arange(s, s + block) for s in rng.choice(starts, -(-n // block))])[:n]
+        if np.ptp(x[index]) > 0:
+            slopes.append(np.polyfit(x[index], y[index], 1)[0])
+    return slope, float(np.std(slopes, ddof=1))
 # Governing parties for most of each session (October to September), for the role
 # control. Source: Regeringskansliet. 2021/22: S with MP until 30 November 2021, S alone after.
 GOVERNMENT = {
@@ -334,14 +343,14 @@ def run(job_dir: Path, device: str, cached: dict, force: bool,
 
     ordered = sorted(per_session)
     values = [per_session[s]["mean_auc"] for s in ordered]
-    # Descriptive trends, not tests: neighbouring sessions share speakers and issues.
+    # Descriptive trends with block-bootstrap SEs, not tests: neighbouring sessions share speakers and issues.
     trend, trend_se = _trend(values)
     core_ordered = [s for s in ordered if "core_auc" in per_session[s]]
     core_values = [per_session[s]["core_auc"] for s in core_ordered]
     core_trend, core_trend_se = _trend(core_values)
     topic_ordered = [s for s in ordered if "core_within_debate_auc" in per_session[s]]
     topic_values = [per_session[s]["core_within_debate_auc"] for s in topic_ordered]
-    topic_trend, _ = _trend(topic_values)
+    topic_trend, topic_trend_se = _trend(topic_values)
 
     def era_mean(sessions, field):
         before = [per_session[s][field] for s in sessions if s < SD_ENTRY]
@@ -367,7 +376,7 @@ def run(job_dir: Path, device: str, cached: dict, force: bool,
                     "trend": trend, "trend_se": trend_se,
                     "core_parties": sorted(CORE_PARTIES), "core_trend": core_trend,
                     "core_trend_se": core_trend_se,
-                    "topic_trend": topic_trend,
+                    "topic_trend": topic_trend, "topic_trend_se": topic_trend_se,
                     "eras": {"all": [all_before, all_after], "core": [core_before, core_after],
                              "core_within_debate": [topic_before, topic_after]}},
                    ensure_ascii=False, indent=1), encoding="utf-8")
@@ -393,7 +402,7 @@ def run(job_dir: Path, device: str, cached: dict, force: bool,
             "passed": passed,
             "detail": f"{verdict}; mean AUC "
                       f"{headline:.3f}, sessions range {spread}; trend {trend:+.4f} AUC per "
-                      f"session" + (f" (SE {trend_se:.4f})." if trend_se else "."),
+                      f"session" + (f" (block-bootstrap SE {trend_se:.4f})." if trend_se else "."),
         },
         "card": {
             "purpose": "How distinguishable party language is, by session",
@@ -411,8 +420,9 @@ def run(job_dir: Path, device: str, cached: dict, force: bool,
                                         f"minimum {MIN_PER_PARTY} per party to qualify",
                 "per-session AUC range": spread,
                 "trend": f"{trend:+.4f} AUC per session"
-                         + (f" (OLS standard error {trend_se:.4f}, too small: neighbouring "
-                            "sessions share members and issues)" if trend_se else ""),
+                         + (f" (moving-block bootstrap standard error {trend_se:.4f}; blocks of "
+                            "consecutive sessions, since neighbouring sessions share members and "
+                            "issues)" if trend_se else ""),
                 "same seven parties throughout (S, M, C, L, KD, V, MP)":
                     f"mean AUC {core_before:.3f} before {SD_ENTRY} and {core_after:.3f} from "
                     f"it; trend {core_trend:+.4f} per session",
@@ -445,7 +455,7 @@ def run(job_dir: Path, device: str, cached: dict, force: bool,
                          "low": None, "high": None},
             "gate": {"rule": "Beat the permutation null in 80% of sessions, mean AUC > 0.60. "
                              "The null shuffles party between speakers since 2026-11-01 "
-                             "(docs/ml-gate-amendments.md); the shuffle of rows it replaced "
+                             "(docs/research/ml-gate-amendments.md); the shuffle of rows it replaced "
                              "could not fail.",
                      "passed": passed,
                      "detail": f"{verdict}; mean AUC {headline:.3f}."},

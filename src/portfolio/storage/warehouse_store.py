@@ -64,7 +64,11 @@ TREES = ("raw", "features", "cluster_lab")
 # jobtech/stream/raw) carry recruiters' e-mails and phone numbers; nothing reads them back, runs
 # resume from the redacted ads.json and the counted stream/ads. Features: text working files (the
 # Riksdag passage sample).
-LOCAL_ONLY = {"raw": ("philosophy_moral", "job_assistant/raw", "jobtech/stream/raw"),
+# sl_facts/pdf: Region Stockholm's fact books carry no open licence; only the figures read from
+# them (sl_facts/parsed) are stored. rs_prognos/prognos_2026.xlsx: Region Stockholm's projection
+# workbook states no licence either; only its sums per planning area and year are stored.
+LOCAL_ONLY = {"raw": ("philosophy_moral", "job_assistant/raw", "jobtech/stream/raw", "sl_facts/pdf",
+                      "rs_prognos/prognos_2026.xlsx"),
               "features": ("philosophy/moral/run",)}
 # A prune deletes stored files that are absent locally; more than this share of a folder's stored
 # files is taken as an incomplete local tree, not a cleanup. Raise it (--max-delete-pct or
@@ -210,7 +214,7 @@ def push_tree(s3, bucket: str, name: str, sub: str = "", prune: bool = False,
         if meta and meta["sha256"] == digest and meta["size"] == path.stat().st_size:
             seen[key] = digest
             return 0
-        # Another job (cluster-jobs.yml runs outside the data-refresh lock) stored a newer copy
+        # Another job (heavy-compute.yml runs outside the data-refresh lock) stored a newer copy
         # after this machine pulled: an untouched local copy stays behind, a changed one is refused.
         # A key absent at the pull but created in the bucket before this push is still last writer
         # wins; the window is one build, accepted.

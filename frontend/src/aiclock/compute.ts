@@ -41,6 +41,7 @@ export type Lag = {
   term_id: string
   language: string
   milestone_id: string
+  milestone_month: string
   lag_months: number | null
   adoption_month: string | null
   placebo_p: number | null
@@ -106,9 +107,40 @@ export function speechYears(rows: SpeechRow[]) {
   return [...by].map(([y, v]) => ({ year: y, ...v, share: v.ai / v.speeches }))
 }
 
+/** How many of the p-values stay at q after the Benjamini-Hochberg step-up. */
+export function benjaminiHochberg(ps: number[], q = 0.05) {
+  const ranked = [...ps].sort((a, b) => a - b)
+  let kept = 0
+  ranked.forEach((p, i) => {
+    if (p <= ((i + 1) / ranked.length) * q) kept = i + 1
+  })
+  return kept
+}
+
+/**
+ * One lag per corpus, term list, term, language and milestone month: milestones in the same
+ * month test the same jump (as the distinct_* diagnostics of export_ai_act_diffusion.py).
+ */
+export function distinctLags(lags: Lag[]) {
+  const seen = new Set<string>()
+  return lags.filter((l) => {
+    const key = [
+      l.corpus,
+      l.term_list,
+      l.term_id,
+      l.language,
+      l.milestone_month,
+    ].join('|')
+    if (seen.has(key)) return false
+    seen.add(key)
+    return true
+  })
+}
+
 /**
  * The placebo test, read honestly: how many lags have a p-value at all, how many reach 0.05,
- * and what those few rest on (their adoption months and the matches in their windows).
+ * and what those few rest on (their adoption months and the matches in their windows). The
+ * distinct counts take one test per milestone month, with a Benjamini-Hochberg count beside them.
  */
 export function lagTest(d: Diffusion) {
   const tested = d.lags.filter((l) => l.placebo_p !== null)
@@ -119,6 +151,7 @@ export function lagTest(d: Diffusion) {
   const names = new Map(
     [...d.terms, ...d.amended_terms].map((t) => [t.term_id, t.term_sv]),
   )
+  const distinct = distinctLags(tested)
   return {
     total: d.lags.length,
     censored: d.lags.length - tested.length,
@@ -135,6 +168,9 @@ export function lagTest(d: Diffusion) {
     thinMatches: Math.max(0, ...thin.map((l) => l.window_matches ?? 0)),
     rounds: d.diagnostics.placebo_rounds,
     few,
+    distinct: distinct.length,
+    distinctSig: distinct.filter((l) => l.placebo_p! <= 0.05).length,
+    distinctBh: benjaminiHochberg(distinct.map((l) => l.placebo_p!)),
   }
 }
 

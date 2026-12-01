@@ -29,14 +29,14 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci --ignore-scripts
-      - run: npm audit --audit-level=moderate
+      - run: node scripts/npm_audit.mjs
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: '3.12'
       - run: pip install --require-hashes -r platform/requirements-security.lock
       - name: Audit each locked Python environment
         run: |
-          for lock in platform/requirements-{ci,dev,ml,news,security}.lock; do
+          for lock in platform/requirements-{ci,dev,drugcomb,ml,news,security}.lock; do
             pip-audit --require-hashes --disable-pip -r "$lock"
           done
       # pip-audit skips direct wheel URLs; check the CPU wheel's upstream version too.

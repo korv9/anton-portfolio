@@ -1,23 +1,24 @@
 /**
- * Allegora's streamed answer (docs/allegora-gcp.md): POST /api/ask {question, history?} searches
+ * Allegora's streamed answer (docs/products/allegora/allegora-gcp.md): POST /api/ask {question, history?} searches
  * every law in force (Allegora's search service on Cloud Run) and answers as server-sent events,
  * in this order:
  *
- *   hits    {query, hits}        the paragraphs found, before any answer is written
+ *   hits    {query, hits, fetched} the paragraphs found and the date their law text is from
  *   delta   {text}               the answer as Claude writes it: a draft, not yet checked
  *   result  {status, ...}        verified {answer, quotes, model, usage}, unverified or no_answer
  *   fable   {allegory, usage}    after a verified answer only, told from the checked answer
- *   error   {reason}             a failure after the stream began
+ *   error   {reason}             a failure after the stream began; "timeout" past LIMIT_MS (claude.ts)
  *   done    {}
  *
  * Failures before the stream (input 400, allowance 429, configuration or search 503) answer JSON
  * like /api/answer. When no paragraph scores MIN_SCORE the result is no_answer and Claude is not
- * called. history is the thread's last two turns: the search query is the previous question and
- * this one together, and the answer prompt shows them as context; quotes still come only from
+ * called. history is the thread's last two turns, of which only the questions are read: the search
+ * query is the previous question and this one together, and the prompt shows the questions as
+ * context, never an earlier answer, which the browser could have rewritten; quotes come only from
  * this turn's passages, and the check is the one /api/answer uses (quotes.ts). Visitor text is
  * never logged: the log lines hold token counts and milliseconds.
  */
-import { claude, claudeStream } from './claude.ts'
+import { claude, claudeStream, LIMIT_MS } from './claude.ts'
 import { readJson, reply } from './jobs.ts'
 import { take } from './quota.ts'
 import {
@@ -40,7 +41,6 @@ export type Hit = Passage & {
 
 const K = 8
 const MAX_TEXT = 500
-const MAX_ANSWER = 1500
 const TURNS = 2
 const DRAFT = 48
 /**
@@ -50,11 +50,17 @@ const DRAFT = 48
  */
 export const MIN_SCORE = 0.74
 
-/** The eight paragraphs nearest the question among all laws in force, or null when the service fails. */
+/** How long the search may take, a cold start of the service included, before it counts as failed. */
+export const SEARCH_MS = { limit: 25_000 }
+
+/**
+ * The eight paragraphs nearest the question among all laws in force, and the newest date the
+ * index's law text was fetched (index.json), or null when the service fails or is too slow.
+ */
 export async function search(
   env: Env,
   question: string,
-): Promise<Hit[] | null> {
+): Promise<{ hits: Hit[]; fetched: string | null } | null> {
   if (!env.ALLEGORA_SEARCH_URL || !env.ALLEGORA_SEARCH_KEY) return null
   try {
     const response = await fetch(`${env.ALLEGORA_SEARCH_URL}/search`, {
@@ -64,18 +70,29 @@ export async function search(
         'X-Allegora-Key': env.ALLEGORA_SEARCH_KEY,
       },
       body: JSON.stringify({ question, k: K }),
+      signal: AbortSignal.timeout(SEARCH_MS.limit),
     })
     if (!response.ok) return null
-    const { hits } = (await response.json()) as { hits: Hit[] }
-    return hits.map(({ id, title, url, text, law, kind, score }) => ({
-      id,
-      title,
-      url,
-      text,
-      law,
-      kind,
-      score,
-    }))
+    const { hits, index } = (await response.json()) as {
+      hits: Hit[]
+      index?: { fetched?: unknown }
+    }
+    const fetched = index?.fetched
+    return {
+      hits: hits.map(({ id, title, url, text, law, kind, score }) => ({
+        id,
+        title,
+        url,
+        text,
+        law,
+        kind,
+        score,
+      })),
+      fetched:
+        typeof fetched === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(fetched)
+          ? fetched
+          : null,
+    }
   } catch {
     return null
   }
@@ -93,33 +110,38 @@ const text = (value: unknown, max: number) =>
     ? value.trim()
     : null
 
-type Turn = { question: string; answer: string }
-
-/** The last TURNS turns that are well formed; anything else in history is ignored. */
-function thread(value: unknown): Turn[] {
+/**
+ * The questions of the last TURNS turns that are well formed; anything else in history is ignored.
+ * Only questions: an earlier answer comes back from the browser unchecked, so it never reaches the
+ * prompt, where it could pass as text the model may build on.
+ */
+function thread(value: unknown): string[] {
   if (!Array.isArray(value)) return []
   return value
     .slice(-TURNS)
-    .map((t) => ({
-      question: text(t?.question, MAX_TEXT),
-      answer: text(t?.answer, MAX_ANSWER),
-    }))
-    .filter((t): t is Turn => t.question != null && t.answer != null)
+    .map((t) => text(t?.question, MAX_TEXT))
+    .filter((q): q is string => q != null)
 }
 
-const prompt = (passages: Passage[], question: string, turns: Turn[]) =>
+const prompt = (passages: Passage[], question: string, earlier: string[]) =>
   [
     passages.map((p) => `[[${p.id}]]\n${p.text}`).join('\n\n'),
-    ...(turns.length
+    ...(earlier.length
       ? [
-          'Earlier in this conversation, to understand the question only (quote nothing from it):',
-          ...turns.map(
-            (t) => `Question: ${t.question}\nAnswer: ${told(t.answer)}`,
-          ),
+          'Earlier questions in this conversation, to understand the question only:',
+          ...earlier.map((q) => `Earlier question: ${q}`),
         ]
       : []),
     `Question: ${question}`,
   ].join('\n\n')
+
+/** The search query: the previous question cut to fit, so this one is always whole. */
+export function followUp(previous: string | undefined, question: string) {
+  const room = MAX_TEXT - question.length - 1
+  return previous && room > 0
+    ? `${previous.slice(0, room)} ${question}`
+    : question
+}
 
 export async function ask(request: Request, env: Env): Promise<Response> {
   const input = await readJson(request, 16_000)
@@ -130,13 +152,13 @@ export async function ask(request: Request, env: Env): Promise<Response> {
     return reply({ error: 'Allegora is not configured' }, 503)
   const ip = request.headers.get('CF-Connecting-IP') ?? 'anonymous'
   const taken = await take(env.QUOTA, ip)
-  if (!taken.ok) return reply({ reason: taken.reason }, 429)
-  const turns = thread(input?.history)
-  const query = turns.length
-    ? `${turns.at(-1)!.question} ${question}`.slice(0, MAX_TEXT)
-    : question
-  const hits = await search(env, query)
-  if (hits === null) return reply({ reason: 'error' }, 503)
+  if (!taken.ok)
+    return reply({ reason: taken.reason }, taken.reason === 'error' ? 503 : 429)
+  const earlier = thread(input?.history)
+  const query = followUp(earlier.at(-1), question)
+  const found = await search(env, query)
+  if (found === null) return reply({ reason: 'error' }, 503)
+  const { hits, fetched } = found
 
   const { readable, writable } = new TransformStream<Uint8Array>()
   const writer = writable.getWriter()
@@ -147,17 +169,17 @@ export async function ask(request: Request, env: Env): Promise<Response> {
     )
   const key = env.ANTHROPIC_API_KEY
   const run = async () => {
-    await send('hits', { query, hits })
+    await send('hits', { query, hits, fetched })
     if (!hits.length || hits[0].score < MIN_SCORE) {
       await send('result', { status: 'no_answer', reason: 'threshold' })
       return
     }
-    const found = hits.map(({ id, text }) => ({ id, text }))
+    const passages = hits.map(({ id, text }) => ({ id, text }))
     const started = Date.now()
     const stream = claudeStream(
       key,
       SYSTEM,
-      prompt(found, question, turns),
+      prompt(passages, question, earlier),
       2048,
     )
     // The draft goes out in pieces of DRAFT characters or more: fewer events, less CPU.
@@ -183,7 +205,7 @@ export async function ask(request: Request, env: Env): Promise<Response> {
       }),
     )
     const answer = written.trim()
-    const quotes = checkQuotes(answer, found)
+    const quotes = checkQuotes(answer, passages)
     if (/^NO_ANSWER\W*$/.test(answer) || !quotes.length) {
       await send('result', { status: 'no_answer', usage })
       return
@@ -207,6 +229,7 @@ export async function ask(request: Request, env: Env): Promise<Response> {
         ALLEGORY_SYSTEM,
         `Question: ${question}\n\nChecked answer: ${told(checked)}`,
         600,
+        LIMIT_MS.fable,
       )
       console.log(
         JSON.stringify({
@@ -223,7 +246,11 @@ export async function ask(request: Request, env: Env): Promise<Response> {
     }
   }
   run()
-    .catch(() => send('error', { reason: 'error' }))
+    .catch((error) =>
+      send('error', {
+        reason: error?.message === 'timeout' ? 'timeout' : 'error',
+      }),
+    )
     .finally(() => send('done', {}).then(() => writer.close()))
     .catch(() => {})
   return new Response(readable, {

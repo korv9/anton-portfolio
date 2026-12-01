@@ -45,10 +45,6 @@ export const ramp = (lo: THREE.Color, hi: THREE.Color, t: number) =>
     .lerp(hi.clone().convertLinearToSRGB(), t)
     .convertSRGBToLinear()
 
-export const reducedMotion = () =>
-  typeof matchMedia !== 'undefined' &&
-  matchMedia('(prefers-reduced-motion: reduce)').matches
-
 export function createStage(
   el: HTMLElement,
   /** Horizontal view offset in px for a given width; negative moves the subject right. */

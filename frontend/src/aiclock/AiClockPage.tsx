@@ -3,7 +3,8 @@
  * Riksdag. A head with KPIs, then charts with a legend only, computed on load from the committed
  * ai-act files (compute.ts); method folds away at the foot.
  */
-import { currentLocale, l } from '../i18n'
+import { l } from '../i18n'
+import { fixed as num } from '../format'
 import { LoadNote, loaded, useJson } from '../useJson'
 import { ProjectSection } from '../ui/Project'
 import PageHead, { Legend, Method, type Kpi } from '../ui/PageHead'
@@ -24,12 +25,6 @@ import {
 } from './compute'
 import './aiclock.css'
 
-const locale = () => (currentLocale() === 'sv' ? 'sv-SE' : 'en-GB')
-const num = (v: number, digits = 0) =>
-  v.toLocaleString(locale(), {
-    minimumFractionDigits: digits,
-    maximumFractionDigits: digits,
-  })
 /** A share between 0 and 1, as a percent. */
 const sh = (v: number, digits = 1) =>
   l(`${num(v * 100, digits)}%`, `${num(v * 100, digits)} %`)
@@ -239,8 +234,8 @@ function LagSection({ d }: { d: Diffusion | null }) {
       />
       <Legend source="ai-act/diffusion.json">
         {l(
-          `Lags from the Act’s dates to a jump in a term’s share, by outcome against ${t.rounds} random dates, count of ${num(t.total)}`,
-          `Fördröjningar från förordningens datum till ett skutt i ett begrepps andel, efter utfall mot ${t.rounds} slumpade datum, antal av ${num(t.total)}`,
+          `Lags from the Act’s dates to a jump in a term’s share, by outcome against ${t.rounds} random dates, count of ${num(t.total)}. Dates in the same month test the same jump: ${num(t.distinct)} distinct tests with a p, ${num(t.distinctSig)} at most 0.05, ${num(t.distinctBh)} after a Benjamini–Hochberg adjustment`,
+          `Fördröjningar från förordningens datum till ett skutt i ett begrepps andel, efter utfall mot ${t.rounds} slumpade datum, antal av ${num(t.total)}. Datum i samma månad prövar samma skutt: ${num(t.distinct)} skilda test med p, ${num(t.distinctSig)} högst 0,05, ${num(t.distinctBh)} efter Benjamini–Hochberg-justering`,
         )}
       </Legend>
     </ProjectSection>
@@ -324,8 +319,11 @@ export default function AiClockPage() {
   const t = d ? lagTest(d) : null
   if (t)
     kpis.push({
-      value: `${num(t.sig)} / ${num(t.total)}`,
-      label: l('lags beat chance', 'fördröjningar slår slumpen'),
+      value: `${num(t.distinctSig)} / ${num(t.distinct)}`,
+      label: l(
+        'distinct tested lags beat chance',
+        'skilda prövade fördröjningar slår slumpen',
+      ),
     })
   return (
     <article className="project-page aiclock">

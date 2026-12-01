@@ -192,11 +192,11 @@ def rejected_joins(b_years: set[int], e_years: set[int], rho: float | None, acad
 
 def main() -> int:
     con = db.warehouse(DATABASE)
-    year = con.sql("select max(year) from gold.fct_municipal_similarity").fetchone()[0]
+    year = con.sql("select max(year) from gold.fct_municipal_similarity").fetchall()[0][0]
     from export_similarity import FEATURES
 
     label = {f: (en, unit) for f, (en, _, unit) in FEATURES.items()}
-    spec = f"pre-registered in docs/sweden-connections-preregistration.md (commit {PREREGISTERED}) before it was computed"
+    spec = f"pre-registered in docs/research/preregistrations/sweden-connections-preregistration.md (commit {PREREGISTERED}) before it was computed"
     relationships = [gradient(con, year, label),
                      pre.neighbour_comparison(con, year, list(FEATURES), REPLICATION) | {"specification": spec},
                      pre.change_model(con) | {"specification": spec}]

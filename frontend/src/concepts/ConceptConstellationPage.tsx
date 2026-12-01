@@ -10,6 +10,7 @@ import { l } from '../i18n'
 import { ProductQuality } from '../quality/QualityPanel'
 import type { Route } from '../router'
 import { fetchJson } from '../dataSource'
+import { https } from '../links'
 import Journey, { ConceptQuality } from './Journey'
 import ProjectTech from '../projects/ProjectTech'
 import { useViewParams } from '../report/useViewParams'
@@ -596,12 +597,12 @@ function Method({ summary }: { summary: ConceptSummary }) {
         </li>
       </ul>
       <p className="cc-hint">
-        <a href="https://github.com/korv9/anton-portfolio/blob/main/docs/concept-layer.md">
-          docs/concept-layer.md
+        <a href="https://github.com/korv9/anton-portfolio/blob/main/docs/products/labs/concept-layer.md">
+          docs/products/labs/concept-layer.md
         </a>
         ,{' '}
-        <a href="https://github.com/korv9/anton-portfolio/blob/main/docs/concept-constellation.md">
-          docs/concept-constellation.md
+        <a href="https://github.com/korv9/anton-portfolio/blob/main/docs/products/labs/concept-constellation.md">
+          docs/products/labs/concept-constellation.md
         </a>
       </p>
     </>
@@ -886,7 +887,7 @@ function ConceptPage({ data, concept }: { data: Data; concept: Concept }) {
                           <p>{p.text}</p>
                           <footer>
                             <Kind kind="source" />{' '}
-                            <a href={p.source_url} rel="noreferrer">
+                            <a href={https(p.source_url)} rel="noreferrer">
                               {p.document_title}
                             </a>
                             , {p.location}

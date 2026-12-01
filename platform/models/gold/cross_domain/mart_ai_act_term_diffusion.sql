@@ -1,13 +1,13 @@
 {{ config(tags=['ai_act_diffusion']) }}
 -- Corpus × term list × term × language × month: documents that use one of the AI Act's own terms, all
 -- documents, the share and a three-month rolling share (sums over the window), for the AI Act
--- diffusion clock (docs/ai-act-diffusion-preregistration.md). The terms are the kept rows of
+-- diffusion clock (docs/research/preregistrations/ai-act-diffusion-preregistration.md). The terms are the kept rows of
 -- seeds/cross_domain/ai_act_terms.csv: term_list primary as pre-registered, amended as its
 -- 2026-10-22 amendment re-reviewed them (amended_decision). The two lists are side by side,
 -- never merged. Only whole months: a corpus's first and last month count
 -- only when its documents reach the month's first or last day. The job ads start in January 2020
--- as pre-registered: the 2020 archive also holds a few ads from late 2019 (117 in three months),
--- whose other ads sit in archives that are not counted. Riksdag speeches and job ads are never
+-- as pre-registered: the 2020 archive also holds a few ads from late 2019 (the export counts them in
+-- its departures), whose other ads sit in archives that are not counted. Riksdag speeches and job ads are never
 -- added together.
 with coverage as (
     select

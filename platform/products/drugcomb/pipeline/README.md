@@ -212,7 +212,13 @@ DepMap expression space.
 | Screen history | Smoothed mean ZIP per drug, cell, pair and drug×cell, plus log counts | **yes – in-fold only** |
 
 Screen-history features are recomputed inside every training fold. For the
-training rows themselves they come from an inner 5-fold out-of-fold scheme.
+training rows themselves they come from inner out-of-fold folds split the
+same way as the outer scheme (by pair, drug or cell line), so a training row
+sees its held-out key as unseen, as a test row does. The published results
+above predate this: they used row-wise inner folds, which give training rows
+history their test rows never get under the cold splits, and evaluated 3 of
+5 folds (`eval_folds` is now 5). That mismatch is a likely part of why
+screen history hurts on unseen drugs; a rerun will tell.
 Tests check that changing the test labels cannot change the test features.
 
 **Evaluation.** Four split strategies, each with baselines:

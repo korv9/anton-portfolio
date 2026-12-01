@@ -48,16 +48,16 @@ export const PROJECTS: ProjectEntry[] = [
       'The EU AI Act in job ads and the Riksdag',
     ),
     summary: t(
-      'Hur snabbt når en EU-lag svenskt arbetsliv och riksdagen? AI-förordningens ord räknade i 4,9 miljoner platsannonser och 129 000 anföranden, med förregistrerat placebotest av fördröjningarna.',
-      'How fast does an EU law reach Swedish working life and the Riksdag? The AI Act’s words counted in 4.9 million job ads and 129,000 speeches, with a pre-registered placebo test of the lags.',
+      'Hur snabbt når en EU-lag svenskt arbetsliv och riksdagen? AI-förordningens ord räknade i 5,1 miljoner platsannonser och 128 000 anföranden, med förregistrerat placebotest av fördröjningarna.',
+      'How fast does an EU law reach Swedish working life and the Riksdag? The AI Act’s words counted in 5.1 million job ads and 128,000 speeches, with a pre-registered placebo test of the lags.',
     ),
     question: t(
       'Hur snabbt når en lag arbetslivet och riksdagen?',
       'How fast does a law reach working life and the Riksdag?',
     ),
     built: t(
-      'Förordningens begrepp valda med viktade log-odds mot SFS och granskade för hand; ordförrådsmatchning av 4 925 716 platsannonser (2020–2026) och 129 110 riksdagsanföranden; 266 fördröjningar, var och en mot 200 slumpade datum; artikelvis jämförelse av EUT-texten med den konsoliderade texten.',
-      'The Act’s terms chosen by weighted log-odds against the Swedish statute book and reviewed by hand; dictionary matching of 4,925,716 job ads (2020–2026) and 129,110 Riksdag speeches; 266 lags, each tested against 200 random dates; an article-by-article comparison of the Official Journal text with the consolidated text.',
+      'Förordningens begrepp valda med viktade log-odds mot SFS och granskade för hand; ordförrådsmatchning av 5 055 278 platsannonser (2020–2026) och 127 842 riksdagsanföranden; 266 fördröjningar, var och en mot 200 slumpade datum; artikelvis jämförelse av EUT-texten med den konsoliderade texten.',
+      'The Act’s terms chosen by weighted log-odds against the Swedish statute book and reviewed by hand; dictionary matching of 5,055,278 job ads (2020–2026) and 127,842 Riksdag speeches; 266 lags, each tested against 200 random dates; an article-by-article comparison of the Official Journal text with the consolidated text.',
     ),
     result: t(
       'AI i platsannonser gick från 0,77 % till 2,8 %, men förordningen nämns vid namn i 95 annonser 2025 och 26 anföranden totalt. Lagen själv har redan ändrats: 42 av 119 artiklar.',
@@ -144,7 +144,7 @@ export const PROJECTS: ProjectEntry[] = [
         'Do symbolic contexts recur across stories and traditions?',
       ),
     },
-    code: 'https://github.com/korv9/anton-portfolio/blob/main/docs/symbolic-atlas.md',
+    code: 'https://github.com/korv9/anton-portfolio/blob/main/docs/products/labs/symbolic-atlas.md',
     pages: ['symbolic'],
   },
   {
@@ -212,7 +212,7 @@ export const PROJECTS: ProjectEntry[] = [
     category: 'ai',
     status: 'experimental',
     research: true,
-    code: 'https://github.com/korv9/anton-portfolio/blob/main/docs/philosophy-atlas.md',
+    code: 'https://github.com/korv9/anton-portfolio/blob/main/docs/products/labs/philosophy-atlas.md',
     pages: ['philosophy'],
   },
   {
@@ -246,8 +246,46 @@ export const PROJECTS: ProjectEntry[] = [
     category: 'ai',
     status: 'experimental',
     research: true,
-    code: 'https://github.com/korv9/anton-portfolio/blob/main/docs/concept-constellation.md',
+    code: 'https://github.com/korv9/anton-portfolio/blob/main/docs/products/labs/concept-constellation.md',
     pages: ['concepts'],
+  },
+  {
+    id: 'jobs',
+    title: t('Arbetsförmedla', 'Arbetsförmedla'),
+    descriptor: t(
+      'Alla öppna Data/IT-annonser, matchade mot mitt CV.',
+      'Every open Data/IT job ad, matched against my CV.',
+    ),
+    summary: t(
+      'Platsannonser från JobTech, hämtade löpande och matchade mot mitt CV, med en marknadsvy över samma annonser.',
+      'Job ads from JobTech, fetched continuously and matched against my CV, with a market view over the same ads.',
+    ),
+    question: t(
+      'Kan ett offentligt annonsflöde bli en personlig, ärlig kortlista som inte döljer missarna?',
+      'Can a public job feed be turned into a personal, honest shortlist without hiding the misses?',
+    ),
+    built: t(
+      'En Python-pipeline som hämtar, analyserar, bygger och publicerar: Airflow läser JobStream var tionde minut, varje ny annons jämförs med den godkända CV-profilen och dbt-testerna måste gå igenom innan något släpps. Ett register för klustermodellen med befordran och återställning.',
+      'A Python pipeline that collects, analyses, builds and publishes: Airflow reads JobStream every ten minutes, each new ad is compared with the approved CV profile, and the dbt tests must pass before anything is released. A register for the cluster model with promote and rollback.',
+    ),
+    result: t(
+      'En granskningslista där varje bedömning pekar på meningen i annonsen och raden i CV:t, utan procentsats, och en sida som visar när annonserna senast hämtades och publicerades.',
+      'A review list where every judgement points at the sentence in the ad and the line in the CV, with no percentage, and a page that shows when the ads were last fetched and published.',
+    ),
+    tech: [
+      'Python',
+      'Airflow',
+      'dbt',
+      'DuckDB',
+      'Workers AI',
+      'Cloudflare R2',
+      'React',
+    ],
+    href: '#jobs',
+    category: 'ai',
+    status: 'live',
+    code: 'https://github.com/korv9/anton-portfolio/blob/main/docs/products/jobs/job-assistant.md',
+    pages: ['jobs'],
   },
   {
     id: 'ask-the-law',
@@ -284,8 +322,37 @@ export const PROJECTS: ProjectEntry[] = [
     href: '#fraga-lagen',
     category: 'ai',
     status: 'experimental',
-    code: 'https://github.com/korv9/anton-portfolio/blob/main/docs/allegora-gcp.md',
+    code: 'https://github.com/korv9/anton-portfolio/blob/main/docs/products/allegora/allegora-gcp.md',
     pages: ['lawqa'],
+  },
+  {
+    id: 'dooh',
+    title: t('När kommer publiken fram?', 'When does the audience arrive?'),
+    descriptor: t(
+      'DOOH-publiken i Stockholms tunnelbana',
+      'The DOOH audience in Stockholm’s metro',
+    ),
+    summary: t(
+      'Tunnelbanestationer lästa som skärmplatser: var publiken finns, vilka timmar, hur den rört sig sedan 2013 och hur stor och när den kommer vid stationer som inte är byggda än.',
+      'Metro stations read as screen locations: where the audience is, at what hours, how it has moved since 2013, and how large it will be, and when, at stations not yet built.',
+    ),
+    question: t(
+      'Var och när finns kollektivtrafikpubliken, och när kommer den till de nya stationerna?',
+      'Where and when is the public-transport audience, and when does it reach the new stations?',
+    ),
+    built: t(
+      'Påstigande per station ur tio utgåvor av Fakta om SL och länet (2013–2022), SL:s GTFS-tidtabell, SCB:s DeSO-statistik och en källbelagd lista över planerade stationer och varje officiell prognos; två förregistrerade förutsägelser.',
+      'Boardings per station from ten editions of Fakta om SL och länet (2013–2022), SL’s GTFS timetable, SCB DeSO statistics and a sourced list of planned stations and every official forecast; two pre-registered predictions.',
+    ),
+    result: t(
+      'Publik per station och år, ett timindex per station, förutsagda påstigande med intervall vid de planerade stationerna och ett intervall för öppningsår per sträcka.',
+      'Audience per station and year, an hourly index per station, predicted boardings with intervals at the planned stations and a range of opening years per branch.',
+    ),
+    tech: ['Python', 'dbt', 'DuckDB', 'GTFS', 'PyMuPDF'],
+    href: '#publiken',
+    category: 'data',
+    status: 'experimental',
+    pages: ['dooh'],
   },
   {
     id: 'drugcomb',
@@ -393,7 +460,7 @@ export const PROJECTS: ProjectEntry[] = [
 export const PROJECT_GROUPS = [
   {
     label: 'Selected projects',
-    ids: ['ask-the-law', 'thesis', 'replik'],
+    ids: ['jobs', 'ask-the-law', 'thesis', 'replik'],
   },
   {
     label: 'Labs',
@@ -403,6 +470,7 @@ export const PROJECT_GROUPS = [
       'symbolic-atlas',
       'concept-constellation',
       'ai-act-clock',
+      'dooh',
     ],
   },
 ]
@@ -419,7 +487,9 @@ export const PROJECT_WORKSPACE: Record<string, 'labs' | 'engineering'> = {
   drugcomb: 'labs',
   replik: 'labs',
   'ai-act-clock': 'labs',
+  dooh: 'labs',
   thesis: 'engineering',
+  jobs: 'engineering',
   homie: 'engineering',
   platform: 'engineering',
 }

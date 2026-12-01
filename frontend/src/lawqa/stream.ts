@@ -13,15 +13,18 @@ type Checked = {
   model: string
 }
 type AskEvent =
-  | { name: 'hits'; data: { query: string; hits: Found[] } }
+  | {
+      name: 'hits'
+      data: { query: string; hits: Found[]; fetched?: string | null }
+    }
   | { name: 'delta'; data: { text: string } }
   | { name: 'result'; data: Checked | { status: 'unverified' | 'no_answer' } }
   | { name: 'fable'; data: { allegory: string | null } }
   | { name: 'error'; data: { reason: string } }
   | { name: 'done'; data: Record<string, never> }
 
-/** One earlier turn, sent so a follow-up is read in its context. */
-export type Said = { question: string; answer: string }
+/** One earlier question, sent so a follow-up is read in its context; answers are never sent. */
+export type Said = { question: string }
 
 async function askStream(
   question: string,
@@ -66,7 +69,10 @@ export async function streamTurn(
   let fable: Turn['fable']
   await askStream(question, history, ({ name, data }) => {
     if (name === 'hits')
-      update({ hits: data.hits.map(({ score, ...item }) => ({ item, score })) })
+      update({
+        hits: data.hits.map(({ score, ...item }) => ({ item, score })),
+        fetched: data.fetched ?? null,
+      })
     else if (name === 'delta') update({ draft: (draft += data.text) })
     else if (name === 'result') {
       fable = data.status === 'verified' ? 'waiting' : null

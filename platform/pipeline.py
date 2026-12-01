@@ -9,9 +9,10 @@
     python platform/pipeline.py push welfare
     python platform/pipeline.py push ai_politics --only raw
     python platform/pipeline.py check                 # the data contracts on the delivered files
+    python platform/pipeline.py lanes                 # the build's parallel ingest jobs (JSON)
 
 The same command runs locally and in GitHub Actions. Publishing changes the active release in R2
-(the site serves the data committed under frontend/public/data, docs/pipeline.md), so it runs
+(the site reads it at once, docs/platform/storage-and-serving.md), so it runs
 only in Actions or when asked for with --only publish. One failed subject does not stop the
 others; the exit code is non-zero if any failed.
 """
@@ -24,6 +25,7 @@ import os
 import re
 import shlex
 import subprocess
+import time
 import sys
 from datetime import datetime, timezone
 from pathlib import Path
@@ -32,6 +34,12 @@ import yaml
 
 sys.path.insert(0, str(Path(__file__).resolve().parent / "publish"))
 import ingest_status  # noqa: E402
+from portfolio.core.config import DATABASE  # noqa: E402
+from portfolio.storage import rawstore  # noqa: E402
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import pipeline_lanes  # noqa: E402
+import pipeline_quality  # noqa: E402
 
 PLATFORM = Path(__file__).resolve().parent
 ROOT = PLATFORM.parent
@@ -135,6 +143,9 @@ class Runner:
         env["DBT_SEND_ANONYMOUS_USAGE_STATS"] = "false"
         # Steps write under this checkout even when the portfolio package is installed from another.
         env.setdefault("PORTFOLIO_ROOT", str(ROOT))
+        # DuckDB creates the database file, not its folder; a fresh runner whose first step
+        # is dbt has no warehouse/ yet.
+        Path(env.get("PORTFOLIO_DB", DATABASE)).parent.mkdir(parents=True, exist_ok=True)
         code = subprocess.run(argv, cwd=cwd, env=env).returncode
         if code and code not in ok_exit:
             raise RuntimeError(f"exit {code}: {shown}")
@@ -177,7 +188,13 @@ def run_subject(name: str, subject: dict, phases: set[str], ml: str, run: Runner
             if step["dbt"].get("freshness"):
                 # Warn-only: a stale or unreadable source is reported and never stops the build.
                 run(freshness_argv(step["dbt"], target), cwd=PLATFORM, ok_exit=(1, 2), hide=hide)
-            run(dbt_argv(step["dbt"], target), cwd=PLATFORM, hide=hide)
+            began = time.time()
+            try:
+                run(dbt_argv(step["dbt"], target), cwd=PLATFORM, hide=hide)
+            finally:  # passed or failed, the step's test results join the DQ history
+                if not run.dry_run:
+                    pipeline_quality.record_dq(FEATURES, name, PLATFORM / "target" / target,
+                                               seen[phase], began)
         elif phase == "ml":
             argv = ml_argv(step, ml)
             if argv:
@@ -193,27 +210,35 @@ def run_subject(name: str, subject: dict, phases: set[str], ml: str, run: Runner
 
 
 def publish(config: dict, names: list[str], failed: dict, phases: set[str], run: Runner) -> None:
-    """Each group once, and only when all of its subjects came through this run."""
+    """Each group once, when every one of its subjects in this run came through.
+
+    Its other subjects keep the files of the active release: the workflow restores every active
+    release into frontend/public/data before the run (portfolio.publish.restore), and the run's
+    exports overwrite only their own files. So one subject can be built and published alone.
+    """
     subjects = config["subjects"]
     for group in dict.fromkeys(subjects[n]["group"] for n in names if "group" in subjects[n]):
-        members = [n for n, s in subjects.items()
-                   if s.get("group") == group and (n in names or not s.get("manual"))]
-        absent = [n for n in members if n not in names or n in failed]
+        absent = [n for n in names if subjects[n].get("group") == group and n in failed]
         print(f"\n== publish {group}", flush=True)
         if absent:
             print(f"  skipped: {', '.join(absent)} did not succeed in this run")
             # Nothing else reports it when publishing was the whole request.
             if phases == {"publish"}:
-                failed[f"publish {group}"] = f"{', '.join(absent)} not in this run"
+                failed[f"publish {group}"] = f"{', '.join(absent)} did not succeed"
             continue
         if not run.dry_run and not all(os.environ.get(k, "").strip() for k in CREDENTIALS):
             failed[f"publish {group}"] = "R2 credentials are not set"
             continue
+        # The release's dbt gate requires results only from these (portfolio.publish.dq_gate).
+        os.environ["PORTFOLIO_PUBLISH_SUBJECTS"] = " ".join(n for n in names if subjects[n].get("group") == group)
         try:
             for command in flat(config["groups"][group]["publish"]):
                 run(expand(command))
         except RuntimeError as error:
             failed[f"publish {group}"] = str(error)
+
+
+MISMATCH = "raw files differ from their fetch log"
 
 
 def command_run(args, config: dict) -> int:
@@ -230,26 +255,65 @@ def command_run(args, config: dict) -> int:
     # Publishing is opt-in outside Actions: a local run never moves an active release by accident.
     if not args.only and not args.dry_run and os.environ.get("GITHUB_ACTIONS") != "true":
         phases.discard("publish")
-    run, failed = Runner(args.dry_run), {}
+    # failed: the subject did not build, so `needs` and its group stop. stale: its ingest failed
+    # and it was built from the raw files earlier runs stored; the freshness SLA reports it when
+    # that lasts (docs/platform/pipeline.md, "A source that fails").
+    run, failed, stale = Runner(args.dry_run), {}, {}
+    # Subjects a lane job already ingested (pipeline_lanes.py): their outcome, not a second ingest.
+    laned = pipeline_lanes.read_results(Path(args.ingest_results), subjects) if args.ingest_results else {}
     for name in names:
         print(f"\n== {name}", flush=True)
         if blocked := [n for n in subjects[name].get("needs", []) if n in failed]:
             failed[name] = f"needs {', '.join(blocked)}"
             continue
-        started = datetime.now(timezone.utc).isoformat(timespec="seconds")
+        if laned.get(name) and MISMATCH in laned[name]:
+            failed[name] = laned[name]  # what the lane stored is not what it logged: no build on it
+            continue
+        if laned.get(name):
+            stale[name] = laned[name]
+        own = {p for p in phases if p.split(":")[0] != "ingest"} if name in laned else phases
+        fetch = {p for p in own if p.split(":")[0] == "ingest"}
+        now = datetime.now(timezone.utc)
+        started = now.isoformat(timespec="seconds")
+        # Each fetch-log line names the subject that wrote it (rawstore.lineage).
+        os.environ["PORTFOLIO_SUBJECT"] = name
         try:
-            run_subject(name, subjects[name], phases, args.ml, run)
+            run_subject(name, subjects[name], fetch, args.ml, run)
+        except RuntimeError as error:
+            stale[name] = str(error)
+        try:
+            run_subject(name, subjects[name], own - fetch, args.ml, run)
         except RuntimeError as error:
             failed[name] = str(error)
-        if "ingest" in phases and not run.dry_run and any("ingest" in s for s in subjects[name]["steps"]):
+        if "ingest" in own and not run.dry_run and (
+                bad := rawstore.mismatched(subjects[name].get("raw", []), since=now.timestamp() - 1)):
+            failed.setdefault(name, f"{MISMATCH}: {', '.join(bad[:3])}")
+        if "ingest" in own and not run.dry_run and any("ingest" in s for s in subjects[name]["steps"]):
             try:
-                ingest_status.record(name, subjects[name], started, failed.get(name))
+                ingest_status.record(name, subjects[name], started, stale.get(name) or failed.get(name))
             except Exception as error:  # noqa: BLE001 - the status page must not fail a subject
                 print(f"::warning::ingestion status of {name} not recorded: {error}", flush=True)
+    if os.environ.get("GITHUB_RUN_ID") and not run.dry_run and phases & {"ingest", "dbt"}:
+        counts = {n: pipeline_quality.sensor(n, subjects[n].get("raw", [])) for n in names
+                  if subjects[n].get("raw")}
+        table = pipeline_quality.report(counts)
+        print("\nSensor: this run's fetches per subject (fetch logs)\n" + table, flush=True)
+        pipeline_quality.write_summary("### Sensor: this run's fetches\n\n" + table)
+    if args.results:
+        pipeline_lanes.write_results(Path(args.results), names, {**stale, **failed})
     if "publish" in phases:
-        publish(config, names, failed, phases, run)
+        # A need is built for its tables, not republished: only the named subjects' groups publish,
+        # with every subject of this run in those groups (their exports changed the group's files).
+        groups = {subjects[n].get("group") for n in args.named} if args.named and not args.all else None
+        publish(config, [n for n in names if groups is None or subjects[n].get("group") in groups],
+                failed, phases, run)
     for path in dict.fromkeys(run.missing):
         failed[path] = "file not found"
+    if stale := {n: r for n, r in stale.items() if n not in failed}:
+        print("\nBuilt from stored raw files, as their ingest failed:")
+        for name, reason in stale.items():
+            print(f"  {name}: {reason}")
+            print(f"::warning::{name}: ingest failed, built from stored raw files: {reason}", flush=True)
     print("\n" + ("All succeeded." if not failed else "Failed:"))
     for name, reason in failed.items():
         print(f"  {name}: {reason}")
@@ -268,8 +332,12 @@ def command_store(args, config: dict) -> int:
             run(expand(f"{STORE} status"))
         return 0
     chosen = [subjects[n] for n in args.subjects]
+    # Each subject's DQ history (pipeline_quality.py) is stored with its feature files.
+    history = [f"{pipeline_quality.DQ}/{n}" for n in args.subjects
+               if args.action == "push" and any("dbt" in step for step in subjects[n]["steps"])]
     for tree in ("raw", "features"):
-        paths = list(dict.fromkeys(p for s in chosen for p in s.get(tree, [])))
+        paths = list(dict.fromkeys([p for s in chosen for p in s.get(tree, [])]
+                                   + (history if tree == "features" else [])))
         if not paths or args.only not in (None, tree):
             continue
         prune = args.action == "push" and tree == "raw" and all(s.get("prune") for s in chosen)
@@ -299,6 +367,7 @@ def main() -> int:
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser("list")
     commands.add_parser("check")
+    commands.add_parser("lanes")
     for name in ("run", "pull", "push"):
         sub = commands.add_parser(name)
         sub.add_argument("subjects", nargs="*")
@@ -306,6 +375,8 @@ def main() -> int:
                          help="Every subject that is not marked manual")
         sub.add_argument("--dry-run", action="store_true",
                          help="Print every command and check that the files it names exist")
+        sub.add_argument("--with-needs", action="store_true",
+                         help="Add every subject the named ones need (also PORTFOLIO_WITH_NEEDS=1)")
         sub.set_defaults(action=name)
     for name in ("pull", "push"):
         commands.choices[name].add_argument("--only", choices=["raw", "features"])
@@ -315,10 +386,20 @@ def main() -> int:
                      help="Refetch history as well as current data (PORTFOLIO_FULL_REFRESH=1)")
     run.add_argument("--ml", choices=["missing", "always", "stale"], default="missing",
                      help="missing: only stages with no stored output; stale: also when inputs changed")
+    run.add_argument("--results", help="Write {subject: null | error} here (a lane job's outcome)")
+    run.add_argument("--ingest-results", help="Folder of lane outcomes: lane subjects skip their ingest")
     args = parser.parse_args()
     config = registry()
+    # run-subject.yml: a subject built alone also builds what it needs (pipeline_lanes.with_needs).
+    args.named = list(getattr(args, "subjects", None) or [])
+    if args.named and (args.with_needs or os.environ.get("PORTFOLIO_WITH_NEEDS") == "1"):
+        args.subjects = pipeline_lanes.with_needs(config["subjects"], args.subjects)
+        print("Subjects with their needs: " + " ".join(args.subjects), flush=True)
     if args.command == "list":
         return command_list(config)
+    if args.command == "lanes":
+        print(json.dumps(pipeline_lanes.matrix(config["subjects"])))
+        return 0
     if args.command == "check":
         for command in flat(config["definitions"]["data_check"]):
             Runner(False)(expand(command))

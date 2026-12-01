@@ -1,6 +1,6 @@
 /**
  * The site's Worker: static assets as before, plus two endpoints on Workers AI
- * (docs/workers-ai.md). POST /api/embed embeds a visitor's sentence with bge-m3; POST /api/answer
+ * (docs/products/allegora/workers-ai.md). POST /api/embed embeds a visitor's sentence with bge-m3; POST /api/answer
  * answers a question from passages the browser found, after checking that every passage is
  * verbatim published law text and that every quote in the answer is verbatim in its passage.
  * Visitor text is never logged or stored. Vector search happens in the browser, except for corpus
@@ -42,7 +42,7 @@ export type Env = JobsEnv & {
 
 export const EMBED_MODEL = '@cf/baai/bge-m3'
 export const ANSWER_MODEL = '@cf/google/gemma-4-26b-a4b-it'
-/** The answer model's reasoning setting (docs/workers-ai.md): tokens here are the cost per answer. */
+/** The answer model's reasoning setting (docs/products/allegora/workers-ai.md): tokens here are the cost per answer. */
 export const ANSWER_OPTIONS: Record<string, unknown> = {
   chat_template_kwargs: { enable_thinking: false },
 }
@@ -120,16 +120,23 @@ async function answer(request: Request, env: Env) {
   const input = await body(request)
   const question = sentence(input?.question)
   const corpus = String(input?.corpus)
-  if (corpus === 'sfs-all' && question) {
-    // Every law in force is searched on Google Cloud and answered by Claude: a daily allowance.
+  // A paid call takes one question from the daily allowance before it is made: the Google Cloud
+  // search of every law in force (sfs-all), or Claude for any corpus once the Worker has its key.
+  const allowance = async () => {
     if (!env.QUOTA) return json({ error: 'quota is not configured' }, 503)
     const ip = request.headers.get('CF-Connecting-IP') ?? 'anonymous'
     const taken = await take(env.QUOTA, ip)
-    if (!taken.ok) return json({ reason: taken.reason }, 429)
+    if (taken.ok) return null
+    return json({ reason: taken.reason }, taken.reason === 'error' ? 503 : 429)
   }
-  const hits =
+  if (corpus === 'sfs-all' && question) {
+    const refused = await allowance()
+    if (refused) return refused
+  }
+  const searched =
     corpus === 'sfs-all' && question ? await search(env, question) : undefined
-  if (hits === null) return json({ reason: 'error' }, 503)
+  if (searched === null) return json({ reason: 'error' }, 503)
+  const hits = searched?.hits
   const passages = hits ?? input?.passages
   if (
     !question ||
@@ -148,6 +155,10 @@ async function answer(request: Request, env: Env) {
   const found = (passages as Passage[]).map(({ id, text }) => ({ id, text }))
   if (!hits && !(await published(request, env, corpus, found)))
     return json({ error: 'passages must be published text' }, 400)
+  if (!hits && env.ANTHROPIC_API_KEY) {
+    const refused = await allowance()
+    if (refused) return refused
+  }
 
   let text: string
   let usage: unknown

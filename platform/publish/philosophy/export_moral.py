@@ -11,7 +11,7 @@ frontend/public/data/philosophy/moral/:
   ethics.json             per ETHICS subset and wording: accuracy, kappa, the majority baseline and
                           the label-shuffle null.
 
-Everything is fixed in docs/philosophy-moral-preregistration.md. No text is published. An export
+Everything is fixed in docs/research/preregistrations/philosophy-moral-preregistration.md. No text is published. An export
 without its null refuses to write (check_nulls).
 """
 from __future__ import annotations
@@ -27,7 +27,7 @@ import duckdb
 ROOT = Path(__file__).resolve().parents[3]
 DATABASE = Path(os.environ.get("PORTFOLIO_DB", ROOT / "warehouse/portfolio.duckdb"))
 OUT = ROOT / "frontend/public/data/philosophy/moral"
-PREREGISTRATION = "docs/philosophy-moral-preregistration.md"
+PREREGISTRATION = "docs/research/preregistrations/philosophy-moral-preregistration.md"
 SOURCES = [
     {"name": "Moral Foundations Reddit Corpus (MFRC)", "url": "https://huggingface.co/datasets/USC-MOLA-Lab/MFRC",
      "revision": "ddc21d2f03e156732fd1ba95a51c4c29f07975be", "licence": "CC BY 4.0", "checked": "2026-10-22"},
@@ -53,6 +53,10 @@ DEPARTURES = [
     "2026-10-23: the registration says the wordings were fixed before the first call, but ml/moral/ethics.py "
     "was first committed after the calls, so the history cannot show it. Added after review: the bootstrap "
     "resamples items that share a scenario together.",
+    "2026-11-29: for the next fit, the English test split holds whole subreddits (about 20 % of comments, "
+    "in hash order) instead of a hash of the text, so no test comment shares a thread with a training "
+    "comment; MFRC has no thread id. Results published before this date used the text hash. The Swedish "
+    "check now reports 95 % bootstrap intervals and the 10-positive floor per foundation in gate.json.",
 ]
 
 

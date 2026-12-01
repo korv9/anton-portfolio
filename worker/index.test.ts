@@ -84,7 +84,7 @@ test('fold matches platform/legal/parse.py text_hash', async () => {
 })
 
 test('quotes: verbatim after folding, missing, and under the wrong id', () => {
-  const other = { id: 'sfs-1982-80-2', text: 'Annan text.' }
+  const other = { id: 'sfs-1982-80-2', text: 'Annan text om något annat.' }
   const q = (answer: string) =>
     checkQuotes(answer, [LAW, other]).map((x) => x.verbatim)
   assert.deepEqual(
@@ -93,37 +93,39 @@ test('quotes: verbatim after folding, missing, and under the wrong id', () => {
   )
   assert.deepEqual(q('[[sfs-1982-80-1]]"privat tjänst"'), [false])
   assert.deepEqual(q('[[sfs-1982-80-2]]"allmän och enskild tjänst"'), [false])
-  assert.deepEqual(q('[[sfs-9-9]]"Annan text."'), [false])
+  assert.deepEqual(q('[[sfs-9-9]]"Annan text om något annat."'), [false])
 })
 
 test('quotes: a quote written before its [[id]] is turned around and checked', () => {
-  const other = { id: 'sfs-1982-80-2', text: 'Annan text.' }
+  const other = { id: 'sfs-1982-80-2', text: 'Annan text om något annat.' }
   const q = (answer: string) =>
     checkQuotes(answer, [LAW, other]).map((x) => [x.id, x.verbatim])
   assert.equal(
-    canonical('Den gäller "enskild tjänst" [[sfs-1982-80-1]].'),
-    'Den gäller [[sfs-1982-80-1]]"enskild tjänst".',
+    canonical('Den gäller "allmän och enskild tjänst" [[sfs-1982-80-1]].'),
+    'Den gäller [[sfs-1982-80-1]]"allmän och enskild tjänst".',
   )
-  assert.deepEqual(q('"enskild tjänst" [[sfs-1982-80-2]]'), [
+  assert.deepEqual(q('"allmän och enskild tjänst" [[sfs-1982-80-2]]'), [
     ['sfs-1982-80-2', false],
   ])
   // In the usual order the quote after an [[id]] stays with that id, not the next one.
   assert.deepEqual(
-    q('[[sfs-1982-80-1]]"enskild tjänst" [[sfs-1982-80-2]]"Annan text."'),
+    q(
+      '[[sfs-1982-80-1]]"allmän och enskild tjänst" [[sfs-1982-80-2]]"Annan text om något annat."',
+    ),
     [
       ['sfs-1982-80-1', true],
       ['sfs-1982-80-2', true],
     ],
   )
   assert.deepEqual(
-    q('Ord som "lagen" står [[sfs-1982-80-1]]"enskild tjänst"'),
+    q('Ord som "lagen" står [[sfs-1982-80-1]]"allmän och enskild tjänst"'),
     [['sfs-1982-80-1', true]],
   )
 })
 
 test('quotes: Markdown marks are ignored on both sides, the words are not', () => {
   const table = {
-    id: 'docs/taxes.md#checks',
+    id: 'docs/platform/taxes.md#checks',
     text: '| Part | Source |\n|---|---|\n| Tax on a **salary** | OECD `Taxing Wages` |',
   }
   const q = (quote: string) =>
@@ -134,16 +136,33 @@ test('quotes: Markdown marks are ignored on both sides, the words are not', () =
   assert.deepEqual(q('| **'), [false])
 })
 
+test('quotes: fewer than four words, or a cut through a word, do not verify', () => {
+  const law = {
+    id: 'sfs-1982-80-7',
+    text: 'Arbetsgivaren ska inte säga upp en arbetstagare utan saklig grund.',
+  }
+  const q = (quote: string) =>
+    checkQuotes(`[[${law.id}]]"${quote}"`, [law]).map((x) => x.verbatim)
+  assert.deepEqual(q('ska'), [false])
+  assert.deepEqual(q('säga upp en'), [false])
+  assert.deepEqual(q('säga upp en arbetstagare'), [true])
+  assert.deepEqual(q('ska inte säga upp en arbetstagare'), [true])
+  // Four words, but starting and ending inside words of the passage.
+  assert.deepEqual(q('givaren ska inte säg'), [false])
+  assert.deepEqual(q('utan saklig grund.'), [false])
+  assert.deepEqual(q('arbetstagare utan saklig grund.'), [true])
+})
+
 test('quotes: harmless format variants pass, a citation without a quote fails', () => {
   const q = (answer: string) =>
     checkQuotes(answer, [LAW]).map((x) => x.verbatim)
-  assert.deepEqual(q('[[sfs-1982-80-1]]: "enskild tjänst"'), [true])
-  assert.deepEqual(q('[[sfs-1982-80-1]] ”enskild tjänst”'), [true])
+  assert.deepEqual(q('[[sfs-1982-80-1]]: "allmän och enskild tjänst"'), [true])
+  assert.deepEqual(q('[[sfs-1982-80-1]] ”allmän och enskild tjänst”'), [true])
   assert.deepEqual(
-    q('Ja [[sfs-1982-80-1]]. Och [[sfs-1982-80-1]]"enskild tjänst"'),
+    q('Ja [[sfs-1982-80-1]]. Och [[sfs-1982-80-1]]"allmän och enskild tjänst"'),
     [false, true],
   )
-  assert.deepEqual(q('[[sfs-1982-80-1]]"Enskild tjänst"'), [false])
+  assert.deepEqual(q('[[sfs-1982-80-1]]"Allmän och enskild tjänst"'), [false])
 })
 
 test('assets pass through untouched', async () => {
@@ -232,7 +251,7 @@ test('answer: passages must be published ids with verbatim text', async () => {
         text: ' Lagen gäller arbetstagare i  allmän och enskild\ntjänst. ',
       },
     ]),
-    await env({ response: '[[sfs-1982-80-1]]"enskild tjänst"' }),
+    await env({ response: '[[sfs-1982-80-1]]"allmän och enskild tjänst"' }),
   )
   assert.equal(spaced.status, 200)
 })
@@ -456,4 +475,37 @@ test('quota: PER_VISITOR questions a visitor a day, then 429; a new day starts o
     ![...kv.keys()].some((k) => k.includes('1.2.3.4')),
     'IPs are hashed',
   )
+})
+
+test('answer: with the Claude key every corpus takes from the daily allowance before the call', async () => {
+  const real = globalThis.fetch
+  let claude = 0
+  globalThis.fetch = (async () => {
+    claude++
+    return Response.json({ content: [{ type: 'text', text: 'NO_ANSWER' }] })
+  }) as typeof fetch
+  try {
+    const e = await env()
+    Object.assign(e, { ANTHROPIC_API_KEY: 'test' })
+    assert.equal(
+      (await worker.fetch(ask(), e)).status,
+      503,
+      'no quota configured',
+    )
+    const kv = new Map<string, string>()
+    const day = new Date().toISOString().slice(0, 10)
+    kv.set(`q:${day}:total`, '200')
+    Object.assign(e, {
+      QUOTA: {
+        get: async (k: string) => kv.get(k) ?? null,
+        put: async (k: string, v: string) => void kv.set(k, v),
+      },
+    })
+    const spent = await worker.fetch(ask(), e)
+    assert.equal(spent.status, 429)
+    assert.deepEqual(await spent.json(), { reason: 'site' })
+    assert.equal(claude, 0, 'Claude is never called without an allowance')
+  } finally {
+    globalThis.fetch = real
+  }
 })
