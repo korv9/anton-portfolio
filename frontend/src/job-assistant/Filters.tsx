@@ -71,14 +71,14 @@ type Props = {
   onQuery: (q: Query, push?: boolean) => void
   lists: Record<List, number>
   counts: Record<Facet, Map<string, number>>
-  /** The market or How it works tab is open, so no list is pressed. */
+  /** The upcoming, market or How it works tab is open, so no list is pressed. */
   tab: Tab
   onTab: (tab: Tab) => void
 }
-export type Tab = '' | 'market' | 'about'
+export type Tab = '' | 'upcoming' | 'market' | 'about'
 const TABS: [Exclude<Tab, ''>, [string, string]][] = [
+  ['upcoming', ['Upcoming roles', 'Kommande roller']],
   ['market', ['Job market', 'Arbetsmarknaden']],
-  ['about', ['How it works', 'Så fungerar det']],
 ]
 
 export default function Filters({

@@ -1,0 +1,28 @@
+/* The projects page (ProjectsHub.tsx): the two projects as cards. */
+.hub-cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr));
+  gap: var(--sp-4);
+  margin-top: var(--sp-5);
+}
+.hub-card {
+  display: grid;
+  gap: var(--sp-2);
+  padding: var(--sp-5);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  color: inherit;
+  text-decoration: none;
+  transition: border-color 0.2s var(--ease);
+}
+.hub-card:hover,
+.hub-card:focus-visible {
+  border-color: var(--line-strong);
+}
+.hub-card-title {
+  font-size: var(--fs-lg);
+  font-weight: 700;
+}
+.hub-card-line {
+  color: var(--muted);
+}

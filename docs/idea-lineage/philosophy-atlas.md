@@ -1,6 +1,6 @@
 <!-- Generated from the Idea Lineage journal. Do not edit; run npm run ideas:build. -->
 
-# Philosophy Atlas
+# philosophy-atlas
 
 ## Current direction
 warehouse/raw/philosophy_moral (MFRC Reddit text, GPL eMFD, ETHICS) and features/philosophy/moral/run are LOCAL_ONLY in warehouse_store.py.

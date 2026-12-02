@@ -4,8 +4,9 @@
  * "12 days left". Pure, so the unit tests run it without a browser.
  */
 import { CLASSES, type Row } from './model.ts'
+import { good, stackFit, stackOf } from './stack.ts'
 
-/** The list tabs: good fit (strong and possible), the reader's three marks, and every open ad. */
+/** The list tabs: good fit with the reader's stack, the reader's three marks, and every open ad. */
 export const LISTS = ['good', 'saved', 'applied', 'closed', 'all'] as const
 export type List = (typeof LISTS)[number]
 export const LEVELS = ['junior', 'not_senior'] as const
@@ -22,6 +23,8 @@ export type Query = {
   skill: string
   /** intermediary: posted by a consultancy or staffing firm; direct: not known to be one. */
   hire: string
+  /** The reader's own stack, comma-separated (stack.ts). */
+  stack: string
 }
 /** The filters that narrow a list, each a select in the Filters disclosure. */
 export const FACETS = ['skill', 'hire', 'place', 'role', 'level'] as const
@@ -35,6 +38,7 @@ export const DEFAULT_QUERY: Query = {
   level: '',
   skill: '',
   hire: '',
+  stack: '',
 }
 const KEYS = Object.keys(DEFAULT_QUERY) as (keyof Query)[]
 const CLOSED: Partial<Record<keyof Query, readonly string[]>> = {
@@ -46,7 +50,7 @@ const CLOSED: Partial<Record<keyof Query, readonly string[]>> = {
 /**
  * Unknown values fall back to the default, so an edited or old link still opens a list. A place
  * or role is checked against the loaded rows; before they load it is kept as written. `list` is
- * the default tab: good fit with a profile, every ad without one.
+ * the default tab: good fit with a stack, every ad without one.
  */
 export function parseQuery(
   params: URLSearchParams,
@@ -94,11 +98,10 @@ export function daysBetween(a?: string | null, b?: string | null) {
 export const today = (now = new Date()) =>
   new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Stockholm' }).format(now)
 
-/** Whether a row is in a list tab. */
-function inList(r: Row, list: List) {
+/** Whether a row is in a list tab; good fit follows the stack when one is chosen. */
+function inList(r: Row, list: List, stack: string[]) {
   if (list === 'all') return true
-  if (list === 'good')
-    return r.match?.class === 'strong' || r.match?.class === 'possible'
+  if (list === 'good') return stack.length > 0 && good(stackFit(r, stack))
   return r.mine === list
 }
 
@@ -107,17 +110,17 @@ function passes(r: Row, f: Facet, q: Query): boolean {
   const v = q[f]
   if (!v) return true
   if (f === 'place')
-    return v === 'remote' ? Boolean(r.match?.remote) : r.ad.municipality === v
-  if (f === 'role') return r.match?.role === v
+    return v === 'remote' ? Boolean(r.facts?.remote) : r.ad.municipality === v
+  if (f === 'role') return r.facts?.role === v
   if (f === 'skill') return Boolean(r.features?.includes(v))
   if (f === 'hire') return (v === 'intermediary') === Boolean(r.intermediary)
   // level: junior is the ad's own junior wording; not_senior has no senior title and states at
-  // most two years, so an ad that names no years does not pass. Only detailed ads carry seniority.
-  const s = r.match?.seniority
+  // most two years, so an ad that names no years does not pass.
+  const s = r.facts
   if (!s) return false
   return v === 'junior'
     ? Boolean(s.junior)
-    : !s.title && s.years != null && s.years <= 2
+    : !s.senior && s.years != null && s.years <= 2
 }
 
 /** Free text over the title, employer, occupation and the skills the ad names. */
@@ -126,7 +129,6 @@ function haystack(r: Row) {
     r.ad.headline,
     r.ad.employer,
     r.ad.occupation ?? '',
-    ...(r.match?.skills ?? []).map((j) => j.skill),
     ...(r.features ?? []),
   ]
     .join(' ')
@@ -141,15 +143,17 @@ function textPasses(r: Row, words: string[]) {
 const wordsOf = (q: Query) =>
   q.q.toLocaleLowerCase().split(/\s+/).filter(Boolean)
 
-// Fit first (strong, possible, stretch, outside, unmatched), then the nearest deadline (none
-// last), then the match rank.
-const fit = (r: Row) => (r.match ? CLASSES.indexOf(r.match.class) : 9)
-const byFit = (a: Row, b: Row) =>
-  fit(a) - fit(b) ||
+// With a stack, fit first (strong, possible, stretch, outside; more of the ad covered first),
+// then the nearest deadline (none last).
+function fit(r: Row, stack: string[]) {
+  const own = stack.length ? stackFit(r, stack) : null
+  return own ? CLASSES.indexOf(own.class) * 100 - own.have.length : 999
+}
+const byFit = (stack: string[]) => (a: Row, b: Row) =>
+  fit(a, stack) - fit(b, stack) ||
   (a.ad.application_deadline ?? '9999').localeCompare(
     b.ad.application_deadline ?? '9999',
-  ) ||
-  (a.match?.rank ?? 1e9) - (b.match?.rank ?? 1e9)
+  )
 
 /** The rows that pass the text and the filters, in any list. */
 function filtered(all: Row[], q: Query, except?: Facet) {
@@ -163,15 +167,18 @@ function filtered(all: Row[], q: Query, except?: Facet) {
 
 export function search(all: Row[], q: Query): Row[] {
   return filtered(all, q)
-    .filter((r) => inList(r, q.list))
-    .sort(byFit)
+    .filter((r) => inList(r, q.list, stackOf(q.stack)))
+    .sort(byFit(stackOf(q.stack)))
 }
 
 /** How many rows each list tab holds with the search and filters kept. */
 export function listCounts(all: Row[], q: Query) {
   const rest = filtered(all, q)
   return Object.fromEntries(
-    LISTS.map((l) => [l, rest.filter((r) => inList(r, l)).length]),
+    LISTS.map((l) => [
+      l,
+      rest.filter((r) => inList(r, l, stackOf(q.stack))).length,
+    ]),
   ) as Record<List, number>
 }
 
@@ -185,12 +192,12 @@ export function facetCounts(all: Row[], q: Query) {
     const counts = new Map<string, number>()
     const add = (k: string) => counts.set(k, (counts.get(k) ?? 0) + 1)
     for (const r of filtered(all, q, f)) {
-      if (!inList(r, q.list)) continue
+      if (!inList(r, q.list, stackOf(q.stack))) continue
       if (f === 'place') {
         if (r.ad.municipality) add(r.ad.municipality)
-        if (r.match?.remote) add('remote')
+        if (r.facts?.remote) add('remote')
       } else if (f === 'role') {
-        if (r.match) add(r.match.role)
+        if (r.facts?.role) add(r.facts.role)
       } else if (f === 'skill') {
         for (const s of r.features ?? []) add(s)
       } else if (f === 'hire') {
@@ -206,7 +213,7 @@ export function facetCounts(all: Row[], q: Query) {
 
 /**
  * The run is scheduled hourly, but GitHub has started it every 2.4 to 5.7 hours; past sla.fresh_within
- * of job_assistant in platform/pipeline.yml the board says the sync may have stopped.
+ * of job_assistant in platform/orchestration/pipeline.yml the board says the sync may have stopped.
  */
 export const STALE_HOURS = 8
 

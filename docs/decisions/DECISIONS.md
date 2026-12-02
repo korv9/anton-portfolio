@@ -11,21 +11,6 @@ Each entry shows the steps on record: decided → implemented (a commit, PR or f
 - 2026-11-01 · Worker AI routes refuse foreign origins and answer 503 without the limiter (`decision-2026-11-03-015`)
   decided (implementation not recorded)
 
-## Concept Constellation
-
-- 2026-10-07 · Open the concept layer with Concept Journey (`decision-2026-10-07-006`)
-  Follow one concept at a time through stories, philosophy, Riksdag speeches and the AI Act; the constellation stays as the exploring view.
-  Why: A reader can follow one idea across four kinds of text more easily than read the whole constellation at once.
-  Also: Symbolic Atlas, Philosophy Atlas, Politics, AI Act
-  decided → implemented: commit 278a788
-
-## Dooh
-
-- 2026-11-19 · Subjektet `outdoor` byter namn till `dooh`; sidan heter fortfarande "När kommer publiken fram?" på `#publiken`. (`decision-2026-11-19-001` · by Anton)
-  decided (implementation not recorded)
-- 2026-11-19 · Planerade stationer ska visa publik och tänkbar räckvidd för det år de öppnar, inte bara för dagens boende. (`decision-2026-11-19-002` · by Anton)
-  decided (implementation not recorded)
-
 ## Jobs
 
 - 2026-11-01 · The job assistant is the second flagship, refreshed hourly with an 8 h SLA (`decision-2026-11-03-017`)
@@ -39,8 +24,36 @@ Each entry shows the steps on record: decided → implemented (a commit, PR or f
   decided (implementation not recorded)
 - 2026-11-14 · Airflow-målet stängs utan värd dygnet runt; förslaget med kostnad räcker. (`decision-2026-11-14-006` · by Anton)
   decided (implementation not recorded)
+- 2026-12-01 · Teknikstacken ersätter CV-matchningen. (`decision-2026-12-01-008` · by Anton)
+  Teknikstacken ersätter CV-matchningen. Passform anges som antal tekniker, aldrig i procent.
+  decided (implementation not recorded)
 
-## Philosophy Atlas
+## Politics
+
+- 2026-10-21 · Withdraw the observatories from the site (`decision-2026-11-03-003`)
+  Politics, the labour market, Job Intelligence, wellbeing, the AI Act and the statute book are off the site. Every old address and /companies/* redirects to #what-does-it-even-mean. frontend/src/{compliance,companies,job-intelligence} stay unrouted because compliance:check and jobs:check read them.
+  Also: Jobs, Welfare, AI Act, Compliance, Portfolio
+  decided (implementation not recorded)
+- 2026-12-01 · Startsidan ändras inte. (`decision-2026-12-01-007` · by Anton)
+  Startsidan ändras inte. Bara projektsidan och menyn visar enbart Jobbsök och Allegora.
+  decided (implementation not recorded)
+
+## concept-constellation
+
+- 2026-10-07 · Open the concept layer with Concept Journey (`decision-2026-10-07-006`)
+  Follow one concept at a time through stories, philosophy, Riksdag speeches and the AI Act; the constellation stays as the exploring view.
+  Why: A reader can follow one idea across four kinds of text more easily than read the whole constellation at once.
+  Also: symbolic-atlas, philosophy-atlas, Politics, AI Act
+  decided → implemented: commit 278a788
+
+## dooh
+
+- 2026-11-19 · Subjektet `outdoor` byter namn till `dooh`; sidan heter fortfarande "När kommer publiken fram?" på `#publiken`. (`decision-2026-11-19-001` · by Anton)
+  decided (implementation not recorded)
+- 2026-11-19 · Planerade stationer ska visa publik och tänkbar räckvidd för det år de öppnar, inte bara för dagens boende. (`decision-2026-11-19-002` · by Anton)
+  decided (implementation not recorded)
+
+## philosophy-atlas
 
 - 2026-10-22 · Riksdag moral-foundation shares stay unpublished until the owner's review passes the gate (`decision-2026-11-03-009`)
   The owner labels tmp/mf-review.csv (300 sentence passages); python -m ml.moral.riksdag gate compares the single-rater F1 with the majority-gold English F1 before score may run.
@@ -51,14 +64,18 @@ Each entry shows the steps on record: decided → implemented (a commit, PR or f
   warehouse/raw/philosophy_moral (MFRC Reddit text, GPL eMFD, ETHICS) and features/philosophy/moral/run are LOCAL_ONLY in warehouse_store.py.
   decided (implementation not recorded)
 
-## Politics
+## platform
 
-- 2026-10-21 · Withdraw the observatories from the site (`decision-2026-11-03-003`)
-  Politics, the labour market, Job Intelligence, wellbeing, the AI Act and the statute book are off the site. Every old address and /companies/* redirects to #what-does-it-even-mean. frontend/src/{compliance,companies,job-intelligence} stay unrouted because compliance:check and jobs:check read them.
-  Also: Jobs, Welfare, AI Act, Compliance, Portfolio
+- 2026-12-01 · SCB-certifikatet beställs inte. (`decision-2026-12-01-002` · by Anton)
+  SCB-certifikatet beställs inte. Bransch tas fram med NLP.
+  decided (implementation not recorded)
+- 2026-12-01 · Namn i annonstexter tas bort med NER innan publicering. (`decision-2026-12-01-003` · by Anton)
+  Namn i annonstexter tas bort med NER innan publicering. En text som inte är granskad publiceras inte.
+  decided (implementation not recorded)
+- 2026-12-01 · Facit för branschklassningen märks av Claude, inte för hand, och redovisas som projektets tolkning. (`decision-2026-12-01-004` · by Anton)
   decided (implementation not recorded)
 
-## Symbolic Atlas
+## symbolic-atlas
 
 - 2026-10-05 · Centre the embeddings by book before clustering (`decision-2026-10-07-001`)
   Subtract each book's mean embedding and normalise again, and compare it with masking the symbol word on one shared sample.
@@ -143,4 +160,18 @@ Each entry shows the steps on record: decided → implemented (a commit, PR or f
 - 2026-11-14 · Arbetsgivare publiceras som topplista med bara namn och antal annonser; inga arbetsplatser, inga enskilda firmor. (`decision-2026-11-14-004` · by Anton)
   decided (implementation not recorded)
 - 2026-11-14 · Handgranskningens precision visas inte i marknadsvyn. (`decision-2026-11-14-005` · by Anton)
+  decided (implementation not recorded)
+- 2026-12-01 · Arbetsgivare får en detaljpanel under annonsen med fakta ur deras egna annonser, men bara för juridiska personer. (`decision-2026-12-01-001` · by Anton)
+  Arbetsgivare får en detaljpanel under annonsen med fakta ur deras egna annonser, men bara för juridiska personer. Enskilda firmor och adresser publiceras inte. Det ersätter regeln från 2026-11-14 om bara namn och antal.
+  decided (implementation not recorded)
+- 2026-12-01 · Sajten visar bara Jobbsök och Allegora. (`decision-2026-12-01-005` · by Anton)
+  Sajten visar bara Jobbsök och Allegora. Alla andra projekt tas bort helt, med kod, körningar och R2-data.
+  decided (implementation not recorded)
+- 2026-12-01 · Sajten redovisar ingen teknik eller metod och visar bara användbara funktioner. (`decision-2026-12-01-006` · by Anton)
+  decided (implementation not recorded)
+- 2026-12-02 · Stor städning tillsammans med ändringarna. (`decision-2026-12-02-001` · by Anton)
+  Stor städning tillsammans med ändringarna. Färre rotfiler, en tydlig struktur, all död kod från tidigare projekt bort, fri refaktorering.
+  decided (implementation not recorded)
+- 2026-12-02 · `configs/` flyttas till `platform/configs/`. (`decision-2026-12-02-002` · by Anton)
+  `configs/` flyttas till `platform/configs/`. Graphify byggs om och täcker nu hela repot.
   decided (implementation not recorded)

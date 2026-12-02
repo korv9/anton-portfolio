@@ -2,37 +2,42 @@
  * One ad on the desk: title, employer and place, what the ad asks for (skills as tags, grouped
  * as the ad grades them), the ad itself, and an aside of quick facts with the reader's marks
  * (save, applied, close) and the way to apply, and below it the employer (Company). Every
- * technology is a button that filters the board on it. No CV comparison here: that is the
- * matching's job.
+ * technology is a button that filters the board on it.
  */
 import { l } from '../i18n'
-import { https, type Judgement, type Mine, type Row } from './data'
+import { https, type Mine, type Row } from './data'
 import AdText from './AdText'
 import Company from './Company'
-import { day, fitLabel, left } from './labels'
+import { day, left } from './labels'
 import { daysBetween } from './query'
+import { stackFit } from './stack'
 
 type Props = {
   row: Row
-  published?: string
   opened: boolean
   /** Sets or clears a mark; a pressed button clears its own. */
   onMark: (id: string, mark: Mine | undefined) => void
   /** Where the marks are kept, said quietly under the buttons. */
   kept: string
   today: string
+  /** The reader's stack (stack.ts); the fit and the tags follow it when it is not empty. */
+  stack: string[]
   onBack: () => void
+  /** Open ads with the most technologies in common (similar.ts), and their addresses. */
+  similar: Row[]
+  href: (id: string) => string
   /** Filters the board on a technology (features.json). */
   onSkill: (name: string) => void
   /** Searches the board for the employer's name. */
   onEmployer: (name: string) => void
 }
 
-const GROUPS: [Judgement['strength'], [string, string]][] = [
-  ['required', ['Required', 'Krav']],
-  ['preferred', ['Nice to have', 'Meriterande']],
-  ['ambiguous', ['Named in the ad', 'Nämns i annonsen']],
-]
+const FIT_WORD: Record<string, [string, string]> = {
+  strong: ['Strong', 'Stark'],
+  possible: ['Possible', 'Möjlig'],
+  stretch: ['Stretch', 'Utmaning'],
+  outside: ['Outside', 'Utanför'],
+}
 const MARKS: [Mine, [string, string]][] = [
   ['saved', ['Save', 'Spara']],
   ['applied', ['Mark as applied', 'Markera som sökt']],
@@ -41,26 +46,25 @@ const MARKS: [Mine, [string, string]][] = [
 
 export default function AdDetail({
   row,
-  published,
   opened,
   onMark,
   kept,
   today,
+  stack,
+  similar,
+  href,
   onBack,
   onSkill,
   onEmployer,
 }: Props) {
-  const { ad, match, mine } = row
+  const { ad, mine } = row
   const source = https(ad.source_url)
   const apply = https(ad.application_url) ?? source
   const place = [ad.municipality, ad.region].filter(Boolean).join(', ')
   const days = daysBetween(today, ad.application_deadline)
-  // Without a match the ad's own features stand in, named in the ad and not graded.
-  const skills: Pick<Judgement, 'skill' | 'strength'>[] = match?.skills?.length
-    ? match.skills
-    : (row.features ?? []).map((skill) => ({ skill, strength: 'ambiguous' }))
-  const known = new Set(row.features)
-  const graded = skills.some((s) => s.strength !== 'ambiguous')
+  const skills = row.features ?? []
+  const own = stackFit(row, stack)
+  const inStack = new Set(stack)
 
   return (
     <article className="ja-detail" aria-labelledby="ja-detail-title">
@@ -82,64 +86,60 @@ export default function AdDetail({
           {place && ` · ${place}`}
         </p>
 
-        <AdText
-          id={ad.id}
-          published={published}
-          opened={opened}
-          source={source}
-        />
+        {row.external ? (
+          <section aria-labelledby="ja-external">
+            {row.brief && <p className="ja-brief">{row.brief}</p>}
+            <h3 id="ja-external">{l('The ad is on', 'Annonsen finns på')}</h3>
+            <ul className="ja-similar">
+              {row.external.map((x) => (
+                <li key={x.url}>
+                  <a href={x.url} target="_blank" rel="noreferrer">
+                    {x.site} ↗
+                  </a>
+                </li>
+              ))}
+            </ul>
+          </section>
+        ) : (
+          <AdText id={ad.id} opened={opened} source={source} />
+        )}
 
         {skills.length > 0 && (
           <section aria-labelledby="ja-asks">
             <h3 id="ja-asks">
               {l('What the ad asks for', 'Vad annonsen efterfrågar')}
             </h3>
-            {GROUPS.map(([strength, name]) => {
-              const tags = skills.filter((s) => s.strength === strength)
-              if (tags.length === 0) return null
-              return (
-                <div key={strength} className="ja-tag-group">
-                  {(graded || strength !== 'ambiguous') && (
-                    <p className="ja-label">{l(...name)}</p>
-                  )}
-                  <ul className="ja-tags" data-strength={strength}>
-                    {tags.map((s) => (
-                      <li key={s.skill}>
-                        {known.has(s.skill) ? (
-                          <button
-                            type="button"
-                            onClick={() => onSkill(s.skill)}
-                          >
-                            {s.skill}
-                          </button>
-                        ) : (
-                          s.skill
-                        )}
-                      </li>
-                    ))}
-                  </ul>
-                  {strength === 'ambiguous' && (
-                    <p className="ja-label">
-                      {graded
-                        ? l(
-                            'The ad does not say whether these are required or nice to have',
-                            'Annonsen säger inte om de här är krav eller meriterande',
-                          )
-                        : l(
-                            'The ad does not separate required from nice to have',
-                            'Annonsen skiljer inte på krav och meriterande',
-                          )}
-                    </p>
-                  )}
-                </div>
-              )
-            })}
-            {match?.checks && match.checks.length > 0 && (
-              <p className="ja-checks">
-                {l('Education and conditions: ', 'Utbildning och villkor: ')}
-                {match.checks.map((c) => c.quote).join(' · ')}
-              </p>
-            )}
+            <ul className="ja-tags" data-strength="ambiguous">
+              {skills.map((skill) => (
+                <li
+                  key={skill}
+                  data-have={(own && inStack.has(skill)) || undefined}
+                >
+                  <button type="button" onClick={() => onSkill(skill)}>
+                    {skill}
+                  </button>
+                </li>
+              ))}
+            </ul>
+            <p className="ja-label">
+              {l(
+                'The ad does not separate required from nice to have',
+                'Annonsen skiljer inte på krav och meriterande',
+              )}
+            </p>
+          </section>
+        )}
+        {similar.length > 0 && (
+          <section aria-labelledby="ja-similar">
+            <h3 id="ja-similar">{l('Similar ads', 'Liknande annonser')}</h3>
+            <ul className="ja-similar">
+              {similar.map((r) => (
+                <li key={r.ad.id}>
+                  <a href={href(r.ad.id)}>{r.ad.headline}</a>
+                  <span className="ja-muted"> · {r.ad.employer}</span>
+                </li>
+              ))}
+            </ul>
           </section>
         )}
         <Company
@@ -172,10 +172,17 @@ export default function AdDetail({
             <dt className="ja-label">{l('Published', 'Publicerad')}</dt>
             <dd>{day(ad.published)}</dd>
           </div>
-          <div>
-            <dt className="ja-label">{l('Fit', 'Passform')}</dt>
-            <dd>{fitLabel(match)}</dd>
-          </div>
+          {own && (
+            <div>
+              <dt className="ja-label">{l('Fit', 'Passform')}</dt>
+              <dd>
+                {l(
+                  `${FIT_WORD[own.class][0]}: ${own.have.length} of ${own.have.length + own.missing.length} technologies in your stack`,
+                  `${FIT_WORD[own.class][1]}: ${own.have.length} av ${own.have.length + own.missing.length} tekniker i din stack`,
+                )}
+              </dd>
+            </div>
+          )}
           {ad.removed_at && (
             <div>
               <dt className="ja-label">{l('Removed', 'Borttagen')}</dt>

@@ -1,19 +1,16 @@
 /**
  * The market chart's ranked views: time to close (job-assistant/time-to-close.json), technology
- * shares (jobs/skill-trends.json), rising and falling terms (jobs/rising-terms.json), the
- * employers that post the most (jobs/employer-top.json) and the current ads by fit
- * (job-assistant/matches.json). Each returns null when its file or rows are missing.
+ * shares (jobs/skill-trends.json), rising and falling terms (jobs/rising-terms.json), and the
+ * employers that post the most (jobs/employer-top.json). Each returns null when its file or rows are missing.
  */
 import { l } from '../i18n'
 import { Pick } from '../charts/feature/Feature'
 import RankBars from '../charts/RankBars'
 import { SlicerSelect } from '../ui/dash/Dash'
-import type { Delivered } from './data'
-import { cap, fitName, monthName, num, pct } from './labels'
+import { cap, monthName, num, pct } from './labels'
 import {
   closeRows,
   families,
-  funnel,
   termFamilies,
   type EmployerTop,
   type Outcome,
@@ -274,36 +271,5 @@ export function employersSpec({
       'Räknar vem som publicerade annonsen, ofta ett bemannings- eller konsultbolag, inte vem som anställer.',
     ),
     source: l("JobTech's archives", 'JobTechs arkiv'),
-  }
-}
-
-export function fitSpec(data: Delivered): Spec | null {
-  const { matches, profile } = data.matches
-  if (!profile || !matches.length) return null
-  const title = l(
-    `Current Data/IT ads by fit, ${num(matches.length)} ads`,
-    `Aktuella Data/IT-annonser efter passform, ${num(matches.length)} annonser`,
-  )
-  return {
-    title,
-    chart: (
-      <RankBars
-        label={title}
-        rows={funnel(matches).map((r) => ({
-          key: r.class,
-          label: fitName(r.class),
-          value: r.ads,
-        }))}
-        format={(v) => num(v)}
-      />
-    ),
-    notes: l(
-      `Matched against CV profile v${profile.profile_version}. Each ad has one fit.`,
-      `Matchade mot cv-profil v${profile.profile_version}. Varje annons har en passform.`,
-    ),
-    source: l(
-      'JobTech JobStream and the job assistant',
-      'JobTech JobStream och jobbassistenten',
-    ),
   }
 }

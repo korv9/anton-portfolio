@@ -21,9 +21,9 @@ npm run architecture:build  # adds the domain to the provenance graph behind Tra
 
 | Source | What | How |
 |---|---|---|
-| Publications Office of the EU, **Cellar** (the repository behind EUR-Lex) | The documents related to the Act: amending acts, corrigenda, consolidated versions, proposals to amend it, acts based on it | SPARQL endpoint `publications.europa.eu/webapi/rdf/sparql` (`platform/legal/cellar.py`) |
+| Publications Office of the EU, **Cellar** (the repository behind EUR-Lex) | The documents related to the Act: amending acts, corrigenda, consolidated versions, proposals to amend it, acts based on it | SPARQL endpoint `publications.europa.eu/webapi/rdf/sparql` (`platform/helpers/legal/cellar.py`) |
 | Cellar content negotiation | The text of the Act (Official Journal), of each consolidated version and of each amending act, as XHTML, in English and Swedish | `publications.europa.eu/resource/celex/<CELEX>` with `Accept: application/xhtml+xml` and `Accept-Language` |
-| European Commission | Guidelines, codes of practice, templates, the AI Act policy page and the AI Act Service Desk | The pages listed in `platform/ingest/eu_ai_act/sources.py` |
+| European Commission | Guidelines, codes of practice, templates, the AI Act policy page and the AI Act Service Desk | The pages listed in `platform/bronze/eu_ai_act/sources.py` |
 
 EUR-Lex pages are what a reader follows (every row carries its `source_url`); they are not
 fetched, since EUR-Lex answers automated requests with a browser challenge. No secondary source
@@ -31,7 +31,7 @@ fetched, since EUR-Lex answers automated requests with a browser challenge. No s
 
 ## Ingestion and versioning
 
-`platform/ingest/eu_ai_act/` writes to `warehouse/raw/eu_ai_act/` through `src/portfolio/storage/rawstore.py`, so
+`platform/bronze/eu_ai_act/` writes to `warehouse/raw/eu_ai_act/` through `platform/helpers/storage/rawstore.py`, so
 every file has a provenance line in `_manifest.jsonl`: URL, request headers (format, language),
 fetch time, SHA-256 and size.
 
@@ -72,7 +72,7 @@ texts differ but no marker names an act, it is **text_differs**, never called an
 can be a corrigendum or a difference in rendering. Result: 38 provisions amended, 7 inserted,
 1 text_differs (Article 108), 87 unchanged.
 
-## The parser (`platform/legal/parse.py`)
+## The parser (`platform/helpers/legal/parse.py`)
 
 Both the Official Journal and the consolidated rendering mark structure with ELI ids:
 `cpt_III` (chapter), `cpt_III.sct_2` (section), `art_6`, `rct_12`, `anx_III`, each with a
@@ -152,16 +152,10 @@ No summary replaces legal text; no LLM output is used anywhere in this product.
 
 ## The navigator
 
-The navigator's rules live in `platform/publish/eu_ai_act/navigator.json` and are checked
+The navigator's rules live in `platform/gold/eu_ai_act/navigator.json` and are checked
 against the obligations and articles when published. A result lists role considerations,
 risk classes, topics, articles and the official source, says "navigation aid, not legal
 advice", and never classifies anyone.
-
-## Related analyses
-
-The Riksdag's speeches against the Act are in [ai-politics.md](ai-politics.md), AI governance
-words in job ads in [ai-jobs.md](ai-jobs.md), and the three series on one time axis in
-[ai-governance-timeline.md](ai-governance-timeline.md). Temporal overlap does not prove causation.
 
 ## Limitations
 
@@ -179,6 +173,6 @@ words in job ads in [ai-jobs.md](ai-jobs.md), and the three series on one time a
 
 ## Built for more EU law
 
-Nothing in `platform/legal/` is specific to the AI Act: another act (GDPR, the DSA, the Data
+Nothing in `platform/helpers/legal/` is specific to the AI Act: another act (GDPR, the DSA, the Data
 Act, NIS2, the Cyber Resilience Act) needs its CELEX number, a source list, and its own seeds
 for actors, obligations and application rules.

@@ -1,0 +1,210 @@
+"""Register facts and annual-report figures per employer, from Bolagsverket's open API for high-value
+datasets (värdefulla datamängder: free, client credentials from Bolagsverket's developer portal).
+
+    python platform/bronze/job_assistant/companies.py                 # up to MAX_CALLS requests this run
+    python platform/bronze/job_assistant/companies.py --env test      # Bolagsverket's test environment
+
+Per legal entity among the employers of the last 365 days (history.employers):
+- POST /organisationer: the industry codes (SNI, from SCB), the legal form and whether it is active;
+- POST /dokumentlista: the digitally filed annual reports (from 2020);
+- GET /dokument/{id}: a report as a ZIP holding its iXBRL file, read once (`figures`) for net
+  turnover (Nettoomsattning), the year's result (AretsResultat) and the average number of employees
+  (MedelantaletAnstallda), each from the report's own financial year, in contexts without dimensions.
+Results go to raw/job_assistant/companies.json with each call's URL, time and the report's SHA-256;
+an organisation is asked again after REFRESH_DAYS, a report never. A company without a digital
+report has no figures: they are absent, never estimated. Varsel (notices of redundancy) per
+employer is not open data; the change in employees between reports is what the page can show.
+
+Bolagsverket's own API description could not be read when this was written (its pages answer
+automated reads with a challenge). The paths, field names and token host below follow two
+community clients and a reseller's guide, which agree on them; `check` fails loudly on an
+answer of another shape, and the first run with real credentials confirms them.
+Without BOLAGSVERKET_CLIENT_ID and BOLAGSVERKET_CLIENT_SECRET the step does nothing and exits 0.
+"""
+from __future__ import annotations
+
+import argparse
+import hashlib
+import io
+import json
+import os
+import re
+import time
+import xml.etree.ElementTree as ET
+import zipfile
+from datetime import date, datetime, timedelta, timezone
+
+from bronze.job_assistant.ads import store_dir, write_atomic  # noqa: E402
+
+HOSTS = {"prod": ("https://portal.api.bolagsverket.se/oauth2/token", "https://gw.api.bolagsverket.se/vardefulla-datamangder/v1"),
+         "test": ("https://portal-accept2.api.bolagsverket.se/oauth2/token",
+                  "https://gw-accept2.api.bolagsverket.se/vardefulla-datamangder/v1")}
+SCOPE = "vardefulla-datamangder:read"
+PAUSE = 60 / 55  # seconds between calls: under the 60 a minute the API allows
+MAX_CALLS = 300
+REFRESH_DAYS = 30
+FIGURES = {"Nettoomsattning": "revenue", "AretsResultat": "profit", "MedelantaletAnstallda": "employees"}
+
+
+def now() -> str:
+    return datetime.now(timezone.utc).isoformat(timespec="seconds")
+
+
+def number(text: str, fmt: str, scale: str | None, sign: str | None) -> float:
+    """An iXBRL nonFraction value: thousands separators out, the format's decimal mark, scale, sign."""
+    raw = re.sub(r"[\s   ]", "", text)
+    comma_decimal = bool(re.search(r"comma(decimal)?$|numspacecomma|numdotcomma|num-comma-decimal", fmt or "", re.I))
+    raw = raw.replace(".", "").replace(",", ".") if comma_decimal else raw.replace(",", "")
+    value = float(raw or 0) * 10 ** int(scale or 0)
+    return -value if sign == "-" else value
+
+
+def figures(xhtml: bytes) -> dict[str, dict]:
+    """{period end: {revenue, profit, employees}} from an iXBRL annual report, plain contexts only."""
+    root = ET.fromstring(xhtml)
+    periods = {}
+    for ctx in root.iter():
+        if not ctx.tag.endswith("}context"):
+            continue
+        if any(e.tag.endswith(("}segment", "}scenario")) for e in ctx.iter()):
+            continue
+        end = next((e.text for e in ctx.iter() if e.tag.endswith("}endDate")), None)
+        start = next((e.text for e in ctx.iter() if e.tag.endswith("}startDate")), None)
+        if end and start:
+            periods[ctx.get("id")] = end.strip()
+    out: dict[str, dict] = {}
+    for fact in root.iter():
+        if not fact.tag.endswith("}nonFraction"):
+            continue
+        key = FIGURES.get((fact.get("name") or "").split(":")[-1])
+        end = periods.get(fact.get("contextRef"))
+        if key and end and fact.get("{http://www.w3.org/2001/XMLSchema-instance}nil") != "true":
+            out.setdefault(end, {})[key] = number("".join(fact.itertext()), fact.get("format"), fact.get("scale"),
+                                                    fact.get("sign"))
+    return out
+
+
+def archive_figures(archive: bytes) -> dict[str, dict]:
+    """The figures of every iXBRL file in a report's ZIP: the annual report and, beside it, often the
+    auditor's report, which carries none."""
+    out: dict[str, dict] = {}
+    with zipfile.ZipFile(io.BytesIO(archive)) as z:
+        for name in z.namelist():
+            if name.lower().endswith((".xhtml", ".html", ".htm")):
+                for end, values in figures(z.read(name)).items():
+                    out.setdefault(end, {}).update(values)
+    return out
+
+
+class Client:
+    def __init__(self, env: str, http=None):
+        import requests
+        self.token_url, self.base = HOSTS[env]
+        self.http = http or requests.Session()
+        self.calls, self.token, self.expires = 0, None, 0.0
+
+    def auth(self) -> dict:
+        if not self.token or time.time() > self.expires - 60:
+            r = self.http.post(self.token_url, data={"grant_type": "client_credentials", "scope": SCOPE},
+                               auth=(os.environ["BOLAGSVERKET_CLIENT_ID"], os.environ["BOLAGSVERKET_CLIENT_SECRET"]),
+                               timeout=30)
+            r.raise_for_status()
+            body = r.json()
+            self.token, self.expires = body["access_token"], time.time() + float(body.get("expires_in", 300))
+        return {"Authorization": f"Bearer {self.token}"}
+
+    def call(self, method: str, path: str, body: dict | None = None):
+        if self.calls >= MAX_CALLS:
+            raise StopIteration
+        if self.calls:
+            time.sleep(PAUSE)
+        self.calls += 1
+        for attempt in range(3):
+            r = self.http.request(method, self.base + path, json=body, headers=self.auth(), timeout=60)
+            if r.status_code != 429:
+                break
+            time.sleep(30 * (attempt + 1))
+        r.raise_for_status()
+        return r
+
+
+def check(org: dict) -> None:
+    if not isinstance(org.get("organisationer"), list):
+        raise ValueError("/organisationer answered without an organisationer list")
+
+
+def organisation(client: Client, number: str) -> dict:
+    url = f"{client.base}/organisationer"
+    body = client.call("POST", "/organisationer", {"identitetsbeteckning": number}).json()
+    check(body)
+    org = (body["organisationer"] or [{}])[0]
+    sni = [{"code": s.get("kod"), "text": s.get("klartext")}
+           for s in ((org.get("naringsgrenOrganisation") or {}).get("sni") or []) if s.get("kod")]
+    form = org.get("organisationsform") or org.get("juridiskForm") or {}
+    active = (org.get("verksamOrganisation") or {}).get("kod")
+    return {"url": url, "fetched_at": now(), "sni": sni, "form": form.get("klartext"),
+            "active": None if active is None else str(active).upper() == "JA"}
+
+
+def reports(client: Client, number: str, known: dict) -> dict:
+    """The digital annual reports by document id; a report read before is kept as it was."""
+    listing = client.call("POST", "/dokumentlista", {"identitetsbeteckning": number}).json()
+    if not isinstance(listing.get("dokument"), list):
+        raise ValueError("/dokumentlista answered without a dokument list")
+    out = {}
+    for doc in listing["dokument"]:
+        doc_id = str(doc.get("dokumentId") or "")
+        if not doc_id or str(doc.get("filformat") or "").lower() == "pdf":
+            continue
+        if doc_id in known:
+            out[doc_id] = known[doc_id]
+            continue
+        archive = client.call("GET", f"/dokument/{doc_id}").content
+        out[doc_id] = {"url": f"{client.base}/dokument/{doc_id}", "fetched_at": now(),
+                       "sha256": hashlib.sha256(archive).hexdigest(), "period_end": doc.get("rapporteringsperiodTom"),
+                       "figures": archive_figures(archive)}
+    return out
+
+
+def years(company: dict) -> list[dict]:
+    """One row per financial year, from that year's own report where there is one."""
+    rows: dict[str, dict] = {}
+    for doc in sorted(company.get("reports", {}).values(), key=lambda d: str(d.get("period_end") or "")):
+        for end, values in doc["figures"].items():
+            rows.setdefault(end, {}).update(values)
+    return [{"year_end": end, **rows[end]} for end in sorted(rows)]
+
+
+def main() -> None:
+    ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    ap.add_argument("--env", choices=sorted(HOSTS), default="prod")
+    args = ap.parse_args()
+    if not (os.environ.get("BOLAGSVERKET_CLIENT_ID") and os.environ.get("BOLAGSVERKET_CLIENT_SECRET")):
+        print("companies: no Bolagsverket credentials, nothing fetched")
+        return
+    from bronze.job_assistant import history
+    path = store_dir() / "companies.json"
+    cache = json.loads(path.read_text(encoding="utf-8"))["companies"] if path.exists() else {}
+    numbers = sorted(history.employers(str(date.today() - timedelta(days=365))), key=lambda n: n in cache)
+    client, stale = Client(args.env), str(datetime.now(timezone.utc) - timedelta(days=REFRESH_DAYS))
+    done = 0
+    try:
+        for number in numbers:
+            old = cache.get(number) or {}
+            if old.get("fetched_at", "") > stale:
+                continue
+            entry = {**organisation(client, number)}
+            entry["reports"] = reports(client, number, old.get("reports", {})) if number[0] != "2" else {}
+            cache[number] = entry
+            done += 1
+    except StopIteration:
+        pass
+    except OSError as error:  # requests' errors are OSErrors: the API is down or refused; try next run
+        print(f"companies: stopped ({type(error).__name__}: {str(error)[:200]})", flush=True)
+    finally:
+        write_atomic(path, {"schema_version": 1, "source": "Bolagsverket, värdefulla datamängder v1", "companies": cache})
+    print(f"companies: {done} organisations refreshed in {client.calls} calls, {len(cache)} known")
+
+
+if __name__ == "__main__":
+    main()

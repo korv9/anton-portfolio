@@ -11,7 +11,7 @@ Each entry shows the steps on record: decided → implemented (a commit, PR or f
 - 2026-11-02 · Raw job-ad answers are LOCAL_ONLY, and push refuses to overwrite keys changed in the bucket (`decision-2026-11-03-019`)
   decided (implementation not recorded)
 
-## Philosophy Atlas
+## philosophy-atlas
 
 - 2026-10-22 · Riksdag moral-foundation shares stay unpublished until the owner's review passes the gate (`decision-2026-11-03-009`)
   The owner labels tmp/mf-review.csv (300 sentence passages); python -m ml.moral.riksdag gate compares the single-rater F1 with the majority-gold English F1 before score may run.
@@ -20,6 +20,12 @@ Each entry shows the steps on record: decided → implemented (a commit, PR or f
   decided (implementation not recorded)
 - 2026-10-23 · Moral-foundation raw text stays local; only figures and derived features go to R2 (`decision-2026-11-03-010`)
   warehouse/raw/philosophy_moral (MFRC Reddit text, GPL eMFD, ETHICS) and features/philosophy/moral/run are LOCAL_ONLY in warehouse_store.py.
+  decided (implementation not recorded)
+
+## platform
+
+- 2026-12-01 · Namn i annonstexter tas bort med NER innan publicering. (`decision-2026-12-01-003` · by Anton)
+  Namn i annonstexter tas bort med NER innan publicering. En text som inte är granskad publiceras inte.
   decided (implementation not recorded)
 
 ## Portfolio
@@ -50,4 +56,10 @@ Each entry shows the steps on record: decided → implemented (a commit, PR or f
 - 2026-11-14 · Arkivhistoriken byggs via R2-workflowen, inte lokalt. (`decision-2026-11-14-002` · by Anton)
   decided (implementation not recorded)
 - 2026-11-14 · Arbetsgivare publiceras som topplista med bara namn och antal annonser; inga arbetsplatser, inga enskilda firmor. (`decision-2026-11-14-004` · by Anton)
+  decided (implementation not recorded)
+- 2026-12-01 · Arbetsgivare får en detaljpanel under annonsen med fakta ur deras egna annonser, men bara för juridiska personer. (`decision-2026-12-01-001` · by Anton)
+  Arbetsgivare får en detaljpanel under annonsen med fakta ur deras egna annonser, men bara för juridiska personer. Enskilda firmor och adresser publiceras inte. Det ersätter regeln från 2026-11-14 om bara namn och antal.
+  decided (implementation not recorded)
+- 2026-12-01 · Sajten visar bara Jobbsök och Allegora. (`decision-2026-12-01-005` · by Anton)
+  Sajten visar bara Jobbsök och Allegora. Alla andra projekt tas bort helt, med kod, körningar och R2-data.
   decided (implementation not recorded)

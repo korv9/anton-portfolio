@@ -1,7 +1,7 @@
 name: Data heartbeat
 
 # Hourly: each subject's last successful ingestion in the published status/ingestion.json against
-# its sla.fresh_within in platform/pipeline.yml (platform/publish/heartbeat.py). Stale subjects
+# its sla.fresh_within in platform/orchestration/pipeline.yml (platform/orchestration/heartbeat.py). Stale subjects
 # open one issue labelled data-freshness, or update the open one; when all are fresh again it is
 # closed. It reads only the public bucket, so it needs no secrets and stays out of the
 # data-refresh lock that the writing workflows share.
@@ -44,7 +44,7 @@ jobs:
           TITLE: 'Data is stale'
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
-          stale=$(python platform/publish/heartbeat.py)
+          stale=$(python platform/orchestration/heartbeat.py)
           label=data-freshness
           open=$(gh issue list --label "$label" --state open --limit 100 --json number,title \
             --jq 'map(select(.title == $ENV.TITLE)) | .[0].number // empty')
@@ -54,7 +54,7 @@ jobs:
             exit 0
           fi
           echo "$stale"
-          body=$(printf 'Past sla.fresh_within in platform/pipeline.yml (status/ingestion.json):\n\n%s\n\nLast checked: %s\n' \
+          body=$(printf 'Past sla.fresh_within in platform/orchestration/pipeline.yml (status/ingestion.json):\n\n%s\n\nLast checked: %s\n' \
             "$stale" "$RUN_URL")
           # The issue is edited, not commented on, so an hourly check does not notify every hour.
           if [ -n "$open" ]; then

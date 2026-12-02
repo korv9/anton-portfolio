@@ -1,14 +1,13 @@
 /**
  * The site's one bar chart: categories ranked as horizontal bars, the label on the left and
  * the number written out on the right, so the value never rests on length alone. It diverges
- * around zero when any value is negative. A bar takes a party's colour only when it stands for
- * that party; everything else is one neutral ink. A picked row stays dark and the rest fade.
+ * around zero when any value is negative. A bar takes a colour only when the colour carries
+ * meaning; everything else is one neutral ink. A picked row stays dark and the rest fade.
  * Long lists show the first `limit` rows and a button for the rest. Built in HTML, not SVG,
  * so labels wrap on a phone.
  */
 import { useState, type ReactNode } from 'react'
 import { l } from '../i18n'
-import { identity, partyLine } from '../parties/identity'
 import './charts.css'
 
 export type RankRow = {
@@ -17,8 +16,6 @@ export type RankRow = {
   value: number
   /** Shown instead of the formatted value. */
   text?: string
-  /** A party code: the bar is drawn in the party's colour. */
-  party?: string
   /** A colour that carries meaning of its own (a series, a status). */
   color?: string
   /** A short note after the value, e.g. the change since an earlier value. */
@@ -67,7 +64,6 @@ export default function RankBars({
           .join(' ')}
       >
         {shown.map((r) => {
-          const p = r.party ? identity(r.party) : null
           const width = (Math.abs(r.value) / top) * (diverging ? 50 : 100)
           const left = diverging ? (r.value < 0 ? 50 - width : 50) : 0
           const body = (
@@ -78,10 +74,7 @@ export default function RankBars({
                   style={{
                     left: `${left}%`,
                     width: `${Math.max(width, r.value === 0 ? 0 : 0.4)}%`,
-                    background:
-                      r.color ?? (r.party ? partyLine(r.party) : undefined),
-                    outline: p?.casing ? `1px solid ${p.casing}` : undefined,
-                    outlineOffset: -1,
+                    background: r.color,
                   }}
                 />
                 {r.ref != null && !diverging && (

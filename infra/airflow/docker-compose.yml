@@ -13,7 +13,7 @@ x-airflow: &airflow
   environment:
     AIRFLOW__CORE__EXECUTOR: LocalExecutor
     AIRFLOW__DATABASE__SQL_ALCHEMY_CONN: postgresql+psycopg2://airflow:airflow@postgres/airflow
-    AIRFLOW__CORE__DAGS_FOLDER: /opt/portfolio/infra/airflow/dags
+    AIRFLOW__CORE__DAGS_FOLDER: /opt/portfolio/platform/orchestration/dags
     AIRFLOW__CORE__LOAD_EXAMPLES: "false"
     AIRFLOW__CORE__DAGS_ARE_PAUSED_AT_CREATION: "true"
     AIRFLOW__CORE__EXECUTION_API_SERVER_URL: http://airflow-apiserver:8080/execution/
@@ -23,7 +23,6 @@ x-airflow: &airflow
     JOB_STREAM_OVERLAP_MINUTES: ${JOB_STREAM_OVERLAP_MINUTES:-10}
     # local: validate the publication files only. r2: upload through release.py (needs R2 secrets in .env).
     JOB_ADS_PUBLISH: ${JOB_ADS_PUBLISH:-local}
-    HF_HOME: /opt/portfolio/warehouse/ml/jobs/models
     # The Worker's own address, as in data-subject.yml: the site's domain answers runners with 403.
     JOB_ASSIST_API: ${JOB_ASSIST_API:-https://anton-portfolio.anton-ernstson.workers.dev/api/jobs}
   volumes:

@@ -18,8 +18,6 @@ const plans = {
   // Everything here but knip also runs in ci.yml; none of these steps needs a secret.
   full: [
     ...quick,
-    'compliance:check',
-    'jobs:check',
     'build',
     'wrangler-dry-run',
     'lint-imports',
@@ -28,7 +26,7 @@ const plans = {
     'test:security:built',
     'test:e2e',
   ],
-  delivery: ['data:check', 'pipeline-dry-run', 'politics:check'],
+  delivery: ['data:check', 'pipeline-dry-run'],
 }
 if (!(mode in plans)) {
   process.stderr.write(
@@ -84,7 +82,7 @@ for (const step of plans[mode]) {
     ],
     'pipeline-dry-run': [
       python,
-      ['platform/pipeline.py', 'run', '--all', '--dry-run'],
+      ['platform/orchestration/pipeline.py', 'run', '--all', '--dry-run'],
     ],
     'wrangler-dry-run': [
       process.execPath,

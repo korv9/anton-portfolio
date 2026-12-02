@@ -1,0 +1,4 @@
+# Python beside the models that is not a dbt model: ingest, enrichment and export scripts.
+# dbt's Python models are the silver int_*.py files.
+*.py
+!int_*.py

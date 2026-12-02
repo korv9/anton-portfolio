@@ -5,7 +5,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "python platform/idea_lineage/hook.py",
+            "command": "python scripts/idea_lineage/hook.py",
             "timeout": 60
           }
         ]

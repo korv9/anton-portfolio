@@ -3,13 +3,11 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import {
   https,
-  keptNote,
   recordsNote,
   rows,
-  unmatchedNote,
   type Ad,
   type Delivered,
-  type Match,
+  type Facts,
 } from '../../src/job-assistant/model.ts'
 import {
   DEFAULT_QUERY,
@@ -24,6 +22,8 @@ import {
   syncAge,
 } from '../../src/job-assistant/query.ts'
 import { merge } from '../../src/job-assistant/mine.ts'
+import { similar } from '../../src/job-assistant/similar.ts'
+import { deadlines } from '../../src/job-assistant/ics.ts'
 import { parseHash } from '../../src/router.ts'
 
 const ad = (id: string, extra: Partial<Ad> = {}): Ad => ({
@@ -46,30 +46,13 @@ const ad = (id: string, extra: Partial<Ad> = {}): Ad => ({
   expired: false,
   ...extra,
 })
-const match = (
-  id: string,
-  rank: number,
-  cls: Match['class'],
-  extra: Partial<Match> = {},
-): Match => ({
-  id,
-  rank,
-  class: cls,
-  role: 'data_engineering',
-  role_from_title: true,
-  reasons: ['r'],
-  similarity: null,
-  sample: false,
-  detailed: true,
-  ...extra,
-})
-const delivered = (ads: Ad[], matches: Match[]) =>
+const delivered = (ads: Ad[], facts: Record<string, Facts>) =>
   ({
     ads: { ads },
-    matches: { profile: null, matches },
     features: {
       features: [{ name: 'Databricks' }, { name: 'SQL' }],
       ads: { '2': [0, 1], '4': [0] },
+      facts,
       intermediaries: ['5560000004'],
     },
   }) as unknown as Delivered
@@ -95,23 +78,11 @@ const board = (mine = {}) => {
       ad('6', { duplicate_of: '1' }),
       ad('7', { expired: true }),
     ],
-    [
-      match('2', 3, 'possible', {
-        remote: 'Du kan jobba på distans',
-        seniority: { title: null, years: null, junior: 'junior' },
-        skills: [
-          {
-            skill: 'dbt',
-            strength: 'required',
-            cv_level: 'practical',
-            ad_quotes: [],
-            cv_quotes: [],
-          },
-        ],
-      }),
-      match('1', 2, 'strong', { role: 'bi' }),
-      match('3', 1, 'stretch'),
-    ],
+    {
+      '1': { role: 'bi' },
+      '2': { role: 'data_engineering', remote: true, junior: true },
+      '3': { role: 'data_engineering' },
+    },
   )
   return rows(d, mine)
 }
@@ -121,23 +92,30 @@ const q = (extra: Partial<typeof DEFAULT_QUERY>) => ({
   ...extra,
 })
 
-test('the board lists open ads with their match, and any ad the reader marked', () => {
+test('the board lists open ads with their facts, and any ad the reader marked', () => {
   assert.deepEqual(ids(board()).sort(), ['1', '2', '3', '4'])
   const marked = board({ '5': 'applied', '7': 'saved' })
   assert.deepEqual(ids(marked).sort(), ['1', '2', '3', '4', '5', '7'])
-  assert.equal(marked.find((r) => r.ad.id === '4')?.match, undefined)
+  assert.equal(marked.find((r) => r.ad.id === '4')?.facts, undefined)
+  assert.equal(marked.find((r) => r.ad.id === '1')?.facts?.role, 'bi')
 })
 
-test('good fit is strong and possible, sorted by fit and then the nearest deadline', () => {
+test('good fit follows the stack; without one the list is by nearest deadline', () => {
   const all = board()
-  assert.deepEqual(ids(search(all, DEFAULT_QUERY)), ['1', '2'])
-  // All: strong, possible, stretch, then the unmatched ad.
-  assert.deepEqual(ids(search(all, q({ list: 'all' }))), ['1', '2', '3', '4'])
+  assert.deepEqual(ids(search(all, DEFAULT_QUERY)), [])
+  // All: the nearest deadline first, ads without one last.
+  assert.deepEqual(ids(search(all, q({ list: 'all' }))), ['2', '1', '3', '4'])
   // A technology from features.json keeps the ads that name it, matched or not.
   assert.deepEqual(ids(search(all, q({ list: 'all', skill: 'Databricks' }))), [
     '2',
     '4',
   ])
+  // With a stack, good fit is how much of each ad's technologies the stack covers.
+  assert.deepEqual(
+    ids(search(all, q({ list: 'good', stack: 'Databricks,SQL' }))),
+    ['2', '4'],
+  )
+  assert.deepEqual(ids(search(all, q({ list: 'good', stack: 'SQL' }))), ['2'])
   // An ad of a consultancy or staffing firm is told apart from the others.
   assert.deepEqual(ids(search(all, q({ list: 'all', hire: 'intermediary' }))), [
     '4',
@@ -149,18 +127,18 @@ test('the saved, applied and closed tabs hold the marks, and the counts follow t
   assert.deepEqual(ids(search(all, q({ list: 'saved' }))), ['1'])
   assert.deepEqual(ids(search(all, q({ list: 'applied' }))), ['3'])
   assert.deepEqual(listCounts(all, DEFAULT_QUERY), {
-    good: 2,
+    good: 0,
     saved: 1,
     applied: 1,
     closed: 1,
     all: 4,
   })
-  assert.equal(listCounts(all, q({ q: 'dbt' })).all, 1)
+  assert.equal(listCounts(all, q({ q: 'sql' })).all, 1)
 })
 
-test('free text searches the title, the employer and the named skills', () => {
+test('free text searches the title, the employer and the named technologies', () => {
   const all = board()
-  assert.deepEqual(ids(search(all, q({ q: 'DBT', list: 'all' }))), ['2'])
+  assert.deepEqual(ids(search(all, q({ q: 'SQL', list: 'all' }))), ['2'])
   assert.deepEqual(
     ids(search(all, q({ q: 'exempel engineer 3', list: 'all' }))),
     ['3'],
@@ -247,32 +225,6 @@ test('days are whole calendar days and the sync age is in hours', () => {
   assert.equal(syncAge(undefined, now), null)
 })
 
-test('the unmatched note says approval only when the Worker answered without a profile, and a calm pause otherwise', () => {
-  const at = '2026-10-25T11:13:24+00:00'
-  const [none] = unmatchedNote({
-    reason: 'no approved profile',
-    status: 200,
-    at,
-  })
-  assert.match(none, /starts when the CV profile is approved/)
-  for (const status of [403, 500, null, 503]) {
-    const [en, sv] = unmatchedNote({ reason: 'x', status, at })
-    assert.doesNotMatch(en, /starts when/, `status ${status}`)
-    assert.ok(sv.length > 0)
-  }
-  // Public copy reads as a pause: no HTTP status, no time, no "could not".
-  for (const status of [403, 500, null, 503]) {
-    const [en] = unmatchedNote({ reason: 'x', status, at })
-    assert.match(en, /paused/)
-    assert.doesNotMatch(en, /\d{3}|UTC|could not/)
-  }
-  assert.doesNotMatch(unmatchedNote()[0], /starts when/)
-  assert.match(
-    keptNote({ reason: 'x', status: 500, at })[0],
-    /answered 500 at 2026-10-25 11:13 UTC/,
-  )
-})
-
 test('the owner note tells a refused token, missing storage and an unreachable Worker apart', () => {
   assert.match(recordsNote('token')[0], /token was not accepted/)
   assert.match(recordsNote('storage')[0], /store is not set up/)
@@ -301,4 +253,23 @@ test('only absolute https links from the source data are linked', () => {
     undefined,
   ])
     assert.equal(https(bad), undefined, String(bad))
+})
+
+test('similar ads share technologies, and saved deadlines become calendar events', () => {
+  const all = board()
+  const two = all.find((r) => r.ad.id === '2')!
+  // Ad 4 names Databricks only: one shared of two, at the 0.5 Jaccard it needs at least 0.4.
+  assert.deepEqual(
+    similar(two, all).map((r) => r.ad.id),
+    ['4'],
+  )
+  const ics = deadlines(
+    all,
+    'https://example.org/',
+    new Date('2026-12-01T10:00:00Z'),
+  )
+  assert.ok(ics.startsWith('BEGIN:VCALENDAR\r\n'))
+  assert.equal(ics.match(/BEGIN:VEVENT/g)?.length, 2)
+  assert.match(ics, /DTSTART;VALUE=DATE:20261130/)
+  assert.match(ics, /UID:job-1@example\.org/)
 })

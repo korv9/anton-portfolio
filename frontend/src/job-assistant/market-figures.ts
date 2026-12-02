@@ -1,10 +1,9 @@
 /**
- * The market tab's figures, read from the published files (configs/delivery/schemas): new ads per
+ * The market tab's figures, read from the published files (platform/schemas/delivery): new ads per
  * week, month and year for the whole market (JobStream and the archives, jobs/market*.json) and
  * for the Data/IT roles (archives, jobs/ads-*.json), time to close, technology shares, rising
  * terms and the employers that post the most. Pure, so the unit tests run it without a browser.
  */
-import type { Match, MatchClass } from './model.ts'
 
 export type Period = 'week' | 'month' | 'year'
 export const PERIODS: Period[] = ['week', 'month', 'year']
@@ -261,15 +260,6 @@ export const families = (s?: SkillTrends) => [
 /** Role families with at least one rising or falling term. */
 export const termFamilies = (t?: RisingTerms) =>
   (t?.rows ?? []).filter((r) => r.rising.length + r.falling.length > 0)
-
-/** Current ads per fit, from outside the search to strong. */
-const FUNNEL: MatchClass[] = ['outside', 'stretch', 'possible', 'strong']
-export function funnel(matches: Match[]) {
-  return FUNNEL.map((c) => ({
-    class: c,
-    ads: matches.filter((m) => m.class === c).length,
-  }))
-}
 
 /** The first day of the period after `start`. */
 function next(period: Period, start: string) {

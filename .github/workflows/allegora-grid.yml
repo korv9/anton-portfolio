@@ -4,7 +4,7 @@ name: Allegora table on Vertex AI
 # input tokens; `run` submits the batch jobs and uploads grid.json as an artifact. Nothing is
 # published from here. It signs in to Google Cloud with Workload Identity Federation: the pool only
 # accepts this repository, the service account can use Vertex AI and one bucket, and no key is
-# stored (platform/publish/allegora/vertex_grid.ts).
+# stored (platform/gold/allegora/vertex_grid.ts).
 
 on:
   workflow_dispatch:
@@ -63,7 +63,7 @@ jobs:
           VERTEX_LOCATION: ${{ inputs.location }}
           COMMAND: ${{ inputs.command }}
           LIMIT: ${{ inputs.limit }}
-        run: node --experimental-strip-types platform/publish/allegora/vertex_grid.ts "$COMMAND" --limit "$LIMIT"
+        run: node --experimental-strip-types platform/gold/allegora/vertex_grid.ts "$COMMAND" --limit "$LIMIT"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: inputs.command == 'run'
         with:

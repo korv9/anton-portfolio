@@ -4,22 +4,22 @@ adds only missing ads; duplicates point at one id; contact details never reach a
 JobAd Links stores a day once, keeps only Data/IT, ties ads to Platsbanken and refuses a bad day."""
 import io
 import json
-import sys
 import tarfile
+import zipfile
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
 import pytest
 
 ROOT = Path(__file__).resolve().parents[3]
-sys.path.insert(0, str(ROOT / "platform/job_assistant"))
-import ads as store  # noqa: E402
-import features  # noqa: E402
-import history  # noqa: E402
-import industry  # noqa: E402
-import names  # noqa: E402
-import links  # noqa: E402
-from portfolio.storage import rawstore  # noqa: E402
+from bronze.job_assistant import ads as store  # noqa: E402
+from silver.job_assistant import features  # noqa: E402
+from bronze.job_assistant import history  # noqa: E402
+from bronze.job_assistant import companies  # noqa: E402
+from silver.job_assistant import industry  # noqa: E402
+from silver.job_assistant import names  # noqa: E402
+from bronze.job_assistant import links  # noqa: E402
+from helpers.storage import rawstore  # noqa: E402
 
 T0 = 1792500000000  # 2026-10-20 10:40 Stockholm
 
@@ -71,6 +71,47 @@ class Days:
     def get(self, url, timeout):
         content = self.days[url.rsplit("/", 1)[1].removesuffix(".tar.gz")]
         return type("R", (), {"content": content, "headers": {}, "raise_for_status": lambda self: None})()
+
+
+IXBRL = """<html xmlns="http://www.w3.org/1999/xhtml" xmlns:ix="http://www.xbrl.org/2013/inlineXBRL"
+ xmlns:xbrli="http://www.xbrl.org/2003/instance" xmlns:se-gen-base="http://www.taxonomier.se/se/fr/gen-base/2021-10-31"
+ xmlns:xbrldi="http://xbrl.org/2006/xbrldi"><body><ix:header><ix:resources>
+<xbrli:context id="period0"><xbrli:period><xbrli:startDate>2024-01-01</xbrli:startDate><xbrli:endDate>2024-12-31</xbrli:endDate></xbrli:period></xbrli:context>
+<xbrli:context id="period1"><xbrli:period><xbrli:startDate>2023-01-01</xbrli:startDate><xbrli:endDate>2023-12-31</xbrli:endDate></xbrli:period></xbrli:context>
+<xbrli:context id="seg"><xbrli:entity><xbrli:segment><xbrldi:explicitMember dimension="a">b</xbrldi:explicitMember></xbrli:segment></xbrli:entity>
+<xbrli:period><xbrli:startDate>2024-01-01</xbrli:startDate><xbrli:endDate>2024-12-31</xbrli:endDate></xbrli:period></xbrli:context>
+</ix:resources></ix:header>
+<ix:nonFraction name="se-gen-base:Nettoomsattning" contextRef="period0" format="ixt:numspacecomma" scale="3">12 345</ix:nonFraction>
+<ix:nonFraction name="se-gen-base:AretsResultat" contextRef="period0" sign="-" format="ixt:numspacecomma">1 234,5</ix:nonFraction>
+<ix:nonFraction name="se-gen-base:MedelantaletAnstallda" contextRef="period0">42</ix:nonFraction>
+<ix:nonFraction name="se-gen-base:MedelantaletAnstallda" contextRef="period1">50</ix:nonFraction>
+<ix:nonFraction name="se-gen-base:MedelantaletAnstallda" contextRef="seg">7</ix:nonFraction>
+</body></html>"""
+
+
+class Register:
+    """Bolagsverket's API: a token, one organisation, a report list and a report ZIP."""
+    def __init__(self):
+        self.downloads = 0
+
+    def post(self, url, data, auth, timeout):
+        return type("R", (), {"json": lambda self: {"access_token": "t", "expires_in": 600},
+                              "raise_for_status": lambda self: None})()
+
+    def request(self, method, url, json, headers, timeout):
+        archive = io.BytesIO()
+        with zipfile.ZipFile(archive, "w") as z:
+            z.writestr("report.xhtml", IXBRL)
+        answers = {"/organisationer": {"organisationer": [{
+                       "naringsgrenOrganisation": {"sni": [{"kod": "62010", "klartext": "Dataprogrammering"}]},
+                       "organisationsform": {"kod": "AB", "klartext": "Aktiebolag"}, "verksamOrganisation": {"kod": "JA"}}]},
+                   "/dokumentlista": {"dokument": [{"dokumentId": "d1", "filformat": "zip", "rapporteringsperiodTom": "2024-12-31"},
+                                                   {"dokumentId": "p1", "filformat": "pdf"}]}}
+        path = url.split("/v1", 1)[1]
+        self.downloads += path.startswith("/dokument/")
+        body = answers.get(path)
+        return type("R", (), {"status_code": 200, "json": lambda self: body, "content": archive.getvalue(),
+                              "raise_for_status": lambda self: None})()
 
 
 def test_job_pipeline(tmp_path, monkeypatch):
@@ -157,6 +198,36 @@ def test_job_pipeline(tmp_path, monkeypatch):
     assert industry.kind("5560000001", [row("61", employer="Exempel Bemanning AB")]) == "intermediary"
     assert industry.kind("5560000002", [row("62", "Vi söker till vår kund, ett uppdrag hos kunden.")]) == "intermediary"
     assert industry.kind("5560000003", [row("63")]) is None
+
+    # Bolagsverket: figures from the report's own plain contexts (a dimension is left out), with scale,
+    # sign and decimal comma; a report is read once and a PDF never; the employer file carries them.
+    monkeypatch.setenv("BOLAGSVERKET_CLIENT_ID", "id")
+    monkeypatch.setenv("BOLAGSVERKET_CLIENT_SECRET", "secret")
+    monkeypatch.setattr(companies, "PAUSE", 0)
+    assert companies.figures(IXBRL.encode())["2024-12-31"] == {"revenue": 12345000.0, "profit": -1234.5, "employees": 42.0}
+    api = Register()
+    client = companies.Client("test", api)
+    entry = {**companies.organisation(client, "5560360793")}
+    entry["reports"] = companies.reports(client, "5560360793", {})
+    assert entry["sni"] == [{"code": "62010", "text": "Dataprogrammering"}] and entry["active"] is True
+    assert companies.reports(client, "5560360793", entry["reports"]) == entry["reports"] and api.downloads == 1
+    assert [y["employees"] for y in companies.years(entry)] == [50.0, 42.0]
+    (folder / "companies.json").write_text(json.dumps({"companies": {"5560360793": entry}}), encoding="utf-8")
+    _, employers = features.build(rows(), set(), datetime(2026, 10, 24, tzinfo=timezone.utc))
+    assert employers["employers"]["5560360793"]["years"][-1]["revenue"] == 12345000.0
+
+    # Hiring rhythm: an archive counts each Data/IT ad once per employer and year, a person's number
+    # never; the employer file joins the counts with the store's ads after the last archive.
+    zipped = tmp_path / "2024.jsonl.zip"
+    with zipfile.ZipFile(zipped, "w") as z:
+        z.writestr("2024.jsonl", "".join(json.dumps({**ad(i, number=n), "publication_date": "2024-05-01T08:00:00"}) + "\n"
+                                         for i, n in (("1", "5560360793"), ("1", "5560360793"), ("2", "5560360793"),
+                                                      ("3", "8001011234"))))
+    counts = {}
+    history.rows(zipped, "", counts)
+    assert counts == {"5560360793": {"2024": 2}}
+    hiring = dict(employers["employers"]["5560360793"]["hiring"])
+    assert "2020" not in hiring and hiring["2021"] == 0 and hiring["2026"] >= 1
 
     # JobAd Links: Data/IT only, the Platsbanken id read from the link, a day stored once, and a
     # shrunk day or an id twice refused without storing anything.

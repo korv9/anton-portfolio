@@ -42,35 +42,3 @@ export default function PageHead({
     </header>
   )
 }
-
-/** A chart's legend: what it measures, the unit and the period, and its source. Nothing more. */
-export function Legend({
-  children,
-  source,
-}: {
-  children: ReactNode
-  source?: string
-}) {
-  return (
-    <p className="page-legend">
-      <span>{children}</span>
-      {source && <span className="page-legend-source">{source}</span>}
-    </p>
-  )
-}
-
-/** How the page is made, closed by default. */
-export function Method({
-  summary,
-  children,
-}: {
-  summary: string
-  children: ReactNode
-}) {
-  return (
-    <details className="page-method">
-      <summary>{summary}</summary>
-      <div className="page-method-body">{children}</div>
-    </details>
-  )
-}

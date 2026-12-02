@@ -9,8 +9,8 @@ Always consult the existing graph before searching or reading repository source.
 Read required agent instructions first, then use this workflow even when the user
 does not mention Graphify. Pass this rule to any delegated agent.
 
-1. From the repository root, check for `graphify-out/graph.json`. It currently maps
-   `platform` and `frontend`, including shared data artifacts.
+1. From the repository root, check for `graphify-out/graph.json`. It maps the code
+   of the whole repository (AST, `graphify extract . --code-only`), including data schemas.
 2. Query the relevant function, component, model, or artifact with
    `graphify query "<symbol or topic>" --budget 1000`. Use the graph's actual names;
    resolve translated or ambiguous wording locally and return only relevant matches.

@@ -1,0 +1,39 @@
+{
+  "schema_version": 2,
+  "files": [
+    "job-assistant/texts-remaining.json",
+    "job-assistant/ads.json",
+    "job-assistant/time-to-close.json",
+    "job-assistant/links.json",
+    "job-assistant/status.json",
+    "job-assistant/features.json",
+    "job-assistant/employers.json",
+    "job-assistant/signals.json"
+  ],
+  "schemas": {
+    "job-assistant/time-to-close.json": "platform/schemas/delivery/job-assistant-time-to-close.json"
+  },
+  "count_rows": {
+    "job-assistant/time-to-close.json": []
+  },
+  "checks": [
+    [
+      "python",
+      "platform/gold/job_assistant/export.py",
+      "--check",
+      "{root}"
+    ],
+    [
+      "python",
+      "platform/silver/job_assistant/features.py",
+      "--check",
+      "{root}"
+    ],
+    [
+      "python",
+      "platform/gold/job_assistant/signals.py",
+      "--check",
+      "{root}"
+    ]
+  ]
+}

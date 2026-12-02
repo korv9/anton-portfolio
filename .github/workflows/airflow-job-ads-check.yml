@@ -2,8 +2,8 @@ name: Check the Airflow job ads flow
 
 # Manual, and on a push that changes the stack or the flow. Starts infra/airflow/docker-compose.yml on a runner, lets Airflow schedule
 # job_ads_near_realtime every ten minutes for a while, restarts the stack to show that the metadata
-# persists, and keeps the evidence as an artifact (docs/products/jobs/job-ads-airflow.md). It reads the job
-# assistant's store and the current cluster model's reference vectors from the bucket's public address,
+# persists, and keeps the evidence as an artifact (infra/airflow/README.md). It reads the job
+# store from the bucket's public address,
 # so it needs no secrets, and writes nothing back: JOB_ADS_PUBLISH stays local, so the files are checked
 # but not uploaded, and nothing is deployed.
 #
@@ -15,7 +15,7 @@ name: Check the Airflow job ads flow
 # at most six hours: near real time by polling for a window.
 #
 # Windows chain into operation around the clock on free runners until an always-on host exists
-# (docs/products/jobs/job-ads-airflow.md): each publishing window queues the next, a five-hour schedule is the
+# (infra/airflow/README.md): each publishing window queues the next, a five-hour schedule is the
 # backup, and the concurrency group holds the next window until the one before has pushed the store,
 # so two never write at once. Without JOB_ADS_SCHEDULER=airflow nothing is queued and a scheduled run
 # is skipped; removing the variable turns the chain off.
@@ -26,7 +26,7 @@ on:
   push:
     paths:
       - infra/airflow/**
-      - platform/job_assistant/realtime.py
+      - platform/orchestration/realtime.py
       - .github/workflows/airflow-job-ads-check.yml
   workflow_dispatch:
     inputs:
@@ -82,30 +82,16 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: gh workflow run airflow-job-ads-check.yml --repo "$GITHUB_REPOSITORY" --ref main -f publish=true -f minutes=230
-      - name: Restore the ad store and the current model's reference vectors
+      - name: Restore the ad store
         run: |
-          run=$(python3 -c "import json; print(json.load(open('ml/jobs/registry.json'))['current'])")
-          for key in raw/job_assistant/ads.json raw/job_assistant/state.json raw/job_assistant/runs.jsonl                      features/job_clusters/reference-$run.npz; do
+          for key in raw/job_assistant/ads.json raw/job_assistant/state.json raw/job_assistant/runs.jsonl; do
             curl -fsS --create-dirs -o "warehouse/$key" "${PUBLIC%/}/warehouse/$key"
           done
-          # What the last window pushed with the store: the embedding cache (only new or changed texts
-          # are embedded), the neuron ledger (the daily cap counts every window of the day), the stage
-          # state with its matches, and the run log the page's latency median reads. Pushed together
-          # under realtime.py's lock, so they agree; one missing (a first window) starts empty.
-          for name in vectors.sqlite ledger.jsonl pipeline.json matches.json realtime_runs.jsonl; do
+          # What the last window pushed with the store: the neuron ledger, the stage state and the run
+          # log the page's latency median reads. One missing (a first window) starts empty.
+          for name in ledger.jsonl pipeline.json realtime_runs.jsonl; do
             curl -fsS -o "warehouse/raw/job_assistant/$name" "${PUBLIC%/}/warehouse/raw/job_assistant/$name" || echo "::notice::no $name in R2 yet; starting without it"
           done
-          # The cluster model's CPU embedding cache, keyed as ml/jobs/registry.cache_path keys it; under
-          # another key (a promoted model) nothing is found and the first analyse embeds cold.
-          cache=$(python3 - <<'PY'
-          import hashlib, json, re
-          r = json.load(open("ml/jobs/registry.json"))
-          e = next(h for h in reversed(r["history"]) if h.get("run_id") == r["current"] and h.get("model"))
-          rep = re.search(r"^REPRESENTATION = '([^']+)'", open("ml/jobs/embeddings.py").read(), re.M).group(1)
-          print("embeddings-" + hashlib.sha256(f"{e['model']}@{e.get('revision') or 'default'}:{rep}".encode()).hexdigest()[:16] + ".parquet")
-          PY
-          )
-          curl -fsS --create-dirs -o "warehouse/ml/jobs/$cache" "${PUBLIC%/}/warehouse/raw/job_assistant/$cache" || echo "::notice::no $cache in R2 yet; the first analyse embeds cold"
       - name: Build and start Airflow
         env:
           R2_ACCOUNT_ID: ${{ (inputs.publish || github.event_name == 'schedule') && secrets.R2_ACCOUNT_ID || '' }}
@@ -127,20 +113,11 @@ jobs:
           $COMPOSE build
           $COMPOSE up -d
       - name: Unpause the DAG and let Airflow schedule it
-        # When publishing, platform/job_assistant/sync.py brings the owner's profile records up to date
-        # every ten minutes, as the hourly refresh does before it matches: a requested approval becomes
-        # the next version, a new CV a new draft. The owner token reaches only that process (exec -e),
-        # never the Airflow tasks, dbt or the exports.
-        env:
-          JOB_ASSIST_TOKEN: ${{ (inputs.publish || github.event_name == 'schedule') && secrets.JOB_ASSIST_TOKEN || '' }}
         run: |
           until $COMPOSE exec -T airflow-scheduler airflow dags list 2>/dev/null | grep -q job_ads_near_realtime; do sleep 10; done
           $COMPOSE exec -T airflow-scheduler airflow dags unpause job_ads_near_realtime
           end=$(( $(date +%s) + MINUTES * 60 ))
           while [ "$(date +%s)" -lt "$end" ]; do
-            if [ -n "$JOB_ASSIST_TOKEN" ]; then
-              $COMPOSE exec -T -e JOB_ASSIST_TOKEN -w /opt/portfolio airflow-scheduler                 sh -c '"$PORTFOLIO_PYTHON" platform/job_assistant/sync.py' || echo "::warning::Job assistant profile sync failed; matching uses the newest version already stored."
-            fi
             left=$(( end - $(date +%s) ))
             if [ "$left" -gt 600 ]; then sleep 600; elif [ "$left" -gt 0 ]; then sleep "$left"; fi
           done
@@ -186,7 +163,7 @@ jobs:
             [ -e warehouse/raw/job_assistant.lock.tmp ] || break
             sleep 10
           done
-          $COMPOSE exec -T -w /opt/portfolio airflow-scheduler sh -c '"$PORTFOLIO_PYTHON" platform/job_assistant/realtime.py push'
+          $COMPOSE exec -T -w /opt/portfolio airflow-scheduler sh -c '"$PORTFOLIO_PYTHON" platform/orchestration/realtime.py push'
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:

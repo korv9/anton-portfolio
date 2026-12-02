@@ -1,0 +1,178 @@
+# Every subject, from source to site. Read by platform/orchestration/pipeline.py; nothing else defines a
+# step sequence, a dbt selector or a raw path list. docs/platform/pipeline.md describes how it runs.
+#
+# A subject is an ordered list of steps. Each step has one phase key:
+#   ingest   a command that fetches or prepares inputs
+#   dbt      {select, exclude, freshness}; built into platform/target/<subject>; freshness: true
+#            first runs dbt source freshness on the sources upstream of select, warn-only
+#   ml       a command, skipped by --ml missing when `marker` (under warehouse/features) exists;
+#            `stale_arg` is appended unless --ml always, and makes the stage check its inputs
+#   export   a command that writes delivery files; runs only if the subject's dbt tests passed
+# Step options: when_env (skip unless the variable is set), ok_exit (tolerated exit codes),
+# secrets (variables only this step of the subject receives; its other steps run without them).
+# Commands run from the repository root. ${NAME:-default} reads the environment, {sha} is the
+# commit being published.
+#
+# Subject keys: schedule (cron of the workflow that runs it; `on demand` for a subject run by hand
+# with run-subject.yml or in a full build-warehouse.yml rebuild, whose sla only makes the heartbeat
+# report one nobody has run for a long time; or manual), group (the delivery
+# group in platform/configs/delivery that owns its files), needs (subjects that must not have failed in
+# the same run), raw and features (paths under warehouse/raw and warehouse/features kept in R2),
+# prune (raw pushes delete remote files that are gone locally), target (dbt target folder when it
+# differs from the subject name), manual (left out of --all, and not required by its group),
+# sources (raw folders whose fetch log is kept outside R2 by the ingest itself, for the
+# ingestion status in status/ingestion.json; the first segments of `raw` count already),
+# lane (the parallel ingest job of build-warehouse.yml that runs its ingest steps; subjects that
+# write the same raw source share one, see platform/orchestration/pipeline_lanes.py), ingest_timeout (minutes
+# for its lane's ingest step, default 70).
+#
+# Every subject also declares, without changing what the code does:
+#   sla    {fresh_within: <n>h | <n>d | none}: how old its last successful ingestion in
+#          status/ingestion.json may be before data-heartbeat.yml opens a data-freshness issue;
+#          none for manual subjects. Its dbt source freshness warns at the same age.
+#   write  per layer it writes, the mode the code uses today:
+#          raw, features  R2 under warehouse/: mirror (prune: true, remote files gone locally are
+#                         deleted) or {merge: [keys]} (upload changed objects, delete nothing)
+#          warehouse      overwrite: every dbt model is a view or a table, rebuilt in full
+#          delivery       versioned: release.py publishes an immutable release, then swaps the pointer
+# The dbt tests are the data-quality gate: an export runs only if every one of them passed.
+#
+# A group is published once, after every subject in it has succeeded.
+
+definitions:
+  data_catalog: &data_catalog python -m helpers.publish.catalog
+
+groups:
+  jobs:
+    publish:
+      - python platform/helpers/validation/refresh_delivery.py --group jobs --root frontend/public/data --stream-state warehouse/raw/jobtech/stream/state.json
+      - python -m helpers.publish.release publish --group jobs --root frontend/public/data --spec platform/configs/delivery/jobs.json --code-sha {sha}
+  jobs-analysis:
+    publish:
+      - *data_catalog
+      - python -m helpers.publish.release materialize --root frontend/public/data --spec platform/configs/delivery/jobs-analysis.json --catalog frontend/public/data/catalog.json
+      - python -m helpers.publish.release publish --group jobs-analysis --root frontend/public/data --spec platform/configs/delivery/jobs-analysis.json --code-sha {sha}
+  job-assistant:
+    publish:
+      - python platform/gold/job_assistant/export.py --check frontend/public/data
+      - python platform/silver/job_assistant/features.py --check frontend/public/data
+      - python -m helpers.publish.release publish --group job-assistant --root frontend/public/data --spec platform/configs/delivery/job-assistant.json --code-sha {sha}
+  # Allegora's corpora (workers-ai/<corpus>/): the passages the Worker and the page search.
+  allegora:
+    publish:
+      - python -m helpers.publish.release publish --group allegora --root frontend/public/data --spec platform/configs/delivery/allegora.json --code-sha {sha}
+  # The start page's backdrop (politics/parliament/backdrop.json). No subject builds it any more:
+  # it is published by hand from the restored copy, so it outlives the groups that made it.
+  home:
+    publish:
+      - python -m helpers.publish.release publish --group home --root frontend/public/data --spec platform/configs/delivery/home.json --code-sha {sha}
+
+subjects:
+  job_assistant:
+    schedule: '7 * * * *'
+    sla: {fresh_within: 8h}
+    write: {raw: {merge: [path]}, warehouse: overwrite, delivery: versioned}
+    group: job-assistant
+    lane: job_assistant
+    raw: [job_assistant, job_links, job_ats, job_jsearch, ted]
+    steps:
+      - ingest: python platform/bronze/job_assistant/ads.py
+      # JobAd Links: the day's snapshot of ads from other job boards, once per day (links.py).
+      - ingest: python platform/bronze/job_assistant/links.py
+        ok_exit: [3]
+      # Optional enrichments, each read once a day; exit 3 is a recorded failure (raw/<source>/status.json)
+      # that keeps the stored files and lets the ad board publish.
+      # Google for Jobs through JSearch where its key exists (jsearch.py); nothing without it.
+      - ingest: python platform/bronze/job_assistant/jsearch.py
+        secrets: [JSEARCH_API_KEY]
+        ok_exit: [3]
+      # The open positions on employers' own career boards: Teamtailor, Greenhouse, Lever, Ashby and
+      # SmartRecruiters, found in the store's and JobAd Links' links, JSearch and a hand list (ats.py).
+      - ingest: python platform/bronze/job_assistant/ats.py
+        ok_exit: [3]
+      # Swedish public IT contract awards from TED, per month (ted.py).
+      - ingest: python platform/bronze/job_assistant/ted.py
+        ok_exit: [3]
+      # The year before the store, from JobTech's archives; an archive is read again only when
+      # JobTech replaces it (history.py).
+      - ingest: python platform/bronze/job_assistant/history.py
+      # Each employer's SNI industry from SCB's register (register.py) and annual-report figures from
+      # Bolagsverket's free weekly bulk files (annual_reports.py, at most 2 GB of new files a run).
+      - ingest: python platform/bronze/job_assistant/register.py
+      - ingest: python platform/bronze/job_assistant/annual_reports.py
+      # Notices of redundancy per SNI 2025 section and month (varsel.py), once a month.
+      - ingest: python platform/bronze/job_assistant/varsel.py
+      # The same from Bolagsverket's API where credentials exist (companies.py); nothing without them.
+      - ingest: python platform/bronze/job_assistant/companies.py
+        secrets: [BOLAGSVERKET_CLIENT_ID, BOLAGSVERKET_CLIENT_SECRET]
+      # Whether an employer is public or a consultancy or staffing firm, from its own ads (industry.py;
+      # gemma on Workers AI for the ones the rules leave open, inside the project's neuron cap).
+      - ingest: python platform/silver/job_assistant/industry.py
+        secrets: [CLOUDFLARE_API_TOKEN]
+      # People's names out of the texts the board shows, before matching quotes them (names.py; needs
+      # the ML dependencies). A text not yet checked is left out of the export.
+      - ingest: python platform/silver/job_assistant/names.py
+      - dbt: {select: [tag:job_assistant]}
+      - export: python platform/gold/job_assistant/export.py
+      # features.json and employers.json for the technology filter and the employer panel, from the
+      # store and the ads.json written just before (features.py).
+      - export: python platform/silver/job_assistant/features.py
+      # Upcoming roles: each employer's chance of a new Data/IT ad within 60 days, published only
+      # when the model passes its gate (signals.py).
+      - export: python platform/gold/job_assistant/signals.py
+
+  market:
+    schedule: '23 4 * * *'
+    sla: {fresh_within: 36h}
+    write: {raw: {merge: [path]}, warehouse: overwrite, delivery: versioned}
+    group: jobs
+    lane: jobtech
+    raw: [jobtech/market, jobtech/stream, jobtech/_manifest.jsonl]
+    steps:
+      - ingest: python platform/bronze/jobtech/ingest_market.py
+      - ingest: python platform/bronze/jobtech/ingest_stream.py
+      - dbt: {select: [tag:market]}
+      - export: python platform/gold/market/export_market.py
+
+  jobs_analysis:
+    schedule: manual
+    sla: {fresh_within: none}
+    write: {warehouse: overwrite, delivery: versioned}
+    group: jobs-analysis
+    manual: true
+    steps:
+      - ingest: python platform/bronze/jobtech/run_history_pipeline.py
+      # jobs/ads-{week,month,year}.json and jobs/skill-trends.json from the history database.
+      - export: python platform/gold/jobs/export_job_history.py
+      # jobs/rising-terms.json: terms and counts only, never ad text.
+      - export: python platform/gold/jobs/rising_terms.py
+      # jobs/employer-top.json: names and ad counts only, legal entities only (export_employer_top.py).
+      - export: python platform/gold/jobs/export_employer_top.py
+
+  ai_act:
+    schedule: on demand
+    sla: {fresh_within: 90d}
+    write: {raw: {merge: [path]}, warehouse: overwrite, delivery: versioned}
+    group: allegora
+    lane: ai_act
+    raw: [eu_ai_act]
+    steps:
+      - ingest: python platform/bronze/eu_ai_act/run.py
+      - dbt: {select: [tag:ai_act], freshness: true}
+      - export: python platform/gold/eu_ai_act/export_ai_act.py
+
+  sfs:
+    schedule: on demand
+    sla: {fresh_within: 90d}
+    write: {raw: {merge: [path]}, warehouse: overwrite, delivery: versioned}
+    group: allegora
+    lane: sfs
+    # Its export also splits the AI Act texts that ai_act's export writes.
+    needs: [ai_act]
+    raw: [sfs]
+    steps:
+      - ingest: python platform/bronze/sfs/ingest.py
+      - ingest: python platform/bronze/sfs/ingest.py --all
+        when_env: SFS_ALL
+      - dbt: {select: [tag:sfs], freshness: true}
+      - export: python platform/gold/allegora/export_law_corpora.py chunks

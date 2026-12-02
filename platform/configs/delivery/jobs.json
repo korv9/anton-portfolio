@@ -1,0 +1,21 @@
+{
+  "schema_version": 2,
+  "files": [
+    "jobs/market.json",
+    "jobs/market-weekly.json"
+  ],
+  "schemas": {
+    "jobs/market.json": "platform/schemas/delivery/market.json",
+    "jobs/market-weekly.json": "platform/schemas/delivery/market-weekly.json"
+  },
+  "checks": [
+    [
+      "python",
+      "platform/helpers/validation/refresh_delivery.py",
+      "--group",
+      "jobs",
+      "--root",
+      "{root}"
+    ]
+  ]
+}

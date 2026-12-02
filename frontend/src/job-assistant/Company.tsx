@@ -1,12 +1,14 @@
 /**
  * The employer under an ad: what its own Data/IT ads in employers.json say (features.py): sector
  * from the organisation number, ads per month, open ads, roles, the technologies it names most and
- * how long its ads stay up. Read only when an ad is open; absent for an ad without a legal entity's
+ * how long its ads stay up, and from Bolagsverket its industry (SNI) and annual-report years
+ * (CompanyYears). Read only when an ad is open; absent for an ad without a legal entity's
  * number. Every technology is a button that filters the board on it.
  */
 import { l } from '../i18n'
 import { loaded, useJson } from '../useJson'
-import { ROLE_NAMES, type Employers } from './model'
+import CompanyYears, { HiringYears, IndustryVarsel } from './CompanyYears'
+import { ROLE_NAMES, type Employers, type Signals } from './model'
 
 const SECTORS: Record<string, [string, string]> = {
   public: ['Public sector', 'Offentlig sektor'],
@@ -27,6 +29,8 @@ type Props = {
 export default function Company({ number, onSkill, onEmployer }: Props) {
   const file = loaded(useJson<Employers>('job-assistant/employers.json'))
   const e = number ? file?.employers[number] : undefined
+  const signal = loaded(useJson<Signals>('job-assistant/signals.json'))
+  const coming = number ? signal?.employers[number] : undefined
   if (!file || !e) return null
   const top = Math.max(...e.months, 1)
   const last = file.months.at(-1)
@@ -41,6 +45,16 @@ export default function Company({ number, onSkill, onEmployer }: Props) {
           ` · ${l('consultancy or staffing firm', 'konsult- eller bemanningsbolag')}`}
       </p>
       <dl className="ja-company-facts">
+        {e.sni && e.sni.length > 0 && (
+          <div>
+            <dt className="ja-label">{l('Industry (SNI)', 'Bransch (SNI)')}</dt>
+            <dd lang="sv">
+              {[e.section?.text, ...e.sni.map((s) => s.text ?? s.code)]
+                .filter(Boolean)
+                .join(' · ')}
+            </dd>
+          </div>
+        )}
         <div>
           <dt className="ja-label">{l('Data/IT ads', 'Data/IT-annonser')}</dt>
           <dd>
@@ -50,6 +64,21 @@ export default function Company({ number, onSkill, onEmployer }: Props) {
             )}
           </dd>
         </div>
+        {coming && (
+          <div>
+            <dt className="ja-label">
+              {l('New ad within 60 days', 'Ny annons inom 60 dagar')}
+            </dt>
+            <dd>
+              {coming.percent} %
+              {(coming.ats_open ?? 0) > 0 &&
+                l(
+                  `, ${coming.ats_open} open on its career page`,
+                  `, ${coming.ats_open} öppna på karriärsidan`,
+                )}
+            </dd>
+          </div>
+        )}
         {e.median_days_up != null && (
           <div>
             <dt className="ja-label">
@@ -100,6 +129,17 @@ export default function Company({ number, onSkill, onEmployer }: Props) {
           </span>
         </figcaption>
       </figure>
+      {e.hiring && file.hiring && (
+        <HiringYears hiring={e.hiring} partial={file.hiring.partial} />
+      )}
+      {e.section && file.varsel?.sections[e.section.code] && (
+        <IndustryVarsel
+          name={e.section.text}
+          months={file.varsel.months}
+          counts={file.varsel.sections[e.section.code].months}
+        />
+      )}
+      {e.years && e.years.length > 0 && <CompanyYears years={e.years} />}
       {e.features.length > 0 && (
         <>
           <p className="ja-label">

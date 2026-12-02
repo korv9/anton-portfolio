@@ -39,7 +39,7 @@ English labels work too (`Decision:`, `Idea:`, `Finding:`, `Open question:`, `Re
 project in the line when the answer covers several. Routine fixes, confirmations and
 explanations get no labelled line and leave no trace.
 
-The Stop hook in `.claude/settings.json` runs `platform/idea_lineage/hook.py` on the final
+The Stop hook in `.claude/settings.json` runs `scripts/idea_lineage/hook.py` on the final
 answer: it appends the labelled items and rebuilds the generated views. It reads the assistant's
 last message only, never the user's. Where hooks do not run, run `npm run ideas:extract --
 --input answer.txt --apply` and `npm run ideas:build` yourself. If the hook reports a skipped

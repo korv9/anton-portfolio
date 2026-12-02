@@ -11,7 +11,7 @@ export type Fixture = ReturnType<typeof jobAssistantFixture>
 export type Options = {
   /** Released files answered with this HTTP status instead of the fixture. */
   fail?: Partial<
-    Record<'ads' | 'matches' | 'texts' | 'demand' | 'texts-remaining', number>
+    Record<'ads' | 'features' | 'links' | 'texts-remaining', number>
   >
   /**
    * The market tab's files (jobs/*.json and job-assistant/time-to-close.json): the synthetic
@@ -70,8 +70,6 @@ export async function board(
         status: o.api,
         json: { error: 'job assistant storage is not configured' },
       })
-    // Public: the approved profile only, as worker/jobs.ts answers without the token.
-    if (what === 'profile') return route.fulfill({ json: f.profile })
     // Like worker/jobs.ts: statuses only with the owner token.
     if (!route.request().headers()['authorization'])
       return route.fulfill({

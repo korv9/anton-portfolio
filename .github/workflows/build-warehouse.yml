@@ -1,8 +1,8 @@
 name: Build, store and publish the warehouse
 
-# By hand only: every subject of platform/pipeline.yml that is not marked manual, from the
+# By hand only: every subject of platform/orchestration/pipeline.yml that is not marked manual, from the
 # public sources to the R2 release. The whole DuckDB warehouse is stored in R2 with every raw file it
-# was built from and the ML stages' outputs (src/portfolio/storage/warehouse_store.py), and each
+# was built from and the derived files (platform/helpers/storage/warehouse_store.py), and each
 # delivery group whose subjects all came through is validated and published. Nothing is
 # committed. Fetching runs in parallel lanes, one job each, that store what they fetched even
 # when they fail; the build job then builds every subject from the stored files. A run starts
@@ -10,11 +10,11 @@ name: Build, store and publish the warehouse
 #
 # It is the full rebuild: after a dependency upgrade (DuckDB, dbt), or to recover the stored
 # warehouse. One subject, or a new one, runs alone with run-subject.yml; the scheduled refreshes
-# cover what changes on a clock (jobs, news, the monthly public statistics).
+# cover what changes on a clock (the job ads and the market).
 #
 # Afterwards the bucket holds warehouse/portfolio.duckdb.gz, warehouse/manifest.json,
 # warehouse/raw/ and warehouse/features/. Fetch them anywhere with:
-#     python -m portfolio.storage.warehouse_store pull
+#     python -m helpers.storage.warehouse_store pull
 
 on:
   # The run takes about three hours and must end on the Swedish day it started: the jobs gate
@@ -25,14 +25,6 @@ on:
         description: Refetch public-source history as well as current data
         type: boolean
         default: false
-      ml:
-        description: >-
-          ML stages (embeddings, maps, concept layer): 'missing' runs a stage only when its
-          stored output is absent, 'stale' also when its inputs changed, 'always' reruns every
-          stage. Seeds are fixed, so a rerun on the same inputs gives the same results.
-        type: choice
-        options: [missing, stale, always]
-        default: missing
 
 permissions:
   contents: read
@@ -44,7 +36,7 @@ concurrency:
   queue: max
 
 jobs:
-  # The ingest lanes (platform/pipeline_lanes.py): subjects that write the same raw source share one.
+  # The ingest lanes (platform/orchestration/pipeline_lanes.py): subjects that write the same raw source share one.
   plan:
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -62,7 +54,7 @@ jobs:
         run: |
           pip install --quiet pyyaml
           # On its own line so a failure stops the job: inside echo it left an empty matrix.
-          lanes=$(python platform/pipeline_lanes.py)
+          lanes=$(python platform/orchestration/pipeline_lanes.py)
           echo "lanes=$lanes" >> "$GITHUB_OUTPUT"
 
   # One job per lane, in parallel. A source that stalls stops only its own lane, and the lane
@@ -113,7 +105,7 @@ jobs:
           R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY || secrets.R2_SECRET_ACCESS_KEY_ID }}
           R2_BUCKET: ${{ secrets.R2_BUCKET }}
         # Unquoted on purpose: one argument per subject.
-        run: python platform/pipeline.py run $SUBJECTS --only ingest --results "tmp/lanes/ingest-$LANE.json"
+        run: python platform/orchestration/pipeline.py run $SUBJECTS --only ingest --results "tmp/lanes/ingest-$LANE.json"
       - name: Store what the lane fetched, whatever the outcome
         if: ${{ always() && steps.setup.outcome == 'success' }}
         env:
@@ -121,7 +113,7 @@ jobs:
           R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
           R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY || secrets.R2_SECRET_ACCESS_KEY_ID }}
           R2_BUCKET: ${{ secrets.R2_BUCKET }}
-        run: python platform/pipeline.py push $SUBJECTS
+        run: python platform/orchestration/pipeline.py push $SUBJECTS
       - name: Hand the outcome to the build
         if: ${{ always() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -145,18 +137,16 @@ jobs:
       PORTFOLIO_DB: ${{ github.workspace }}/warehouse/portfolio.duckdb
       PORTFOLIO_RAW: ${{ github.workspace }}/warehouse/raw
       PORTFOLIO_FEATURES: ${{ github.workspace }}/warehouse/features
-      ML: ${{ inputs.ml || 'stale' }}
       R2_PUBLIC_BASE: ${{ vars.R2_PUBLIC_BASE }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Set up and start from the stored raw files and ML outputs
+      - name: Set up and start from the stored raw and derived files
         id: setup
         uses: ./.github/actions/data-setup
         # The R2 keys go only to the steps that talk to the bucket. Every step after the checkout
-        # does: the build records each ingestion in R2 (platform/publish/ingest_status.py) and
-        # syncs the news archive there.
+        # does: the build records each ingestion in R2 (platform/orchestration/ingest_status.py).
         env:
           R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
           R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
@@ -171,7 +161,7 @@ jobs:
           pattern: ingest-*
           path: tmp/lanes
           merge-multiple: true
-      # Lane subjects only build here; news and quality also ingest here (pipeline_lanes.py).
+      # Lane subjects only build here; subjects without a lane also ingest here (pipeline_lanes.py).
       # One failed subject does not stop the others; the step fails if any did.
       - name: Build and test every subject
         id: build
@@ -180,15 +170,15 @@ jobs:
           R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
           R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY || secrets.R2_SECRET_ACCESS_KEY_ID }}
           R2_BUCKET: ${{ secrets.R2_BUCKET }}
-        run: python platform/pipeline.py run --all --only ingest,dbt,ml --ml "$ML" --ingest-results tmp/lanes
+        run: python platform/orchestration/pipeline.py run --all --only ingest,dbt --ingest-results tmp/lanes
       # The columns each still-inferring bronze reader finds in the stored raw files, and the logged
-      # raw paths no bronze table reads (src/portfolio/storage/raw_contract.py): what to fix next.
+      # raw paths no bronze table reads (platform/helpers/validation/raw_contract.py): what to fix next.
       - name: Report the raw schemas still inferred
         if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
         continue-on-error: true
         run: |
           mkdir -p tmp/raw-schemas
-          python -m portfolio.storage.raw_contract > tmp/raw-schemas/raw-schemas.json
+          python -m helpers.validation.raw_contract > tmp/raw-schemas/raw-schemas.json
       - name: Keep the raw schema report
         if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -198,16 +188,15 @@ jobs:
           if-no-files-found: ignore
           retention-days: 30
       # Only a complete build replaces the stored warehouse.
-      - name: Store the warehouse, raw files and ML outputs in R2
+      - name: Store the warehouse, raw files and derived files in R2
         env:
           R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
           R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
           R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY || secrets.R2_SECRET_ACCESS_KEY_ID }}
           R2_BUCKET: ${{ secrets.R2_BUCKET }}
-        run: python platform/pipeline.py push --all
+        run: python platform/orchestration/pipeline.py push --all
       # After the store, so the data is kept whatever the result. A subject that did not build
-      # is not exported, and its group is not published; the other groups are. The quality
-      # subject ends with the structural gate (gate: true in platform/quality/quality_registry.yml).
+      # is not exported, and its group is not published; the other groups are.
       - name: Export, check and publish each complete group
         if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
         env:
@@ -215,7 +204,7 @@ jobs:
           R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
           R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY || secrets.R2_SECRET_ACCESS_KEY_ID }}
           R2_BUCKET: ${{ secrets.R2_BUCKET }}
-        run: python platform/pipeline.py run --all --only export,publish
+        run: python platform/orchestration/pipeline.py run --all --only export,publish
       # Under the same writer lock, whatever this build did: each group keeps its active release
       # and the two previous approved ones (docs/platform/r2-delivery-contract.md). A dry run whose plan
       # lands in the step summary, until the repository variable RETENTION_APPLY is 'true'.
@@ -228,7 +217,7 @@ jobs:
           R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY || secrets.R2_SECRET_ACCESS_KEY_ID }}
           R2_BUCKET: ${{ secrets.R2_BUCKET }}
         run: |
-          plan=$(python -m portfolio.publish.retention $APPLY)
+          plan=$(python -m helpers.publish.retention $APPLY)
           { echo '### Release retention'; echo '```json'; echo "$plan"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
 
   # A failed or timed-out run opens (or comments on) an issue; a successful one closes it.

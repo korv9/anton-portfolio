@@ -1,0 +1,123 @@
+"""Swedish public IT contract awards from TED, the EU's tender journal, per month.
+
+    python platform/bronze/job_assistant/ted.py [--since 2024-01]
+
+A supplier that wins a public IT contract often hires for it in the months after. TED's search API
+(api.ted.europa.eu/v3, no key) is asked for contract award notices (can-standard) with a Swedish
+buyer under CPV 72000000 (IT services) or 48000000 (software); the CPV term also matches every
+code below them (on 2026-12-02, 647 of 2,120 matched notices named only a sub-code). One file per
+publication month, raw/ted/awards/<YYYY-MM>.json: a JSON array, one object per notice with the
+fields in FIELDS, kept with its provenance line (the exact query and pages). A month is fetched
+again until it has been complete for a week, then never.
+
+Silver and gold read the files (stg_ted_awards, fct_org_ted_awards): one row per notice and winner,
+keyed by the winner's organisation number. winner-identifier is as TED gives it: a Swedish
+organisation number with or without its hyphen, or a VAT number SE<number>01.
+
+A failure (TED down, a month not read completely) is recorded in raw/ted/status.json and the run
+exits 3, which the pipeline tolerates: the months already stored stay, and the ad board is not held
+up by an optional source.
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+import time
+from datetime import date, datetime, timedelta, timezone
+
+from bronze.job_assistant.ads import write_atomic  # noqa: E402
+from helpers.storage import rawstore  # noqa: E402
+
+SOURCE = "ted"
+URL = "https://api.ted.europa.eu/v3/notices/search"
+FIELDS = ["publication-number", "publication-date", "winner-identifier", "winner-name", "buyer-identifier",
+          "buyer-name", "classification-cpv", "result-value-notice", "result-value-cur-notice"]
+QUERY = ("organisation-country-buyer=SWE AND classification-cpv IN (72000000 48000000) "
+         "AND notice-type=can-standard AND publication-date>={lo} AND publication-date<{hi}")
+PAGE = 250
+SETTLED = timedelta(days=7)
+DEGRADED = 3  # exit code of a run that failed but left the stored months in place
+
+
+def months(since: str, today: date) -> list[str]:
+    y, m = map(int, since.split("-"))
+    out = []
+    while (y, m) <= (today.year, today.month):
+        out.append(f"{y}-{m:02d}")
+        y, m = (y + 1, 1) if m == 12 else (y, m + 1)
+    return out
+
+
+def bounds(month: str) -> tuple[date, date]:
+    lo = date.fromisoformat(f"{month}-01")
+    return lo, (lo + timedelta(days=32)).replace(day=1)
+
+
+def settled(month: str, today: date) -> bool:
+    return bounds(month)[1] + SETTLED <= today
+
+
+def query(month: str) -> str:
+    lo, hi = bounds(month)
+    return QUERY.format(lo=lo.strftime("%Y%m%d"), hi=hi.strftime("%Y%m%d"))
+
+
+def fetch_month(http, month: str) -> tuple[list[dict], int]:
+    """The month's notices, projected to FIELDS, and the pages read."""
+    notices, pages = [], 0
+    while True:
+        pages += 1
+        response = http.post(URL, json={"query": query(month), "fields": FIELDS, "limit": PAGE, "page": pages},
+                             timeout=120)
+        response.raise_for_status()
+        answer = response.json()
+        if not isinstance(answer.get("notices"), list):
+            raise ValueError(f"TED {month}: no notices list in the answer")
+        notices += [{k: n.get(k) for k in FIELDS} for n in answer["notices"]]
+        if len(answer["notices"]) < PAGE:
+            break
+        time.sleep(1)
+    total = answer.get("totalNoticeCount")
+    if total is not None and total != len(notices):
+        raise ValueError(f"TED {month}: {len(notices)} notices read of {total}")
+    return notices, pages
+
+
+def run(since: str, http=None, today: date | None = None) -> dict:
+    http = http or rawstore.session()
+    today = today or date.today()
+    fetched = kept = 0
+    for month in months(since, today):
+        relative = f"awards/{month}.json"
+        if settled(month, today) and rawstore.verified_record(SOURCE, relative):
+            kept += 1
+            continue
+        notices, pages = fetch_month(http, month)
+        payload = json.dumps(notices, ensure_ascii=False, sort_keys=True).encode("utf-8")
+        rawstore.store(SOURCE, relative, payload, url=URL, method="POST",
+                       body={"query": query(month), "fields": FIELDS, "limit": PAGE, "pages": pages})
+        fetched += 1
+        time.sleep(1)
+    return {"months_fetched": fetched, "months_kept": kept}
+
+
+def main() -> None:
+    ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    ap.add_argument("--since", default=f"{date.today().year - 2}-01", help="first month, YYYY-MM")
+    args = ap.parse_args()
+    stamp = datetime.now(timezone.utc).isoformat(timespec="seconds")
+    status_path = rawstore.RAW / SOURCE / "status.json"
+    status = json.loads(status_path.read_text(encoding="utf-8")) if status_path.exists() else {}
+    try:
+        found = run(args.since)
+    except Exception as error:  # an optional source: record, keep what is stored, do not stop the subject
+        write_atomic(status_path, {**status, "last_error": stamp, "error": f"{type(error).__name__}: {str(error)[:300]}"})
+        print(f"TED failed, stored months kept: {type(error).__name__}: {error}", file=sys.stderr, flush=True)
+        sys.exit(DEGRADED)
+    write_atomic(status_path, {**status, "last_ok": stamp, **found})
+    print(f"TED: {found}", flush=True)
+
+
+if __name__ == "__main__":
+    main()

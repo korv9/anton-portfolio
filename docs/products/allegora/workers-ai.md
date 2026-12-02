@@ -55,7 +55,7 @@ svarar Workern 503 med `reason: quota`, och sidorna visar då bara de förberäk
 
 `/api/answer` använder `@cf/google/gemma-4-26b-a4b-it` med tänkandet avstängt
 (`chat_template_kwargs: { enable_thinking: false }`). Kandidaterna kördes på de 20 evalfrågorna i
-`configs/workers_ai/eval_questions.yaml` genom samma väg som sidan: inbäddning med bge-m3, sökning
+`platform/configs/workers_ai/eval_questions.yaml` genom samma väg som sidan: inbäddning med bge-m3, sökning
 i webbläsarkoden och svar genom Workern, natten till 2026-10-15 (UTC). Ett svar räknas som verifierat
 när Workern godkänner det, alltså när varje citat står ordagrant i det stycke det pekar på.
 
@@ -96,7 +96,7 @@ stor del av de tio närmaste grannarna med fulla vektorer som också hittas med 
 
 Debattkartans filer i `frontend/public/data/workers-ai/debate/` skrivs av
 `python -m ml.research.export_workers_ai --map debate`, som läser vektorerna från
-`platform/nlp/workers_ai.py embed`. `--examples` skriver tre exempelmeningar med vektorer och anropar Workers AI.
+`platform/helpers/workers_ai.py embed`. `--examples` skriver tre exempelmeningar med vektorer och anropar Workers AI.
 
 ## Evalresultat
 
@@ -155,7 +155,7 @@ första laddningen av `#fraga-lagen` från 14,1 MB till 2,3 MB.
 
 ## Neurons per steg
 
-Varje anrop skrivs som en rad i `warehouse/cluster_lab/workers_ai_ledger.jsonl`. Agenterna delade
+Varje anrop skrevs som en rad i en lokal neuronlogg. Agenterna delade
 en gräns på 9 500 neurons per UTC-dygn i loggen, och en körning över 2 000 krävde klartecken först.
 
 | Steg       | Dygn (UTC) | Vad                                              | Neurons |
@@ -180,20 +180,20 @@ exempel och ber läsaren fråga med egna ord.
 
 ## Hela författningssamlingen
 
-Utöver de 40 lagarna i `configs/workers_ai/sfs_selection.yaml` finns hela SFS som dataprodukt,
+Utöver de 40 lagarna i `platform/configs/workers_ai/sfs_selection.yaml` finns hela SFS som dataprodukt,
 utan inbäddningar och utan anrop till Workers AI. Allegora söker i alla lagar och förordningar som
 gäller med ett index på Google Cloud ([allegora-gcp.md](allegora-gcp.md)). Den svenska sidan
 frågar `/api/ask`, och sökningen, svaret och fabeln görs där. AI-förordningen söks fortfarande i
 webbläsaren och besvaras av `/api/answer`.
 
-`python platform/ingest/sfs/ingest.py --all` läser Riksdagens dokumentlista med `doktyp=sfs`
+`python platform/bronze/sfs/ingest.py --all` läser Riksdagens dokumentlista med `doktyp=sfs`
 till `raw/sfs/catalogue.json`. API:t lämnar högst 50 sidor om 200 träffar per fråga, så listan
 läses först med nyaste dokumenten först och sedan med äldsta först. Därefter hämtas varje text
 till `raw/sfs/texts/` med en sekunds paus. En ny körning hämtar bara texter som saknas eller vars
 `systemdatum` i listan är samma dag som den senaste hämtningen eller senare. I pipelinen körs
 steget när `SFS_ALL` är satt. Råtexterna ligger i warehouse och R2 (`raw: [sfs]`), inte i Git.
 I R2 ligger de under `warehouse/raw/sfs/`: 11 564 filer och 203 251 795 byte, samma antal och
-storlek som lokalt. `python platform/pipeline.py push sfs --only raw` laddade upp dem den 15
+storlek som lokalt. `python platform/orchestration/pipeline.py push sfs --only raw` laddade upp dem den 15
 oktober 2026, och `pull sfs --only raw` hittar alla och hämtar 0, eftersom SHA-256 stämmer.
 
 Körningen den 15 oktober 2026 tog 3 timmar och 23 minuter:
@@ -213,7 +213,7 @@ lämnar inte ut dem under någon adress. Råtexterna tar 215 MB.
   längd och SHA-256 samt ett parsningsstatus. Typen (`lag`, `förordning`, `other`) tas från
   titelns första ord. Grundlagarna och riksdagsordningen räknas som lag.
 - `int_sfs_corpus_paragraphs` delar alla texter med samma regler som demons
-  `int_sfs_paragraphs` (`platform/ingest/sfs/chunking.py`). Id:t är dok_id plus Riksdagens
+  `int_sfs_paragraphs` (`platform/helpers/chunking.py`). Id:t är dok_id plus Riksdagens
   ankare, till exempel `sfs-1962-700-K3P1`, eftersom delningens eget id kan läsas på två sätt.
   Ett dokument utan numrerade paragrafer får i stället hela texten som `kind` `whole_text`.
   Huvudet och övergångsbestämmelserna ingår inte, precis som för paragraferna. Texten delas vid
@@ -245,17 +245,6 @@ ingen bit är över 1 500 tecken och att bitarna blir samma text igen, blankteck
 och efter ändringen. `assert_sfs_whole_text_only_without_paragraphs` kontrollerar att inget
 dokument har båda sorterna och att ingen XML-text kommit med.
 
-### Översikten över samlingen
-
-Sidan `#lagboken` (projektet Swedish Statute Book) togs bort från webbplatsen 2026-10-21 och
-adressen leder till `#what-does-it-even-mean`. Exporten `sfs/overview.json` finns kvar och
-beskriver samlingen: omfattning, utfärdade och upphävda per år samt storlek. Guldmodellen `fct_sfs_document` har en rad per
-dokument med typ, utfärdandeår, upphävandeår, antal numrerade paragrafer (kapitel och §, räknade
-en gång) och antal stycken. `python platform/publish/export_sfs.py` läser den och
-`int_sfs_corpus_paragraphs` och skriver `frontend/public/data/sfs/overview.json`, ungefär
-16 kB, efter `dbt build --select tag:sfs --target-path target/sfs`. Exporten vägrar köra om något
-test fallerat. Filen ingår i leveransgruppen `baseline`.
-
 Raden `Ändrad:` anger bara den senaste ändrings-SFS:en, inte hur många ändringar en lag fått, så
 exporten har inga mest ändrade lagar. Fråga lagen söker fortfarande bara i de 40 utvalda lagarna.
 
@@ -268,11 +257,11 @@ Workerns `PLATFORM_SYSTEM` den 2026-11-02. Allt finns i Git-historiken.
 
 ## Lokal utveckling
 
-R2-hinkens CORS (`platform/publish/r2-cors.json`) släpper bara in `http://localhost:5173` och
+R2-hinkens CORS (`infra/cloudflare/r2-cors.json`) släpper bara in `http://localhost:5173` och
 `http://127.0.0.1:5173` lokalt. På en annan port laddar webbläsaren inte debattens delfiler eller
 `sfs/meta.json`, som ligger i R2. Demonas e2e-tester serverar egna fixturer och påverkas inte.
 
 ## Livekörningar utan wrangler dev
 
-`platform/publish/workers_ai/eval_answer.ts` kör Workerns egen kod med `env.AI.run` skickat till
+`platform/gold/allegora/eval_answer.ts` kör Workerns egen kod med `env.AI.run` skickat till
 Workers AI:s REST-API. Så går evalen att köra mot de riktiga modellerna utan `wrangler dev`.

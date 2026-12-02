@@ -1,0 +1,203 @@
+"""Upcoming roles: career boards (ats.py), TED awards (ted.py), JSearch (jsearch.py) and the
+forecast (signals.py)."""
+from __future__ import annotations
+
+import gzip
+import json
+from datetime import date, timedelta
+
+import numpy as np
+import pytest
+
+from bronze.job_assistant import ats, jsearch, ted
+from gold.job_assistant import signals
+from helpers.storage import rawstore
+
+
+class Answer:
+    def __init__(self, body, status=200):
+        self.content = json.dumps(body).encode() if not isinstance(body, bytes) else body
+        self.status_code, self.headers, self.url = status, {}, "https://example.test"
+        self.text = self.content.decode("utf-8", "replace")
+
+    def raise_for_status(self):
+        if self.status_code >= 400:
+            raise RuntimeError(f"HTTP {self.status_code}")
+
+    def json(self):
+        return json.loads(self.content)
+
+
+class Http:
+    """Answers in order; records each request's JSON body."""
+    def __init__(self, *answers):
+        self.answers, self.bodies = list(answers), []
+
+    def get(self, url, **kw):
+        return self.answers.pop(0)
+
+    def post(self, url, json=None, **kw):
+        self.bodies.append(json)
+        return self.answers.pop(0)
+
+
+@pytest.fixture
+def raw(tmp_path, monkeypatch):
+    monkeypatch.setattr(rawstore, "RAW", tmp_path)
+    for module in (ats, ted, jsearch):
+        monkeypatch.setattr(module.rawstore, "RAW", tmp_path)
+    return tmp_path
+
+
+def test_board_links():
+    assert ats.boards_in("https://cambio.teamtailor.com/jobs/1-x") == ("teamtailor", "cambio")
+    assert ats.boards_in("https://job-boards.eu.greenhouse.io/Mentimeter/jobs/5") == ("greenhouse", "mentimeter")
+    assert ats.boards_in("https://jobs.lever.co/spotify/abc") == ("lever", "spotify")
+    assert ats.boards_in("https://jobs.ashbyhq.com/trustly/x") == ("ashby", "trustly")
+    assert ats.boards_in("https://jobs.smartrecruiters.com/AFRY/744-x?oga=true") == ("smartrecruiters", "AFRY")
+    assert ats.boards_in("https://app.teamtailor.com/x") is None
+    assert ats.boards_in("https://example.com") is None
+
+
+def test_found_boards_ties_numbers_by_name_and_ranks_them():
+    ads = {"1": {"employer": "Cambio AB", "organisation_number": "5565783767",
+                 "application_url": "https://cambio.teamtailor.com/jobs/1"}}
+    links = [{"employer": "Cambio", "links": [{"url": "https://jobs.lever.co/cambio/1"}]}]
+    found = ats.found_boards(ads, links, [{"system": "ashby", "slug": "x", "organisation_number": "", "employer": "X"}],
+                             [{"employer": "cambio ab", "links": ["https://jobs.ashbyhq.com/cambio/2"]}])
+    assert found[("teamtailor", "cambio")]["sources"] == ["store"]
+    assert found[("lever", "cambio")]["organisation_number"] == "5565783767"
+    assert found[("ashby", "cambio")]["sources"] == ["jsearch"]
+    assert ats.rank(found)[-1] == ("ashby", "x")  # no number: cut first
+
+
+def test_titles():
+    data_it = lambda t: ats.posting(t, "Lund", "Sweden", None, None, "u")["data_it"]  # noqa: E731
+    assert data_it("Data Engineer") and data_it("Mjukvaruutvecklare") and data_it("Test Automation Engineer")
+    assert not data_it("Mechanical Engineer") and not data_it("Security Guard") and not data_it("Account Executive")
+
+
+def test_feeds_parse():
+    rss = b"""<rss xmlns:tt="https://teamtailor.com/locations"><channel><item><title>Data Engineer</title>
+    <pubDate>Fri, 27 Nov 2026 16:14:01 +0100</pubDate><link>https://a.teamtailor.com/jobs/1</link>
+    <remoteStatus>fully</remoteStatus><tt:locations><tt:location><tt:city>Lund</tt:city>
+    <tt:country>Sweden</tt:country></tt:location></tt:locations></item></channel></rss>"""
+    [p] = ats.teamtailor(rss)
+    assert p == {"title": "Data Engineer", "location": "Lund", "country": "Sweden", "remote": True,
+                 "published": "2026-11-27", "url": "https://a.teamtailor.com/jobs/1", "sweden": True, "data_it": True}
+    [g] = ats.lever(json.dumps([{"text": "Account Executive", "country": "US", "workplaceType": "hybrid",
+                                 "categories": {"location": "New York"}, "createdAt": 0, "hostedUrl": "u"}]).encode())
+    assert (g["sweden"], g["data_it"], g["remote"]) == (False, False, False)
+
+
+def test_ats_day_rows_failures_truncation_and_once_a_day(raw, monkeypatch):
+    found = {("smartrecruiters", "A"): {"organisation_number": "5565783767", "employer": "A", "sources": ["store"]},
+             ("lever", "b"): {"organisation_number": None, "employer": "B", "sources": ["job_links"]}}
+    monkeypatch.setattr(ats, "found_boards", lambda *a: found)
+    monkeypatch.setattr(ats, "load_ads", lambda path: {})
+    sr = {"totalFound": 150, "content": [{"name": "Data Engineer", "location": {"city": "Lund", "country": "se"},
+                                          "id": "1", "company": {"identifier": "A"}}]}
+    got = ats.run(Http(Answer(sr), Answer({}, 500)), day="2026-12-02")  # lever is ranked second
+    assert got == {"day": "2026-12-02", "boards": 2, "failed": 1, "cut": 0, "positions": 1}
+    boards = [json.loads(x) for x in gzip.decompress((raw / "job_ats/boards/2026-12-02.jsonl.gz").read_bytes()).splitlines()]
+    assert [(b["board"], b["status"], b["truncated"]) for b in boards] == [
+        ("smartrecruiters/A", "ok", True), ("lever/b", "failed", None)]
+    assert ats.run(Http(), day="2026-12-02")["skipped"]
+
+
+def test_ted_pages_and_degraded_exit(raw, monkeypatch):
+    monkeypatch.setattr(ted, "PAGE", 2)
+    monkeypatch.setattr(ted.time, "sleep", lambda s: None)
+    page = lambda n, total: Answer({"notices": [{"publication-number": str(i)} for i in range(n)],  # noqa: E731
+                                    "totalNoticeCount": total})
+    http = Http(page(2, 3), page(1, 3))
+    notices, pages = ted.fetch_month(http, "2026-01")
+    assert (len(notices), pages) == (3, 2)
+    assert "publication-date>=20260101 AND publication-date<20260201" in http.bodies[0]["query"]
+    with pytest.raises(ValueError, match="read of 5"):
+        ted.fetch_month(Http(page(1, 5)), "2026-01")
+    assert ted.months("2025-11", date(2026, 1, 5)) == ["2025-11", "2025-12", "2026-01"]
+    assert ted.settled("2025-11", date(2025, 12, 8)) and not ted.settled("2025-11", date(2025, 12, 7))
+    monkeypatch.setattr(ted, "run", lambda since: (_ for _ in ()).throw(RuntimeError("TED down")))
+    monkeypatch.setattr("sys.argv", ["ted.py"])
+    with pytest.raises(SystemExit) as stop:
+        ted.main()
+    assert stop.value.code == ted.DEGRADED
+    assert "TED down" in json.loads((raw / "ted/status.json").read_text())["error"]
+
+
+def test_jsearch_key_day_and_degraded_exit(raw, monkeypatch):
+    monkeypatch.delenv("JSEARCH_API_KEY", raising=False)
+    assert jsearch.run(http=object()) is None
+    (raw / "job_jsearch").mkdir()
+    (raw / "job_jsearch/jobs.json").write_text(json.dumps({"day": date.today().isoformat(), "jobs": []}))
+    assert jsearch.run(http=object(), key="k") is None  # read today already
+    assert jsearch.project({"job_id": "1", "job_apply_link": "https://jobs.lever.co/a/1",
+                            "apply_options": [{"apply_link": "http://x"}]})["links"] == ["https://jobs.lever.co/a/1"]
+    monkeypatch.setattr(jsearch, "load_env", lambda: None)
+    monkeypatch.setattr(jsearch, "run", lambda: (_ for _ in ()).throw(RuntimeError("429")))
+    with pytest.raises(SystemExit) as stop:
+        jsearch.main()
+    assert stop.value.code == jsearch.DEGRADED
+
+
+def test_origins_skip_the_gap():
+    found = signals.origins("2025-12-02", date(2026, 12, 2), ("2026-10-01", "2026-10-23"))
+    assert found[0] == date(2026, 3, 2)
+    for o in found:
+        assert str(o + timedelta(signals.HORIZON)) <= "2026-10-01" or str(o - timedelta(signals.LOOKBACK)) >= "2026-10-23"
+
+
+def test_only_employers_known_at_the_origin():
+    s = {"start": "2026-01-01", "days": {"5565783767": ["2026-05-01"]}, "years": {}, "ted": {}}
+    assert not signals.known_at("5565783767", date(2026, 4, 1), s)  # its first ad is after the origin
+    assert signals.known_at("5565783767", date(2026, 5, 2), s)
+    assert signals.known_at("5565783767", date(2026, 4, 1), {**s, "years": {"5565783767": {"2025": 3}}})
+
+
+def test_gate_passes_a_real_signal_and_fails_noise():
+    rng = np.random.default_rng(1)
+    os_ = [date(2026, 1, 1) + timedelta(14 * i) for i in range(20)]
+    at = np.repeat(os_, 300)
+    X = rng.normal(size=(len(at), len(signals.FEATURES)))
+    y = (rng.random(len(at)) < 1 / (1 + np.exp(-2.5 * X[:, 1] - 2.5 * X[:, 7]))).astype(int)
+    assert signals.gate(X, y, at, os_)["passed"]
+    assert not signals.gate(X, rng.integers(0, 2, len(at)), at, os_)["passed"]
+
+
+def test_signals_problems():
+    employers = {"employers": {"5565783767": {}}}
+    measures = {"passed": True, "auc": .8, "naive_auc": .7, "brier": .1, "base_brier": .2, "calibration": 0}
+    ok = {"gate": measures, "employers": {"5565783767": {"percent": 40, "ats_open": None}}}
+    assert signals.problems(ok, employers) == []
+    assert signals.problems({**ok, "gate": {"passed": False}}, employers)
+    assert signals.problems({**ok, "gate": {"passed": True}}, employers) == ["signals.json: a passed gate without its measures"]
+    assert signals.problems({"gate": measures, "employers": {"1": {"percent": 100}}}, employers) == [
+        "signals.json: a percent outside 1 to 99", "signals.json: an employer employers.json does not hold"]
+
+
+def test_links_refused_day_is_skipped_and_server_failure_is_tolerated(tmp_path, monkeypatch):
+    from bronze.job_assistant import links
+    monkeypatch.setattr(links.rawstore, "RAW", tmp_path)
+    monkeypatch.setattr(links.rawstore, "session", lambda: Http(*[Answer(b"index")] * 3))
+    monkeypatch.setattr(links, "published_days", lambda html: ["2026-06-15", "2026-06-16", "2026-06-17"])
+    monkeypatch.setattr(links, "stored_days", lambda: ["2026-06-15"])
+    read = []
+
+    def ingest(day, http):
+        read.append(day)
+        if day == "2026-06-16":
+            raise ValueError("181 Data/IT rows, under half of the day before")
+
+    monkeypatch.setattr(links, "ingest", ingest)
+    monkeypatch.setattr("sys.argv", ["links.py"])
+    links.main()
+    assert read == ["2026-06-16", "2026-06-17"]
+    assert "2026-06-16" in json.loads((tmp_path / "job_links/refused.json").read_text())
+    read.clear()
+    links.main()  # the refused day is not fetched again
+    assert read == ["2026-06-17"]
+    monkeypatch.setattr(links, "ingest", lambda day, http: (_ for _ in ()).throw(ConnectionError("down")))
+    with pytest.raises(SystemExit) as stop:
+        links.main()
+    assert stop.value.code == links.DEGRADED

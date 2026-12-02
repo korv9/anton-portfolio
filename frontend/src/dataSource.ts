@@ -236,19 +236,6 @@ export async function fetchJson<T>(path: string): Promise<T> {
   return (await fetchData(path)).json()
 }
 
-export async function localDataFallbackAllowed() {
-  return localMode || (localHost && !(await load()).current)
-}
-
-/** Mutable run status is outside release snapshots and cannot supply dataset files. */
-export async function objectStorageUrl(path: string): Promise<string> {
-  const delivery = await load()
-  const clean = logical(path)
-  if (delivery.manifestUrl)
-    return new URL('../' + clean, delivery.manifestUrl).href
-  return delivery.bases.shard + clean
-}
-
 /** @public Read by the r2-delivery e2e test through a dynamic import. */
 export async function deliveryState() {
   const delivery = await load()

@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
-import { loadDebateMap } from '../clusters/debateData'
-import type { ClusterPoint } from '../clusters/ClusterScatter'
+import { loadDebateMap } from './debateData'
+import type { ClusterPoint } from './clusterGeometry'
 import { WARM_TONES, groupBackdropPoints } from './backdropGeometry'
 
 let introPlayed = false

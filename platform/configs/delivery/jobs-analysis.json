@@ -1,0 +1,19 @@
+{
+  "schema_version": 2,
+  "include": ["jobs/*"],
+  "exclude": ["jobs/market.json", "jobs/market-weekly.json"],
+  "schemas": {
+    "jobs/ads-week.json": "platform/schemas/delivery/job-ads-periods.json",
+    "jobs/ads-month.json": "platform/schemas/delivery/job-ads-periods.json",
+    "jobs/ads-year.json": "platform/schemas/delivery/job-ads-periods.json",
+    "jobs/skill-trends.json": "platform/schemas/delivery/skill-trends.json",
+    "jobs/rising-terms.json": "platform/schemas/delivery/rising-terms.json",
+    "jobs/employer-top.json": "platform/schemas/delivery/employer-top.json"
+  },
+  "count_rows": {
+    "jobs/ads-year.json": [],
+    "jobs/skill-trends.json": [],
+    "jobs/rising-terms.json": ["rising", "falling"],
+    "jobs/employer-top.json": ["employers"]
+  }
+}

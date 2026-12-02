@@ -108,31 +108,10 @@ between 16 and 28 pixels. Project sections use `--sp-section`; local gaps use `-
 through `--sp-7`. Charts have no global maximum width. Prose keeps a 68-character measure.
 Panels use thin borders, a 2-pixel radius and no elevation shadow. Navigation is compact.
 
-## Workspace patterns
-
-`App` derives `data-workspace` from the existing registry groups. Changing visual layout
-does not change routes, analytical calculations, topic order or data loading.
-
-| Pattern          | Projects                                                              | Composition                                                                                                            |
-| ---------------- | --------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------- |
-| Lab              | Symbol, Philosophy, Concept, Ask the law, Drug Synergy                | Report tabs where already present; full-width maps, compact controls, legends and optional method/settings disclosures |
-| Engineering      | IT Incident Clustering, DiVA Thesis Lakehouse, Homie API              | `ProjectHero`, project sections, architecture and pipeline figures, validation, results and code links                 |
-| SWEDEN           | The SWEDEN pages and the chart feed (`#what-does-it-even-mean`)       | Scoped SWEDEN tokens (see below)                                                                                       |
-| Interactive tool | Cluster Visuals and other unlisted views                              | Primary visualization and its controls; no added metric row                                                            |
-
-The Observatory pattern (`ReportShell` with topic tabs and supporting panels) went with the
-observatory pages, withdrawn on 2026-10-21. `ReportShell` remains in `report/`.
-
-The existing section-navigation model replaces a sidebar. Do not introduce a second global
-navigation hierarchy. Engineering content keeps its existing structure; metrics appear only
-where the report already uses them.
-
 ## Data color and dark plates
 
-Party identities remain in `parties/identity.tsx` and render without an interface color tint.
-Categorical cluster palettes retain their values. The `--cv-*` names now belong to the
-cluster palette and the homepage, not the project interface. Other categorical
-series use `--series-1` through `--series-5` with labels and existing marks or legends.
+The `--cv-*` names belong to the homepage's debate backdrop, not the project interface.
+Categorical series use `--series-1` through `--series-5` with labels and existing marks or legends.
 
 Single-measure charts use neutral ink. Changes, vote kinds and applicability states do not
 imply green or red success. Source labels, selected controls and chart defaults use neutral
@@ -162,14 +141,6 @@ local scrolling where detail cannot shrink. The header condenses at 760 pixels a
 its links at 360 pixels. Project topic links wrap. Wide tables scroll inside their wrappers.
 No page-level horizontal overflow is allowed at 320, 768 or 1440 pixels.
 
-## SWEDEN
-
-The SWEDEN pages are one exception to the single token file. Their tokens are scoped to
-`.sweden` in `frontend/src/sweden/sweden.css`, on the same charcoal (`--sw-bg` `#242422`) with
-ivory and greys only. They add Archivo for the name and IBM Plex Mono for navigation, labels and
-numbers, both self-hosted, and their scene panels may use translucency. Nothing in that file
-reaches `.home-shell` or the other projects. [sweden-design.md](../sweden/design.md) covers the layout.
-
 ## Homepage
 
 The homepage uses the same charcoal palette. `:root:has(.home-shell)` in `tokens.css` gives it its
@@ -180,12 +151,12 @@ the debate backdrop. Project header changes are scoped to `.project-shell`.
 
 `frontend/tests/one-look.spec.ts` checks every product route for the charcoal `body`, the title's
 stack and gradient, and no rules between sections. `frontend/tests/design-system.spec.ts` checks
-navigation through every workspace type, Helvetica, page and header colors, the rail on wide
+navigation, Helvetica, page and header colors, the rail on wide
 screens and the boundary around a dark plate. Existing accessibility tests run axe on the main
 pages, check overflow at three widths, keyboard focus and reduced motion. The broader
 Playwright suite checks the retained interactions and analytical contracts.
 
-`npm run goals [-- URL]` (`scripts/goals.mjs`) opens every product route on a desktop and a phone
+`npm run goals [-- URL]` (`scripts/goals.mjs`) opens every route on a desktop and a phone
 against a running site and exits 1 while any route fails. Per route it checks:
 
 - One look: the charcoal `body`.
@@ -214,7 +185,6 @@ which logs one console error per page ([security.md](../platform/security.md)).
 | Patterns over many categories and years  | Heatmap                                    | Ordered light-to-dark scale, colour key, a mark for missing values.                                    |
 | Deviation from a reference               | Bars around zero                           | A waterfall only when the path from the starting total to the final total is the question.             |
 | Predicted against observed               | Scatter with a diagonal                    | The calibration's interquartile range is not a confidence interval.                                    |
-| Proximity in a representation            | Projection, with a list beside it          | Show cluster size, examples and quality measures. Map distance is not a KPI.                           |
 
 Let the chart speak (Anton, 2026-11-17). A dashboard tab is one `Feature` chart with slicers,
 not a grid of cards: a "Show" slicer picks the view, and each view adds its own slicers. The
@@ -224,13 +194,5 @@ series has no legend. `job-assistant/Market.tsx` is the reference.
 
 Near every main chart: the question, the measure and unit, the period and the comparison, in
 the title or the folded notes. Show the denominator for shares and keep per cent apart from percentage
-points. Missing values read "missing", never zero. A rise is not coloured as good: more job
-ads, higher tax and more sick leave mean different things.
+points. Missing values read "missing", never zero. A rise is not coloured as good.
 
-Two open findings from the chart review of 11–16 October 2026:
-
-- `products/DrugCombReport.tsx` (`dc-learning`) draws the learning curve as grouped columns
-  per training size. Two lines on a numeric x-axis would show the plateau and the gap between
-  training and test.
-- `charts/MultiLineChart.tsx` labels line ends only for party series. Regions would also gain
-  a name and the latest value at the line's end, with collision handling.

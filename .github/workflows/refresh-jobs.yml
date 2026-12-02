@@ -1,6 +1,6 @@
 name: Refresh job-market data
 
-# Daily, each morning, the market subject of platform/pipeline.yml:
+# Daily, each morning, the market subject of platform/orchestration/pipeline.yml:
 #  - reads JobTech's stream of new and changed ads since the previous run and counts the ads
 #    published each day after the latest archive (preliminary until the quarter's archive is
 #    published);
@@ -41,4 +41,3 @@ jobs:
       subjects: market
       store: market
       timeout-minutes: 180
-      scb-key: true

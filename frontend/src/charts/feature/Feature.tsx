@@ -4,14 +4,7 @@
  * for anyone who would rather read than hover, and the source. Every feature chart on the site
  * uses it, so they read as one family.
  */
-import {
-  useCallback,
-  useEffect,
-  useRef,
-  useState,
-  type MouseEvent,
-  type ReactNode,
-} from 'react'
+import { type ReactNode } from 'react'
 import { l } from '../../i18n'
 import './feature.css'
 
@@ -71,37 +64,6 @@ export function Feature({
   )
 }
 
-/** A tooltip that follows the pointer inside a chart. Put `box` on the chart's wrapper
- * (position: relative) and render `tip` inside it. */
-export function useTip() {
-  const box = useRef<HTMLDivElement>(null)
-  const [state, setState] = useState<{
-    x: number
-    y: number
-    content: ReactNode
-  } | null>(null)
-  const show = useCallback((e: MouseEvent, content: ReactNode) => {
-    const r = box.current?.getBoundingClientRect()
-    if (!r) return
-    setState({ x: e.clientX - r.left, y: e.clientY - r.top, content })
-  }, [])
-  const hide = useCallback(() => setState(null), [])
-  const width = box.current?.clientWidth ?? 0
-  const tip = state ? (
-    <div
-      className="feature-tip"
-      role="status"
-      style={{
-        left: Math.min(Math.max(state.x, 90), Math.max(90, width - 90)),
-        top: state.y,
-      }}
-    >
-      {state.content}
-    </div>
-  ) : null
-  return { box, show, hide, tip }
-}
-
 /** Buttons that pick one of a few options, as the feature charts' controls. */
 export function Pick<T extends string>({
   label,
@@ -128,20 +90,4 @@ export function Pick<T extends string>({
       ))}
     </div>
   )
-}
-
-/** The width of an element, kept up to date, so charts can draw at their real size and keep
- * their text readable on a phone. A callback ref, so it measures whenever the element mounts. */
-export function useWidth<T extends HTMLElement>(fallback = 800) {
-  const [el, setEl] = useState<T | null>(null)
-  const [width, setWidth] = useState(fallback)
-  useEffect(() => {
-    if (!el) return
-    const measure = () => setWidth(el.clientWidth || fallback)
-    measure()
-    const observer = new ResizeObserver(measure)
-    observer.observe(el)
-    return () => observer.disconnect()
-  }, [el, fallback])
-  return [setEl, width] as const
 }

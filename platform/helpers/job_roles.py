@@ -1,0 +1,117 @@
+"""What a Data/IT ad says about the job, as rules: its role category (title first, text second),
+seniority (a senior title, a junior word, the years of experience asked) and full remote work.
+
+history.py tags every ad of the year with its role; features.py gives the board each open ad's
+facts, which the role, level and place filters read.
+"""
+from __future__ import annotations
+
+import re
+
+# Title first, in this order; the first that matches names the role.
+ROLE_PATTERNS = (
+    ("analytics_engineering", r"analytics.?engineer"),
+    ("data_engineering", r"data.?engineer|dataingenjör|data.?platform|dataplattform|\betl\b|data.?warehouse|\bdwh\b|data.?arkitekt|data.?architect"),
+    ("ml_engineering", r"machine.?learning|\bml.?(?:engineer|ops)|mlops|maskininlärning|deep.?learning|djupinlärning|computer.?vision"),
+    ("applied_ai", r"\bai\b|artificial intelligence|\bllm|\bgen[- ]?ai\b|generativ"),
+    ("bi", r"\bbi\b|business intelligence|power bi|rapportutvecklare"),
+    ("data_analysis", r"data.?anal|\w*analytiker\b|\banalyst\b"),
+    ("python_backend", r"python|back.?end"),
+    ("fullstack", r"full.?stack"),
+    ("frontend", r"front.?end|react|ux.?utvecklare"),
+)
+# A generic developer title is Python backend, read from the title, when the ad names Python.
+GENERIC_DEV = r"systemutvecklare|mjukvaruutvecklare|\butvecklare\b|software (?:engineer|developer)|\bdeveloper\b"
+# "arkitekt"/"architect" is a senior title; "Arkitektur"/"Architecture" in a title is not.
+SENIOR = r"\b(?:senior\w*|lead|principal|staff|sr|chef|head of|erfarn?\w*|\w*arkitekt(?!ur)\w*|\w*architect(?!ure)\w*)\b"
+JUNIOR = r"\b(?:junior|graduate|trainee|jr|nyexad\w*|nyexaminerad\w*|entry.level|blivande)\b"
+NUMBERS = {"ett": 1, "one": 1, "två": 2, "two": 2, "tre": 3, "three": 3, "fyra": 4, "four": 4, "fem": 5,
+           "five": 5, "sex": 6, "six": 6, "sju": 7, "seven": 7, "åtta": 8, "eight": 8, "nio": 9, "nine": 9,
+           "tio": 10, "ten": 10}
+_N = r"(\d{1,2}|" + "|".join(NUMBERS) + r")"
+# "4+ years of professional team-based software development experience", "Minst 4 års arbete",
+# "minst fem år": a number, then up to six words before the experience word, or "minst/at least".
+YEARS = (r"\(?" + _N + r"\s*\+?\s*\)?\s*(?:års?|years?'?|yrs)\s+(?:[\w/+#&-]+\s+){0,6}?(?:\w*erfarenhet\w*|experience|arbete)\b"
+         r"|\b(?:minst|minimum|at least)\s+" + _N + r"\s*\+?\s*(?:års?|years?)\b")
+# "flerårig", "flera års", "several years": no number, read as three years.
+# Only with experience wording close by: "pågår under flera år" and "mångårigt samarbete" are no ask.
+SEVERAL = (r"\b(?:flerårig\w*|mångårig\w*|flera års?|several years|many years|multiple years)"
+           r"\s+(?:[\w/+#&-]+\s+){0,4}?(?:\w*erfarenhet\w*|experience)\b")
+# A number after these words is the company's own age or record, not an ask: "Vi har 12 års erfarenhet".
+COMPANY_LEAD = r"(?:\bvi har|\bwe have|\bföretaget har|\bbolaget har|\bwith over|\bmed över|\bfor over|\bi över)\s*$"
+# Hybrid work is still work at the ad's own office, so only full-remote wording widens the place.
+FULL_REMOTE = (r"helt (?:på distans|hemifrån|remote)|100\s*%\s*(?:på\s+)?(?:distans|remote)|full(?:y)?[- ]remote"
+               r"|remote[- ](?:first|only)|\b(?:utförs|sker|görs|arbetar du|jobbar du)\s+(?:helt\s+)?på distans"
+               r"|distansanställning|\bis an? (?:\w+ )?remote (?:position|role|job)\b|work from anywhere")
+# Partial remote ("på distans en dag i veckan") or a negation ("Remote work is not available").
+NOT_FULL_REMOTE = r"delvis|hybrid|dagar? i veckan|days? (?:a|per) week|ibland|partly|partial|\b(?:not|inte|ej|ingen|no)\b"
+# A role read from "analytiker"/"analyst" or "backend" needs this in the ad as well.
+DATA_CONTEXT = (r"\bsql\b|power bi|\bbi\b|statisti|datamängd|\bdatasets?\b|dataanalys|analys av data"
+                r"|analys\w* (?:large |stora )?data|data.?driven|data science")
+
+
+def role(headline: str, text: str, python: str | None = None) -> tuple[str, bool]:
+    """(role category, read from the title). A role found only in the body is marked uncertain.
+
+    python: how strongly the ad asks for Python (required, preferred, ambiguous) or None.
+    "analytiker"/"analyst" is data analysis only with data wording in the ad, "backend" is Python
+    backend only when the title names Python or the ad requires it, a generic developer title
+    ("Systemutvecklare", "Software Engineer") is Python backend when the ad names Python, and a
+    bare "AI" in the body (company boilerplate: "data, AI, molntjänster") names no role.
+    """
+    data = bool(re.search(DATA_CONTEXT, text or "", re.I))
+    for source, from_title in ((headline, True), (text[:600], False)):
+        for name, pattern in ROLE_PATTERNS:
+            for m in re.finditer(pattern, source or "", re.I):
+                word = m.group().casefold()
+                if ((name == "data_analysis" and not word.startswith("data") and not data)
+                        or (name == "python_backend" and word != "python" and python != "required")
+                        or (name == "applied_ai" and word == "ai" and not from_title)):
+                    continue
+                return name, from_title
+        if from_title and python and re.search(GENERIC_DEV, headline or "", re.I):
+            return "python_backend", True
+    return "other", False
+
+
+def years_asked(text: str) -> list[int]:
+    """Years of experience the ad asks for; "several years" counts as three. Over 15 is not an ask."""
+    text = text or ""
+    found = [int(n) if n.isdigit() else NUMBERS[n.casefold()]
+             for m in re.finditer(YEARS, text, re.I) for n in m.groups()
+             if n and not re.search(COMPANY_LEAD, text[max(0, m.start() - 30):m.start()], re.I)]
+    # ponytail: "i över 20 år" is a company's age, not an ask; a cap of 15 years drops most of those.
+    found = [n for n in found if n <= 15]
+    return found + [3] * bool(re.search(SEVERAL, text or "", re.I))
+
+
+def remote_quote(text: str) -> str | None:
+    """The first sentence that states full remote work, without partial or negated wording."""
+    for sentence in re.split(r"\n|(?<=[.!?])\s+", text or ""):
+        if re.search(FULL_REMOTE, sentence, re.I) and not re.search(NOT_FULL_REMOTE, sentence, re.I):
+            return sentence.strip()
+    return None
+
+
+def facts(headline: str, text: str, workplace: str | None = None) -> dict:
+    """The board's facts of one ad. remote: JobTech's workplace model Distansarbete, or full-remote
+    wording in the text; Hybridarbete is not remote. False and empty ones, and the role "other",
+    are left out to keep features.json small."""
+    years = years_asked(text)
+    remote = workplace == "Distansarbete" or (workplace != "Arbete på plats" and remote_quote(text) is not None)
+    out = {"role": role(headline, text)[0], "remote": remote,
+           "junior": bool(re.search(JUNIOR, f"{headline}\n{text}", re.I)),
+           "senior": bool(re.search(SENIOR, headline or "", re.I)), "years": max(years, default=None)}
+    return {k: v for k, v in out.items() if v not in (None, False, "other")}
+
+
+if __name__ == "__main__":
+    assert role("Data Engineer", "")[0] == "data_engineering"
+    assert facts("Senior Data Engineer", "Minst 5 års erfarenhet. Arbetet sker helt på distans.") == {
+        "role": "data_engineering", "remote": True, "senior": True, "years": 5}
+    assert facts("Junior BI-utvecklare", "Hybrid, två dagar i veckan på distans.") == {"role": "bi", "junior": True}
+    assert years_asked("Vi har 12 års erfarenhet av konsulting.") == []
+    assert facts("Projektledare", "") == {}
+    assert facts("Utvecklare", "", "Distansarbete") == {"remote": True}
+    assert facts("Utvecklare", "Arbetet sker helt på distans.", "Arbete på plats") == {}
+    print("ok")

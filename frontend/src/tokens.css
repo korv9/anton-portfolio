@@ -225,82 +225,6 @@
   color: var(--ink);
 }
 
-/*
- * A dark plate: the same tokens, inverted, for a visualisation that needs a dark field. Every
- * component inside reads its colours from the tokens, so it follows without its own theme.
- */
-.plate {
-  color-scheme: dark;
-  --color-canvas: #242422;
-  --color-surface: #30302d;
-  --color-panel: #40403c;
-  --color-border: #77756e;
-  --color-border-control: #96938c;
-  --color-ink: #f1efe7;
-  --color-ink-secondary: #c2beb4;
-  --color-ink-inverse: #242422;
-  --color-chart-neutral: #e2dfd6;
-  --color-chart-muted: #96938c;
-  --page: var(--color-canvas);
-  --paper: var(--color-surface);
-  --paper-strong: var(--color-panel);
-  --wash: var(--color-surface);
-  --surface: var(--color-panel);
-  --ink: var(--color-ink);
-  --ink-2: var(--color-chart-neutral);
-  --muted: var(--color-ink-secondary);
-  --subtle: var(--color-chart-muted);
-  --line: var(--color-border);
-  --line-strong: var(--color-border-control);
-  --focus: var(--color-ink);
-  --accent: var(--color-ink);
-  --accent-2: var(--color-chart-neutral);
-  --on-accent: var(--color-ink-inverse);
-  --select: var(--color-panel);
-  --wash-cool: var(--color-surface);
-  --side: var(--color-surface);
-  --info: var(--color-chart-neutral);
-  --negative: var(--color-chart-neutral);
-  --note-bg: var(--color-surface);
-  --note-line: var(--color-border-control);
-  --teal: var(--color-ink);
-  --orange: var(--color-ink-secondary);
-  --series-1: var(--color-chart-neutral);
-  --series-2: #c6a58a;
-  --series-3: #b4aac9;
-  --series-4: #9dc3b9;
-  --series-5: #d1ba8c;
-  /* Component aliases of the tokens, declared again here so they resolve to the plate's
-     values: a custom property set on an outer element keeps the outer value. */
-  --aa-accent-soft: color-mix(in srgb, var(--info) 14%, transparent);
-  --aa-accent: var(--info);
-  --aa-faint: var(--subtle);
-  --aa-ink: var(--ink);
-  --aa-muted: var(--muted);
-  --aa-panel: color-mix(in srgb, var(--paper-strong) 55%, transparent);
-  --aa-rule: var(--line);
-  --body-ink: var(--ink);
-  --c-ink: var(--ink);
-  --c-muted: var(--muted);
-  --c-rule: var(--line);
-  --cc-ink: var(--ink);
-  --cc-muted: var(--muted);
-  --cc-prominent: color-mix(in srgb, var(--ink) 45%, transparent);
-  --cc-rule: var(--line);
-  --ph-ink: var(--ink);
-  --ph-muted: var(--muted);
-  --ph-rule: var(--line);
-  --q-ink: var(--ink);
-  --q-muted: var(--muted);
-  --q-rule: var(--line);
-  --q-soft: color-mix(in srgb, var(--ink) 5%, transparent);
-  --stage-ink: var(--ink);
-  --stage-muted: var(--muted);
-  --stage-rule: var(--line);
-  background: var(--page);
-  color: var(--ink);
-}
-
 html,
 body,
 #root {
@@ -350,11 +274,6 @@ textarea {
   background: var(--paper-strong);
   border: 1px solid var(--line-strong);
   border-radius: var(--radius);
-}
-.plate input,
-.plate select,
-.plate textarea {
-  background: var(--paper);
 }
 img {
   color-scheme: light;
@@ -415,57 +334,18 @@ img {
 .btn-text:hover {
   text-decoration-color: currentColor;
 }
-.aa-filters button:hover,
-.aa-term-family button:hover,
-.atlas-chips button:hover,
-.cc-chips button:hover,
-.ph-chips button:hover,
-.constellation-chips button:hover,
-.constellation-layers button:hover,
-.er-tabs button:hover,
 .project-filter button:hover,
-.story-chips button:hover,
-.news-topics button:hover,
-.dataset-presets button:hover,
-.feature-pick button:hover,
-.modell-slicers button:hover,
-.speaker-order button:hover {
+.feature-pick button:hover {
   border-color: var(--ink);
 }
-.aa-filters button[aria-pressed='true'],
-.aa-term-family button[aria-pressed='true'],
-.atlas-chips button[aria-pressed='true'],
-.cc-chips button[aria-pressed='true'],
-.ph-chips button[aria-pressed='true'],
-.constellation-chips button[aria-pressed='true'],
-.constellation-layers button[aria-pressed='true'],
-.er-tabs button[aria-pressed='true'],
 .project-filter button[aria-pressed='true'],
-.story-chips button[aria-pressed='true'],
-.news-topics button[aria-pressed='true'],
-.dataset-presets button[aria-pressed='true'],
-.feature-pick button[aria-pressed='true'],
-.modell-slicers button[aria-pressed='true'],
-.speaker-order button[aria-pressed='true'] {
+.feature-pick button[aria-pressed='true'] {
   border-color: var(--ink);
   background: var(--ink);
   color: var(--on-accent);
 }
-.aa-filters button:active,
-.aa-term-family button:active,
-.atlas-chips button:active,
-.cc-chips button:active,
-.ph-chips button:active,
-.constellation-chips button:active,
-.constellation-layers button:active,
-.er-tabs button:active,
 .project-filter button:active,
-.story-chips button:active,
-.news-topics button:active,
-.dataset-presets button:active,
 .feature-pick button:active,
-.modell-slicers button:active,
-.speaker-order button:active,
 .btn:active,
 .btn-quiet:active {
   transform: translateY(1px);

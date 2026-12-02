@@ -52,48 +52,11 @@
   font-size: var(--type-chart-title);
   font-weight: var(--weight-heading);
 }
-.ja-sections p,
-.ja-steps {
+.ja-sections p {
   max-width: var(--measure);
-}
-.ja-steps {
-  margin: 0;
-  padding-inline-start: 1.2rem;
-}
-.ja-steps li + li {
-  margin-top: var(--sp-2);
 }
 .ja-owner {
   grid-column: 1 / -1;
-}
-.ja-wishes {
-  display: grid;
-  gap: var(--sp-3);
-  max-width: var(--measure);
-  margin: var(--sp-3) 0;
-  padding: var(--sp-3);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius);
-}
-.ja-wishes legend {
-  padding-inline: var(--sp-1);
-  font-weight: var(--weight-ui);
-}
-.ja-wishes p {
-  margin: 0;
-}
-.ja-wish-roles {
-  margin: var(--sp-1) 0 var(--sp-2);
-  padding-inline-start: 1.2rem;
-}
-.ja-wish-roles li {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 0 var(--sp-3);
-}
-.ja-wish-roles li span {
-  flex: 1;
 }
 .ja-owner summary {
   min-height: 44px;
@@ -128,4 +91,12 @@
 /* What the chart shows gets a row of its own; the view's slicers follow on the next. */
 .ja-market-show {
   flex-basis: 100%;
+}
+/* Upcoming roles: the "no open ad now" filter above the table. */
+.ja-check {
+  display: flex;
+  gap: var(--sp-2);
+  align-items: center;
+  margin-block: var(--sp-3);
+  font-size: var(--type-label);
 }

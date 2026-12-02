@@ -34,10 +34,10 @@
   Override with PORTFOLIO_ALLOW_ROW_DROP. A partly missing dbt group blocks, --only publish keeps group completeness, and the heartbeat compares published_at.
 - Every page is published, in one charcoal theme — 2026-11-01, `decision-2026-11-03-016`
   #start is about Anton, #projects is the overview and each project has its own page (docs/design-system.md). The observatories stay withdrawn.
+- `configs/` flyttas till `platform/configs/`. — 2026-12-02, `decision-2026-12-02-002`
+  `configs/` flyttas till `platform/configs/`. Graphify byggs om och täcker nu hela repot.
 
 ## Latest findings
-- Job-ad language 2010 to 2025: passion +72 %, creativity +21 %, competence -19 %, stress -34 % — 2026-10-20, `finding-2026-11-03-001`
-  Per 1,000 words with the occupation mix held fixed, over 23 archives: 11,291,650 ads and 8,736,050 distinct texts. Ads grew from 132 to 445 words.
 - Future-oriented Riksdag speeches rose from 17.8 % (1994) to 21.9 % *(tentative)* — 2026-10-20, `finding-2026-11-03-002`
   Within future talk, security rose from 27 % to 39 % (break 2017) and crisis from 10 % to 18 % (break 2008). Limitation: the first run skipped session 1999/2000 through a six-digit regex, fixed in 71761a09, and 21.9 % is the partial year 2026.
 - The runner is deterministic; local versus runner is the drift — 2026-10-30, `finding-2026-11-03-004`
@@ -46,6 +46,12 @@
   77,753 passages from six corpora in one MiniLM-L12 space with per-corpus whitening (purity 0.977 to 0.775, translation match 0.996). Links need BH q < 0.05 and a block-bootstrap lower bound above 1: 71 of 3,685.
 - government_defeat failed the amended gate: 0.646 against title-procedure flags at 0.661 — 2026-11-01, `finding-2026-11-03-005`
   Difference -0.015 (-0.041 to +0.010), run 20261101-0258. It is off Cluster Visuals. polarization passed its speaker-shuffle retest: 33 of 33 sessions, mean AUC 0.649.
+- Den editable installen av `portfolio` pekar på main-checkouten. *(tentative)* — 2026-12-02, `finding-2026-12-02-003`
+  Den editable installen av `portfolio` pekar på main-checkouten. Verify i worktreen kräver därför `PYTHONPATH=src`, annars testar den fel kod.
+- Sidan hämtar fortfarande tre tomma filer från den borttagna CV-matchningen. *(tentative)* — 2026-12-02, `finding-2026-12-02-004`
 
 ## Open questions
-None recorded.
+- Ska jag åtgärda ponytail-fynden? — 2026-12-02, `question-2026-12-02-003`
+  Ska jag åtgärda ponytail-fynden? Ange numren, till exempel "fixa 1–6".
+- Kör vi strukturen ovan med `src/portfolio` som `platform/helpers/` och dbt:s yml kvar bredvid SQL-filerna? — 2026-12-02, `question-2026-12-02-004`
+  Kör vi strukturen ovan med `src/portfolio` som `platform/helpers/` och dbt:s yml kvar bredvid SQL-filerna? Säg också om ponytail 1–6 ska göras först.

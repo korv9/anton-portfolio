@@ -2,19 +2,17 @@
 
 The site is static files (`npm run build` → `dist/`) served by Cloudflare Workers static
 assets at `https://antonernstsson.com`, plus a small Worker script (`worker/index.ts`) for the
-Workers AI demos ([workers-ai.md](../products/allegora/workers-ai.md)) and the job assistant's API. Requests to
+Allegora ([workers-ai.md](../products/allegora/workers-ai.md)) and the job search's API. Requests to
 `/api/*` run the script first (`run_worker_first` in `wrangler.toml`); every other request is
 served from the files. With `not_found_handling = "none"`, a miss also reaches the script, which
 answers a page address with `index.html` and a missing file (anything under `/data/` or with an
 extension) with 404 (`asset()` in `worker/index.ts`).
-The site's JSON is part of those files. Parquet marts and document shards are served from the R2 bucket
-`anton-portfolio` on the same Cloudflare account, which also holds the versioned data releases
-the site does not read ([storage-and-serving.md](storage-and-serving.md)).
+The site's data is not part of those files: it is read from the versioned releases in the R2
+bucket `anton-portfolio` on the same Cloudflare account ([storage-and-serving.md](storage-and-serving.md)).
 
 Cloudflare builds the site itself from this repository (Workers Builds): pushes to `main`
 deploy code and static assets. Data workflows publish validated R2 releases and update
-`manifests/current.json`; they do not create data commits or deploy the site. The frontend
-connection is enabled once after the complete R2 bundle is verified.
+`manifests/current.json`; they do not create data commits or deploy the site.
 
 ## Branches: main and a preview per pull request
 
@@ -27,19 +25,13 @@ connection is enabled once after the complete R2 bundle is verified.
 3. A maintainer looks at the preview and merges. No approving review is required: the `main` ruleset
    (`infra/github/main.tf`) sets zero approvals and enforces the four required checks and
    resolved review threads. Merged, it is live.
-4. Data refreshes validate, upload and activate their own R2 groups. Once the frontend
-   connection is enabled, the site reads the approved version without a code commit or deployment.
+4. Data refreshes validate, upload and activate their own R2 groups. The site reads the approved
+   version without a code commit or deployment.
 
 ## After a deploy: smoke test and rollback
 
-Workers Builds deploys outside GitHub Actions, so no workflow runs after it. Check by hand that
-the live data bundle is whole (read-only, needs no secret):
-
-```sh
-E2E_R2_MANIFEST_URL=https://data.antonernstsson.com/manifests/current.json \
-  E2E_SITE_URL=https://antonernstsson.com \
-  npx playwright test --config frontend/playwright.config.ts live-delivery --project=desktop
-```
+Workers Builds deploys outside GitHub Actions, so no workflow runs after it. Open the site and
+check `#jobs` and `#fraga-lagen` by hand.
 
 To roll the Worker and its static assets back (needs `npx wrangler login` or a token with Workers
 Scripts Edit):
@@ -57,10 +49,10 @@ This takes effect at once. It does not touch R2 data or the D1 database, and the
 | File | Purpose |
 |---|---|
 | `wrangler.toml` | Worker name, `dist/` as its static assets, the script for `/api/*`, the Workers AI and rate-limit bindings |
-| `worker/index.ts` | `/api/embed` and `/api/answer`; tests in `worker/index.test.ts`, run by `npm run test:unit` |
+| `worker/index.ts` | The routes: `/api/embed`, `/api/answer`, `/api/ask` and `/api/warm` (Allegora, `ask.ts`), `/api/jobs/*` (`jobs.ts`); tests beside each file, run by `npm run test:unit` |
 | `.node-version` | Node 22 for Cloudflare's build image |
 | `frontend/public/_headers` | Security headers; long cache for hashed assets, short for data. It does not apply to responses the Worker script makes: `/api/*` sets its own `Cache-Control: no-store`, `X-Content-Type-Options` and `Referrer-Policy` |
-| `platform/publish/r2-cors.json` | Origins allowed to read the bucket: the domain, `www`, `workers.dev`, the branch preview, local dev |
+| `infra/cloudflare/r2-cors.json` | Origins allowed to read the bucket: the domain, `www`, `workers.dev`, the branch preview, local dev |
 | `frontend/index.html` | Canonical URL `https://antonernstsson.com/` |
 | `infra/` | Terraform for the R2 buckets, CORS, the Worker's custom domains, the `main` ruleset and environments ([infra/README.md](../../infra/README.md)) |
 
@@ -103,59 +95,36 @@ change through Terraform, not the dashboard.
 4. **Domain on the data.** R2 → `anton-portfolio` → Settings → Custom Domains →
    `data.antonernstsson.com`. Then:
    - apply the CORS policy: R2 → the bucket → Settings → CORS policy → paste
-     `platform/publish/r2-cors.json` (with Terraform applied, `infra/cloudflare` does this);
+     `infra/cloudflare/r2-cors.json` (with Terraform applied, `infra/cloudflare` does this);
    - set the repository variable `R2_PUBLIC_BASE` to `https://data.antonernstsson.com/`
      (Settings → Secrets and variables → Actions → Variables);
-   - run *Bootstrap versioned data delivery in R2* first with
-     `manifest_key=manifests/pipeline-smoke.json`, then verify the real files and browser
-     reads before running it with `manifests/current.json`;
-   - enable `manifest_url: https://data.antonernstsson.com/manifests/current.json`
-     for the site build (done: `PRODUCTION_MANIFEST` in `frontend/src/dataSource.ts`).
-     `R2_MANIFEST_URL` / `R2_LIVE_DELIVERY=1` also configure the catalogue generator.
-     Once set in the delivery file, the generator preserves that connection;
-   - retain historical copies until versioned reads, rollback and reproduction pass.
-5. **Scheduled refreshes.** Each morning (UTC): `refresh-jobs.yml` at 04:23 (new archives and
-   the day's job ads from JobTech's stream) and `refresh-news.yml` at 05:17; on the 2nd of each
-   month `refresh-welfare.yml` at 04:37 (welfare, taxes and parliament). Each publishes a
-   validated R2 group: jobs, news or public-data. They run in the `anton-portfolio` environment,
-   whose secrets hold the R2 credentials, and can also be run by hand from the Actions tab. To
-   pause one, comment out its `schedule:` lines. Every other subject runs by hand with
-   *Run subjects* (`run-subject.yml`); *Build and store the warehouse* is the full rebuild, by
-   hand only.
+   - the site build reads `https://data.antonernstsson.com/manifests/current.json`
+     (`PRODUCTION_MANIFEST` in `frontend/src/dataSource.ts`).
+5. **Scheduled refreshes.** `refresh-job-assistant.yml` every hour at :07 and `refresh-jobs.yml`
+   daily at 04:23 (UTC). Each publishes a validated R2 group (job-assistant, jobs). They run in the
+   `anton-portfolio` environment, whose secrets hold the R2 credentials, and can also be run by
+   hand from the Actions tab. Every other subject runs by hand with *Run subjects*
+   (`run-subject.yml`); *Build, store and publish the warehouse* is the full rebuild, by hand only.
 6. **Refresh secrets.** Settings → Environments → `anton-portfolio` → Secrets:
    `R2_ACCOUNT_ID`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `R2_BUCKET` (an R2 API token
-   with read and write on the bucket). Without them the daily refresh stops at its first step
-   and the news collection does nothing.
-7. **The first release.** Actions → `ops-publish-r2.yml` → Run workflow. It stages every delivery
-   group and activates them together; give it `manifests/pipeline-smoke.json` as
-   `manifest_key` to check the whole bundle apart from the production pointer, then
-   `manifests/current.json`. The site is not wired to the manifest
-   ([r2-delivery-contract.md](r2-delivery-contract.md)).
-8. **The warehouse in R2.** Actions → *Build, store and publish the warehouse* → Run workflow. It
-   fetches every public source, builds the DuckDB warehouse with dbt and stores it in the
-   bucket with all its raw files (`src/portfolio/storage/warehouse_store.py`):
-   `warehouse/portfolio.duckdb.gz`, `warehouse/manifest.json` (built when, from which commit,
-   SHA-256, rows per schema), `warehouse/raw/` and `warehouse/features/` (the ML stages'
-   outputs: embeddings, maps, clusters, the concept layer). Later runs start from the stored
-   files. Run by hand, the ML stages run only when their output is not stored yet; choose
-   `ml: always` to rerun them (seeds are fixed, so the same inputs give the same results). The first run counts
-   every JobTech archive for the AI governance terms and takes a couple of hours.
-   Fetch the warehouse anywhere with `python -m portfolio.storage.warehouse_store pull`. The
-   bucket is public, so the warehouse can be downloaded by anyone; what stays local and the open
-findings are in [storage-and-serving.md](storage-and-serving.md).
-   `platform/tests/architecture/test_pipeline_workflows.py` fails if a dbt subject, a source
-   or an ML stage is added without a step here.
+   with read and write on the bucket). Without them the refreshes stop at their first step.
+7. **The warehouse in R2.** Actions → *Build, store and publish the warehouse* → Run workflow. It
+   fetches every source, builds the DuckDB warehouse with dbt and stores it in the bucket with all
+   its raw files (`platform/helpers/storage/warehouse_store.py`): `warehouse/portfolio.duckdb.gz`,
+   `warehouse/manifest.json`, `warehouse/raw/` and `warehouse/features/`. Fetch it anywhere with
+   `python -m helpers.storage.warehouse_store pull`.
 
    What lives where:
 
    | What | Where | Kept by |
    |---|---|---|
-   | Approved JSON, Parquet and document shards | R2, `releases/<group>/<id>/files/` | `release.py`, with exact-byte readback and activation last |
-   | Static assets, code and committed reproduction snapshots | Git and Cloudflare Workers | code deployments; snapshots retained during migration |
-   | Raw source files, ML outputs, the DuckDB warehouse | R2, `warehouse/` | *Build and store the warehouse* |
+   | Approved data files | R2, `releases/<group>/<id>/files/` | `release.py`, with exact-byte readback and activation last |
+   | Static assets and code | Git and Cloudflare Workers | code deployments |
+   | Raw source files, derived files, the DuckDB warehouse | R2, `warehouse/` | *Build, store and publish the warehouse* |
 
 ## Limits
- Free plan: 20,000 files and 25 MiB per file in a Worker's static assets; requests for static assets
+
+Free plan: 20,000 files and 25 MiB per file in a Worker's static assets; requests for static assets
 are free and unlimited. Requests that run the script (`/api/*` and addresses that match no file)
 count against the Free plan's 100,000 requests a day and 10 ms CPU each; Workers AI has 10,000
 neurons a day. The Worker's `[ai]` binding (`AI`) needs no secret or setup step: Workers Builds
@@ -168,12 +137,10 @@ block: the neuron allocation is the hard limit either way.
 `CLOUDFLARE_API_TOKEN` from `.env`, and that token needs the Workers Scripts permission for a
 remote session; without it, run `npx wrangler login` and start dev without the token in the
 environment. Until that is done, live calls go through the Node shim in
-`platform/publish/workers_ai/eval_answer.ts`, which runs the Worker's code against the Workers AI
+`platform/gold/allegora/eval_answer.ts`, which runs the Worker's code against the Workers AI
 REST API ([workers-ai.md](../products/allegora/workers-ai.md)).
 
 `r2-cors.json` allows local dev only on port 5173 (`localhost` and `127.0.0.1`). On another port
-the browser cannot read the files the site loads from R2, such as the Parquet parts and
-document shards.
+the browser cannot read the files the site loads from R2.
 
-A local build on 13 October 2026 had 950 files, the largest
-5.4 MB. On 23 October 2026 `frontend/public/` held 1,864 tracked files, all copied into `dist/`. Check the config locally with `npx wrangler deploy --dry-run` after `npm run build`.
+Check the config locally with `npx wrangler deploy --dry-run` after `npm run build`.

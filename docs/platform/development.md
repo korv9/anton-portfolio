@@ -9,7 +9,7 @@ read the relevant source. Define the behavior to preserve or change and its chec
 | --- | --- | --- |
 | Quick | `npm run verify:quick` | TypeScript, formatting, frontend and Worker unit tests, unused files and exports (`knip`) |
 | Full | `npm run verify:full` | Quick checks, one production build, Wrangler deploy dry run, import layers (`lint-imports`), Python suite, dbt compile against an empty warehouse, security browser tests and complete E2E |
-| Delivery | `npm run verify:delivery` | Real data contracts, pipeline registry and politics delivery reconciliation; may use the network |
+| Delivery | `npm run verify:delivery` | The job-search file checks on the restored data and the pipeline registry dry run |
 
 Quick checks are the local floor. Add the relevant Python or browser tests for the
 behavior you change. Documentation-only edits need copy and link review. Shared
@@ -17,17 +17,15 @@ frontend, routing, security and integration changes need Full. Data export or
 delivery changes need Delivery as well. GitHub retains all required checks on PRs
 and main, including real delivery checks; local scopes do not replace that gate.
 
-Every Full step also runs in `ci.yml`, but CI runs more. Delivery covers its pipeline dry run,
-`data:check` and `politics:check`. No level covers `dbt parse` with
-`platform/publish/validate_semantic_layer.py`, the ML tests
-(`python -m pytest ml/tests ml/experiments/tests -q`, a separate CI job that is not required) or
+Every Full step also runs in `ci.yml`. Delivery covers the pipeline dry run and `data:check`
+(`export.py --check` and `features.py --check` on `frontend/public/data`). No level covers
 `security.yml` (npm and pip audits, the Gitleaks history scan). Preflight for Full stops early when
 `lint-imports` or `dbt` is missing from `PATH`. Quick runs `npm run knip`; no CI job runs it.
 There is no lint script.
 
 In a Git worktree, `pip install -e .` may point the `portfolio` package at another checkout. The
 package then runs that checkout's `src` and finds that checkout's root, so it writes to its
-warehouse. Run Python in the worktree with `PYTHONPATH=src`; `PORTFOLIO_ROOT=<worktree>` also pins
+warehouse. Run Python in the worktree with `PYTHONPATH=platform`; `PORTFOLIO_ROOT=<worktree>` also pins
 the root. Locally, Playwright reuses any server already on port 5173, which may be another
 checkout's dev server; set `PLAYWRIGHT_PORT` to a free port so the tests start their own.
 

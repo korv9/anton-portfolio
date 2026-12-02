@@ -74,7 +74,7 @@ const ask = (passages = [LAW]) =>
     passages,
   })
 
-test('fold matches platform/legal/parse.py text_hash', async () => {
+test('fold matches platform/helpers/legal/parse.py text_hash', async () => {
   // python: parse.text_hash('Hej  “riksdagen” , x\nslut .')
   assert.equal(
     await textHash('Hej  \u201criksdagen\u201d ,\u00a0x\nslut .'),

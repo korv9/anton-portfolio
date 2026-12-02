@@ -86,7 +86,7 @@ jobs:
           JOB_ASSIST_TOKEN: ${{ secrets.JOB_ASSIST_TOKEN }}
         run: |
           if [ -z "$JOB_ASSIST_TOKEN" ]; then
-            line="JOB_ASSIST_TOKEN is not set, so it was not copied. Owner writes (CV upload, profile approval, statuses, notes) stay off until it is added and this workflow runs again."
+            line="JOB_ASSIST_TOKEN is not set, so it was not copied. Owner writes (saved, applied, closed) stay off until it is added and this workflow runs again."
             echo "::notice::$line"
             echo "$line" >> "$GITHUB_STEP_SUMMARY"
             exit 0

@@ -4,7 +4,7 @@ This pipeline counts every job ad published on Arbetsförmedlingen since 2020, i
 occupations. The Labour Market Observatory page (`#jobb`) was withdrawn on 2026-10-21; its
 addresses lead to `#what-does-it-even-mean`, whose job-market posts
 (`frontend/src/meaning/posts/job-market-*.tsx`) read `jobs/market.json`. The IT report on
-software and data roles, which reads whole ads, is built from `platform/ingest/jobtech/`.
+software and data roles, which reads whole ads, is built from `platform/bronze/jobtech/`.
 
 ## Source
 
@@ -18,7 +18,7 @@ or removed in a time window, in the archives' shape.
 
 ## Pipeline
 
-1. **Count**: `platform/ingest/jobtech/ingest_market.py` streams each archive once and keeps
+1. **Count**: `platform/bronze/jobtech/ingest_market.py` streams each archive once and keeps
    no ad, only counts, in `warehouse/raw/jobtech/market/`:
    - `ads_<archive>.parquet`: ads and vacancies per publication month, occupation field,
      occupation group (SSYK 4) and workplace county;
@@ -30,7 +30,7 @@ or removed in a time window, in the archives' shape.
    An archive is downloaded again only when the server reports a new size or date for it,
    and counted again only when its SHA-256 changed. Downloads are deleted after counting.
 
-   `platform/ingest/jobtech/ingest_stream.py` reads the stream from where the previous run
+   `platform/bronze/jobtech/ingest_stream.py` reads the stream from where the previous run
    stopped, in windows of at most a day, and stores under `warehouse/raw/jobtech/`:
    - `stream/raw/<window>.json.gz`: each answer as served, with its provenance line; it holds
      recruiters' contact details, so it is never pushed to R2 (`LOCAL_ONLY`);
@@ -47,7 +47,7 @@ or removed in a time window, in the archives' shape.
    month enters the monthly series only when the stream covers it from its first day. The
    months between the latest archive and the stream's first whole month stay empty until their
    quarterly archive is published.
-2. **Model**: dbt, tag `market` (`platform/models/{bronze,silver,gold}/market`):
+2. **Model**: dbt, tag `market` (`platform/{bronze,silver,gold}/market`):
    - `stg_market_ads`, `stg_market_conditions` (bronze): the archive rows as typed, with the
      archive each came from.
    - `int_market_ads`, `int_market_conditions` (silver, `macros/market.sql`): each archive counts only its own year or
@@ -65,21 +65,19 @@ or removed in a time window, in the archives' shape.
      `mart_market_conditions_yearly_total`); the export adds it as field `all`.
    - `int_market_periods` (silver): the comparison period ends with the last complete month;
      `mart_market_period` is the same row in gold, for the export.
-3. **Export**: `platform/publish/export_market.py` writes `frontend/public/data/jobs/market.json`,
-   with `daily` (ads per day) and `preliminary` (months from the stream). The feed's
-   job-market posts read the daily series.
+3. **Export**: `platform/gold/market/export_market.py` writes `frontend/public/data/jobs/market.json`,
+   with `daily` (ads per day) and `preliminary` (months from the stream).
 4. **Refresh**: `.github/workflows/refresh-jobs.yml`, every morning (04:23 UTC): it restores
    the stored counts, stream and provenance log from R2, counts any new archive and the stream
-   since the previous run and rebuilds `market.json` (`pipeline.py run market`). The same run
-   refreshes the Job Intelligence files (`job_companies.py refresh`). It stores the raw files back in R2 before it validates the export, then publishes the `jobs` group as a
-   versioned release ([delivery-validation.md](../../platform/delivery-validation.md)). It commits nothing. Quality check `jobs_stream_currentness` warns when the stream's last
-   complete day is more than two days old.
+   since the previous run and rebuilds `market.json` (`pipeline.py run market`). It stores the raw
+   files back in R2 before it validates the export, then publishes the `jobs` group as a versioned
+   release ([delivery-validation.md](../../platform/delivery-validation.md)). It commits nothing.
 
 ```
-python platform/ingest/jobtech/ingest_market.py
-python platform/ingest/jobtech/ingest_stream.py
+python platform/bronze/jobtech/ingest_market.py
+python platform/bronze/jobtech/ingest_stream.py
 cd platform && dbt build --select tag:market && cd ..
-python platform/publish/export_market.py
+python platform/gold/market/export_market.py
 ```
 
 ## Weeks
