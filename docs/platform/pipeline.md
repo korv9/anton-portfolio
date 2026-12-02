@@ -5,7 +5,7 @@ files:
 
 - `platform/orchestration/pipeline.yml`, the registry: one entry per subject with its steps, dbt selectors,
   raw paths, schedule and delivery group, and the publish commands per group.
-- `platform/orchestration/pipeline.py`, the command that reads it. npm scripts, local runs, Airflow and GitHub
+- `platform/orchestration/pipeline.py`, the command that reads it. npm scripts, local runs and GitHub
   Actions all call this command.
 
 A subject is fetched to `warehouse/raw`, built and tested by dbt into
@@ -82,7 +82,7 @@ Times are UTC.
 
 | Subject | Workflow | Schedule | Group |
 |---|---|---|---|
-| `job_assistant` | `refresh-job-assistant.yml` (Airflow: `infra/airflow`) | hourly at :07 | job-assistant |
+| `job_assistant` | `refresh-job-assistant.yml` | every two hours at :07 | job-assistant |
 | `market` | `refresh-jobs.yml` | daily 04:23 | jobs |
 | `jobs_analysis` | `refresh-job-analysis.yml` | by hand | jobs-analysis |
 | `ai_act` | `run-subject.yml` | on demand | allegora |
@@ -147,7 +147,7 @@ All in the `anton-portfolio` environment. The callers of `data-subject.yml` pass
 | Workflow | Secrets | Variables |
 |---|---|---|
 | every data workflow | `R2_ACCOUNT_ID`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `R2_BUCKET` | `R2_PUBLIC_BASE` |
-| `refresh-job-assistant.yml` | the four above, `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` (industry labels), `BOLAGSVERKET_CLIENT_ID` and `BOLAGSVERKET_CLIENT_SECRET` (optional) | `JOB_ADS_SCHEDULER` |
+| `refresh-job-assistant.yml` | the four above, `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` (industry labels), `BOLAGSVERKET_CLIENT_ID` and `BOLAGSVERKET_CLIENT_SECRET` (optional), `JSEARCH_API_KEY` (optional) | |
 
 `R2_PUBLIC_BASE` is `https://data.antonernstsson.com/`.
 

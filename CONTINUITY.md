@@ -10,13 +10,11 @@ status and next steps: `PROJECTS.md`. Under 30 lines; replace lines, do not appe
   `features.json` `facts`), similar ads, .ics deadlines, Links-only ads, employer hiring, register,
   annual reports, varsel, Bolagsverket client; the cleanup of dead code, CSS and fonts; `platform/`
   regrouped by medallion layer (orchestration, bronze, silver, gold, helpers, schemas).
-  Then, uncommitted: Upcoming roles (`signals.py` reads the employer star `dim_organisation` +
-  `fct_org_*`, keyed by organisation number; gate AUC 0.88 vs 0.80), career boards (`ats.py`),
-  TED (`ted.py`), JSearch behind `JSEARCH_API_KEY`; optional steps once a day, exit 3 tolerated.
+  Also: employer star (`dim_organisation`, `fct_org_*`), Upcoming roles (`signals.py`), career boards,
+  TED, JSearch (`/search-v2`); Airflow removed. All in PR #316 (korv9/job-links), to merge when CI passes.
   UI cuts for a minimal board proposed, not done (waiting for Anton).
-  `verify:full` and `verify:delivery` pass. Anton commits when everything is done.
 - After merge: `pip install -e .` once in the main checkout (package `portfolio` is now
-  `helpers`), and rebuild the Airflow image.
+  `helpers`). Airflow is removed; the job flow runs in GitHub Actions every two hours.
 - 2026-12-01 [CODE] New delivery groups `allegora` and `home`. Publish both once from a run that
   restored the baseline release, before any R2 deletion.
 

@@ -6,7 +6,7 @@
 ads.json holds mart_job_assistant_ads (current ads and those removed in the last 30 days, without the
 text). status.json holds what moves on every run: the cursor, the last fetch, the latency and the
 last week of mart_job_assistant_runs_daily, which is the record of scheduled operation. Kept apart,
-ads.json stays the same while no ad changes, so realtime.py can leave an unchanged release alone.
+ads.json stays the same while no ad changes, so an unchanged release keeps its bytes.
 time-to-close.json holds mart_job_assistant_time_to_close (days from
 publication to removal of the removed ads, per occupation and outcome). texts-remaining.json comes
 from export_texts.py. The
@@ -44,11 +44,10 @@ MIN_ADS = 20  # the dbt var time_to_close_min_ads: below it the mart publishes n
 def pipeline(state: dict, now: datetime) -> dict:
     """The last successful fetch, and the latency of the last day's uploaded publications, for the page.
 
-    Both flows fetch through ads.py, which logs every run in runs.jsonl: the last ok run there is the
-    last fetch. pipeline.json and realtime_runs.jsonl (realtime.py, Airflow) travel with the store, so
-    after an Airflow session the hourly runs restore them: the flow is realtime only while Airflow's
-    last collect is what moved the cursor, and latency counts only publications uploaded to R2 that
-    carried changes (realtime.publish records a latency only then).
+    ads.py logs every run in runs.jsonl: the last ok run there is the last fetch. pipeline.json and
+    realtime_runs.jsonl are what the retired Airflow flow left in the store (removed 2026-12-02); without
+    them the flow reads "hourly" and there is no latency.
+    ponytail: drop the realtime fields here and in the owner tab once no stored file carries them.
     """
     folder = store_dir()
     status = json.loads((folder / "pipeline.json").read_text(encoding="utf-8")) if (folder / "pipeline.json").exists() else {}

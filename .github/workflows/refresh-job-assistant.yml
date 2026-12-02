@@ -1,6 +1,6 @@
 name: Refresh the job assistant
 
-# Scheduled hourly; GitHub starts it every few hours (docs/products/jobs/job-assistant.md, Monitoring). The
+# Every two hours; GitHub may start a scheduled run late (docs/products/jobs/job-assistant.md, Monitoring). The
 # job_assistant subject of platform/orchestration/pipeline.yml:
 #  - restores warehouse/raw/job_assistant from R2 (the ad store, its cursor and the run log);
 #  - reads every Data/IT ad created, changed or removed in JobStream since the cursor;
@@ -14,7 +14,7 @@ name: Refresh the job assistant
 
 on:
   schedule:
-    - cron: '7 * * * *'
+    - cron: '7 */2 * * *'
   workflow_dispatch:
 
 permissions:
@@ -29,10 +29,6 @@ concurrency:
 jobs:
   # The steps and the failure alert are in data-subject.yml.
   refresh:
-    # Airflow (infra/airflow) runs this flow every ten minutes once the repository variable
-    # JOB_ADS_SCHEDULER is set to airflow; then this schedule stands down, so the store and the
-    # job-assistant release never have two writers.
-    if: vars.JOB_ADS_SCHEDULER != 'airflow'
     uses: ./.github/workflows/data-subject.yml
     secrets: inherit
     permissions:

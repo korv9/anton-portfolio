@@ -16,7 +16,7 @@ what it may import: a layer imports the layers below it and `helpers/`, never on
 
 | Folder | What it holds |
 |---|---|
-| `orchestration/` | `pipeline.yml` (the subjects) and `pipeline.py` (the one command that runs them), the job search's near real-time flow (`realtime.py`) and its Airflow DAG (`dags/`), freshness and ingest status ([pipeline.md](../docs/platform/pipeline.md)) |
+| `orchestration/` | `pipeline.yml` (the subjects) and `pipeline.py` (the one command that runs them), freshness and ingest status ([pipeline.md](../docs/platform/pipeline.md)) |
 | `bronze/` | Fetching and staging. `jobtech/`: JobTech's archives, stream and search. `job_assistant/`: the ad store (`ads.py`), JobAd Links, the year of archive ads, the SCB register, annual reports, varsel and Bolagsverket. `sfs/`, `eu_ai_act/`: the laws behind Allegora. Each with its `sources.yml` and `stg_*` models |
 | `silver/` | Conformed and enriched. `int_*` models (dbt Python models for the laws' paragraphs), and for the job search the feature catalogue and employer facts (`features.py`), name removal (`names.py`) and the employer's kind and industry (`industry.py`) |
 | `gold/` | What readers get. The marts, and the exports that write the delivered files from them: `job_assistant/export.py`, `jobs/`, `market/`, `eu_ai_act/`. `allegora/`: the law corpora, the search index and service, the evals |

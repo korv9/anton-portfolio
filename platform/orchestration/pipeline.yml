@@ -69,7 +69,7 @@ groups:
 
 subjects:
   job_assistant:
-    schedule: '7 * * * *'
+    schedule: '7 */2 * * *'
     sla: {fresh_within: 8h}
     write: {raw: {merge: [path]}, warehouse: overwrite, delivery: versioned}
     group: job-assistant

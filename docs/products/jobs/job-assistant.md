@@ -7,17 +7,17 @@ hired. The CV matching it started with was removed on 2026-12-01.
 
 ## Architecture
 
-| Layer                | What                                                                                                                                                                                                                                                                                                                                                                    | Where                                                                                    |
-| -------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------- |
-| Sources              | JobTech JobSearch and JobStream (every ten minutes by Airflow, or hourly), JobAd Links (daily), JobTech's archives (yearly and quarterly), SCB's company register and Bolagsverket's annual reports (weekly bulk files), Arbetsförmedlingen's varsel statistics (monthly), employers' career boards (daily), TED contract awards (monthly), JSearch (daily, with a key) | `platform/bronze/job_assistant/`                                                         |
-| Raw                  | Every answer with its provenance line; the ad store, the run log and the derived files below                                                                                                                                                                                                                                                                            | `warehouse/raw/job_assistant/`                                                           |
-| Bronze, silver, gold | Ads, ad events, runs, the Links snapshots and their tie to the store                                                                                                                                                                                                                                                                                                    | `platform/{bronze,silver,gold}/job_assistant/`                                           |
-| Delivery             | `job-assistant/{ads,status,texts-remaining,time-to-close,features,employers,links,signals}.json`, checked, released as the group `job-assistant`                                                                                                                                                                                                                        | `export.py`, `features.py`, `signals.py`, `platform/configs/delivery/job-assistant.json` |
-| Owner records        | The owner's marks (saved, applied, closed)                                                                                                                                                                                                                                                                                                                              | Worker and D1                                                                            |
+| Layer                | What                                                                                                                                                                                                                                                                                                                                            | Where                                                                                    |
+| -------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------- |
+| Sources              | JobTech JobSearch and JobStream (every two hours), JobAd Links (daily), JobTech's archives (yearly and quarterly), SCB's company register and Bolagsverket's annual reports (weekly bulk files), Arbetsförmedlingen's varsel statistics (monthly), employers' career boards (daily), TED contract awards (monthly), JSearch (daily, with a key) | `platform/bronze/job_assistant/`                                                         |
+| Raw                  | Every answer with its provenance line; the ad store, the run log and the derived files below                                                                                                                                                                                                                                                    | `warehouse/raw/job_assistant/`                                                           |
+| Bronze, silver, gold | Ads, ad events, runs, the Links snapshots and their tie to the store                                                                                                                                                                                                                                                                            | `platform/{bronze,silver,gold}/job_assistant/`                                           |
+| Delivery             | `job-assistant/{ads,status,texts-remaining,time-to-close,features,employers,links,signals}.json`, checked, released as the group `job-assistant`                                                                                                                                                                                                | `export.py`, `features.py`, `signals.py`, `platform/configs/delivery/job-assistant.json` |
+| Owner records        | The owner's marks (saved, applied, closed)                                                                                                                                                                                                                                                                                                      | Worker and D1                                                                            |
 
 The subject `job_assistant` in `platform/orchestration/pipeline.yml` runs from
-`.github/workflows/refresh-job-assistant.yml` every hour, and Airflow runs its fetch every ten
-minutes (`infra/airflow/README.md`). The export runs only when every dbt test passed.
+`.github/workflows/refresh-job-assistant.yml` every two hours; the optional sources inside it are
+read once a day. The export runs only when every dbt test passed.
 
 ## The board
 
@@ -44,7 +44,7 @@ minutes (`infra/airflow/README.md`). The export runs only when every dbt test pa
 
 ## Ingestion, duplicates and removal
 
-`platform/bronze/job_assistant/ads.py` is scheduled every hour in `refresh-job-assistant.yml`, as the
+`platform/bronze/job_assistant/ads.py` is scheduled every two hours in `refresh-job-assistant.yml`, as the
 `job_assistant` subject of `platform/orchestration/pipeline.yml`. The first run reads every current Data/IT ad
 from JobSearch, one publication day at a time over the last 190 days, longer than an ad stays
 open, with the client in `platform/bronze/jobtech/ingest_jobs.py`. JobStream's snapshot is not used: it ignores the
@@ -129,7 +129,7 @@ same version number cannot both be stored: the second gets 409. There is no open
 | --------------------------------------- | ------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------- |
 | `/api/jobs/profile`                     | latest approved profile, list of versions; the draft only with the token |                                                                                                                                          |
 | `/api/jobs/profile/draft`               |                                                                          | `PUT {profile, approval_requested, problems}`; schema v1, status draft, no contact details (e-mail, phone, personnummer, street address) |
-| `/api/jobs/profile/versions`            |                                                                          | `POST` the next approved version only (the hourly run)                                                                                   |
+| `/api/jobs/profile/versions`            |                                                                          | `POST` the next approved version only (the scheduled run)                                                                                |
 | `/api/jobs/cv`, `/api/jobs/cv/<sha256>` | owner only: list of uploads, the file                                    | `POST` a PDF or DOCX up to 1.4 MB, checked by its first bytes; D1 holds at most 2 MB per value and base64 adds a third                   |
 | `/api/jobs/reviews`, `/reviews/<ad id>` | owner only: every status and note                                        | `PUT {status, note}`                                                                                                                     |
 | `/api/jobs/labels`, `/labels/<ad id>`   | owner only: every label                                                  | `PUT {label, note, shown_class}`                                                                                                         |
@@ -147,18 +147,18 @@ and for the Actions run. The owner pastes the token once per device; the page ke
 
 Every secret lives in the GitHub environment `anton-portfolio`; nothing is set from a laptop.
 
-| Secret                                                            | Used by                                                                                         | Token permissions                                                                                                    |
-| ----------------------------------------------------------------- | ----------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------- |
-| `CLOUDFLARE_ACCOUNT_ID`                                           | `ops-setup-job-assistant.yml`, the hourly run (`industry.py`)                                   | none; it is the account id (a repository variable of the same name also works)                                       |
-| `CLOUDFLARE_API_TOKEN`                                            | `ops-setup-job-assistant.yml`; the hourly run when there is no `CLOUDFLARE_AI_TOKEN`            | Account > D1 > Edit, Account > Workers Scripts > Edit and Account > Workers AI > Read and Edit, on this account only |
-| `CLOUDFLARE_AI_TOKEN` (optional)                                  | `industry.py` in the hourly run, through `data-subject.yml`, in place of `CLOUDFLARE_API_TOKEN` | Account > Workers AI > Read and Edit, nothing else                                                                   |
-| `JOB_ASSIST_TOKEN`                                                | copied into the Worker by `ops-setup-job-assistant.yml`                                         | none; a long random value, also pasted on the review page                                                            |
-| `JSEARCH_API_KEY` (optional)                                      | `jsearch.py` in the hourly run, through `data-subject.yml`                                      | a RapidAPI key subscribed to JSearch; without it the step stores nothing                                             |
-| `BOLAGSVERKET_CLIENT_ID`, `BOLAGSVERKET_CLIENT_SECRET` (optional) | `companies.py` in the hourly run                                                                | Bolagsverket's open API client; without them the bulk files alone are used                                           |
+| Secret                                                            | Used by                                                                                            | Token permissions                                                                                                    |
+| ----------------------------------------------------------------- | -------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------- |
+| `CLOUDFLARE_ACCOUNT_ID`                                           | `ops-setup-job-assistant.yml`, the scheduled run (`industry.py`)                                   | none; it is the account id (a repository variable of the same name also works)                                       |
+| `CLOUDFLARE_API_TOKEN`                                            | `ops-setup-job-assistant.yml`; the scheduled run when there is no `CLOUDFLARE_AI_TOKEN`            | Account > D1 > Edit, Account > Workers Scripts > Edit and Account > Workers AI > Read and Edit, on this account only |
+| `CLOUDFLARE_AI_TOKEN` (optional)                                  | `industry.py` in the scheduled run, through `data-subject.yml`, in place of `CLOUDFLARE_API_TOKEN` | Account > Workers AI > Read and Edit, nothing else                                                                   |
+| `JOB_ASSIST_TOKEN`                                                | copied into the Worker by `ops-setup-job-assistant.yml`                                            | none; a long random value, also pasted on the review page                                                            |
+| `JSEARCH_API_KEY` (optional)                                      | `jsearch.py` in the scheduled run, through `data-subject.yml`                                      | a RapidAPI key subscribed to JSearch; without it the step stores nothing                                             |
+| `BOLAGSVERKET_CLIENT_ID`, `BOLAGSVERKET_CLIENT_SECRET` (optional) | `companies.py` in the scheduled run                                                                | Bolagsverket's open API client; without them the bulk files alone are used                                           |
 
-With a single Cloudflare token (chosen 2026-10-25), the hourly run uses `CLOUDFLARE_API_TOKEN`
+With a single Cloudflare token (chosen 2026-10-25), the scheduled run uses `CLOUDFLARE_API_TOKEN`
 for Workers AI. That token also has D1 Edit and Workers Scripts Edit, which an unattended scheduled
-run does not need. Adding a Workers-AI-only `CLOUDFLARE_AI_TOKEN` narrows the hourly run to that
+run does not need. Adding a Workers-AI-only `CLOUDFLARE_AI_TOKEN` narrows the scheduled run to that
 token without any code change.
 
 The R2 secrets the other subjects use are in the same environment. Setup, in this order:
@@ -190,10 +190,6 @@ and there is no `terraform` environment, so the setup workflow creates the datab
     terraform -chdir=infra/cloudflare import cloudflare_d1_database.job_assistant '<account id>/<database id>'
 
 ## Monitoring
-
-A ten-minute flow scheduled by Airflow, with the same store and release group, is described in
-[infra/airflow/README.md](../../../infra/airflow/README.md). Until the repository variable `JOB_ADS_SCHEDULER` is set
-to `airflow`, the hourly GitHub workflow below stays the scheduler.
 
 The run is a subject in `platform/orchestration/pipeline.yml` with `sla.fresh_within: 8h`, so the existing
 data heartbeat opens an issue when it stops, or when the active release's `published_at` is older
@@ -252,7 +248,7 @@ in the stored text, before matching quotes it.
   employers (`NOT_PEOPLE`).
 - Run over the store on 2026-12-01, it replaced 3,194 names in 549 ads. Of 429
   distinct full names, two were not people.
-- It runs in the hourly subject and at the start of Airflow's analyse stage. Each run
+- It runs in the scheduled subject. Each run
   checks up to 400 rows, newest first; a full pass of the store took 11.5 minutes on CPU.
 - `export.py` leaves out the text, and the quoted detail, of an ad not yet
   checked. Its id goes to `texts-remaining.json` `withheld`, and the ad links to Platsbanken
@@ -413,8 +409,8 @@ keys, every fact's number in `dim_organisation`, every ad's day in `dim_calendar
 
 ### Robustness
 
-- The optional sources (`jsearch.py`, `ats.py`, `ted.py`) are read once a day although the
-  subject runs hourly. A failure is written to `raw/<source>/status.json` and the step exits 3,
+- The optional sources (`jsearch.py`, `ats.py`, `ted.py`, `links.py`) are read once a day although the
+  subject runs every two hours. A failure is written to `raw/<source>/status.json` and the step exits 3,
   which `pipeline.yml` tolerates (`ok_exit`), so the ad board still publishes.
 - Their staging models read through `raw_or_empty`: a source that has never answered gives
   empty models, not a failed build.
