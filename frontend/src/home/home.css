@@ -434,6 +434,40 @@
   .home-backdrop-foreground {
     animation-name: home-foreground-recede;
   }
+  /* The name recedes as the page leaves the first screen; each heading, paragraph and entry
+     glides in on its own as it enters, so a long column reads as a sequence, not a block. */
+  .home-mark {
+    animation: home-mark-recede linear both;
+    animation-timeline: scroll(root block);
+    animation-range: 0px 70vh;
+  }
+  :is(
+    .home-title,
+    .home-about-text,
+    .home-contact,
+    .home-job,
+    .home-platform-link,
+    .home-cta-link
+  ) {
+    animation: home-column-enter linear both;
+    animation-timeline: view();
+    animation-range: entry 0% entry 220px;
+  }
+  .home-title {
+    animation-range: entry 0% entry 320px;
+  }
+}
+@keyframes home-mark-recede {
+  to {
+    opacity: 0;
+    transform: translateY(-40px) scale(0.97);
+  }
+}
+@keyframes home-column-enter {
+  from {
+    opacity: 0;
+    transform: translateY(48px);
+  }
 }
 @keyframes home-backdrop-recede {
   from {
@@ -463,6 +497,17 @@
   }
   .home-backdrop-foreground {
     display: none;
+  }
+  .home-mark,
+  :is(
+    .home-title,
+    .home-about-text,
+    .home-contact,
+    .home-job,
+    .home-platform-link,
+    .home-cta-link
+  ) {
+    animation: none;
   }
 }
 /* ---------- The way into the project pages, beside the job-ads map ---------- */

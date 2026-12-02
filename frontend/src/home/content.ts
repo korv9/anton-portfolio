@@ -8,8 +8,8 @@ const t = (sv: string, en: string): Bilingual => ({ sv, en })
 /** About, three short paragraphs: who I am, why the site exists and what I am looking for. */
 export const ABOUT: Bilingual[] = [
   t(
-    'Hej, jag heter Anton, välkommen till min sida! Jag är junior utvecklare med praktikerfarenhet som dataingenjör inom försäkringsbranschen, där jag arbetade med intern ITSM-data.',
-    "Hi, I'm Anton, welcome to my page! I'm a junior developer with internship experience as a data engineer in the insurance industry, where I worked with internal ITSM data.",
+    'Hej, jag heter Anton, välkommen till min sida! Jag är junior utvecklare och bygger datapipelines, AI-funktioner och analysen ovanpå dem.',
+    "Hi, I'm Anton, welcome to my page! I'm a junior developer who builds data pipelines, AI features and the analytics on top of them.",
   ),
   t(
     'Jag byggde sajten för att visa vem jag är och vad jag gör, och för att ha en egen produkt som faktiskt är i drift.',
