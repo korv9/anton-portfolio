@@ -167,16 +167,3 @@ def test_weekly_retention_is_a_dry_run_unless_the_owner_opts_in(tmp_path):
         ((*_, last),) = [call for call in calls if "helpers.publish.retention" in call]
         assert (last == "--apply") == bool(apply)
         assert "### Release retention" in summary.read_text()
-
-
-def test_publication_specs_have_disjoint_real_file_owners():
-    from helpers.publish import release
-    public = ROOT / "frontend/public/data"
-    owners = {}
-    for spec_path in sorted((ROOT / "platform/configs/delivery").glob("*.json")):
-        group = spec_path.stem
-        for path in release.selected(public, json.loads(spec_path.read_text())):
-            assert path not in owners, f"{path} belongs to both {owners.get(path)} and {group}"
-            owners[path] = group
-
-

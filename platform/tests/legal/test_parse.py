@@ -175,6 +175,6 @@ def test_ingest_fetches_the_act_its_versions_and_amending_acts():
 
 
 def test_versioned_raw_paths_keep_every_version():
-    from portfolio.storage import rawstore
+    from helpers.storage import rawstore
 
     assert rawstore.version_path("guidance/page.html", "ab" * 32) == "guidance/page@abababababab.html"
