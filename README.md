@@ -10,6 +10,13 @@ Two products on one data platform.
 - **Allegora** (`#fraga-lagen`): questions about Swedish law and the EU AI Act, answered with
   quotes checked word for word against the legal text.
 
+## Stack
+
+Python, dbt and DuckDB in a medallion warehouse (bronze, silver, gold), scheduled in GitHub
+Actions and published as versioned releases to Cloudflare R2. React and TypeScript on Cloudflare
+Workers, with D1 for the owner's records and Workers AI and Google Cloud for Allegora. Terraform
+for the infrastructure.
+
 ## Run it
 
 ```bash
@@ -33,7 +40,7 @@ Most of the code is written with AI agents; [CLAUDE.md](CLAUDE.md) holds the rul
 | [`frontend/`](frontend/README.md) | The React site and its tests |
 | `worker/` | The Cloudflare Worker: static assets, Allegora's endpoints, the job search API |
 | [`scripts/`](scripts/README.md) | Verification and workspace tools |
-| [`infra/`](infra/README.md) | Terraform for Cloudflare and GitHub, the Airflow stack |
+| [`infra/`](infra/README.md) | Terraform for Cloudflare and GitHub |
 | [`docs/`](docs/README.md) | One document per topic |
 | `warehouse/` | The local DuckDB warehouse and raw files; gitignored, stored in R2 |
-| `PROJECTS.md`, `CONTINUITY.md` | What each project is and where it stands; where the last session stopped |
+| `CLAUDE.md`, [`docs/agents/`](docs/agents/) | The rules the coding agents work by; each project's status and the last handover |

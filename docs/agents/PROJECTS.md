@@ -6,7 +6,7 @@ conversation. If the code disagrees with a line here, the agent reports the diff
 the line alone.
 
 What was decided and why: `docs/decisions/DECISIONS.md`. Where the last session stopped:
-`CONTINUITY.md`. Per-project history: `docs/idea-lineage/`.
+`docs/agents/CONTINUITY.md`. Per-project history: `docs/idea-lineage/`.
 
 The site has two projects (decided 2026-12-01); every other project was removed with its code,
 runs and data.

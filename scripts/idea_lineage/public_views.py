@@ -100,7 +100,7 @@ def build_root() -> list[Path]:
         "Decisions",
         "What is decided across the portfolio, why, and how far each decision got. Built from the "
         "public Idea Lineage journal (`.idea-lineage/public/journal/`, see `docs/platform/idea-lineage.md`). "
-        "Current project status and next steps are in `PROJECTS.md`.",
+        "Current project status and next steps are in `docs/agents/PROJECTS.md`.",
         view, lambda e: True))
     write(out[1], decisions_page(
         "Data decisions",
@@ -126,7 +126,7 @@ def build_docs() -> list[Path]:
         write(out[-1], project_state(pid, view, labels.get(pid, pid)))
     index = [HEADER, "# Idea Lineage", "",
              "How the projects' ideas and decisions evolved, generated from the public journal. "
-             "Decisions in force: `../decisions/DECISIONS.md`. Status and next steps: `../../PROJECTS.md`. "
+             "Decisions in force: `../decisions/DECISIONS.md`. Status and next steps: `../agents/PROJECTS.md`. "
              "The per-day diary is private: `npm run ideas:diary`.", "",
              "## Projects", *[f"- [{labels.get(p, p)}]({p}.md)" for p in projects], ""]
     out.append(DOCS / "README.md")

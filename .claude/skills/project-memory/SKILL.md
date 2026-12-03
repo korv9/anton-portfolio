@@ -9,17 +9,17 @@ Four files, one owner each. Facts live in one place; the others link to it.
 
 | File | Owner | Holds | Changed by |
 |---|---|---|---|
-| `PROJECTS.md` | Anton | what each project is, its status, next step, blockers, delete zone | the agent, only when Anton asks in the conversation |
-| `CONTINUITY.md` | the agent | where work stands now, under about 30 lines | the agent, at a handover; lines are replaced, not appended |
+| `docs/agents/PROJECTS.md` | Anton | what each project is, its status, next step, blockers, delete zone | the agent, only when Anton asks in the conversation |
+| `docs/agents/CONTINUITY.md` | the agent | where work stands now, under about 30 lines | the agent, at a handover; lines are replaced, not appended |
 | `docs/decisions/DECISIONS.md`, `docs/decisions/DATA_DECISIONS.md`, `docs/idea-lineage/` | generated | decisions and history from the Idea Lineage journal | `npm run ideas:build`; never by hand |
 | `docs/site/design-system.md` | Anton | the design rules in force | the agent, when a design decision is recorded in the journal |
 
 ## Start of a session
 
-1. Read `PROJECTS.md` for the project the task concerns, then `CONTINUITY.md`.
+1. Read `docs/agents/PROJECTS.md` for the project the task concerns, then `docs/agents/CONTINUITY.md`.
 2. Read `docs/idea-lineage/<project>.md` for its active decisions and open questions.
 3. Verify the lines you rely on against the code (`git status`, the files named) before
-   building on them. If `PROJECTS.md` and the code disagree, say so in the answer; do not
+   building on them. If `docs/agents/PROJECTS.md` and the code disagree, say so in the answer; do not
    edit the line.
 
 ## During work
@@ -45,13 +45,13 @@ last message only, never the user's. Where hooks do not run, run `npm run ideas:
 --input answer.txt --apply` and `npm run ideas:build` yourself. If the hook reports a skipped
 duplicate, repeat the item in the next answer with a `supersedes` reference if it is a change.
 
-A change to `PROJECTS.md` happens only on Anton's request in the conversation ("uppdatera
+A change to `docs/agents/PROJECTS.md` happens only on Anton's request in the conversation ("uppdatera
 projektläget", a new status or next step). Show the changed lines in the answer.
 
 ## Handover
 
 Before stopping: replace the `Now`, `Uncommitted elsewhere` and `Blocked` lines of
-`CONTINUITY.md` with the current state, dated, with a provenance tag (`[CODE]`, `[TOOL]`,
+`docs/agents/CONTINUITY.md` with the current state, dated, with a provenance tag (`[CODE]`, `[TOOL]`,
 `[USER]`, `[USER-PENDING]`). Delete lines about finished work. Do not add history: a decision
 belongs in the journal, a receipt in the implementation reference of its event.
 

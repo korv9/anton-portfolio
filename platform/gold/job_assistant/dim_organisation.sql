@@ -7,7 +7,7 @@ with keys as (
     select organisation_number from {{ ref('fct_org_job_ads') }}
     union select organisation_number from {{ ref('fct_org_ted_awards') }}
     union select organisation_number from {{ ref('fct_org_career_board_days') }}
-    union select {{ organisation_number('organisation_number_raw') }} from {{ ref('stg_company_register') }}
+    union select organisation_number from {{ ref('int_org_companies') }}
 ),
 ad_names as (
     select organisation_number, mode(employer_as_written) as name, count(*) as ads,
@@ -26,18 +26,8 @@ ted as (
     select organisation_number, mode(winner_name) as name, count(*) as ted_awards, max(award_date) as last_award
     from {{ ref('fct_org_ted_awards') }} group by all
 ),
-register as (
-    select {{ organisation_number('organisation_number_raw') }} as organisation_number, *
-    from {{ ref('stg_company_register') }}
-),
-report as (
-    select {{ organisation_number('organisation_number_raw') }} as organisation_number, year_end, revenue, profit, employees
-    from {{ ref('stg_company_annual_reports') }}
-    qualify row_number() over (partition by organisation_number_raw order by year_end desc) = 1
-),
-kind as (
-    select {{ organisation_number('organisation_number_raw') }} as organisation_number, kind, kind_published
-    from {{ ref('stg_company_industry') }}
+companies as (
+    select * from {{ ref('int_org_companies') }}
 )
 select
     k.organisation_number,
@@ -47,18 +37,18 @@ select
         when '8' then 'nonprofit' when '9' then 'partnership' when '6' then 'partnership'
         when '3' then 'foreign' else 'other'
     end as sector,
-    r.legal_form,
-    r.active,
-    r.sni_code,
-    r.sni_text,
-    r.section_code,
-    r.section_text,
-    p.year_end as report_year_end,
-    p.revenue,
-    p.profit,
-    p.employees,
-    case when i.kind_published then i.kind end as kind,
-    coalesce(i.kind_published and i.kind = 'intermediary', false) as intermediary,
+    c.legal_form,
+    c.active,
+    c.sni_code,
+    c.sni_text,
+    c.section_code,
+    c.section_text,
+    c.report_year_end,
+    c.revenue,
+    c.profit,
+    c.employees,
+    c.kind,
+    coalesce(c.intermediary, false) as intermediary,
     coalesce(a.ads, 0) as ads,
     coalesce(a.open_ads, 0) as open_ads,
     a.first_ad,
@@ -73,7 +63,5 @@ left join ad_names as a using (organisation_number)
 left join board_names as b using (organisation_number)
 left join link_ads as l using (organisation_number)
 left join ted as t using (organisation_number)
-left join register as r using (organisation_number)
-left join report as p using (organisation_number)
-left join kind as i using (organisation_number)
+left join companies as c using (organisation_number)
 where k.organisation_number is not null
