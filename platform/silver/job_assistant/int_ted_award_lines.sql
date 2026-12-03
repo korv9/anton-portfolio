@@ -4,7 +4,7 @@
 -- A value of zero or less is a placeholder in eForms ("not stated"), so it is null here; bronze keeps it.
 select
     publication_number, procedure_id, notice_type, notice_version, published_date, dispatch_date,
-    result_id, lot_id, lot_status, tender_id, party_id, party_size, tenderer_ref, is_group_lead,
+    result_id, lot_id, lot_title, notice_title, source_url, first_observed, lot_status, tender_id, party_id, party_size, tenderer_ref, is_group_lead,
     tenderer_raw, tenderer_name, tenderer_country,
     {{ organisation_number('tenderer_raw') }} as organisation_number,
     case when tender_value > 0 then tender_value end as tender_value,

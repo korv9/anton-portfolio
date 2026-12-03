@@ -13,7 +13,7 @@ const money = (a: Award) =>
     : null
 
 /** True when every watched source covers the organisation and none shows an open ad. */
-export function noneObserved(o: Organisation) {
+function noneObserved(o: Organisation) {
   return o.open.ads === 0 && o.open.elsewhere === 0 && o.open.career_board === 0
 }
 
@@ -44,8 +44,8 @@ export function OpenBySource({
       <dd>
         {noneObserved(org)
           ? l(
-              'No matching ad observed in the watched sources',
-              'Ingen matchande annons observerad i bevakade källor',
+              'No open Data/IT ad observed in the watched sources',
+              'Ingen öppen Data/IT-annons observerad i bevakade källor',
             )
           : [
               l(

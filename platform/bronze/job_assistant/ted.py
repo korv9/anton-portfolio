@@ -31,8 +31,11 @@ from helpers.storage import rawstore  # noqa: E402
 
 SOURCE = "ted"
 URL = "https://api.ted.europa.eu/v3/notices/search"
+# The procedure's and the lots' titles and descriptions: what the contract is for, read for the
+# technologies the job search's vocabulary names (stg_ted_awards, int_ted_notice_skills).
 FIELDS = ["publication-number", "publication-date", "winner-identifier", "winner-name", "buyer-identifier",
-          "buyer-name", "classification-cpv", "result-value-notice", "result-value-cur-notice"]
+          "buyer-name", "classification-cpv", "result-value-notice", "result-value-cur-notice", "ojs-number",
+          "title-proc", "description-proc", "title-lot", "description-lot"]
 QUERY = ("organisation-country-buyer=SWE AND classification-cpv IN (72000000 48000000) "
          "AND notice-type=can-standard AND publication-date>={lo} AND publication-date<{hi}")
 PAGE = 250
@@ -90,7 +93,9 @@ def run(since: str, http=None, today: date | None = None) -> dict:
     fetched = kept = 0
     for month in months(since, today):
         relative = f"awards/{month}.json"
-        if settled(month, today) and rawstore.verified_record(SOURCE, relative):
+        record = rawstore.verified_record(SOURCE, relative)
+        # A month stored with other fields is read again, once, with these.
+        if settled(month, today) and record and (record.get("body") or {}).get("fields") == FIELDS:
             kept += 1
             continue
         notices, pages = fetch_month(http, month)

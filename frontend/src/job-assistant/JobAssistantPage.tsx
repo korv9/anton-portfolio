@@ -17,6 +17,7 @@ import Market, { MARKET_VIEW } from './Market'
 import JobList from './JobList'
 import Sections from './Sections'
 import Upcoming from './Upcoming'
+import Company from './Company'
 import StackPicker from './StackPicker'
 import { stackOf } from './stack'
 import { similar } from './similar'
@@ -250,6 +251,7 @@ export default function JobAssistantPage({ route }: { route: Route }) {
           )}
           {tab === 'upcoming' ? (
             <Upcoming
+              stack={stackOf(query.stack)}
               onEmployer={(org) =>
                 setQuery({ ...DEFAULT_QUERY, org, list: 'all' }, true)
               }
@@ -332,12 +334,19 @@ export default function JobAssistantPage({ route }: { route: Route }) {
                       setQuery({ ...DEFAULT_QUERY, org, list: 'all' }, true)
                     }
                   />
+                ) : adId ? (
+                  <Gone
+                    id={adId}
+                    ad={data.ads.ads.find((a) => a.id === adId)}
+                    onBack={close}
+                  />
                 ) : (
-                  adId && (
-                    <Gone
-                      id={adId}
-                      ad={data.ads.ads.find((a) => a.id === adId)}
-                      onBack={close}
+                  // An organisation filtered on by its number, with or without ads: its panel.
+                  query.org && (
+                    <Company
+                      number={query.org}
+                      onSkill={(skill) => setQuery({ ...query, skill }, true)}
+                      onEmployer={(org) => setQuery({ ...query, org }, true)}
                     />
                   )
                 )}

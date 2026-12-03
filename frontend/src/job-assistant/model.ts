@@ -202,6 +202,18 @@ export type Award = {
   currency: string | null
   /** eforms: read lot by lot; search: only TED's unpaired search answer. */
   source: 'eforms' | 'search'
+  /** The procedure's title in TED. */
+  title?: string | null
+  /** framework: a framework agreement; signed: a signed contract; award: an award decision. */
+  kind?: 'framework' | 'signed' | 'award'
+  /** The lots it won; a title where the eForms notice gives one. */
+  lot_titles?: { id: string; title: string | null }[]
+  /** Technologies the procurement documents name, with the words found (the job search's vocabulary). */
+  skills?: { skill: string; matched: string }[]
+  /** The notice in TED. */
+  url?: string
+  /** When this pipeline first held the notice's results. */
+  first_observed?: string | null
 }
 /** organisations.json (platform/gold/job_assistant/organisations.py): one entry per legal entity. */
 export type Organisation = {
@@ -217,6 +229,12 @@ export type Organisation = {
   last_ad: string | null
   career_boards: number
   awards: Award[]
+  skills?: {
+    /** The technologies its own Platsbanken ads named most, with how many ads. */
+    asked: [string, number][]
+    /** Per technology its open ads naming it now: [Platsbanken, other job boards, career board]. */
+    open: Record<string, [number, number, number]>
+  }
 }
 export type Organisations = {
   generated_at: string
@@ -228,6 +246,8 @@ export type Organisations = {
     ted: string | null
   }
   organisations: Record<string, Organisation>
+  /** Award notices, and how many of them have their eForms results read. */
+  ted_coverage?: { notices: number; eforms: number }
 }
 export type Employers = {
   months: string[]

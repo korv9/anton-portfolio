@@ -16,9 +16,16 @@ ad, the employer panel, Upcoming roles and a contract award show the same name f
                         tied by name), career_board (its own boards that answered on the day given)
     awards              its latest TED contract awards (at most AWARDS), dated by what each date is:
                         published (in TED), decided (award decision), signed (contract signed). value
-                        is its own tenders' value, only when the notice states it per tender.
+                        is its own tenders' value, only when the notice states it per tender. kind:
+                        framework, signed or award; title, lot_titles (the lots it won, titled where
+                        the eForms notice gives it), skills (the technologies the procurement
+                        documents name, with the words found), url (the notice in TED), first_observed
+    skills              asked: the technologies its own Platsbanken ads named most, with how many ads;
+                        open: per technology its open ads that name it now, [Platsbanken, other job
+                        boards, its career board] (gold.mart_org_skills, the job search's vocabulary)
 
-`sources` gives the day each source was last observed; `unnamed` counts the organisations known only
+`sources` gives the day each source was last observed, `ted_coverage` how many award notices have
+their eForms results read; `unnamed` counts the organisations known only
 by number (no source gives them a name), which are left out. An organisation with only a career board
 or only an award is here too, so it can be found and watched without an ad.
 """
@@ -40,6 +47,8 @@ ROOT = Path(__file__).resolve().parents[3]
 OUT = ROOT / "frontend/public/data/job-assistant"
 DATABASE = Path(os.environ.get("PORTFOLIO_DB", ROOT / "warehouse/portfolio.duckdb"))
 AWARDS = 5
+SKILLS = 12  # the technologies its ads named most, at most
+NOTICE = "https://ted.europa.eu/en/notice/-/detail/{}"
 NUMBER = re.compile(r"[2-9][0-9][2-9][0-9]{7}")
 
 
@@ -66,7 +75,23 @@ def build(db, now: datetime) -> dict:
             "signed": iso(r["contract_signed_date"]), "buyer": r["buyer_name"],
             "buyer_number": r["buyer_organisation_number"], "lots": r["lots_won"],
             "winners": r["winners_on_notice"], "framework": r["is_framework_agreement"],
-            "value": r["awarded_value"], "currency": r["awarded_value_currency"], "source": r["result_source"]})
+            "value": r["awarded_value"], "currency": r["awarded_value_currency"], "source": r["result_source"],
+            "title": r["notice_title"],
+            # framework: a framework agreement (calls under it are not observed); signed: a contract
+            # whose signing the notice dates; award: an award decision without either.
+            "kind": "framework" if r["is_framework_agreement"] else "signed" if r["contract_signed_date"] else "award",
+            "lot_titles": [{"id": x["lot_id"], "title": x["title"]} for x in (r["lots"] or [])],
+            "skills": [{"skill": x["skill"], "matched": x["matched"]} for x in (r["notice_skills"] or [])],
+            "url": NOTICE.format(r["publication_number"]), "first_observed": iso(r["first_observed"])})
+    asked: dict[str, list] = {}
+    open_skills: dict[str, dict] = {}
+    for r in rows(db, "select * from gold.mart_org_skills order by organisation_number, asked desc, skill"):
+        n = r["organisation_number"]
+        if r["asked"]:
+            asked.setdefault(n, []).append([r["skill"], r["asked"]])
+        if r["open_platsbanken"] or r["open_elsewhere"] or r["open_career_board"]:
+            open_skills.setdefault(n, {})[r["skill"]] = [r["open_platsbanken"], r["open_elsewhere"],
+                                                         r["open_career_board"]]
     out, unnamed = {}, 0
     for r in rows(db, "select * from gold.mart_organisation_current order by organisation_number"):
         number = r["organisation_number"]
@@ -80,13 +105,19 @@ def build(db, now: datetime) -> dict:
             "open": {"ads": r["open_ads"], "elsewhere": r["open_elsewhere"],
                      "career_board": r["career_board_open"]},
             "last_ad": iso(r["last_ad"]), "career_boards": r["career_boards"],
-            "awards": awards.get(number, [])}
+            "awards": awards.get(number, []),
+            "skills": {"asked": asked.get(number, [])[:SKILLS], "open": open_skills.get(number, {})}}
     (day,) = db.execute("select max(career_board_day) from gold.mart_organisation_current").fetchone()
     (links,) = db.execute("select max(links_day) from gold.mart_organisation_current").fetchone()
     (ted,) = db.execute("select max(published_date) from gold.fct_org_ted_awards").fetchone()
     (ads,) = db.execute("select max(first_seen_date) from gold.fct_org_job_ads where source = 'store'").fetchone()
+    (notices, eforms) = db.execute("select count(distinct publication_number), count(distinct publication_number) "
+                                   "filter (where result_source = 'eforms') from gold.fct_org_ted_awards").fetchone()
     return {"schema_version": 1, "generated_at": now.isoformat(timespec="seconds"),
             "sources": {"ads": iso(ads), "elsewhere": iso(links), "career_board": iso(day), "ted": iso(ted)},
+            # How many award notices have their lots, winners and contracts read from eForms; the rest
+            # have only TED's search answer (source: search).
+            "ted_coverage": {"notices": notices, "eforms": eforms},
             "method": "gold.dim_organisation, gold.mart_organisation_current, gold.fct_org_ted_awards "
                       "(platform/gold/job_assistant/organisations.py)",
             "unnamed": unnamed, "organisations": out}

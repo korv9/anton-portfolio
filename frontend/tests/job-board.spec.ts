@@ -65,15 +65,19 @@ test('upcoming roles: chance in percent, the quiet filter, and a name filters th
   const rows = page.locator(
     'section[aria-labelledby="ja-upcoming-title"] tbody tr',
   )
-  await expect(rows).toHaveCount(2)
+  await expect(rows).toHaveCount(3)
   await expect(rows.first()).toContainText('Testbolag A AB')
   await expect(rows.first()).toContainText('72 %')
   await page.getByRole('checkbox').check()
-  await expect(rows).toHaveCount(1)
+  // No open ad on Platsbanken, other boards or the career board; Sökbolag's career board is not
+  // covered, so it stays in with its gap shown.
+  await expect(rows).toHaveCount(2)
+  await expect(rows.nth(1)).toContainText('Sökbolag AB')
+  await expect(rows.nth(1)).toContainText('0 · 0 · –')
   await expect(rows.first()).toContainText('Tyst Bolag AB')
   // Covered by every source and holding no ad: said, not shown as a bare zero.
   await expect(rows.first()).toContainText(
-    'None observed in the watched sources',
+    'No open Data/IT ad observed in the watched sources',
   )
   await expect(rows.first()).toContainText('Contract award from Testkommunen')
   await page.getByRole('checkbox').uncheck()
@@ -101,9 +105,56 @@ test('upcoming roles without a forecast still list the verified events', async (
   const rows = page.locator(
     'section[aria-labelledby="ja-upcoming-title"] tbody tr',
   )
-  await expect(rows).toHaveCount(2)
+  await expect(rows).toHaveCount(3)
   await expect(
     page.getByText(/No forecast today; the events stand/),
   ).toBeVisible()
   await expect(page.getByRole('columnheader', { name: /Model/ })).toHaveCount(0)
+})
+
+test('new contract awards: lots, kind, two kinds of evidence, the stack and an award-only supplier', async ({
+  page,
+}) => {
+  await board(page, '#jobs?tab=upcoming')
+  await page.getByRole('button', { name: 'New contract awards' }).click()
+  const items = page.locator('.ja-awards-feed > li')
+  await expect(items).toHaveCount(2)
+  // Newest publication in TED first, whatever the supplier's other events.
+  const first = items.first()
+  await expect(first).toContainText('Ramavtal dataplattform')
+  await expect(first).toContainText('Framework agreement')
+  await expect(first).toContainText('Buyer: Testkommunen')
+  await expect(first).toContainText('LOT-0002 Analys och BI')
+  await expect(first).toContainText('(one of 3 winners)')
+  await expect(first).toContainText('awarded')
+  await expect(first).toContainText(
+    'In the procurement documents: Kubernetes (”kubernetes”)',
+  )
+  await expect(
+    first.getByRole('link', { name: 'TED 100-2026' }),
+  ).toHaveAttribute('href', 'https://ted.europa.eu/en/notice/-/detail/100-2026')
+  // Search-only notices say their lots are not verified.
+  await expect(items.nth(1)).toContainText('lots and winners not verified')
+  // The supplier has no ads: its panel opens on its organisation number.
+  await first.getByRole('button', { name: 'Tyst Bolag AB' }).click()
+  await expect(page).toHaveURL(/org=5560000002/)
+  await expect(page.locator('.ja-company')).toContainText('Tyst Bolag AB')
+  await expect(page.locator('.ja-company')).toContainText(
+    'No open Data/IT ad observed in the watched sources',
+  )
+})
+
+test('with a stack, awards match on either evidence and open ads are compared with it', async ({
+  page,
+}) => {
+  await board(page, '#jobs?tab=upcoming&stack=Kubernetes')
+  await page.getByRole('button', { name: 'New contract awards' }).click()
+  const items = page.locator('.ja-awards-feed > li')
+  await expect(items).toHaveCount(1)
+  await expect(items.first()).toContainText(
+    'In the procurement documents: Kubernetes',
+  )
+  await expect(items.first()).toContainText(
+    'No matching ad observed in the watched sources',
+  )
 })
