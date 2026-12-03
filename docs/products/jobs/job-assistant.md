@@ -357,11 +357,71 @@ firm, because the employers gemma has not yet been asked about count there too.
 The tab `#jobs?tab=upcoming` lists the organisations to watch: those with a verified event in the
 last 90 days (a Data/IT ad, open Data/IT positions on its own career board, a TED contract award) from `organisations.json`, whether or not there is
 a forecast, with what is open now on Platsbanken, only on other job boards and on its own career
-board. A source that does not cover the organisation shows "–"; when all three were read and none
-holds an ad, the row says so ("Ingen matchande annons observerad i bevakade källor"). When the model
+board. A source that does not cover the organisation shows "–". When all three were read and none
+holds an open Data/IT ad, the row says "Ingen öppen Data/IT-annons observerad i bevakade källor";
+with a stack chosen, the counts are the open ads that name it, and only then does a row say
+"Ingen matchande annons observerad i bevakade källor". "Only those with no open ad" leaves out an
+organisation with an open ad on any of the three sources; one whose career board is not covered
+stays in with "–". When the model
 passed its gate, a separate column gives its chance, in percent, of a new Data/IT ad on Platsbanken
 within 60 days (`signals.json`, `platform/gold/job_assistant/signals.py`), labelled as a model result;
 the employer panel shows the same figure. A name filters the board on the organisation number.
+
+### New contract awards
+
+The second view of the tab, **Nya tilldelningar** (`AwardsFeed.tsx`), lists the TED awards in
+`organisations.json` newest publication first, whatever the supplier's other events. Each shows
+the procedure's title, the buyer, the supplier (its name opens it by organisation number, with or
+without ads), the lots it won (with their titles where the eForms notice gives them), whether it
+is a framework agreement, a signed contract or an award decision, the dates named for what they
+are (published in TED, awarded, signed), the value of its own tenders only where the notice states
+one, and the notice in TED. A notice read only from the search answer says that its lots and
+winners are not verified.
+
+Two kinds of evidence for a technology are kept apart, both read with the one vocabulary:
+
+- In the procurement documents: the procedure's and lots' titles and descriptions from TED's
+  search answer (`title-proc`, `description-proc`, `title-lot`, `description-lot`;
+  `int_ted_notice_skills`), with the words found. On 2026-12-03, 144 of 2,548 notices named one;
+  procurement texts mostly describe services, not tools.
+- In the supplier's own ads: the technologies its Platsbanken ads named (`int_ad_skills`,
+  `mart_org_skills`): store ads from their whole text, archive ads from `history.py`'s tags.
+
+With a stack (`?stack=`), only awards matching it on either evidence are listed, and each says
+whether the supplier has an open ad naming the stack now, per source (Platsbanken, other boards
+from their headline, summary and competences, its career board from the position titles), or that
+none was observed, or that its career board is not covered.
+
+#### The next source, and how to tell it helps
+
+Every award line keeps its original id (`publication_number`, `result_id`, `tender_id`), its
+source link (`source_url`, the notice in TED) and when this pipeline first held it
+(`first_observed`). A second source of awards or company news joins the same way:
+
+- A Swedish notice database (the registered databases that publish notices below the EU
+  thresholds, such as e-Avrop, Mercell/Tendsign or Kommers Annons): a bronze ingest under
+  `platform/bronze/job_assistant/` that stores each answer with `rawstore.store` (URL, time,
+  SHA-256), an optional `subjects.job_assistant` step with `ok_exit: [3]` in `pipeline.yml`, a
+  staging model at the award line grain with a `source` column and the source's own ids, and a
+  union into `int_ted_award_lines` keyed by the supplier's organisation number. A notice seen in
+  both TED and the database is the same procurement when its procedure id matches; until that is
+  verified both stay, each with its source.
+- Companies' press releases: the same ingest and provenance, matched to an organisation by
+  its number or a verified domain, as events beside the awards in `organisations.json`; a name
+  match alone stays unresolved.
+
+What to measure, per month, from `fct_ted_award_lines`, `mart_org_skills` and `fct_org_job_ads`:
+
+- unique relevant awards: notice and supplier pairs whose procurement documents or supplier ads
+  name the stack;
+- newly found employers: suppliers whose first event in the job search is an award, with no ad,
+  Links ad or career board before it;
+- lead time: days from an award's `first_observed` (for history, its publication in TED) to the
+  supplier's first relevant ad after it.
+
+A baseline on 2026-12-03, for the 365 days before: 3,661 award pairs to 1,413 suppliers; 2,121
+suppliers known only from awards; 700 of the awards were followed by a Data/IT ad from the
+supplier, after a median 27 days (quartiles 7 and 71), counted from the publication in TED.
 
 - Model: a logistic regression per employer and origin day over its ads in the 30 and 90 days
   before, days since its last ad, its ads the year before, its TED awards in the 180 and 365 days
@@ -386,8 +446,17 @@ the employer panel shows the same figure. A name filters the board on the organi
   matches every sub-code), per publication month since two years back. The search answer gives a
   notice's winners, lots, names and contracts as separate lists that are not paired: notice
   834667-2026 has nine winner identifiers over four lots, with the names repeated per lot.
-- TED results (`ted_results.py`): each notice's eForms XML, read once, at most 400 a run, projected
-  to its relations and stored as `raw/ted/results/<number>.json` without any contact or address:
+- TED results (`ted_results.py`): each notice's eForms XML, from TED's daily packages
+  (`https://ted.europa.eu/packages/daily/<year><issue>`, every notice of one Official Journal S
+  issue, about 17 MB; the issue is the search answer's `ojs-number`), at most 12 packages a run,
+  new notices first, then notices stored with an older projection. The notice's own page answered
+  GitHub's runners with an empty 200 in run 47139994091 (0 of 400 read; the search API answered),
+  so it is only asked for a notice a package lacks. A notice that fails is not stored and stays to
+  do; `raw/ted/results_status.json` gives each failure's status, content type, bytes and XML root,
+  and the coverage: wanted, current, new left, older projections left. Each notice is projected
+  to its relations and stored as `raw/ted/results/<number>.json` with `source_url` (the package
+  and the file in it) and `first_observed` (when this pipeline first held it), without any
+  contact or address:
   lot result (`selec-w` a winner chosen, `clos-nw` or `open-nw` none) → winning tender (its value,
   BT-720, and lot) → tendering party (one or more organisations, the group lead marked) →
   settled contract (award decision BT-1451, signing BT-145, contract reference, framework

@@ -65,7 +65,9 @@ NESTED = ("occupation_field", "occupation", "employer", "workplace_address", "em
           "working_hours_type", "application_details", "description", "must_have", "nice_to_have")
 
 
-VOCABULARY = hashlib.sha256(json.dumps(SKILLS, sort_keys=True).encode()).hexdigest()[:16]
+# The vocabulary and how it is matched (helpers.job_content.skill_match): a change to either tags
+# the archives again.
+VOCABULARY = hashlib.sha256(json.dumps([SKILLS, "lower-ascii"], sort_keys=True).encode()).hexdigest()[:16]
 
 
 def tag(row: dict) -> dict:

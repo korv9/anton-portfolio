@@ -8,9 +8,8 @@ Evidence levels, strongest first:
 """
 from __future__ import annotations
 
-import re
 
-from helpers.job_content import SKILLS  # noqa: E402,F401
+from helpers.job_content import SKILLS, skill_match  # noqa: E402,F401
 
 LEVELS = ("practical", "education_or_project", "listed", "interest")
 
@@ -19,7 +18,7 @@ def find_skills(text: str) -> list[tuple[str, str]]:
     """(skill, matched words) for every taxonomy skill the text names."""
     out = []
     for skill, (_, pattern) in SKILLS.items():
-        m = re.search(pattern, text, re.I)
+        m = skill_match(pattern, text)
         if m:
             out.append((skill, m.group()))
     return out

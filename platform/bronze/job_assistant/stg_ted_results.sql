@@ -18,7 +18,8 @@ with notices as (
         json -> 'framework_max_value' ->> 'currency' as framework_currency,
         json,
         unnest(from_json(json -> 'lots', '[{"result_id": "VARCHAR", "lot_id": "VARCHAR", "status": "VARCHAR",
-            "tenders": ["VARCHAR"], "contracts": ["VARCHAR"], "framework_max_value": {"amount": "DOUBLE"}}]')) as lot
+            "title": "VARCHAR", "tenders": ["VARCHAR"], "contracts": ["VARCHAR"],
+            "framework_max_value": {"amount": "DOUBLE"}}]')) as lot
     from {{ raw_or_empty('ted', 'results', 'ted/results/*.json') }}
 ),
 tenders as (
@@ -57,6 +58,10 @@ select
     dispatch_date,
     lot.result_id as result_id,
     lot.lot_id as lot_id,
+    lot.title as lot_title,
+    json ->> 'title' as notice_title,
+    json ->> 'source_url' as source_url,
+    try_cast(json ->> 'first_observed' as timestamp) as first_observed,
     lot.status as lot_status,
     tender_id,
     tender_value,

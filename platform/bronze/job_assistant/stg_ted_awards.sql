@@ -11,7 +11,17 @@ with notices as (
         json -> 'winner-name' as winner_names,
         coalesce(from_json(json -> 'classification-cpv', '["VARCHAR"]'), []) as cpv_codes,
         try_cast(json ->> 'result-value-notice' as double) as notice_value,
-        json ->> 'result-value-cur-notice' as currency
+        json ->> 'result-value-cur-notice' as currency,
+        json ->> 'ojs-number' as ojs_number,
+        -- What the contract is for, in Swedish where given, else English (ted.py asks for both).
+        coalesce(json -> 'title-proc' ->> 'swe', json -> 'title-proc' ->> 'eng') as notice_title,
+        concat_ws(' ',
+            coalesce(json -> 'description-proc' ->> 'swe', json -> 'description-proc' ->> 'eng'),
+            array_to_string(coalesce(from_json(coalesce(json -> 'title-lot' -> 'swe', json -> 'title-lot' -> 'eng'),
+                                               '["VARCHAR"]'), []), ' '),
+            array_to_string(coalesce(from_json(coalesce(json -> 'description-lot' -> 'swe',
+                                                        json -> 'description-lot' -> 'eng'), '["VARCHAR"]'), []), ' ')
+        ) as notice_text
     from {{ raw_or_empty('ted', 'awards', 'ted/awards/*.json') }}
 )
 select
@@ -26,5 +36,8 @@ select
     coalesce(buyer_names -> 'swe' ->> 0, buyer_names -> 'eng' ->> 0) as buyer_name,
     list_distinct(cpv_codes) as cpv_codes,
     notice_value,
-    currency
+    currency,
+    ojs_number,
+    notice_title,
+    notice_text
 from notices, unnest(winners) as w(winner_raw)

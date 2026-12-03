@@ -34,7 +34,10 @@ eforms as (
         min(buyer_organisation_number) as buyer_organisation_number,
         min(buyer_name) as buyer_name,
         min(notice_value) as notice_value,
-        min(notice_currency) as notice_currency
+        min(notice_currency) as notice_currency,
+        min(first_observed) as first_observed,
+        -- The lots it won, with the lot's title where the eForms notice gives one.
+        list_sort(list(distinct {'lot_id': lot_id, 'title': lot_title})) as lots
     from lines
     where organisation_number is not null
     group by 1, 2
@@ -66,6 +69,8 @@ search_only as (
         min(buyer_name) as buyer_name,
         min(notice_value) as notice_value,
         min(currency) as notice_currency,
+        cast(null as timestamp) as first_observed,
+        cast(null as struct(lot_id varchar, title varchar)[]) as lots,
         max(winners_on_notice) as winners_on_notice
     from search
     where organisation_number is not null
@@ -73,13 +78,23 @@ search_only as (
     group by 1, 2
 ),
 cpv as (
-    select publication_number, min(cpv_codes) as cpv_codes from {{ ref('stg_ted_awards') }} group by 1
+    select publication_number, min(cpv_codes) as cpv_codes, min(ojs_number) as ojs_number,
+           min(notice_title) as notice_title
+    from {{ ref('stg_ted_awards') }} group by 1
+),
+skills as (
+    -- The technologies the procurement documents name (int_ted_notice_skills), with the words found.
+    select publication_number, list({'skill': skill, 'matched': matched} order by skill) as notice_skills
+    from {{ ref('int_ted_notice_skills') }} group by 1
 )
-select e.*, w.winners_on_notice, c.cpv_codes, 'eforms' as result_source
+select e.*, w.winners_on_notice, c.cpv_codes, c.ojs_number, c.notice_title, k.notice_skills,
+       'eforms' as result_source
 from eforms as e
 join eforms_winners as w using (publication_number)
 left join cpv as c using (publication_number)
+left join skills as k using (publication_number)
 union all by name
-select s.*, c.cpv_codes, 'search' as result_source
+select s.*, c.cpv_codes, c.ojs_number, c.notice_title, k.notice_skills, 'search' as result_source
 from search_only as s
 left join cpv as c using (publication_number)
+left join skills as k using (publication_number)

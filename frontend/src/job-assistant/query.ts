@@ -71,6 +71,9 @@ export function parseQuery(
     const v = params.get(k)?.trim()
     if (v && (!CLOSED[k] || CLOSED[k]!.includes(v))) out[k] = v
   }
+  // An organisation number typed in the search finds that legal entity, with or without ads.
+  const typed = out.q.replace(/^(\d{6})-?(\d{4})$/, '$1$2')
+  if (!out.org && /^[2-9]\d{9}$/.test(typed)) [out.org, out.q] = [typed, '']
   if (!/^[2-9]\d{9}$/.test(out.org)) out.org = DEFAULT_QUERY.org
   for (const f of ['place', 'role'] as const)
     if (out[f] && all.length && !all.some((r) => passes(r, f, out as Query)))

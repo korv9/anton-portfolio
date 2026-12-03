@@ -1,6 +1,6 @@
 """The results of each TED contract award notice ted.py found, read from the notice's eForms XML.
 
-    python platform/bronze/job_assistant/ted_results.py [--limit 400]
+    python platform/bronze/job_assistant/ted_results.py [--limit 12]
 
 TED's search API returns a notice's lots, tenders, winners and contracts as separate flat lists
 that are not paired (notice 834667-2026: nine winner identifiers, four lots, the names repeated
@@ -11,19 +11,27 @@ The notice's eForms XML (https://ted.europa.eu/en/notice/<number>/xml) holds tho
       -> LotTender (a winning tender: its value, its lot) -> TenderingParty -> Tenderer (organisation)
       -> SettledContract (award decision date, signing date, contract reference, framework or not)
 
+The XML comes from TED's daily packages (https://ted.europa.eu/packages/daily/<year><issue>, every
+notice of one Official Journal S issue, about 17 MB), found through the search API's `ojs-number`.
+The notice's own page (above) answered GitHub's runners with an empty 200 (run 47139994091: 0 of
+400), while the search API answered them; a notice a package lacks is still asked for alone.
+
 Each notice is stored once, projected to those relations, as raw/ted/results/<number>.json with
-the XML's URL and SHA-256 in the provenance line. Contact names, e-mail addresses, telephone
-numbers and street addresses in the XML are never kept. An empty or broken XML answer is listed
-as unreadable and asked again next run. At most --limit notices are read a run;
-the rest wait for the next one. A refused or failing request stops the run with exit 3 (an
-optional source: the stored notices stay, the subject goes on).
+the XML's SHA-256, `source_url` (the package and the file in it) and `first_observed`, the time
+this pipeline first held it. Contact names, e-mail addresses, telephone numbers and street addresses
+in the XML are never kept. At most --limit packages are read a run, the newest notices first; a
+notice that fails is not stored, stays to do and is described in results_status.json (status,
+content type, bytes, XML root), with the coverage: wanted, stored, left. A refused search request
+stops the run with exit 3 (an optional source: the stored notices stay, the subject goes on).
 """
 from __future__ import annotations
 
 import argparse
 import hashlib
+import io
 import json
 import sys
+import tarfile
 import time
 import xml.etree.ElementTree as ET
 from datetime import datetime, timezone
@@ -33,7 +41,13 @@ from helpers.storage import rawstore  # noqa: E402
 
 SOURCE = "ted"
 XML = "https://ted.europa.eu/en/notice/{}/xml"
+# The Official Journal S of a day as one archive of every notice's XML (TED's daily packages).
+PACKAGE = "https://ted.europa.eu/packages/daily/{}"
+SEARCH = "https://api.ted.europa.eu/v3/notices/search"
 DEGRADED = 3
+# 2: procedure and lot titles. A notice stored with an older projection is read again after the
+# new notices, its first_observed kept.
+SCHEMA = 2
 NS = {
     "cbc": "urn:oasis:names:specification:ubl:schema:xsd:CommonBasicComponents-2",
     "cac": "urn:oasis:names:specification:ubl:schema:xsd:CommonAggregateComponents-2",
@@ -76,9 +90,12 @@ def parse(xml: bytes) -> dict:
                                   "country": text(org, "cac:PostalAddress/cac:Country/cbc:IdentificationCode"),
                                   "size": text(org, "efbc:CompanySizeCode")}
     lots, tenders, contracts, parties = [], {}, {}, {}
+    titles = {text(lot, "cbc:ID"): text(lot, "cac:ProcurementProject/cbc:Name")
+              for lot in root.findall("cac:ProcurementProjectLot", NS)}
     if result is not None:
         for lot in result.findall("efac:LotResult", NS):
-            lots.append({"result_id": text(lot, "cbc:ID"), "lot_id": text(lot, "efac:TenderLot/cbc:ID"),
+            lot_id = text(lot, "efac:TenderLot/cbc:ID")
+            lots.append({"result_id": text(lot, "cbc:ID"), "lot_id": lot_id, "title": titles.get(lot_id),
                          "status": text(lot, "cbc:TenderResultCode"),
                          "tenders": ids(lot, "efac:LotTender/cbc:ID"),
                          "contracts": ids(lot, "efac:SettledContract/cbc:ID"),
@@ -99,10 +116,11 @@ def parse(xml: bytes) -> dict:
             parties[text(party, "cbc:ID")] = [
                 {"org_ref": text(t, "cbc:ID"), "lead": text(t, "efbc:GroupLeadIndicator") == "true"}
                 for t in party.findall("efac:Tenderer", NS)]
-    return {"schema_version": 1,
+    return {"schema_version": SCHEMA,
             "notice_type": text(root, "cbc:NoticeTypeCode"),
             "notice_version": text(root, "cbc:VersionID"),
             "procedure_id": text(root, "cbc:ContractFolderID"),
+            "title": text(root, "cac:ProcurementProject/cbc:Name"),
             "published_date": day(text(root, ".//efac:Publication/efbc:PublicationDate")),
             "dispatch_date": day(text(root, "cbc:IssueDate")),
             "buyers": ids(root, "cac:ContractingParty/cac:Party/cac:PartyIdentification/cbc:ID"),
@@ -112,44 +130,124 @@ def parse(xml: bytes) -> dict:
             "parties": parties}
 
 
-def wanted() -> list[str]:
-    """Every notice number in the stored search answers, newest month first."""
-    out = []
+def wanted() -> dict[str, str | None]:
+    """Every notice number in the stored search answers, newest month first, with its Official
+    Journal S issue where the answer has it (ted.py asks for ojs-number)."""
+    out = {}
     for path in sorted((rawstore.RAW / SOURCE / "awards").glob("*.json"), reverse=True):
-        out += [n["publication-number"] for n in json.loads(path.read_text(encoding="utf-8"))]
+        out |= {n["publication-number"]: n.get("ojs-number") for n in json.loads(path.read_text(encoding="utf-8"))}
     return out
 
 
-def run(limit: int, http=None) -> dict:
-    http = http or rawstore.session()
-    stored = {p.stem for p in (rawstore.RAW / SOURCE / "results").glob("*.json")}
-    todo = [n for n in wanted() if n not in stored]
-    unreadable = []
-    for number in todo[:limit]:
-        url = XML.format(number)
-        response = http.get(url, timeout=60)
+def describe(response, url: str) -> dict:
+    """What an answer was, to tell a failed fetch (status, empty body, an HTML page) from a parse error."""
+    body = response.content or b""
+    root = None
+    try:
+        root = ET.fromstring(body).tag.split("}")[-1] if body else None
+    except ET.ParseError:
+        root = "unparsed"
+    return {"url": url, "status": response.status_code, "content_type": response.headers.get("content-type"),
+            "bytes": len(body), "root": root}
+
+
+def issues(http, numbers: list[str]) -> dict[str, str]:
+    """Each notice's Official Journal S issue ("233/2026"), from TED's search API in batches."""
+    out = {}
+    for i in range(0, len(numbers), 100):
+        batch = numbers[i:i + 100]
+        response = http.post(SEARCH, json={"query": f"publication-number IN ({' '.join(batch)})",
+                                           "fields": ["publication-number", "ojs-number"], "limit": 250},
+                             timeout=120)
         response.raise_for_status()
-        try:
-            notice = {"publication_number": number, **parse(response.content)}
-        except ET.ParseError:  # an empty or broken answer: nothing stored, asked again next run
-            unreadable.append(number)
-            continue
-        notice["xml_sha256"] = hashlib.sha256(response.content).hexdigest()
-        payload = json.dumps(notice, ensure_ascii=False, sort_keys=True).encode("utf-8")
-        rawstore.store(SOURCE, f"results/{number}.json", payload, url=url)
-        time.sleep(0.5)
-    return {"notices_read": min(limit, len(todo)) - len(unreadable), "notices_left": max(0, len(todo) - limit),
-            "unreadable": unreadable}
+        out |= {n["publication-number"]: n["ojs-number"] for n in response.json()["notices"] if n.get("ojs-number")}
+    return out
+
+
+def package_url(issue: str) -> str:
+    number, year = issue.split("/")
+    return PACKAGE.format(f"{year}{int(number):05d}")
+
+
+def member(number: str) -> str:
+    """The file a daily package holds a notice in: 834667-2026 is 00834667_2026.xml."""
+    serial, year = number.split("-")
+    return f"{int(serial):08d}_{year}.xml"
+
+
+def keep(number: str, xml: bytes, url: str, stamp: str) -> None:
+    path = rawstore.RAW / SOURCE / "results" / f"{number}.json"
+    old = json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
+    notice = {"publication_number": number, **parse(xml), "xml_sha256": hashlib.sha256(xml).hexdigest(),
+              "source_url": url, "first_observed": old.get("first_observed") or stamp}
+    payload = json.dumps(notice, ensure_ascii=False, sort_keys=True).encode("utf-8")
+    rawstore.store(SOURCE, f"results/{number}.json", payload, url=url)
+
+
+def run(limit: int, http=None, stamp: str | None = None) -> dict:
+    """Read the notices not stored yet, newest first, from at most `limit` daily packages; a notice
+    a package lacks is asked for alone. A notice that fails stays to do, its answer described."""
+    http = http or rawstore.session()
+    stamp = stamp or datetime.now(timezone.utc).isoformat(timespec="seconds")
+    every = wanted()
+    versions = {p.stem: json.loads(p.read_text(encoding="utf-8")).get("schema_version", 1)
+                for p in (rawstore.RAW / SOURCE / "results").glob("*.json")}
+    stored = {n for n, v in versions.items() if v >= SCHEMA}
+    # New notices first, then those stored with an older projection, each list newest first.
+    todo = [n for n in every if n not in versions] + [n for n in every if n in versions and n not in stored]
+    where = {n: every[n] for n in todo if every[n]}
+    if missing := [n for n in todo if n not in where]:
+        where |= issues(http, missing)
+    by_issue: dict[str, list[str]] = {}
+    for number in todo:
+        by_issue.setdefault(where.get(number, ""), []).append(number)
+    read, failed, packages, done = 0, [], 0, set()
+    for issue, numbers in by_issue.items():
+        if packages >= limit:
+            break
+        found = {}
+        if issue:
+            packages += 1
+            url = package_url(issue)
+            response = http.get(url, timeout=300)
+            if response.status_code == 200 and response.content[:2] == b"\x1f\x8b":
+                with tarfile.open(fileobj=io.BytesIO(response.content)) as archive:
+                    names = {m.name.rsplit("/", 1)[-1]: m for m in archive.getmembers()}
+                    for number in numbers:
+                        if (m := names.get(member(number))):
+                            found[number] = (archive.extractfile(m).read(), f"{url}#{m.name}")
+            else:
+                failed.append({"package": issue, **describe(response, url)})
+        for number in numbers:
+            xml, url = found.get(number) or (None, XML.format(number))
+            if xml is None:
+                response = http.get(url, timeout=60)
+                xml = response.content if response.status_code == 200 else b""
+                time.sleep(0.5)
+            try:
+                keep(number, xml, url, stamp)
+                read += 1
+                done.add(number)
+            except ET.ParseError:  # nothing stored: the notice stays to do
+                failed.append({"number": number, **(describe(response, url) if not found.get(number) else
+                                                     {"url": url, "root": "unparsed"})})
+    # Coverage: notices with no eForms results yet, and notices whose stored results are an older
+    # projection (their lots and winners are read; titles are missing).
+    new_left = sum(1 for n in todo if n not in versions and n not in done)
+    older_left = sum(1 for n in todo if n in versions and n not in done)
+    return {"notices_wanted": len(every), "notices_current": len(stored) + read, "notices_read": read,
+            "notices_left": new_left + older_left, "new_left": new_left, "older_projection_left": older_left,
+            "packages_read": packages, "failed": failed[:50], "failed_count": len(failed)}
 
 
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
-    ap.add_argument("--limit", type=int, default=400)
+    ap.add_argument("--limit", type=int, default=12, help="daily packages a run")
     args = ap.parse_args()
     stamp = datetime.now(timezone.utc).isoformat(timespec="seconds")
     status_path = rawstore.RAW / SOURCE / "results_status.json"
     try:
-        found = run(args.limit)
+        found = run(args.limit, stamp=stamp)
     except Exception as error:  # an optional source: record, keep what is stored, do not stop the subject
         write_atomic(status_path, {"last_error": stamp, "error": f"{type(error).__name__}: {str(error)[:300]}"})
         print(f"TED results failed, stored notices kept: {type(error).__name__}: {error}", file=sys.stderr)
@@ -176,8 +274,8 @@ def _check() -> None:
       </cbc:ID></efac:LotTender></efac:SettledContract><efac:TenderingParty><cbc:ID>TPA-1</cbc:ID><efac:Tenderer>
       <cbc:ID>ORG-2</cbc:ID></efac:Tenderer></efac:TenderingParty></efac:NoticeResult></N>"""
     got = parse(xml)
-    assert got["lots"][0] == {"result_id": "RES-1", "lot_id": "LOT-1", "status": "selec-w", "tenders": ["TEN-1"],
-                              "contracts": [], "framework_max_value": None}, got["lots"]
+    assert got["lots"][0] == {"result_id": "RES-1", "lot_id": "LOT-1", "title": None, "status": "selec-w",
+                              "tenders": ["TEN-1"], "contracts": [], "framework_max_value": None}, got["lots"]
     assert got["tenders"]["TEN-1"]["value"] == {"amount": 100.0, "currency": "SEK"}
     assert got["contracts"]["CON-1"]["award_date"] == "2026-08-14" and got["contracts"]["CON-1"]["tenders"] == ["TEN-1"]
     assert got["parties"]["TPA-1"] == [{"org_ref": "ORG-2", "lead": False}]

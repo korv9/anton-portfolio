@@ -13,6 +13,12 @@ VERSION = 'job-requirements-v6'
 # seed bridge_job_skills reads. Lower-case patterns that Python re and DuckDB's RE2 both accept.
 SKILLS = {r['skill']: (r['kind'], r['pattern']) for r in csv.DictReader(
     (Path(__file__).resolve().parents[1] / 'seeds/technology_patterns.csv').open(encoding='utf-8'))}
+
+
+def skill_match(pattern, text):
+    """A vocabulary pattern read as dbt reads it (bridge_job_skills, int_ad_skills): on the lower-cased
+    text, with ASCII word boundaries as DuckDB's RE2 has them, so search and trends agree."""
+    return re.search(pattern, text.lower(), re.ASCII)
 PREFERRED = r'meriterande|önskvärt|en fördel|ett plus|gärna|nice.to.have|preferred|a plus|an advantage'
 REQUIRED = r'\bkrav\b|måste|du (?:ska|skall|har)|vi (?:kräver|söker dig som har)|required|must.have|you (?:must|have)|(?:minst|minimum|at least)\s+(?:\d+|ett|två|tre|fyra|fem|sex|sju|åtta|nio|tio|one|two|three|four|five|six|seven|eight|nine|ten)\+?\s*(?:års?|years?|yrs?)'
 # Swedish phone numbers: "070 123 45 67", "070.123.45.67", "073 - 123 45 67", "070–1234567", "(08) 123 45 67",
@@ -197,7 +203,7 @@ def requirements(text, ad, skills=None):
                      # Under a "Meriterande:" heading, "du har ..." is still a merit.
                      'preferred' if heading == 'preferred' or re.search(PREFERRED, sentence, re.I) else
                      'required' if re.search(REQUIRED, sentence, re.I) else heading or 'ambiguous')
-            observations = [(label, kind) for label, (kind, pattern) in skills.items() if re.search(pattern, sentence, re.I)]
+            observations = [(label, kind) for label, (kind, pattern) in skills.items() if skill_match(pattern, sentence)]
             for kind, pattern in (
                 ('seniority', r'\b(?:senior|junior|lead|principal)\b'),
                 ('education', r'utbildning|examen|högskol|universitet|degree|bachelor|master|ph\.?d|doktor'),
@@ -221,7 +227,7 @@ def requirements(text, ad, skills=None):
         for skill in (ad.get(key) or {}).get('skills') or []:
             if isinstance(skill, dict) and skill.get('label'):
                 normalized = next((name for name, (_, pattern) in skills.items()
-                    if re.search(pattern, skill['label'], re.I)), skill['label'])
+                    if skill_match(pattern, skill['label'])), skill['label'])
                 result.append({'label': normalized, 'category': 'structured_skill', 'strength': strength,
                                'source_field': key + '.skills', 'line': None, 'quote': skill['label']})
     return {'version': VERSION, 'requirements': result,

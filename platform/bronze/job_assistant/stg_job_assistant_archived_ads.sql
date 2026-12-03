@@ -10,6 +10,8 @@ select
     json ->> 'region' as region,
     json ->> 'workplace_model' as workplace_model,
     json ->> 'role' as role,
+    -- The technologies history.py tagged it with, by the seed vocabulary (technology_patterns.csv).
+    coalesce(from_json(json -> 'features', '["VARCHAR"]'), []) as features,
     try_cast(json ->> 'published' as timestamp) as published,
     json ->> 'duplicate_key' as duplicate_key
 from {{ raw_or_empty('job_assistant_history', 'archived_ads', 'job_assistant/history/*.jsonl.gz') }}
