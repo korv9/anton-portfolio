@@ -17,16 +17,17 @@
 {% endmacro %}
 
 {# A legal entity's organisation number (ten digits, first and group digit 2 or more, Luhn check),
-   else null: a person's number is never a key. The rule of bronze/job_assistant/history.py legal(). #}
+   else null: a person's number is never a key. The rule of bronze/job_assistant/history.py legal().
+   The digits are bound by a lambda over a one-element list, not a scalar subquery: DuckDB 2.0
+   decorrelates a subquery per row into a plan that ran 13,000 rows out of 12 GB of memory. #}
 {% macro organisation_number(expression) %}
-    (select case
+    list_transform([{{ org_digits(expression) }}], lambda n: case
         when regexp_full_match(n, '[2-9][0-9][2-9][0-9]{7}')
              and list_sum(list_transform(range(10), lambda i:
                     (cast(substr(n, i + 1, 1) as integer) * (2 - i % 2)) // 10
                     + (cast(substr(n, i + 1, 1) as integer) * (2 - i % 2)) % 10)) % 10 = 0
             then n
-     end
-     from (select {{ org_digits(expression) }} as n))
+     end)[1]
 {% endmacro %}
 
 {# The raw files a source reads, or no rows when none exist yet: an optional source that has

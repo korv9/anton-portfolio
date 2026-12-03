@@ -201,3 +201,29 @@ def test_links_refused_day_is_skipped_and_server_failure_is_tolerated(tmp_path, 
     with pytest.raises(SystemExit) as stop:
         links.main()
     assert stop.value.code == links.DEGRADED
+
+
+def test_history_counts_each_fact_from_the_day_it_was_public():
+    """Looking back at an origin, a TED award counts from its publication in TED, not from the earlier
+    award decision or contract signing, and a JobAd Links ad from its first snapshot."""
+    import duckdb
+    db = duckdb.connect()
+    db.execute("create schema gold")
+    db.execute("create table gold.fct_org_job_ads as select '5560360793' as organisation_number, "
+               "date '2026-05-01' as published_date, 'store' as source, date '2026-05-01' as first_seen_date")
+    db.execute("create table gold.fct_org_year_ads (organisation_number varchar, year int, ads int)")
+    db.execute("create table gold.fct_org_ted_awards as select '5560360793' as organisation_number, "
+               "date '2026-06-10' as published_date, date '2026-04-01' as winner_decision_date, "
+               "date '2026-04-20' as contract_signed_date")
+    db.execute("create table gold.fct_org_link_ads as select '5560360793' as organisation_number, "
+               "date '2026-06-05' as first_seen_date, false as on_platsbanken")
+    db.execute("create table gold.mart_organisation_current (organisation_number varchar, "
+               "career_board_open int, career_board_day date)")
+    db.execute("create table gold.dim_organisation as select '5560360793' as organisation_number, 'SAAB AB' as name")
+    s = signals.star(db, date(2026, 12, 1))
+    assert s["ted"] == {"5560360793": ["2026-06-10"]}  # published, not decided or signed
+    x = dict(zip(signals.FEATURES, signals.describe("5560360793", date(2026, 6, 1), s)))
+    assert x["ted_180"] == 0 and x["links_90"] == 0  # not yet public on 2026-06-01
+    x = dict(zip(signals.FEATURES, signals.describe("5560360793", date(2026, 6, 15), s)))
+    assert x["ted_180"] > 0 and x["links_90"] > 0
+    assert s["names"] == {"5560360793": "SAAB AB"} and s["boards"] == {}

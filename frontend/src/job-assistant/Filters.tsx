@@ -76,6 +76,8 @@ type Props = {
   /** The upcoming, market or How it works tab is open, so no list is pressed. */
   tab: Tab
   onTab: (tab: Tab) => void
+  /** The employer the board is filtered on (`org`), by name. */
+  orgName?: string
 }
 export type Tab = '' | 'upcoming' | 'market' | 'about'
 const TABS: [Exclude<Tab, ''>, [string, string]][] = [
@@ -90,6 +92,7 @@ export default function Filters({
   counts,
   tab,
   onTab,
+  orgName,
 }: Props) {
   const set = (f: Facet, v: string) => onQuery({ ...query, [f]: v }, true)
   const selects = FACETS.filter((f) => f !== 'skill')
@@ -135,6 +138,19 @@ export default function Filters({
           </button>
         ))}
       </nav>
+      {!tab && query.org && (
+        <p className="ja-org-filter">
+          <span className="ja-label">{l('Employer', 'Arbetsgivare')}</span>{' '}
+          <button
+            type="button"
+            className="btn-text"
+            aria-label={l(`Remove ${orgName}`, `Ta bort ${orgName}`)}
+            onClick={() => onQuery({ ...query, org: '' }, true)}
+          >
+            {orgName} <span aria-hidden="true">×</span>
+          </button>
+        </p>
+      )}
       {!tab && techs.length > 0 && (
         <fieldset className="ja-techs">
           <legend className="ja-label">

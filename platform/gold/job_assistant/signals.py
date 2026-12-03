@@ -70,24 +70,25 @@ def star(db, today: date) -> dict:
     years = defaultdict(dict)
     for number, year, ads in q("select organisation_number, year, ads from gold.fct_org_year_ads"):
         years[number][str(year)] = ads
-    ted = grouped(q("select organisation_number, award_date from gold.fct_org_ted_awards"))
+    # A TED award counts from the notice's publication, the first day it was public.
+    ted = grouped(q("select organisation_number, published_date from gold.fct_org_ted_awards"))
     # JobAd Links ads count from the first snapshot that held them, the day they could be known.
     links = grouped(q("select organisation_number, first_seen_date from gold.fct_org_link_ads "
                       "where organisation_number is not null and first_seen_date is not null"))
     elsewhere = grouped(q("select organisation_number, first_seen_date from gold.fct_org_link_ads "
                           "where organisation_number is not null and first_seen_date is not null "
                           "and not on_platsbanken"))
-    day = q("select max(day) from gold.fct_org_career_board_days")[0][0]
+    # The career-board count is mart_organisation_current's, the same organisations.json shows.
+    day = q("select max(career_board_day) from gold.mart_organisation_current")[0][0]
     boards = {}
     if day and (today - day).days <= STALE:
-        answered = {n for (n,) in q("select distinct organisation_number from gold.fct_org_career_board_days "
-                                     "where day = ? and status = 'ok' and organisation_number is not null", day)}
-        counts = dict(q("select organisation_number, count(*) filter (where counts) from gold.fct_org_career_positions "
-                        "where day = ? and organisation_number is not null group by all", day))
-        boards = {n: counts.get(n, 0) for n in answered}
+        boards = dict(q("select organisation_number, career_board_open from gold.mart_organisation_current "
+                        "where career_board_open is not null"))
     return {"start": str(start), "days": days, "years": dict(years), "ted": ted, "links": links, "elsewhere": elsewhere,
             "gap": (str(end), str(covered)) if end and covered and end < covered else None,
-            "ats_day": str(day) if boards else None, "boards": boards}
+            "ats_day": str(day) if boards else None, "boards": boards,
+            # dim_organisation's name, the one organisations.json and the employer panel show.
+            "names": dict(q("select organisation_number, name from gold.dim_organisation where name is not null"))}
 
 
 def between(days: list[str], lo: date, hi: date) -> int:
@@ -170,7 +171,7 @@ def build(today: date, known: dict, s: dict) -> dict:
     model = LogisticRegression(max_iter=1000).fit(X, y)
     scored = sorted(known)
     for n, p in zip(scored, model.predict_proba(np.array([describe(n, today, s) for n in scored]))[:, 1]):
-        out["employers"][n] = {"name": known[n]["name"], "percent": min(99, max(1, int(round(p * 100)))),
+        out["employers"][n] = {"name": s["names"].get(n, known[n]["name"]), "percent": min(99, max(1, int(round(p * 100)))),
                                "open": known[n].get("open", 0), "ats_open": s["boards"].get(n)}
     return out
 

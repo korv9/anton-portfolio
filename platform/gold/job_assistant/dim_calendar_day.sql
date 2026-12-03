@@ -3,7 +3,7 @@
 with bounds as (
     select least(
         (select min(published_date) from {{ ref('fct_org_job_ads') }}),
-        (select min(award_date) from {{ ref('fct_org_ted_awards') }}),
+        (select min(published_date) from {{ ref('fct_org_ted_awards') }}),
         (select min(day) from {{ ref('fct_org_career_board_days') }}),
         current_date
     ) as first_day

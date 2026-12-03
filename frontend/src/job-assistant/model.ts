@@ -182,6 +182,53 @@ export type Signals = {
     }
   >
 }
+/** A TED contract award to one organisation (organisations.py); each date says what it is. */
+export type Award = {
+  publication_number: string
+  /** Published in TED: the first day the award was public. */
+  published: string
+  /** The buyer's award decision, when the notice's eForms results give it. */
+  decided: string | null
+  /** The contract's signing, when given. */
+  signed: string | null
+  buyer: string | null
+  buyer_number: string | null
+  lots: number | null
+  /** Winning organisations on the whole notice. */
+  winners: number | null
+  framework: boolean | null
+  /** Its own winning tenders' value; null unless the notice states it per tender. */
+  value: number | null
+  currency: string | null
+  /** eforms: read lot by lot; search: only TED's unpaired search answer. */
+  source: 'eforms' | 'search'
+}
+/** organisations.json (platform/gold/job_assistant/organisations.py): one entry per legal entity. */
+export type Organisation = {
+  name: string
+  name_source: 'ads' | 'career_board' | 'ted' | 'register'
+  /** SCB's registered name, as SCB writes it. */
+  legal_name: string | null
+  aliases: string[]
+  sector: Employer['sector']
+  intermediary: boolean
+  /** Open now per watched source; null where the source does not cover it. */
+  open: { ads: number; elsewhere: number; career_board: number | null }
+  last_ad: string | null
+  career_boards: number
+  awards: Award[]
+}
+export type Organisations = {
+  generated_at: string
+  /** The day each source was last observed. */
+  sources: {
+    ads: string | null
+    elsewhere: string | null
+    career_board: string | null
+    ted: string | null
+  }
+  organisations: Record<string, Organisation>
+}
 export type Employers = {
   months: string[]
   hiring?: { years: string[]; partial: string }
@@ -210,6 +257,8 @@ export type LinkAd = {
   features?: string[]
   facts?: Facts
   links: { site: string; url: string }[]
+  /** The legal entity its employer name ties to in the ad store; absent when none or several. */
+  organisation_number?: string | null
 }
 export type Review = { status: Status; note: string; updated_at?: string }
 export type Records = {
@@ -293,12 +342,14 @@ export function rows(d: Delivered, mine: Record<string, Mine>): Row[] {
           source_url: a.links[0].url,
           application_url: a.links[0].url,
           expired: false,
+          organisation_number: a.organisation_number ?? null,
         },
         mine: mine[`links-${a.link_id}`],
         facts: a.facts,
         features: a.features,
         external: a.links,
         brief: a.brief,
+        intermediary: middle.has(a.organisation_number ?? ''),
       })),
     )
 }

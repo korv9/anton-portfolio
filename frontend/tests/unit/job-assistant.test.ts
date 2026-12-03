@@ -120,6 +120,16 @@ test('good fit follows the stack; without one the list is by nearest deadline', 
       ['SQL', 1],
     ],
   )
+  // An organisation number keeps that legal entity's ads, whatever name they are written with.
+  assert.deepEqual(ids(search(all, q({ list: 'all', org: '5560000004' }))), [
+    '4',
+  ])
+  // A link with the organisation number keeps it; a malformed number is dropped, and a name in q
+  // still searches the text as before.
+  const params = (s: string) => new URLSearchParams(s)
+  assert.equal(parseQuery(params('org=5560000004')).org, '5560000004')
+  assert.equal(parseQuery(params('org=19800101')).org, '')
+  assert.equal(parseQuery(params('q=Exempel')).q, 'Exempel')
   // With a stack, good fit is how much of each ad's technologies the stack covers.
   assert.deepEqual(
     ids(search(all, q({ list: 'good', stack: 'Databricks,SQL' }))),
@@ -282,4 +292,40 @@ test('similar ads share technologies, and saved deadlines become calendar events
   assert.equal(ics.match(/BEGIN:VEVENT/g)?.length, 2)
   assert.match(ics, /DTSTART;VALUE=DATE:20261130/)
   assert.match(ics, /UID:job-1@example\.org/)
+})
+
+test('saved ads and old links survive the organisation and vocabulary changes', () => {
+  // An ad only other boards carry keeps the id links-<link_id>, so its saved mark still finds it,
+  // and now carries the organisation number its employer ties to.
+  const d = {
+    ...delivered([ad('1')], {}),
+    links: {
+      ads: [
+        {
+          link_id: 'abc',
+          headline: 'Data Engineer',
+          employer: 'Exempel AB',
+          municipality: null,
+          region: null,
+          employment_type: null,
+          published: null,
+          first_seen: '2026-10-23',
+          application_deadline: null,
+          links: [{ site: 'thehub.io', url: 'https://thehub.io/jobs/1' }],
+          organisation_number: '5560000004',
+        },
+      ],
+    },
+  } as unknown as Delivered
+  const link = rows(d, { 'links-abc': 'saved' }).find(
+    (r) => r.ad.id === 'links-abc',
+  )
+  assert.equal(link?.mine, 'saved')
+  assert.equal(link?.ad.organisation_number, '5560000004')
+  assert.equal(link?.intermediary, true)
+  // A renamed technology keeps its old link; a name in q still searches the text.
+  const p = (s: string) => new URLSearchParams(s)
+  assert.equal(parseQuery(p('skill=Fabric')).skill, 'Microsoft Fabric')
+  assert.equal(parseQuery(p('skill=Fabric,SQL')).skill, 'Microsoft Fabric,SQL')
+  assert.equal(parseQuery(p('q=Exempel AB')).q, 'Exempel AB')
 })

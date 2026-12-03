@@ -8,7 +8,8 @@
     "job-assistant/status.json",
     "job-assistant/features.json",
     "job-assistant/employers.json",
-    "job-assistant/signals.json"
+    "job-assistant/signals.json",
+    "job-assistant/organisations.json"
   ],
   "schemas": {
     "job-assistant/time-to-close.json": "platform/schemas/delivery/job-assistant-time-to-close.json"
@@ -32,6 +33,12 @@
     [
       "python",
       "platform/gold/job_assistant/signals.py",
+      "--check",
+      "{root}"
+    ],
+    [
+      "python",
+      "platform/gold/job_assistant/organisations.py",
       "--check",
       "{root}"
     ]

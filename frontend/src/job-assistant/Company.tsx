@@ -1,5 +1,7 @@
 /**
- * The employer under an ad: what its own Data/IT ads in employers.json say (features.py): sector
+ * The employer under an ad, by its organisation number. Its name, legal name, what is open in each
+ * watched source and its TED awards come from organisations.json, the one name every view shows;
+ * what its own Data/IT ads say comes from employers.json (features.py): sector
  * from the organisation number, ads per month, open ads, roles, the technologies it names most and
  * how long its ads stay up, and from Bolagsverket its industry (SNI) and annual-report years
  * (CompanyYears). Read only when an ad is open; absent for an ad without a legal entity's
@@ -8,7 +10,13 @@
 import { l } from '../i18n'
 import { loaded, useJson } from '../useJson'
 import CompanyYears, { HiringYears, IndustryVarsel } from './CompanyYears'
-import { ROLE_NAMES, type Employers, type Signals } from './model'
+import {
+  ROLE_NAMES,
+  type Employers,
+  type Organisations,
+  type Signals,
+} from './model'
+import { Awards, OpenBySource } from './OrgSources'
 
 const SECTORS: Record<string, [string, string]> = {
   public: ['Public sector', 'Offentlig sektor'],
@@ -23,27 +31,71 @@ const SECTORS: Record<string, [string, string]> = {
 type Props = {
   number?: string | null
   onSkill: (name: string) => void
-  onEmployer: (name: string) => void
+  /** Filters the board on the organisation number. */
+  onEmployer: (number: string) => void
 }
 
 export default function Company({ number, onSkill, onEmployer }: Props) {
   const file = loaded(useJson<Employers>('job-assistant/employers.json'))
+  const orgs = loaded(
+    useJson<Organisations>('job-assistant/organisations.json'),
+  )
   const e = number ? file?.employers[number] : undefined
+  const o = number ? orgs?.organisations[number] : undefined
   const signal = loaded(useJson<Signals>('job-assistant/signals.json'))
   const coming = number ? signal?.employers[number] : undefined
-  if (!file || !e) return null
-  const top = Math.max(...e.months, 1)
-  const last = file.months.at(-1)
+  if (!number || (!e && !o)) return null
+  const name = o?.name ?? e!.name
+  const sector = o?.sector ?? e!.sector
   return (
     <section className="ja-company" aria-labelledby="ja-company-title">
       <h3 id="ja-company-title">
         {l('About the employer', 'Om arbetsgivaren')}
       </h3>
       <p>
-        <strong>{e.name}</strong> · {l(...SECTORS[e.sector])}
-        {e.intermediary &&
+        <strong>{name}</strong> · {l(...SECTORS[sector])}
+        {(o?.intermediary ?? e?.intermediary) &&
           ` · ${l('consultancy or staffing firm', 'konsult- eller bemanningsbolag')}`}
       </p>
+      {o?.legal_name && o.legal_name.toLowerCase() !== name.toLowerCase() && (
+        <p className="ja-muted">
+          {l('Registered name', 'Registrerat namn')}: {o.legal_name} ({number})
+        </p>
+      )}
+      <dl className="ja-company-facts">
+        {o && orgs && <OpenBySource org={o} sources={orgs.sources} />}
+        {o && <Awards awards={o.awards} />}
+      </dl>
+      {file && e && (
+        <AdFacts file={file} e={e} coming={coming} onSkill={onSkill} />
+      )}
+      <button
+        type="button"
+        className="btn-text"
+        onClick={() => onEmployer(number)}
+      >
+        {l(`All ads from ${name}`, `Alla annonser från ${name}`)}
+      </button>
+    </section>
+  )
+}
+
+/** What the employer's own Data/IT ads say (employers.json). */
+function AdFacts({
+  file,
+  e,
+  coming,
+  onSkill,
+}: {
+  file: Employers
+  e: Employers['employers'][string]
+  coming?: Signals['employers'][string]
+  onSkill: (name: string) => void
+}) {
+  const top = Math.max(...e.months, 1)
+  const last = file.months.at(-1)
+  return (
+    <>
       <dl className="ja-company-facts">
         {e.sni && e.sni.length > 0 && (
           <div>
@@ -67,7 +119,10 @@ export default function Company({ number, onSkill, onEmployer }: Props) {
         {coming && (
           <div>
             <dt className="ja-label">
-              {l('New ad within 60 days', 'Ny annons inom 60 dagar')}
+              {l(
+                'Model: chance of a new Data/IT ad on Platsbanken within 60 days',
+                'Modell: chans för ny Data/IT-annons på Platsbanken inom 60 dagar',
+              )}
             </dt>
             <dd>
               {coming.percent} %
@@ -156,13 +211,6 @@ export default function Company({ number, onSkill, onEmployer }: Props) {
           </ul>
         </>
       )}
-      <button
-        type="button"
-        className="btn-text"
-        onClick={() => onEmployer(e.name)}
-      >
-        {l(`All ads from ${e.name}`, `Alla annonser från ${e.name}`)}
-      </button>
-    </section>
+    </>
   )
 }

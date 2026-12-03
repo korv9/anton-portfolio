@@ -354,10 +354,14 @@ firm, because the employers gemma has not yet been asked about count there too.
 
 ## Upcoming roles
 
-The tab `#jobs?tab=upcoming` lists employers by their chance, in percent, of posting a Data/IT ad
-within 60 days (`signals.json`, `platform/gold/job_assistant/signals.py`), with their open ads on
-the board and the Data/IT positions open on their own career board. The employer panel shows the
-same figure. A name filters the board on that employer.
+The tab `#jobs?tab=upcoming` lists the organisations to watch: those with a verified event in the
+last 90 days (a Data/IT ad, open Data/IT positions on its own career board, a TED contract award) from `organisations.json`, whether or not there is
+a forecast, with what is open now on Platsbanken, only on other job boards and on its own career
+board. A source that does not cover the organisation shows "–"; when all three were read and none
+holds an ad, the row says so ("Ingen matchande annons observerad i bevakade källor"). When the model
+passed its gate, a separate column gives its chance, in percent, of a new Data/IT ad on Platsbanken
+within 60 days (`signals.json`, `platform/gold/job_assistant/signals.py`), labelled as a model result;
+the employer panel shows the same figure. A name filters the board on the organisation number.
 
 - Model: a logistic regression per employer and origin day over its ads in the 30 and 90 days
   before, days since its last ad, its ads the year before, its TED awards in the 180 and 365 days
@@ -377,9 +381,18 @@ same figure. A name filters the board on that employer.
   the hand list `platform/bronze/job_assistant/ats_boards.csv`. A position counts when the title
   is a Data/IT role and the place is Sweden or not given. `ats_open` is null for an employer
   with no board that answered within two days. Not in the model until enough days exist.
-- TED (`ted.py`): contract award notices with a Swedish buyer under CPV 72000000 or 48000000
-  (the term matches every sub-code), per publication month since two years back. The winner is
-  `winner-identifier`, an organisation number with or without hyphen or a VAT number SE…01.
+- TED (`ted.py`): contract award notices (`notice-type=can-standard`; corrections and contract
+  modifications are not read) with a Swedish buyer under CPV 72000000 or 48000000 (the term
+  matches every sub-code), per publication month since two years back. The search answer gives a
+  notice's winners, lots, names and contracts as separate lists that are not paired: notice
+  834667-2026 has nine winner identifiers over four lots, with the names repeated per lot.
+- TED results (`ted_results.py`): each notice's eForms XML, read once, at most 400 a run, projected
+  to its relations and stored as `raw/ted/results/<number>.json` without any contact or address:
+  lot result (`selec-w` a winner chosen, `clos-nw` or `open-nw` none) → winning tender (its value,
+  BT-720, and lot) → tendering party (one or more organisations, the group lead marked) →
+  settled contract (award decision BT-1451, signing BT-145, contract reference, framework
+  indicator). On 834667-2026 this gives TEN-0001 → TPA-0007 → Accenture AB 5566080668, contract
+  23.3-14463-2025-001, decided 2026-08-14, signed 2026-09-14, as the XML states.
 - JSearch (`jsearch.py`, RapidAPI `/search-v2`): six role queries for Sweden, last week, the first
   ten each, once a day (about 180 of the free plan's 200 requests a month). Only its apply links
   are used, to find more career boards; 2026-12-02 gave 55 jobs and 3 boards, mostly LinkedIn.
@@ -396,20 +409,77 @@ checked; a person's number is never a key). Gold, tag `job_assistant`:
 | `dim_calendar_day`          | day, to 60 days ahead                 | generated                           |
 | `fct_org_job_ads`           | Data/IT ad (store and archives, once) | `ads.py`, `history.py`              |
 | `fct_org_year_ads`          | organisation number and year          | `history.py` counts from 2021       |
-| `fct_org_ted_awards`        | TED notice and winner                 | `ted.py`                            |
+| `fct_org_ted_awards`        | TED notice and winning organisation   | `ted_results.py`, else `ted.py`     |
+| `fct_ted_award_lines`       | notice, lot, winning tender, tenderer | `ted_results.py`                    |
 | `fct_org_career_board_days` | career board and day                  | `ats.py`                            |
 | `fct_org_career_positions`  | career-board position and day         | `ats.py`                            |
 
-`dim_organisation` carries the name (its ads' most used, else its career board's, else TED's),
-sector from the group digit, legal form, SNI and section (`register.py`), the latest annual
-report's turnover, result and employees (`annual_reports.py`), the kind that passed
-`industry.py`'s gate, and counts of ads, open ads, career boards and awards. dbt tests: unique
-keys, every fact's number in `dim_organisation`, every ad's day in `dim_calendar_day`. On
-2026-12-02: 4,255 organisations, 219 with both ads and TED awards, 973 with an annual report.
+`dim_organisation` carries the name and its source, the registered name, every alias, sector
+from the group digit, legal form, SNI and section (`register.py`), the latest annual report's
+turnover, result and employees (`annual_reports.py`), the kind that passed `industry.py`'s gate,
+and counts of ads, open ads, career boards and awards. `mart_organisation_current` adds what is
+open now per source and the day each was read; `signals.py` and `organisations.py` both read it. dbt tests: unique
+keys, every fact's number in `dim_organisation`, every ad's day in `dim_calendar_day`, one
+`mart_organisation_current` row per organisation, and the eForms awards reconciled with their
+award lines (`platform/tests/job_assistant/assert_*.sql`).
+
+A local build on 2026-12-03 from the R2 raw files (JobStream store, 364 JobAd Links snapshots,
+80 career-board days, 3,016 TED notices with their eForms XML):
+
+- 9,255 organisations, 9,198 with a name (ads 2,547, TED 2,121, register 4,530); 248 with both
+  ads and TED awards, 3,033 with an annual report. The 57 without a name are known only from an
+  annual report or the industry file.
+- 45,034 JobAd Links ads, each once in `fct_org_link_ads`: 6,103 take the linked JobStream ad's
+  number, 36,118 a name tie, 2,813 stay unresolved; 66 of the 188 ads only other boards carry
+  open the employer panel.
+- TED: 14,802 award lines over 3,016 notices; 8,635 winning organisation and notice pairs, the
+  same set the search answer gives, now with lots, 3,256 decision and 2,747 signing dates, and
+  2,929 values put on one winner. 1,710 notices have several winners, 113 lines are consortium
+  members, 1,253 winning lines name a foreign or unkeyed identifier, and 26 winning tenders name
+  no organisation at all. 85 tenders sit in lots closed without a winner (4585-2025).
+- Two builds from the same files give the same rows in every model above and the same
+  `organisations.json` and `links.json`.
+
+### Keys, names and dates
+
+| Thing                   | One row is                                            | Stable key                                                       |
+| ----------------------- | ----------------------------------------------------- | ---------------------------------------------------------------- |
+| Source ad (JobStream)   | one JobTech ad id, its latest content                 | `ad_id` (JobTech id); a content change is history                |
+| Source ad (JobAd Links) | one Links ad over every snapshot day                  | `link_id` (JobTech Links id)                                     |
+| Board ad                | a store ad, or a Links ad no store ad stands for      | the JobTech id, or `links-<link_id>`                             |
+| Legal organisation      | a Swedish legal entity                                | `organisation_number` (ten digits, Luhn checked)                 |
+| Career board            | one employer's board on one system                    | `board` (system and slug), per `day`                             |
+| TED notice              | one contract award notice                             | `publication_number`; `procedure_id` groups a procedure          |
+| Lot result              | one lot's outcome on a notice                         | `publication_number`, `result_id`                                |
+| Award line              | a winning tender and one organisation in its party    | `publication_number`, `result_id`, `tender_id`, `tenderer_ref`   |
+| Technology              | one entry of `platform/seeds/technology_patterns.csv` | the `skill` value, never renamed (also in `?skill=`)             |
+| Role                    | one role family of `helpers/job_roles.py`             | the role key (`data_engineering`); `ROLE_NAMES` holds the labels |
+
+- An ad's own employer name is shown on the ad as written. The organisation's **name** is
+  `dim_organisation`'s, the same in the employer panel, Upcoming roles and `signals.json`: the
+  name its own ads use most (ties: the latest ad's, then the first alphabetically), else its
+  career board's, else the TED winner name, else SCB's registered name (`name_source` says
+  which). The **registered name** is SCB's `Namn` as SCB writes it. **Aliases** are every name a
+  source wrote for the number; a name ties a JobAd Links ad to a number only when the store's ads
+  tie that name to exactly one number, else it stays unresolved.
+- `?org=<organisation number>` filters the board on one legal entity, whatever name its ads use;
+  the employer panel and Upcoming roles link with it. An older link with the name in `?q=` still
+  searches the text.
+- Kind (public, consultancy or staffing) comes from `industry.py`'s gate, sector from the
+  number's group digit, legal form and industry (SNI) from SCB's register; they are kept apart,
+  and size is not known.
+- TED dates: `published_date` is the notice's publication in TED, the first day the award was
+  public and the date the forecast counts an award from; `winner_decision_date` and
+  `contract_signed_date` are the contracts' own dates. `awarded_value` is set only when every one
+  of the organisation's winning tenders states a value in one currency and was tendered by the
+  organisation alone; a consortium's tender, the notice total (`notice_value`, BT-161) and a
+  framework maximum (BT-118, BT-709) are never put on one winner. A framework agreement's calls
+  are not observed. Until a notice's XML is read, its rows come from the search answer
+  (`result_source = 'search'`), with no lots, decision, signing or value.
 
 ### Robustness
 
-- The optional sources (`jsearch.py`, `ats.py`, `ted.py`, `links.py`) are read once a day although the
+- The optional sources (`jsearch.py`, `ats.py`, `ted.py`, `ted_results.py`, `links.py`) are read once a day although the
   subject runs every two hours. A failure is written to `raw/<source>/status.json` and the step exits 3,
   which `pipeline.yml` tolerates (`ok_exit`), so the ad board still publishes.
 - Their staging models read through `raw_or_empty`: a source that has never answered gives

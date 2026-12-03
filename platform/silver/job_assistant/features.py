@@ -28,9 +28,11 @@ from collections import Counter, defaultdict
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from statistics import median
+from zoneinfo import ZoneInfo
 
 from bronze.job_assistant.ads import duplicates, load_ads, store_dir, write_atomic  # noqa: E402
 from bronze.job_assistant import history  # noqa: E402
+from helpers.job_content import instant  # noqa: E402
 from helpers.job_roles import facts, role  # noqa: E402
 from helpers.job_skills import SKILLS, find_skills  # noqa: E402
 
@@ -179,6 +181,12 @@ def published_kinds() -> dict[str, str]:
     return {n: v["industry"] for n, v in data["employers"].items() if v.get("industry") in data.get("published", [])}
 
 
+def passed(ad: dict, today) -> bool:
+    """The application deadline, a Stockholm local time, passed before today began."""
+    deadline = instant(ad.get("application_deadline"), deadline=True)
+    return deadline is not None and deadline.astimezone(ZoneInfo("Europe/Stockholm")).date() < today
+
+
 def employers(ads: list[dict], names: dict, roles: dict, today, stamp: str, live: set, kinds: dict,
               register: dict | None = None) -> dict:
     # The months the window covers, at most twelve: a month before it would read as no ads.
@@ -199,7 +207,9 @@ def employers(ads: list[dict], names: dict, roles: dict, today, stamp: str, live
             "name": Counter(r["employer"] for r in rows).most_common(1)[0][0],
             "sector": SECTORS.get(number[0], "other"),
             "intermediary": kinds.get(number) == "intermediary",
-            "ads": len(rows), "open": sum(1 for r in rows if r["id"] in live and not r.get("removed_at")),
+            # Open by the board's rule (int_job_ads_all is_open): not removed, deadline not passed.
+            "ads": len(rows), "open": sum(1 for r in rows if r["id"] in live and not r.get("removed_at")
+                                          and not passed(r, today)),
             "first": min(history.day(r) for r in rows), "last": max(history.day(r) for r in rows),
             "months": [per_month[m] for m in months],
             "roles": Counter(roles[r["id"]] for r in rows if roles[r["id"]] != "other").most_common(4),

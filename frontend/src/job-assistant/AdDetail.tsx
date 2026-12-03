@@ -29,7 +29,8 @@ type Props = {
   /** Filters the board on a technology (features.json). */
   onSkill: (name: string) => void
   /** Searches the board for the employer's name. */
-  onEmployer: (name: string) => void
+  /** Filters the board on the employer's organisation number. */
+  onEmployer: (number: string) => void
 }
 
 const FIT_WORD: Record<string, [string, string]> = {

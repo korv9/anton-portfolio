@@ -4,7 +4,8 @@ publishes it for free (värdefulla datamängder, a weekly bulk file; no account,
     python platform/bronze/job_assistant/register.py      # raw/job_assistant/register.json
 
 scb_bulkfil.zip holds one tab-separated row per legal unit (cp1252): PeOrgNr (16 + the organisation
-number for a legal person), JurForm, FtgStat (1 active), Ng1..Ng5 (SNI 2025 codes, Ng1 the main one).
+number for a legal person), Namn (the registered name), Foretagsnamn (a trade name, often empty),
+JurForm, FtgStat (1 active), Ng1..Ng5 (SNI 2025 codes, Ng1 the main one). Addresses are not kept.
 The names of the codes come from SCB's SNI 2025 list (sni-2025.xlsx). Only the employers followed
 here are kept: every organisation number with a Data/IT ad since 2020 (history.employer_years) or in
 the store. A file is read again only when its ETag changes.
@@ -51,7 +52,8 @@ def rows(bulk: bytes, wanted: set[str]) -> dict[str, dict]:
             row = dict(zip(header, line.rstrip("\r\n").split("\t")))
             number = row.get("PeOrgNr", "")
             if number.startswith("16") and number[2:] in wanted:
-                out[number[2:]] = {"jurform": row.get("JurForm") or None, "active": row.get("FtgStat") == "1",
+                out[number[2:]] = {"name": row.get("Namn") or None, "trade_name": row.get("Foretagsnamn") or None,
+                                   "jurform": row.get("JurForm") or None, "active": row.get("FtgStat") == "1",
                                    "sni": [row[f"Ng{i}"] for i in range(1, 6) if row.get(f"Ng{i}", "").strip("0")]}
         return out
 
@@ -62,7 +64,9 @@ def main() -> None:
     http = requests.Session()
     etags = {u: http.head(u, timeout=60, allow_redirects=True).headers.get("ETag") for u in (BULK, NAMES)}
     wanted = followed()
-    if old.get("etags") == etags and set(old.get("companies", {})) | set(old.get("missing", [])) >= wanted:
+    # A file written before names were kept (schema 1) is read again.
+    if (old.get("schema_version") == 2 and old.get("etags") == etags
+            and set(old.get("companies", {})) | set(old.get("missing", [])) >= wanted):
         print("register: unchanged")
         return
     bulk, names = (http.get(u, timeout=600) for u in (BULK, NAMES))
@@ -74,7 +78,7 @@ def main() -> None:
         main_code = entry["sni"][0]["code"] if entry["sni"] else ""
         section = divisions.get(main_code[:2])
         entry["section"] = {"code": section[0], "text": section[1]} if section else None
-    write_atomic(path, {"schema_version": 1, "fetched_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+    write_atomic(path, {"schema_version": 2, "fetched_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
                         "sources": [BULK, NAMES], "etags": etags, "companies": found,
                         "missing": sorted(wanted - set(found))})
     print(f"register: {len(found)} of {len(wanted)} followed employers found")

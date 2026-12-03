@@ -53,6 +53,12 @@ sources:
           external_location: >-
             read_json_objects('{{ env_var('PORTFOLIO_RAW', '../warehouse/raw') }}/ted/awards/*.json',
             format = 'array', filename = true)
+      - name: results
+        description: One record per notice, its eForms results as relations (ted_results.py).
+        meta:
+          external_location: >-
+            read_json_objects('{{ env_var('PORTFOLIO_RAW', '../warehouse/raw') }}/ted/results/*.json',
+            format = 'auto', filename = true)
 
   - name: job_ats
     description: Employers' own career boards, read once a day (ats.py).
