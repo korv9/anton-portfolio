@@ -1,7 +1,7 @@
 # Working in this repository
 
-Read `PROJECTS.md` for the project the task concerns, `CONTINUITY.md`, and
-the relevant README sections. `PROJECTS.md` is Anton's: it states what each project is for and
+Read `docs/agents/PROJECTS.md` for the project the task concerns, `docs/agents/CONTINUITY.md`, and
+the relevant README sections. `docs/agents/PROJECTS.md` is Anton's: it states what each project is for and
 where it stands. Change it only when Anton asks for the change in the conversation; if the code
 disagrees with it, report the difference and leave the line. The routine for reading, recording
 and handing over is `.claude/skills/project-memory/SKILL.md`.
@@ -55,5 +55,5 @@ When Anton changes a direction, scope, priority, data rule, model choice or desi
 the answer with labelled lines (`Beslut (Anton): …`, `Fynd: …`, `Öppen fråga: …`); the Stop
 hook records them in the Idea Lineage journal and rebuilds `docs/decisions/DECISIONS.md`,
 `docs/decisions/DATA_DECISIONS.md` and `docs/idea-lineage/` (`docs/platform/idea-lineage.md`). Never store prompts
-or transcripts. `CONTINUITY.md` holds only the current handover, under about 30 lines;
+or transcripts. `docs/agents/CONTINUITY.md` holds only the current handover, under about 30 lines;
 replace its lines at a handover, do not append history.

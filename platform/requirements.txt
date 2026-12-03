@@ -12,4 +12,3 @@ openpyxl==3.1.5          # job_assistant/register.py and varsel.py read SCB's an
 jsonschema==4.26.0       # helpers.publish.release
 scikit-learn==1.9.1      # nlp/job_ad_words.py (English stop words)
 setuptools==84.2.1       # pip install -e . (pyproject.toml)
-psutil==7.0.0            # unused since realtime.py went (2026-12-02); drop with the next lock refresh

@@ -38,6 +38,15 @@ The repository overview is in the [root README](../README.md). Folder guides:
 | [site-structure.md](site/site-structure.md) | Pages, navigation and routing |
 | [design-system.md](site/design-system.md) | The visual direction, tokens, chart forms and the site-wide checks |
 
+## Agents (`agents/`)
+
+The coding agents' working files; their rules are in the root [CLAUDE.md](../CLAUDE.md).
+
+| Document | Covers |
+|---|---|
+| [agents/PROJECTS.md](agents/PROJECTS.md) | What each project is for, its status and next step (the owner's) |
+| [agents/CONTINUITY.md](agents/CONTINUITY.md) | Where the last session stopped, under about 30 lines |
+
 ## History
 
 | Document | Covers |
