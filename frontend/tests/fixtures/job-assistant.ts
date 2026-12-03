@@ -1,6 +1,7 @@
 /**
- * Synthetic job-assistant files for the #jobs spec: invented ads and matches in the shape of
- * platform/job_assistant/export.py, dated relative to the test run. Never published.
+ * Synthetic job-search files for the #jobs spec: invented ads, their technologies and texts in
+ * the shape of platform/gold/job_assistant/export.py and features.py, dated relative to the test run.
+ * Never published.
  */
 const day = (offset: number) => {
   const d = new Date(Date.now() + offset * 86_400_000)
@@ -15,7 +16,6 @@ const TITLES = [
   'ML Engineer',
   'Dataanalytiker',
 ]
-const CLASSES = ['strong', 'possible', 'possible', 'stretch', 'outside'] as const
 
 export function jobAssistantFixture() {
   const ads = Array.from({ length: 30 }, (_, i) => ({
@@ -39,48 +39,24 @@ export function jobAssistantFixture() {
     content_hash: 'x',
     expired: false,
   }))
-  const matches = ads.map((a, i) => ({
-    id: a.id,
-    rank: i + 1,
-    class: CLASSES[i % CLASSES.length],
-    role: i % 2 ? 'analytics_engineering' : 'data_engineering',
-    role_from_title: true,
-    reasons: ['A wished role in the title.'],
-    similarity: null,
-    sample: i % 10 === 4,
-    detailed: true,
-    gaps: i % 2 ? ['Kubernetes'] : [],
-    uncertain: [],
-    remote: i % 5 === 0 ? 'Distansarbete är möjligt.' : null,
-    seniority: { title: null, years: null, junior: i % 3 ? null : 'junior' },
-    explanation: null,
-    explanation_model: null,
-    skills: [
-      {
-        skill: i % 2 ? 'dbt' : 'python',
-        strength: 'required',
-        cv_level: 'practical',
-        ad_quotes: [{ quote: 'Du har arbetat med dbt.', line: 1, field: 'description' }],
-        cv_quotes: [
-          {
-            quote: 'Built dbt models.',
-            ref: 'experience-1',
-            level: 'practical',
-            source: 'internship',
-          },
-        ],
-      },
-      {
-        skill: 'kubernetes',
-        strength: 'preferred',
-        cv_level: null,
-        ad_quotes: [{ quote: 'Meriterande med Kubernetes.', line: 2, field: 'description' }],
-        cv_quotes: [],
-      },
-    ],
-    checks: [],
-  }))
   const head = { schema_version: 1, generated_at: new Date().toISOString() }
+  // Every ad names dbt and Kubernetes; every other one SQL as well.
+  const features = {
+    ...{ schema_version: 1 },
+    features: ['dbt', 'Kubernetes', 'SQL'].map((name) => ({
+      name,
+      kind: 'tool',
+      ads: 30,
+      share: 0.5,
+      open: 30,
+      share_recent: null,
+      share_before: null,
+      roles: [],
+    })),
+    ads: Object.fromEntries(
+      ads.map((a, i) => [a.id, i % 2 ? [0, 1] : [0, 1, 2]]),
+    ),
+  }
   return {
     ads: {
       ...head,
@@ -92,18 +68,30 @@ export function jobAssistantFixture() {
       fetched_until: head.generated_at,
       runs: [{ day: day(0), runs: 10, runs_ok: 10, runs_failed: 0 }],
     },
-    matches: {
+    features,
+    // Upcoming roles: one employer with open ads, one without.
+    signals: {
       ...head,
-      profile: {
-        profile_version: 1,
-        cv_sha256: 'e'.repeat(64),
-        approved_at: head.generated_at,
-        matched_at: head.generated_at,
-        neurons_after: null,
+      origin: day(0),
+      horizon_days: 60,
+      gate: { passed: true },
+      employers: {
+        '5560000001': {
+          name: 'Testbolag A AB',
+          percent: 72,
+          open: 3,
+          ats_open: 2,
+        },
+        '5560000002': {
+          name: 'Tyst Bolag AB',
+          percent: 41,
+          open: 0,
+          ats_open: null,
+        },
       },
-      matches,
     },
-    texts: {
+    // The full texts, loaded when an ad is opened.
+    'texts-remaining': {
       ...head,
       texts: Object.fromEntries(
         ads.map((a) => [
@@ -116,45 +104,15 @@ export function jobAssistantFixture() {
         ]),
       ),
     },
-    // The ads without a text in texts.json, loaded when one of them is opened.
-    'texts-remaining': {
-      ...head,
-      texts: {} as Record<
-        string,
-        { description: string; contact_redactions: number }
-      >,
-    },
-    demand: { ...head, profile: null, skills: [] },
     reviews: {
       reviews: {
         '1000': { status: 'applied', note: '', updated_at: head.generated_at },
-        '1001': { status: 'interesting', note: '', updated_at: head.generated_at },
+        '1001': {
+          status: 'interesting',
+          note: '',
+          updated_at: head.generated_at,
+        },
       },
-    },
-    // GET /api/jobs/profile as a visitor gets it: the approved version, never the draft.
-    profile: {
-      draft: null,
-      approved: {
-        version: 1,
-        approved_at: head.generated_at,
-        wishes: { roles: ['data_engineering'], locations: ['Solna'], remote: null, interests: [] },
-        skills: [
-          {
-            skill: 'dbt',
-            level: 'practical',
-            evidence: [{ level: 'practical', ref: 'experience-1', quote: 'Built dbt models.' }],
-          },
-          {
-            skill: 'python',
-            level: 'education_or_project',
-            evidence: [{ level: 'education_or_project', ref: 'project-1', quote: 'Wrote a Python CLI.' }],
-          },
-        ],
-        experience: [{ id: 'experience-1', kind: 'internship', title: 'Data Engineer', organisation: 'Testbolag A AB' }],
-        projects: [{ id: 'project-1', name: 'Test project' }],
-        education: [],
-      },
-      versions: [],
     },
   }
 }

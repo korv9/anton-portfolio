@@ -1,45 +1,8 @@
 import { useEffect, useRef, type ReactNode } from 'react'
-import { l } from '../i18n'
 import { isLongRead, type Route } from '../router'
-import { PROJECTS, projectForRoute } from './projectRegistry'
+import { projectForRoute } from './projectRegistry'
 import { scrollToElement } from '../ui/scrollTo'
 import './projectStructure.css'
-
-export function ProjectDepth({
-  project,
-  children,
-}: {
-  project: string
-  children?: ReactNode
-}) {
-  const entry = PROJECTS.find((p) => p.id === project)!
-  const code =
-    typeof entry.code === 'string' ? [entry.code] : (entry.code ?? [])
-  return (
-    <section
-      className="project-depth"
-      id={`project-${project}-depth`}
-      aria-labelledby={`project-${project}-depth-title`}
-    >
-      <header className="project-depth-head">
-        <h2 id={`project-${project}-depth-title`}>
-          {l('Method and data', 'Metod och data')}
-        </h2>
-      </header>
-      {children}
-      <footer className="project-depth-foot">
-        <p>{entry.tech.join(' · ')}</p>
-        <nav aria-label={l('Code and documentation', 'Kod och dokumentation')}>
-          {code.map((href) => (
-            <a key={href} href={href} target="_blank" rel="noreferrer">
-              {l('Code and documentation', 'Kod och dokumentation')} ↗
-            </a>
-          ))}
-        </nav>
-      </footer>
-    </section>
-  )
-}
 
 export default function ProjectStructure({
   route,

@@ -1,0 +1,148 @@
+organisation_number,name,industry
+2021000076,Polismyndigheten,public
+2021000225,Kriminalvården,public
+2021000365,Försvarets Radioanstalt,public
+2021002114,Arbetsförmedlingen,public
+2021002361,Länsstyrelsen i Västra Götalands län,public
+2021004284,Svenska Kraftnät,public
+2021004615,Försvarsmakten,public
+2021005448,Skatteverket,public
+2021005521,Försäkringskassan,public
+2021006297,Trafikverket,public
+2021006552,E-Hälsomyndigheten,public
+2120000365,Strängnäs kommun,public
+2120000506,Gnosjö kommun,public
+2120000985,Hässleholms kommun,public
+2120001082,Skurups kommun,public
+2120001157,Helsingborgs kommun,public
+2120001355,GÖTEBORGS KOMMUN,public
+2120001603,Mullsjö kommun,public
+2120001702,Skara kommun,public
+2120001728,HJO KOMMUN,public
+2120001892,Arvika kommun,public
+2120001975,Kumla kommun,public
+2120002494,Åre kommun,public
+2120002692,Kalix kommun,public
+2120002759,Piteå kommun,public
+2120003013,Knivsta kommun,public
+2321000073,REGION KALMAR LÄN,public
+2520030970,Helsingborgs Pastorat,services
+5020177753,Swedbank AB,finance
+5164049578,NVIDIA ARC GmbH Tyskland Sverige Filial,industry
+5164120809,"Advokatfirmaet Schjødt AS, filial",services
+5560018748,Outokumpu Stainless AB,industry
+5560168642,Alfa Laval Technologies AB,industry
+5560295197,Volvo Business Services AB,industry
+5560297029,Hitachi Energy Sweden AB,industry
+5560360793,SAAB AB,industry
+5560362138,Vattenfall AB,energy
+5560566258,Ericsson AB,telecom
+5560593575,ASSA ABLOY AB,industry
+5560594987,Processbemanning Svenska AB,staffing
+5560701715,H & M Hennes & Mauritz GBC AB,retail
+5560757832,KABE AB,industry
+5560840976,Scania CV AB,industry
+5561120584,Presto AB,industry
+5561206474,AFRY AB,it_consulting
+5561810911,Holtab AB,industry
+5562152479,Burde Publishing AB,media
+5562186790,Combitech AB,it_consulting
+5562245232,L.T.S. Telekommunikation Aktiebolag,services
+5562421718,Randstad AB,staffing
+5562473305,Syntronic AB,it_consulting
+5562536143,Axis Communications AB,industry
+5562814409,Kommuninvest i Sverige Aktiebolag,finance
+5563718526,Norteam AB,it_consulting
+5563785046,QIAGEN DNA Synthesis AB,health
+5563910354,Knowit Aktiebolag (publ),it_consulting
+5564160967,Nouryon AB,industry
+5564207453,Alten Sverige Aktiebolag,it_consulting
+5564267655,Poolia AB,staffing
+5564519345,Nexer AB,it_consulting
+5565027223,Sundsvall Elnät AB,energy
+5565369500,Schibsted Sverige AB,finance
+5565505392,EC Konsult AB,it_consulting
+5565539680,Tacton Systems AB,software
+5565595450,Academic Work Sweden AB,staffing
+5565904991,Retail Planit AB,software
+5565956181,Cepheid AB,health
+5565960423,Thalamus it consulting AB,it_consulting
+5566019823,Achima Care AB,health
+5566482781,TNG Group AB,staffing
+5566858618,Skill Kompetenspartner AB,staffing
+5566865142,Framtiden i Sverige AB,staffing
+5567001473,Leo's AB,services
+5567044580,Quinyx AB,software
+5567183693,Eccera Professionals AB,staffing
+5567199962,Quattro Bemanning & Rekrytering AB,staffing
+5567321707,Qvalia AB,software
+5567330971,Reco Sverige AB,software
+5567339865,Fellowmind Sweden AB,it_consulting
+5567520803,Bravura Sverige AB,staffing
+5567583611,Ubisoft Entertainment Sweden AB,media
+5567691554,Nilsson & Mossberger AB,retail
+5567692925,John Henric AB,retail
+5567933089,Infranord AB,real_estate
+5568382211,Comcube AB,staffing
+5568427818,Wikan Personal AB,staffing
+5568491848,CTC Clinical Trial Consultants AB,health
+5568551104,Experis AB,staffing
+5568768617,Global Solutions UDDAN Information & Technology,it_consulting
+5569113458,Northab AB,staffing
+5569239030,Mission Consultancy Assistance Sweden AB,it_consulting
+5569328155,Deploja AB,staffing
+5569415028,Berlin Information Technology AB,it_consulting
+5569456659,Quest Consulting Sverige AB,staffing
+5569974388,OnePartnerGroup Halland AB,it_consulting
+5590011127,Takteam i Sverige AB,real_estate
+5590023213,Incluso AB,staffing
+5590649207,Kraftsam Rekrytering & Bemanning AB,staffing
+5590729124,Auticon AB,it_consulting
+5590741145,Aliby Consulting AB,it_consulting
+5590808290,Svenska Mässan Gothia Towers AB,services
+5590884978,HRonline Sweden AB,staffing
+5590934245,MYWAY EXPRESS JÖNKÖPING AB,transport
+5591110993,Bonway AB,transport
+5591302780,Soros Consulting AB,staffing
+5591411326,Friday Väst AB,it_consulting
+5591532907,Centio Consulting Group AB,staffing
+5591574826,Recruit Partner Nordic AB,staffing
+5591697650,VX Service Delivery AB,staffing
+5591727374,Procruitment AB,staffing
+5591754279,Avaron AB,it_consulting
+5591878227,Gigstep AB,staffing
+5591986913,Semicon Service Nordic AB,staffing
+5592046428,Webblandskapet AB,it_consulting
+5592500705,Veritaz AB,staffing
+5592774078,NXT Interim Stockholm AB,staffing
+5592795677,CetaSol AB,software
+5593007197,DoiT Multi-Cloud Sverige International AB,software
+5593011363,APOFARM AB,health
+5593074866,Integro Consulting AB,it_consulting
+5593107765,Maxitech AB,staffing
+5593220733,Rasulson Consulting AB,it_consulting
+5593286031,Click to Hire AB,staffing
+5593322125,Nordic Investin Group Aktiebolag,staffing
+5593595258,Agile Resources AB,staffing
+5593607517,Sway Sourcing Sweden AB,staffing
+5593660524,Professional Galaxy AB,it_consulting
+5593814881,Tekkli AB,it_consulting
+5593936346,Dashy Studios AB,it_consulting
+5594054529,Telin Rekrytering & Konsult AB,staffing
+5594212150,Delacroix limited AB,retail
+5594367434,Nova Security Sverige AB,services
+5594431396,Unicent Consulting AB,it_consulting
+5594600107,Parasition AB,software
+5594635061,Schibsted Media Products & Technology AB,media
+5594746926,Leapit Nordics AB,it_consulting
+5594871369,KAMLIN CAREERS AB,staffing
+5595008029,Professionals Nord Sundsvall och Umeå AB,staffing
+5595011593,Test Scouts Stockholm AB,it_consulting
+5595061739,Lovable Labs Sweden AB,software
+5595139550,Charlie AB,it_consulting
+5595224964,Prospiro AB,staffing
+5595389940,EmploAI AB,staffing
+5595425579,Delve Interim & Search AB,staffing
+5595516823,Everi Labs AB,software
+5595683623,Techrytera AB,staffing
+5595895524,Norvion Systems AB,it_consulting

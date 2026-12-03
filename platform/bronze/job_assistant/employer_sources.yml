@@ -1,0 +1,71 @@
+version: 2
+
+# The raw files of the employer star (docs/products/jobs/job-assistant.md, "Employer star"), each
+# keyed in silver by organisation number. Every reader keeps the JSON as written (read_json_objects)
+# and bronze types it, so a file never infers its own schema. The staging models read optional
+# sources through raw_or_empty (platform/macros/employers.sql): no files yet means no rows.
+
+sources:
+  - name: job_assistant_history
+    description: JobTech's archived Data/IT ads and per-archive ad counts (history.py).
+    tables:
+      - name: archived_ads
+        description: One record per archived Data/IT ad published in the window, as ads.project writes it.
+        meta:
+          external_location: >-
+            read_json_objects('{{ env_var('PORTFOLIO_RAW', '../warehouse/raw') }}/job_assistant/history/*.jsonl.gz',
+            format = 'newline_delimited', filename = true)
+      - name: employer_years
+        description: One record per archive file, an object of organisation number to year to Data/IT ads.
+        meta:
+          external_location: >-
+            read_json_objects('{{ env_var('PORTFOLIO_RAW', '../warehouse/raw') }}/job_assistant/history/employer_years/*.json',
+            format = 'auto', filename = true)
+
+  - name: job_assistant_companies
+    description: Facts about the employers from SCB's register, Bolagsverket's annual reports and industry.py.
+    tables:
+      - name: register
+        description: register.py's file, companies by organisation number with SNI codes and legal form.
+        meta:
+          external_location: >-
+            read_json_objects('{{ env_var('PORTFOLIO_RAW', '../warehouse/raw') }}/job_assistant/register.json',
+            format = 'auto', filename = true)
+      - name: annual_reports
+        description: annual_reports.py's file, figures by organisation number and financial year end.
+        meta:
+          external_location: >-
+            read_json_objects('{{ env_var('PORTFOLIO_RAW', '../warehouse/raw') }}/job_assistant/annual_reports.json',
+            format = 'auto', filename = true)
+      - name: industry
+        description: industry.py's file, each employer's kind and the kinds that passed the gate.
+        meta:
+          external_location: >-
+            read_json_objects('{{ env_var('PORTFOLIO_RAW', '../warehouse/raw') }}/job_assistant/industry.json',
+            format = 'auto', filename = true)
+
+  - name: ted
+    description: Swedish public IT contract award notices from TED, one file per publication month (ted.py).
+    tables:
+      - name: awards
+        description: One record per notice.
+        meta:
+          external_location: >-
+            read_json_objects('{{ env_var('PORTFOLIO_RAW', '../warehouse/raw') }}/ted/awards/*.json',
+            format = 'array', filename = true)
+
+  - name: job_ats
+    description: Employers' own career boards, read once a day (ats.py).
+    tables:
+      - name: boards
+        description: One record per board and day, with its status.
+        meta:
+          external_location: >-
+            read_json_objects('{{ env_var('PORTFOLIO_RAW', '../warehouse/raw') }}/job_ats/boards/*.jsonl.gz',
+            format = 'newline_delimited', filename = true)
+      - name: positions
+        description: One record per open position and day.
+        meta:
+          external_location: >-
+            read_json_objects('{{ env_var('PORTFOLIO_RAW', '../warehouse/raw') }}/job_ats/positions/*.jsonl.gz',
+            format = 'newline_delimited', filename = true)

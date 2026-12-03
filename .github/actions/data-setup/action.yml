@@ -7,19 +7,18 @@ description: >-
 
 inputs:
   pull:
-    description: Subjects to restore from R2 (platform/pipeline.yml), or --all. Empty restores nothing.
+    description: Subjects to restore from R2 (platform/orchestration/pipeline.yml), or --all. Empty restores nothing.
     default: ''
   ml:
-    description: Install the ML dependencies (CPU PyTorch, sentence-transformers, UMAP)
+    description: Install the NER dependencies (CPU PyTorch, transformers) for job_assistant/names.py
     default: 'false'
   r2:
     description: Require the R2 credentials. 'false' only for a run that writes nothing to R2 and pulls nothing.
     default: 'true'
   releases:
     description: >-
-      Restore the active releases into frontend/public/data: 'true' (all but the politics-archive
-      group's ~900 MB of document shards), 'all', 'false' (a job that only fetches), or the names of
-      the groups to restore, space-separated
+      Restore the active releases into frontend/public/data: 'true' or 'all' (every group), 'false'
+      (a job that only fetches), or the names of the groups to restore, space-separated
     default: 'true'
 
 runs:
@@ -59,8 +58,8 @@ runs:
       env:
         SUBJECTS: ${{ inputs.pull }}
       # Unquoted on purpose: one argument per subject.
-      run: python platform/pipeline.py pull $SUBJECTS
-    # Every export, check and publication reads or overwrites these files (portfolio.publish.restore):
+      run: python platform/orchestration/pipeline.py pull $SUBJECTS
+    # Every export, check and publication reads or overwrites these files (helpers.publish.restore):
     # a group published from this run keeps its other subjects' files as they are.
     - name: Restore the active releases
       if: inputs.releases != 'false'
@@ -69,8 +68,8 @@ runs:
         RELEASES: ${{ inputs.releases }}
       run: |
         case "$RELEASES" in
-          true) args=(--skip-group politics-archive) ;;
+          true) args=() ;;
           all) args=() ;;
           *) args=(); for group in $RELEASES; do args+=(--group "$group"); done ;;
         esac
-        python src/portfolio/publish/restore.py frontend/public/data "${args[@]}"
+        python platform/helpers/publish/restore.py frontend/public/data "${args[@]}"

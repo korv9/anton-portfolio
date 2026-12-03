@@ -73,25 +73,21 @@ export function useJobData(owner: boolean) {
     )
   }
 
-  return { data, records, setRecords, mine, mark, unsynced, failed, retry }
+  return { data, records, mine, mark, unsynced, failed, retry }
 }
 
 /**
- * An ad's full text: texts.json when it has it, else the remaining texts, fetched only once
+ * An ad's full text from texts-remaining.json, fetched only once
  * `load` is true (the ad was opened, not just shown first on a wide screen).
  */
-export function useAdText(
-  id: string,
-  published: string | undefined,
-  load: boolean,
-) {
+export function useAdText(id: string, load: boolean) {
   const [state, setState] = useState<{
     id: string
     text?: string
     failed?: boolean
   }>({ id })
   useEffect(() => {
-    if (published || !load) return
+    if (!load) return
     let live = true
     remainingText(id).then(
       (text) => live && setState({ id, text, failed: !text }),
@@ -100,8 +96,7 @@ export function useAdText(
     return () => {
       live = false
     }
-  }, [id, published, load])
-  if (published) return { text: published, loading: false, failed: false }
+  }, [id, load])
   const mine = state.id === id ? state : { id }
   return {
     text: mine.text,

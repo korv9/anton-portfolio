@@ -1,4 +1,0 @@
-# The DrugComb pipeline (platform/products/drugcomb/pipeline) beyond the CI lock; compiled with -c.
-rdkit
-lightgbm
-matplotlib

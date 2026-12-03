@@ -2,12 +2,8 @@ node_modules/
 dist/
 *.tsbuildinfo
 .env*
-!.env.example
-.sites-runtime/
 test-results/
 playwright-report/
-/artifacts/
-/dashboard-bundle.zip
 .research/
 /tmp/
 graphify-out/
@@ -19,19 +15,10 @@ __pycache__/
 # Warehouse: bronze files and the local DuckDB build
 warehouse/
 
-# Private thesis source and analysis files; never served by the site.
-/platform/products/thesis/private/
-
 # dbt
 platform/target/
 platform/dbt_packages/
 platform/logs/
-
-# ML: environment, run artefacts and model caches. Never weights or raw text.
-ml/.venv/
-ml/runs/
-ml/.cache/
-platform/.cache/
 
 # The site's data: the active R2 releases, restored here by `npm run data:restore` and written
 # by the exports. Never committed (docs/platform/storage-and-serving.md).
@@ -39,9 +26,6 @@ frontend/public/data/
 
 # Wrangler local state
 .wrangler/
-
-# ProjectAtlas local index (SQLite), rebuilt by `projectatlas init`
-.projectatlas/
 
 # Idea Lineage: the private journal and every generated view stay local; only the public
 # journal is committed (docs/platform/idea-lineage.md).
@@ -54,6 +38,5 @@ frontend/public/data/
 # Local tool caches and per-machine editor config
 .ruff_cache/
 .import_linter_cache/
-.arena/
 .impeccable/
 .claude/launch.json

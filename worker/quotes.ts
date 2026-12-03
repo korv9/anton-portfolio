@@ -1,17 +1,17 @@
 /**
  * Allegora's rules for an answer about law (index.ts, ask.ts): the system prompts, and the check
  * that every quote in an answer is verbatim in the passage it names. The folding matches
- * platform/legal/parse.py, so a passage's hash here equals the one published with it.
+ * platform/helpers/legal/parse.py, so a passage's hash here equals the one published with it.
  */
 import { hex } from './jobs.ts'
 
 export type Passage = { id: string; text: string }
 
-// Python's str.isspace() set, so the folding matches platform/legal/parse.py exactly.
+// Python's str.isspace() set, so the folding matches platform/helpers/legal/parse.py exactly.
 const SPACE =
   /[\t-\r\x1c-\x20\x85\xa0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000]+/g
 
-/** platform/legal/parse.py text_hash() folding: NFKC, one kind of space, straight quotes. */
+/** platform/helpers/legal/parse.py text_hash() folding: NFKC, one kind of space, straight quotes. */
 export function fold(text: string) {
   const normal = text
     .normalize('NFKC')
@@ -28,7 +28,7 @@ export function fold(text: string) {
 
 export const sha256 = (text: string) => hex(new TextEncoder().encode(text))
 
-/** The same hex digest as platform/legal/parse.py text_hash(). */
+/** The same hex digest as platform/helpers/legal/parse.py text_hash(). */
 export const textHash = (text: string) => sha256(fold(text))
 
 const RULES = [

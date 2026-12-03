@@ -1,0 +1,84 @@
+"""Industry (SNI 2025), legal form and activity per employer, from SCB's company register as Bolagsverket
+publishes it for free (värdefulla datamängder, a weekly bulk file; no account, no agreement).
+
+    python platform/bronze/job_assistant/register.py      # raw/job_assistant/register.json
+
+scb_bulkfil.zip holds one tab-separated row per legal unit (cp1252): PeOrgNr (16 + the organisation
+number for a legal person), JurForm, FtgStat (1 active), Ng1..Ng5 (SNI 2025 codes, Ng1 the main one).
+The names of the codes come from SCB's SNI 2025 list (sni-2025.xlsx). Only the employers followed
+here are kept: every organisation number with a Data/IT ad since 2020 (history.employer_years) or in
+the store. A file is read again only when its ETag changes.
+"""
+from __future__ import annotations
+
+import io
+import json
+import zipfile
+from datetime import datetime, timezone
+
+import requests
+
+from bronze.job_assistant.ads import load_ads, store_dir, write_atomic  # noqa: E402
+from bronze.job_assistant import history  # noqa: E402
+
+BULK = "https://vardefulla-datamangder.bolagsverket.se/scb/scb_bulkfil.zip"
+NAMES = "https://www.scb.se/globalassets/sni-2025.xlsx"
+
+
+def followed() -> set[str]:
+    numbers = set(history.employer_years())
+    numbers |= {n for r in load_ads(store_dir() / "ads.json").values() if (n := history.legal(r.get("organisation_number")))}
+    return numbers
+
+
+def sni_names(xlsx: bytes) -> tuple[dict[str, str], dict[str, tuple[str, str]]]:
+    """({five-digit code: name}, {two-digit division: (section letter, section name)})."""
+    import openpyxl
+    book = openpyxl.load_workbook(io.BytesIO(xlsx), read_only=True)
+    sheet = lambda prefix: next(ws for ws in book.worksheets if ws.title.startswith(prefix))  # noqa: E731
+    sections = {r[0]: r[1] for r in list(sheet("Avdelning").iter_rows(values_only=True))[1:] if r[0]}
+    divisions = {r[0]: (r[2], sections.get(r[2], "")) for r in list(sheet("Huvudgrupp").iter_rows(values_only=True))[1:] if r[0]}
+    detail = {str(r[1]): r[2] for r in list(sheet("Detaljgrupp").iter_rows(values_only=True))[1:] if r[1]}
+    return detail, divisions
+
+
+def rows(bulk: bytes, wanted: set[str]) -> dict[str, dict]:
+    with zipfile.ZipFile(io.BytesIO(bulk)) as z, z.open(z.namelist()[0]) as handle:
+        lines = io.TextIOWrapper(handle, encoding="cp1252", newline="")
+        header = next(lines).rstrip("\r\n").split("\t")
+        out = {}
+        for line in lines:
+            row = dict(zip(header, line.rstrip("\r\n").split("\t")))
+            number = row.get("PeOrgNr", "")
+            if number.startswith("16") and number[2:] in wanted:
+                out[number[2:]] = {"jurform": row.get("JurForm") or None, "active": row.get("FtgStat") == "1",
+                                   "sni": [row[f"Ng{i}"] for i in range(1, 6) if row.get(f"Ng{i}", "").strip("0")]}
+        return out
+
+
+def main() -> None:
+    path = store_dir() / "register.json"
+    old = json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
+    http = requests.Session()
+    etags = {u: http.head(u, timeout=60, allow_redirects=True).headers.get("ETag") for u in (BULK, NAMES)}
+    wanted = followed()
+    if old.get("etags") == etags and set(old.get("companies", {})) | set(old.get("missing", [])) >= wanted:
+        print("register: unchanged")
+        return
+    bulk, names = (http.get(u, timeout=600) for u in (BULK, NAMES))
+    bulk.raise_for_status(), names.raise_for_status()
+    detail, divisions = sni_names(names.content)
+    found = rows(bulk.content, wanted)
+    for entry in found.values():
+        entry["sni"] = [{"code": c, "text": detail.get(c)} for c in entry["sni"]]
+        main_code = entry["sni"][0]["code"] if entry["sni"] else ""
+        section = divisions.get(main_code[:2])
+        entry["section"] = {"code": section[0], "text": section[1]} if section else None
+    write_atomic(path, {"schema_version": 1, "fetched_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+                        "sources": [BULK, NAMES], "etags": etags, "companies": found,
+                        "missing": sorted(wanted - set(found))})
+    print(f"register: {len(found)} of {len(wanted)} followed employers found")
+
+
+if __name__ == "__main__":
+    main()

@@ -1,6 +1,6 @@
 <!-- Generated from the Idea Lineage journal. Do not edit; run npm run ideas:build. -->
 
-# Symbolic Atlas
+# symbolic-atlas
 
 ## Current direction
 Keep the same 20 symbols and grow the corpus from 10 to 101 public-domain books, so the comparison stays controlled.

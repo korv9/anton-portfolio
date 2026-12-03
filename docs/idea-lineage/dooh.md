@@ -1,6 +1,6 @@
 <!-- Generated from the Idea Lineage journal. Do not edit; run npm run ideas:build. -->
 
-# Dooh
+# dooh
 
 ## Current direction
 Planerade stationer ska visa publik och tänkbar räckvidd för det år de öppnar, inte bara för dagens boende.

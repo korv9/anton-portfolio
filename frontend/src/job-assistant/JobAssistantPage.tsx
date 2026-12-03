@@ -1,6 +1,6 @@
 /**
- * #jobs, the desk: every open Data/IT ad from JobTech with its fit against the approved CV
- * profile (docs/products/jobs/job-assistant.md). One top row (title, a compact search, last update), list tabs
+ * #jobs, the desk: every open Data/IT ad, with its fit against the reader's own stack (stack.ts,
+ * docs/products/jobs/job-assistant.md). One top row (title, a compact search, last update), list tabs
  * with counts and compact filters, the list ("Ads") on the left and the open ad on the right; under 760 px the ad
  * replaces the list with a back button. The search, filters, list, tab and open ad live in the
  * address, so a link shares the view and the back button closes an ad. Marks (saved, applied,
@@ -16,9 +16,15 @@ import Filters, { type Tab } from './Filters'
 import Market, { MARKET_VIEW } from './Market'
 import JobList from './JobList'
 import Sections from './Sections'
+import Upcoming from './Upcoming'
+import StackPicker from './StackPicker'
+import { stackOf } from './stack'
+import { similar } from './similar'
+import { deadlines } from './ics'
 import { useJobData } from './useJobData'
 import { https, ownerToken, recordsNote, rows as joinRows } from './data'
 import {
+  DEFAULT_QUERY,
   daysBetween,
   facetCounts,
   listCounts,
@@ -48,9 +54,11 @@ const EMPTY: Record<List, [string, string]> = {
   all: ['No ad matches this view.', 'Ingen annons passar den här vyn.'],
 }
 
+const STACK_KEY = 'job-assistant-stack'
+
 export default function JobAssistantPage({ route }: { route: Route }) {
   const [owner, setOwner] = useState(() => Boolean(ownerToken()))
-  const { data, records, setRecords, mine, mark, unsynced, failed, retry } =
+  const { data, records, mine, mark, unsynced, failed, retry } =
     useJobData(owner)
   const [more, setMore] = useState({ key: '', n: PAGE })
   // Motion runs only after the reader acts, never on first paint (job-assistant-motion.css).
@@ -62,13 +70,17 @@ export default function JobAssistantPage({ route }: { route: Route }) {
   const day = today(now)
 
   const all = useMemo(() => (data ? joinRows(data, mine) : []), [data, mine])
-  const defaultList: List = data?.matches.profile ? 'good' : 'all'
+  // Good fit is the first tab once there is a stack to fit.
+  const defaultList: List = route.params.get('stack') ? 'good' : 'all'
   const query = useMemo(
     () => parseQuery(route.params, all, defaultList),
     [route.params, all, defaultList],
   )
   const tabParam = route.params.get('tab')
-  const tab: Tab = tabParam === 'about' || tabParam === 'market' ? tabParam : ''
+  const tab: Tab =
+    tabParam === 'about' || tabParam === 'market' || tabParam === 'upcoming'
+      ? tabParam
+      : ''
   const adId = route.params.get('ad')
   const shown = useMemo(() => searchRows(all, query), [all, query])
   const lists = useMemo(() => listCounts(all, query), [all, query])
@@ -122,6 +134,25 @@ export default function JobAssistantPage({ route }: { route: Route }) {
     go(p, true)
   }
 
+  // The stack stays on this device: an address without one takes the last one chosen here.
+  useEffect(() => {
+    try {
+      const stored = localStorage.getItem(STACK_KEY)
+      if (stored && !route.params.has('stack'))
+        go(queryParams(route.params, { ...query, stack: stored }, defaultList))
+    } catch {
+      // Storage refused (private window): the address alone keeps the stack.
+    }
+  }, [])
+  useEffect(() => {
+    try {
+      if (query.stack) localStorage.setItem(STACK_KEY, query.stack)
+      else localStorage.removeItem(STACK_KEY)
+    } catch {
+      // As above.
+    }
+  }, [query.stack])
+
   // An opened ad on a phone: its back button is where the reader lands, below the site header.
   useEffect(() => {
     if (!adId || !narrow()) return
@@ -157,7 +188,7 @@ export default function JobAssistantPage({ route }: { route: Route }) {
   return (
     <div className="ja ds-container" data-moved={moved || undefined}>
       <div className="ja-top">
-        <PageHead title="Arbetsförmedla" />
+        <PageHead title={l('Job search', 'Jobbsök')} />
         <Bar
           data={data}
           q={query.q}
@@ -199,8 +230,24 @@ export default function JobAssistantPage({ route }: { route: Route }) {
             tab={tab}
             onTab={showTab}
           />
-          {tab === 'market' ? (
-            <Market route={route} data={data} />
+          {!tab && (
+            <StackPicker
+              catalogue={data.features.features}
+              stack={stackOf(query.stack)}
+              rows={all}
+              onStack={(stack) =>
+                setQuery({ ...query, stack: stack.join(',') }, true)
+              }
+            />
+          )}
+          {tab === 'upcoming' ? (
+            <Upcoming
+              onEmployer={(q) =>
+                setQuery({ ...DEFAULT_QUERY, q, list: 'all' }, true)
+              }
+            />
+          ) : tab === 'market' ? (
+            <Market route={route} />
           ) : tab === 'about' ? (
             <Sections
               data={data}
@@ -209,46 +256,85 @@ export default function JobAssistantPage({ route }: { route: Route }) {
               onOwner={setOwner}
               available={records.available}
               problem={records.problem}
-              onRecords={setRecords}
             />
           ) : (
-            <div className="ja-desk" data-open={adId ? 'true' : 'false'}>
-              <JobList
-                rows={shown.slice(0, limit)}
-                total={shown.length}
-                selectedId={selected?.ad.id}
-                href={href}
-                onOpen={open}
-                onMore={() => setMore({ key: qKey, n: limit + PAGE })}
-                empty={l(...EMPTY[query.list])}
-                day={day}
-                listRef={listRef}
-                listKey={`${query.list}|${qKey}`}
-              />
-              {selected ? (
-                <AdDetail
-                  key={selected.ad.id}
-                  row={selected}
-                  published={data.texts.texts[selected.ad.id]?.description}
-                  opened={selected === opened}
-                  onMark={(id, m) => {
-                    setMoved(true)
-                    mark(id, m)
-                  }}
-                  kept={kept}
-                  today={day}
-                  onBack={close}
+            <>
+              {query.list === 'saved' &&
+                shown.some((r) => r.ad.application_deadline) && (
+                  <button
+                    type="button"
+                    className="btn-quiet ja-calendar"
+                    onClick={() => {
+                      const file = new Blob(
+                        [deadlines(shown, location.origin + '/', new Date())],
+                        { type: 'text/calendar' },
+                      )
+                      const a = document.createElement('a')
+                      a.href = URL.createObjectURL(file)
+                      a.download = 'ansokningsdagar.ics'
+                      a.click()
+                      URL.revokeObjectURL(a.href)
+                    }}
+                  >
+                    {l(
+                      'Deadlines to my calendar (.ics)',
+                      'Sista ansökningsdagar till kalendern (.ics)',
+                    )}
+                  </button>
+                )}
+              <div className="ja-desk" data-open={adId ? 'true' : 'false'}>
+                <JobList
+                  rows={shown.slice(0, limit)}
+                  total={shown.length}
+                  selectedId={selected?.ad.id}
+                  href={href}
+                  onOpen={open}
+                  onMore={() => setMore({ key: qKey, n: limit + PAGE })}
+                  empty={
+                    query.list === 'good' && !query.stack
+                      ? l(
+                          'Pick your technologies under My stack to see the ads that fit.',
+                          'Välj dina tekniker under Min stack för att se annonserna som passar.',
+                        )
+                      : l(...EMPTY[query.list])
+                  }
+                  day={day}
+                  listRef={listRef}
+                  listKey={`${query.list}|${qKey}`}
                 />
-              ) : (
-                adId && (
-                  <Gone
-                    id={adId}
-                    ad={data.ads.ads.find((a) => a.id === adId)}
+                {selected ? (
+                  <AdDetail
+                    key={selected.ad.id}
+                    row={selected}
+                    opened={selected === opened}
+                    onMark={(id, m) => {
+                      setMoved(true)
+                      mark(id, m)
+                    }}
+                    kept={kept}
+                    today={day}
+                    stack={stackOf(query.stack)}
+                    similar={similar(selected, all)}
+                    href={href}
                     onBack={close}
+                    onSkill={(skill) =>
+                      setQuery({ ...query, skill, list: 'all' }, true)
+                    }
+                    onEmployer={(q) =>
+                      setQuery({ ...DEFAULT_QUERY, q, list: 'all' }, true)
+                    }
                   />
-                )
-              )}
-            </div>
+                ) : (
+                  adId && (
+                    <Gone
+                      id={adId}
+                      ad={data.ads.ads.find((a) => a.id === adId)}
+                      onBack={close}
+                    />
+                  )
+                )}
+              </div>
+            </>
           )}
         </>
       )}

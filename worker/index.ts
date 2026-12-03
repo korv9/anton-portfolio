@@ -5,7 +5,7 @@
  * verbatim published law text and that every quote in the answer is verbatim in its passage.
  * Visitor text is never logged or stored. Vector search happens in the browser, except for corpus
  * 'sfs-all', every Swedish law and ordinance in force: there the Worker asks Allegora's search
- * service on Cloud Run (platform/publish/allegora/search_service.py) for the passages, so they
+ * service on Cloud Run (platform/gold/allegora/search_service.py) for the passages, so they
  * need no check. With ANTHROPIC_API_KEY the answers come from Claude (claude.ts) instead of Gemma.
  * /api/jobs/* is the job assistant's owner records (worker/jobs.ts): public reads, token-protected
  * writes and CV files.

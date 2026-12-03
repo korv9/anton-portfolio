@@ -1,0 +1,32 @@
+version: 2
+
+models:
+  - name: int_job_links_ads
+    description: >-
+      One row per JobAd Links ad over every stored snapshot day, with its latest content, the days
+      it was first and last seen and the day it was removed (null while current).
+    columns:
+      - name: link_id
+        data_tests: [unique, not_null]
+      - name: snapshots_missed
+        data_tests:
+          - between: {arguments: {min: 0, max: 100000}}
+  - name: int_job_links_dedup
+    description: Each JobAd Links ad with the JobStream ad it duplicates, and how the tie was made.
+    columns:
+      - name: link_id
+        data_tests:
+          - unique
+          - not_null
+          - relationships: {arguments: {to: ref('int_job_links_ads'), field: link_id}}
+      - name: match
+        data_tests:
+          - accepted_values: {arguments: {values: [platsbanken, platsbanken_not_in_store, probable, links_only]}}
+  - name: int_job_ads_all
+    description: Every Data/IT ad once, store and archives, keyed by legal organisation number.
+    columns:
+      - name: ad_id
+        data_tests: [unique, not_null]
+      - name: source
+        data_tests:
+          - accepted_values: {arguments: {values: [store, archive]}}

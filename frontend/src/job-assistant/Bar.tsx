@@ -1,17 +1,16 @@
 /**
  * The desk's top bar: the search and when the ads were updated, with the notes
  * that say when the figures can't be trusted: stale (over eight hours), a file that did not
- * load, kept matches, or no matching at all.
+ * load.
  */
 import { l } from '../i18n'
-import { keptNote, unmatchedNote, type Delivered } from './model'
+import { type Delivered } from './model'
 import { clock } from './labels'
 import { STALE_HOURS, syncAge } from './query'
 
 const MISSING: Record<Delivered['missing'][number], [string, string]> = {
-  matches: ['the matches', 'matchningarna'],
-  texts: ['the ad texts', 'annonstexterna'],
-  demand: ['the skill demand', 'kompetensefterfrågan'],
+  features: ['the technologies', 'teknikerna'],
+  links: ['the ads from other job boards', 'annonserna från andra jobbsajter'],
 }
 
 type Props = {
@@ -69,7 +68,6 @@ export default function Bar({ data, q, onSearch, day }: Props) {
 export function Notes({ data, now }: { data: Delivered; now: Date }) {
   const hours = syncAge(data.ads.generated_at, now)
   const missing = data.missing.map((m) => l(...MISSING[m]))
-  const kept = data.matches.profile && data.matches.status?.kept
   const notes = [
     hours != null &&
       hours > STALE_HOURS &&
@@ -81,16 +79,6 @@ export function Notes({ data, now }: { data: Delivered; now: Date }) {
       l(
         `Could not load ${missing.join(' and ')} just now. The ad list still works; reload later to try again.`,
         `Kunde inte läsa ${missing.join(' och ')} just nu. Annonslistan fungerar ändå; ladda om senare för att försöka igen.`,
-      ),
-    kept && l(...keptNote(kept)),
-    // Only when nothing is matched: with matches on the page no setup copy shows.
-    !data.matches.profile &&
-      data.matches.matches.length === 0 &&
-      !data.missing.includes('matches') &&
-      l(
-        ...unmatchedNote(
-          data.matches.status?.kept ?? data.matches.status?.skipped,
-        ),
       ),
   ].filter(Boolean)
   if (notes.length === 0) return null

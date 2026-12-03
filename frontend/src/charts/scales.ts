@@ -31,19 +31,6 @@ export function niceTicks(max: number, count = 4) {
   return ticks
 }
 
-/**
- * One tick per calendar year in a series of ISO dates ('2024-03-01' or '2024-03'), placed
- * at the index of the year's first point.
- */
-export function yearTicks(dates: string[]) {
-  const ticks: { index: number; label: string }[] = []
-  dates.forEach((date, index) => {
-    const year = date.slice(0, 4)
-    if (ticks.at(-1)?.label !== year) ticks.push({ index, label: year })
-  })
-  return ticks
-}
-
 /** Explicit missing observations break both the line and any uncertainty band. */
 export function splitOnBreak<T extends { breakBefore?: boolean }>(
   points: T[],

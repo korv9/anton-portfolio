@@ -1,5 +1,5 @@
 /**
- * Synthetic files for the #jobs market tab, in the shape of configs/delivery/schemas
+ * Synthetic files for the #jobs market tab, in the shape of platform/schemas/delivery
  * (market-weekly, market, job-ads-periods, skill-trends, rising-terms, employer-top,
  * job-assistant-time-to-close). Invented counts and names; never published.
  */

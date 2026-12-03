@@ -1,13 +1,11 @@
 /**
- * The How it works tab: the method, what the ads ask for against the CV (only when there is
- * demand to show), what the CV lacks (only when a match has a gap), the scheduled runs and the owner's tools (only with the token or ?owner).
+ * The owner's page (?tab=about&owner): the scheduled runs of the last seven days and the owner's
+ * tools.
  */
 import { l } from '../i18n'
-import RankBars from '../charts/RankBars'
 import Owner from './Owner'
 import type { Delivered, Records } from './data'
-import { skillGaps } from './gaps'
-import { clock, cvLevelLabel } from './labels'
+import { clock } from './labels'
 
 type Props = {
   data: Delivered
@@ -16,7 +14,6 @@ type Props = {
   owner: boolean
   ownerTools: boolean
   onOwner: (owner: boolean) => void
-  onRecords: (r: Records) => void
 }
 
 export default function Sections({
@@ -26,119 +23,9 @@ export default function Sections({
   owner,
   ownerTools,
   onOwner,
-  onRecords,
 }: Props) {
-  const top = data.demand.skills.slice(0, 15)
-  const gaps = skillGaps(data.matches.matches)
-
   return (
     <div className="ja-sections">
-      <section aria-labelledby="ja-method">
-        <h2 id="ja-method">
-          {l('How the search works', 'Så fungerar sökningen')}
-        </h2>
-        <ol className="ja-steps">
-          <li>
-            {l(
-              'The CV becomes a profile. Each skill keeps its CV line and a level: used in work, in education or a project, or only listed.',
-              'Cv:t blir en profil. Varje kompetens behåller sin cv-rad och en nivå: använd i arbete, i utbildning eller projekt, eller bara listad.',
-            )}
-          </li>
-          <li>
-            {l(
-              'New, changed and removed Data/IT ads are read several times a day.',
-              'Nya, ändrade och borttagna Data/IT-annonser läses flera gånger om dagen.',
-            )}
-          </li>
-          <li>
-            {l(
-              'Rules compare each ad with the profile on role, skills, seniority and place. Strong: a wished role and place, not senior, and at least 60 % of the named skills shown in work.',
-              'Regler jämför varje annons med profilen på roll, kompetenser, senioritet och ort. Stark: önskad roll och ort, inte senior, och minst 60 % av de nämnda kompetenserna visade i arbete.',
-            )}
-          </li>
-          <li>
-            {l(
-              'A language model may add a short explanation. It is shown only if every quote is found in the ad or the CV.',
-              'En språkmodell kan lägga till en kort förklaring. Den visas bara om varje citat finns i annonsen eller cv:t.',
-            )}
-          </li>
-        </ol>
-        <p className="ja-muted">
-          {l(
-            'Data: JobTech, Arbetsförmedlingen open data (CC0). Not affiliated with Arbetsförmedlingen. ',
-            'Data: JobTech, Arbetsförmedlingens öppna data (CC0). Inte knuten till Arbetsförmedlingen. ',
-          )}
-          <a href="https://github.com/korv9/anton-portfolio/blob/main/docs/products/jobs/job-assistant.md">
-            {l('Method and code on GitHub', 'Metod och kod på GitHub')}
-          </a>
-        </p>
-      </section>
-
-      {top.length > 0 && (
-        <section aria-labelledby="ja-profile">
-          <h2 id="ja-profile">
-            {l(
-              'What the ads ask for, against the CV',
-              'Vad annonserna frågar efter, mot cv:t',
-            )}
-          </h2>
-          <p className="ja-muted">
-            {l(
-              'The skills named most often in the matched ads.',
-              'De kompetenser som nämns oftast i de matchade annonserna.',
-            )}
-          </p>
-          <div className="ja-skill-bars">
-            <RankBars
-              label={l(
-                'Matched ads naming each skill, with how many require it and the CV level',
-                'Matchade annonser som nämner varje kompetens, med hur många som kräver den och nivån i cv:t',
-              )}
-              rows={top.map((s) => ({
-                key: s.skill,
-                label: s.skill,
-                value: s.ads_naming,
-                note: l(
-                  `${s.ads_required} as a requirement · ${cvLevelLabel(s.cv_level)}`,
-                  `${s.ads_required} som krav · ${cvLevelLabel(s.cv_level)}`,
-                ),
-              }))}
-              format={(v) => String(v)}
-            />
-          </div>
-        </section>
-      )}
-
-      {gaps.length > 0 && (
-        <section aria-labelledby="ja-gaps">
-          <h2 id="ja-gaps">{l('What the CV lacks', 'Vad cv:t saknar')}</h2>
-          <p className="ja-muted">
-            {l(
-              'Skills the good, possible and stretch matches name that the CV shows neither in work nor in education or a project. First the skills that are the only gap in an ad.',
-              'Kompetenser som de bra, möjliga och utmanande matchningarna nämner och som cv:t varken visar i arbete eller i utbildning eller projekt. Först de kompetenser som är det enda som saknas i en annons.',
-            )}
-          </p>
-          <div className="ja-gap-bars">
-            <RankBars
-              label={l(
-                'Ads lacking each skill, with how many are good or possible and how many lack only it',
-                'Annonser där varje kompetens saknas, med hur många som är bra eller möjliga och hur många där bara den saknas',
-              )}
-              rows={gaps.map((g) => ({
-                key: g.skill,
-                label: g.skill,
-                value: g.ads,
-                note: l(
-                  `${g.listed} good or possible · ${g.only} the only gap`,
-                  `${g.listed} bra eller möjliga · ${g.only} enda som saknas`,
-                ),
-              }))}
-              format={(v) => String(v)}
-            />
-          </div>
-        </section>
-      )}
-
       <section aria-labelledby="ja-ops">
         <h2 id="ja-ops">
           {l(
@@ -179,7 +66,6 @@ export default function Sections({
           available={available}
           problem={problem}
           onOwner={onOwner}
-          onRecords={onRecords}
         />
       )}
     </div>

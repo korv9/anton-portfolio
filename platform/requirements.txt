@@ -1,19 +1,15 @@
-# Versions verified with Python 3.11 and 3.12. Transitive dependencies are resolved by pip.
-# The DrugComb pipeline under products/drugcomb/pipeline has its own environment.
+# Versions verified with Python 3.11 and 3.12. The hashed lock is requirements-ci.lock.
 dbt-core==1.12.6
 dbt-duckdb==1.11.0
 duckdb==2.0.0
 requests==2.34.2
-pypdf==6.21.4           # official Riksdag PDFs when documentstatus has no HTML
-PyMuPDF==1.28.2         # ingest/dooh/sl_facts.py (SL fact-book PDFs and their tests)
 pytest==9.1.1
-pandas==3.1.0            # ingest (budget, outturn, votes, policy), legacy builders
-pyarrow==25.0.1          # ingest (jobtech, diva), compliance_intelligence
-PyYAML==6.0.3            # legacy/build_politics.py, packages/meaningquality
-snowballstemmer==3.1.1   # nlp/issue_lexicon.py
-boto3==1.43.120          # portfolio.storage.upload and .delivery (R2 is S3-compatible)
-openpyxl==3.1.5          # ingest/jobtech/export_presentation.py
-jsonschema==4.26.0       # portfolio.publish.release, publish/summarize_news.py
-dbt-semantic-interfaces==0.10.5  # publish/validate_semantic_layer.py (MetricFlow's validator)
-scikit-learn==1.9.1      # publish/drugcomb_ml.py
-setuptools==84.2.1       # pip install -e . (pyproject.toml), same pin as requirements-ml.lock
+pandas==3.1.0            # the dbt Python models for SFS and the AI Act, nlp/workers_ai.py
+pyarrow==25.0.1          # ingest/jobtech, helpers.publish
+PyYAML==6.0.3            # pipeline.py, helpers.validation.raw_contract
+boto3==1.43.120          # helpers.storage.upload (R2 is S3-compatible)
+openpyxl==3.1.5          # job_assistant/register.py and varsel.py read SCB's and AF's workbooks
+jsonschema==4.26.0       # helpers.publish.release
+scikit-learn==1.9.1      # nlp/job_ad_words.py (English stop words)
+setuptools==84.2.1       # pip install -e . (pyproject.toml)
+psutil==7.0.0            # unused since realtime.py went (2026-12-02); drop with the next lock refresh

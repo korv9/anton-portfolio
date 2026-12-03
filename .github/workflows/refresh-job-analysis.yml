@@ -1,7 +1,7 @@
 name: Rebuild the historical IT job report
 
 # Heavy archive work runs independently of the daily whole-market delivery: the jobs_analysis
-# subject of platform/pipeline.yml, published as its own group.
+# subject of platform/orchestration/pipeline.yml, published as its own group.
 #
 # Branch mode: dispatched on any ref but main, the same job builds the history and runs the exports
 # (--only ingest,export) without the environment and without R2 credentials, so it can neither
@@ -52,10 +52,10 @@ jobs:
           R2_ACCESS_KEY_ID: ${{ github.ref == 'refs/heads/main' && secrets.R2_ACCESS_KEY_ID || '' }}
           R2_SECRET_ACCESS_KEY: ${{ github.ref == 'refs/heads/main' && (secrets.R2_SECRET_ACCESS_KEY || secrets.R2_SECRET_ACCESS_KEY_ID) || '' }}
           R2_BUCKET: ${{ github.ref == 'refs/heads/main' && secrets.R2_BUCKET || '' }}
-        run: python platform/pipeline.py run jobs_analysis
+        run: python platform/orchestration/pipeline.py run jobs_analysis
       - name: Branch mode, build and export without publishing
         if: github.ref != 'refs/heads/main'
-        run: python platform/pipeline.py run jobs_analysis --only ingest,export
+        run: python platform/orchestration/pipeline.py run jobs_analysis --only ingest,export
       - name: Upload the new files and the removal date check
         if: ${{ github.ref != 'refs/heads/main' && !cancelled() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

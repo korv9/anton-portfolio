@@ -72,14 +72,13 @@ test('the built site loads under CSP and blocks injected scripts', async ({
   await page.keyboard.press('Escape')
   // The published build shows every page, not only the start page.
   await page.goto('/#projects')
-  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Overview')
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Projects')
   await page.goto('/#jobs')
   await expect(page).toHaveURL(/#jobs$/)
-  await expect(page.getByRole('heading', { level: 1 })).toHaveText(
-    'Arbetsförmedla',
-  )
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Job search')
+  // A removed project's address leads to the start page.
   await page.goto('/#platform')
-  await expect(page).toHaveURL(/#projects$/)
+  await expect(page).toHaveURL(/#start$/)
   expect(violations).toEqual([])
 
   await page.evaluate(() => {

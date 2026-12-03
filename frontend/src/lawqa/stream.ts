@@ -3,7 +3,7 @@
  * before the stream throws Unavailable as the other endpoints do; an error event inside the stream
  * reaches the handler like any other event.
  */
-import { refuse, Unavailable, type Found } from '../workersAi/corpus'
+import { refuse, Unavailable, type Found } from './corpus'
 import type { Turn } from './Thread'
 
 type Checked = {

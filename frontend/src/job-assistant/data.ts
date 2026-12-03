@@ -9,16 +9,14 @@ import type { MarketFiles } from './market-figures'
 
 export * from './model'
 
-// What the page uses when an optional file fails: no matches (the open ads are listed), no texts
-// (the detail links to Platsbanken), no demand table.
+// What the page uses when an optional file fails: no technologies or facts, no ads from other boards.
 const EMPTY: Record<Optional, unknown> = {
-  matches: { profile: null, matches: [] },
-  texts: { texts: {} },
-  demand: { skills: [] },
+  features: { features: [], ads: {} },
+  links: { ads: [] },
 }
 
 /**
- * ads.json is required; a failed matches, texts or demand file is noted and left empty. status.json
+ * ads.json is required; a failed features or links file is noted and left empty. status.json
  * falls back to the same fields in ads.json, where releases before it kept them.
  */
 export async function loadDelivered(): Promise<Delivered> {
@@ -30,7 +28,7 @@ export async function loadDelivered(): Promise<Delivered> {
   )
   if (ads.status === 'rejected') throw ads.reason
   const missing = optional.filter((_, i) => rest[i].status === 'rejected')
-  const [matches, texts, demand] = rest.map((r, i) =>
+  const [features, links] = rest.map((r, i) =>
     r.status === 'fulfilled' ? r.value : EMPTY[optional[i]],
   )
   const legacy = ads.value as Delivered['ads']
@@ -45,9 +43,8 @@ export async function loadDelivered(): Promise<Delivered> {
   return {
     ads: ads.value,
     status: current,
-    matches,
-    texts,
-    demand,
+    features,
+    links,
     missing,
   } as Delivered
 }
@@ -149,11 +146,11 @@ export function loadMarket() {
   return market
 }
 
-type Texts = Delivered['texts']['texts']
+type Texts = Record<string, { description: string; contact_redactions: number }>
 let remaining: Promise<Texts> | null = null
 /**
- * The full text of an ad outside texts.json, from texts-remaining.json (about 8 MB): fetched
- * once, only when such an ad is opened. A failure is not cached, so the next ad tries again.
+ * The full text of an ad, from texts-remaining.json (about 8 MB): fetched once, only when an ad
+ * is opened. A failure is not cached, so the next ad tries again.
  */
 export function remainingText(id: string): Promise<string | undefined> {
   remaining ??= fetchJson<{ texts: Texts }>(

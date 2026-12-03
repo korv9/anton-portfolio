@@ -1,7 +1,7 @@
 # Allegora på Google Cloud
 
 Allegora (`#fraga-lagen`) söker i alla lagar och förordningar som gäller, inte bara i de 40
-utvalda lagarna i `configs/workers_ai/sfs_selection.yaml`. Sökningen körs på Google Cloud i
+utvalda lagarna i `platform/configs/workers_ai/sfs_selection.yaml`. Sökningen körs på Google Cloud i
 projektet `allegora-513419`, region `europe-west4`. Svaret, citatkontrollen och fabeln görs
 av Workern. Svaret och fabeln skrivs av Claude Sonnet 5.5 utan thinking (`worker/claude.ts`).
 
@@ -49,11 +49,11 @@ bara tokens och millisekunder.
 
 ## Indexet
 
-`platform/publish/allegora/sfs_index.py` körs som Cloud Run-jobbet `allegora-index`. Det läser
+`platform/gold/allegora/sfs_index.py` körs som Cloud Run-jobbet `allegora-index`. Det läser
 råtexterna från `gs://allegora-513419-batch/raw/sfs` (samma filer som `warehouse/raw/sfs` i R2)
 och behåller dokument vars titel gör dem till lag eller förordning. Regeln är densamma som i
 `int_sfs_documents.sql`. Dokument med ett `Upphävd:`-datum som har passerat vid hämtningen tas
-bort. Varje dokument delas med `platform/ingest/sfs/chunking.py`. Dokument utan numrerade
+bort. Varje dokument delas med `platform/helpers/chunking.py`. Dokument utan numrerade
 paragrafer packas i bitar om högst 1 500 tecken.
 
 Utdata i `gs://allegora-513419-batch/index/`:
@@ -69,7 +69,7 @@ och cirka 49 miljoner tecken. Med 256 dimensioner blir vektorerna 54 MB.
 
 ## Drift
 
-Allt körs med `platform/publish/allegora/deploy.sh` från repots rot:
+Allt körs med `platform/gold/allegora/deploy.sh` från repots rot:
 
 | Steg | Vad det gör | Vem |
 | --- | --- | --- |
@@ -118,8 +118,8 @@ inte recall och skulle dölja förordningar som svarar på en fråga, så den an
 
 ## Tider före och efter, 2026-11-07
 
-Före: `platform/publish/allegora/eval_live.ts --label baseline` mot Cloud Run-tjänsten, `/api/answer`.
-Efter: `platform/publish/allegora/eval_stream.ts --label after` mot söktjänsten med den nya
+Före: `platform/gold/allegora/eval_live.ts --label baseline` mot Cloud Run-tjänsten, `/api/answer`.
+Efter: `platform/gold/allegora/eval_stream.ts --label after` mot söktjänsten med den nya
 rangordningen körd lokalt, `/api/ask`. Båda ställer de tio svenska evalfrågorna och två
 referensfrågor genom Workerns egen kod, från en dator i Sverige. Talen gäller varm tjänst; den
 första frågan före träffade en kall tjänst och är inte med i medianen.
@@ -158,14 +158,14 @@ Före tog sökningen 191 ms i median, svaret 3,3 s och fabeln 4,6 s, i följd.
   Allegora öppnas (`POST /api/warm`, som Workern skickar vidare till `GET /health`), så att starten
   hinner bli klar medan besökaren skriver sin fråga.
 
-CPU-tid: `platform/publish/allegora/cpu_ask.ts` kör `/api/ask` i Node med nätet ersatt, åtta
+CPU-tid: `platform/gold/allegora/cpu_ask.ts` kör `/api/ask` i Node med nätet ersatt, åtta
 paragrafer om 2 000 tecken, och mäter `process.cpuUsage()` över 400 frågor. Medel 5,0 ms med 150
 bitar från Claude och 7,2 ms med 400. Talet tar med testets egen läsning av strömmen och är en
 övre gräns. Den första frågan, innan V8 har optimerat koden, tog 47 ms.
 
 ## I produktion, 2026-11-17
 
-`platform/publish/allegora/eval_stream.ts --label prod-2026-11-17 --live --limit 8` ställer de
+`platform/gold/allegora/eval_stream.ts --label prod-2026-11-17 --live --limit 8` ställer de
 åtta första evalfrågorna till `https://antonernstsson.com/api/ask`, alltså genom den publicerade
 Workern och Cloud Run, från en dator i Sverige
 (`warehouse/features/workers_ai/eval/sfs-all-prod-2026-11-17.jsonl`). Sidans kvot är tio frågor

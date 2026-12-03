@@ -1,8 +1,6 @@
 import { l } from '../i18n'
 import { useEffect, useId, useMemo, useRef, useState } from 'react'
 import { linearScale, niceTicks, splitOnBreak } from './scales'
-import { identity, partyDash } from '../parties/identity'
-import { MarkerShape, spreadLabels } from './marks'
 
 /**
  * Categorical series colours: the --series tokens (tokens.css), in fixed order and never
@@ -24,8 +22,6 @@ type Series = {
   key: string
   name: string
   points: SeriesPoint[]
-  /** A party code: the line then takes the party's marker, line style and an end label. */
-  party?: string
 }
 
 type Props = {
@@ -33,7 +29,7 @@ type Props = {
   label: string
   format: (value: number) => string
   /** Colour index per series key, so a series keeps its colour when others are removed; or
-   * the colour itself, for series with their own (a party's colour). */
+   * the colour itself. */
   colorOf: (key: string) => number | string
   /** Fixed bottom of the y axis, for measures whose floor is not zero (AUC: 0.5). */
   yTo?: number
@@ -76,9 +72,7 @@ export default function MultiLineChart({
     return typeof color === 'string' ? color : SERIES_COLORS[color]
   }
   const [hover, setHover] = useState<number | null>(null)
-  // Party lines are labelled at their end, so the plot leaves room on the right.
-  const labelled = series.some((s) => s.party)
-  const MARGIN = labelled ? { ...BASE_MARGIN, right: 56 } : BASE_MARGIN
+  const MARGIN = BASE_MARGIN
   const plotW = WIDTH - MARGIN.left - MARGIN.right
   const plotH = HEIGHT - MARGIN.top - MARGIN.bottom
 
@@ -143,36 +137,10 @@ export default function MultiLineChart({
         <ul className="chart-legend" aria-label={l('Series', 'Serier')}>
           {series.map((s) => (
             <li key={s.key}>
-              {s.party ? (
-                <svg
-                  className="legend-line"
-                  width="28"
-                  height="12"
-                  aria-hidden="true"
-                >
-                  <line
-                    x1="1"
-                    x2="27"
-                    y1="6"
-                    y2="6"
-                    stroke={paint(s.key)}
-                    strokeWidth="2"
-                    strokeDasharray={partyDash(s.party)}
-                  />
-                  <MarkerShape
-                    shape={identity(s.party).marker}
-                    x={14}
-                    y={6}
-                    size={3.5}
-                    fill={paint(s.key)}
-                  />
-                </svg>
-              ) : (
-                <span
-                  className="legend-swatch"
-                  style={{ background: paint(s.key) }}
-                />
-              )}
+              <span
+                className="legend-swatch"
+                style={{ background: paint(s.key) }}
+              />
               {s.name}
             </li>
           ))}
@@ -281,94 +249,33 @@ export default function MultiLineChart({
                             strokeWidth={1.5}
                           />
                         ))}
-                      {s.party && identity(s.party).casing && (
-                        <polyline
-                          className="casing"
-                          points={line}
-                          fill="none"
-                          stroke={identity(s.party).casing}
-                          strokeWidth={4}
-                          strokeLinejoin="round"
-                          strokeDasharray={partyDash(s.party)}
-                        />
-                      )}
                       <polyline
                         points={line}
                         fill="none"
                         stroke={color}
                         strokeWidth={2}
                         strokeLinejoin="round"
-                        strokeDasharray={
-                          s.party ? partyDash(s.party) : undefined
-                        }
                         vectorEffect="non-scaling-stroke"
                       />
                     </g>
                   )
                 })}
                 {s.points.length < 40 &&
-                  s.points.map((p) =>
-                    s.party ? (
-                      <MarkerShape
-                        key={p.date}
-                        shape={identity(s.party).marker}
-                        x={x(time(p.date))}
-                        y={y(p.value)}
-                        size={4.5}
-                        fill={color}
-                        stroke={identity(s.party).casing ?? 'var(--page)'}
-                      />
-                    ) : (
-                      <circle
-                        className="round"
-                        key={p.date}
-                        cx={x(time(p.date))}
-                        cy={y(p.value)}
-                        r={4}
-                        fill={color}
-                        stroke="var(--page)"
-                        strokeWidth={2}
-                      />
-                    ),
-                  )}
+                  s.points.map((p) => (
+                    <circle
+                      className="round"
+                      key={p.date}
+                      cx={x(time(p.date))}
+                      cy={y(p.value)}
+                      r={4}
+                      fill={color}
+                      stroke="var(--page)"
+                      strokeWidth={2}
+                    />
+                  ))}
               </g>
             )
           })}
-          {labelled &&
-            spreadLabels(
-              series
-                .filter((s) => s.party && s.points.length)
-                .map((s) => {
-                  const last = s.points.at(-1)!
-                  return {
-                    key: s.key,
-                    party: s.party!,
-                    x: x(time(last.date)),
-                    y: y(last.value),
-                  }
-                }),
-              14,
-              MARGIN.top + 6,
-              MARGIN.top + plotH,
-            ).map((label) => (
-              <g key={`label-${label.key}`} className="end-label">
-                <MarkerShape
-                  shape={identity(label.party).marker}
-                  x={label.x}
-                  y={label.y}
-                  size={5}
-                  fill={paint(label.key)}
-                  stroke={identity(label.party).casing ?? 'var(--page)'}
-                />
-                <text
-                  x={label.x + 10}
-                  y={label.labelY + 4}
-                  className="end-label-text"
-                >
-                  {label.party}
-                </text>
-              </g>
-            ))}
           {hoverDate && (
             <line
               x1={hoverX}

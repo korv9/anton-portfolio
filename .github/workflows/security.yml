@@ -36,7 +36,7 @@ jobs:
       - run: pip install --require-hashes -r platform/requirements-security.lock
       - name: Audit each locked Python environment
         run: |
-          for lock in platform/requirements-{ci,dev,drugcomb,ml,news,security}.lock; do
+          for lock in platform/requirements-{ci,dev,ml,security}.lock; do
             pip-audit --require-hashes --disable-pip -r "$lock"
           done
       # pip-audit skips direct wheel URLs; check the CPU wheel's upstream version too.
@@ -79,7 +79,8 @@ jobs:
             [[ "$BASE_SHA" =~ ^[0-9a-f]{40}$ && "$HEAD_SHA" =~ ^[0-9a-f]{40}$ ]]
             args+=(--log-opts="$BASE_SHA..$HEAD_SHA")
           fi
-          "$RUNNER_TEMP/gitleaks-bin/gitleaks" git --redact --no-banner "${args[@]}" .
+          "$RUNNER_TEMP/gitleaks-bin/gitleaks" git --redact --no-banner --config .github/gitleaks.toml \
+            --gitleaks-ignore-path .github/gitleaksignore "${args[@]}" .
 
   # A failed run on main opens (or comments on) an issue; a successful one closes it.
   alert:

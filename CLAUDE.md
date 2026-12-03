@@ -1,6 +1,6 @@
 # Working in this repository
 
-Read `AGENTS.md`, then `PROJECTS.md` for the project the task concerns, `CONTINUITY.md`, and
+Read `PROJECTS.md` for the project the task concerns, `CONTINUITY.md`, and
 the relevant README sections. `PROJECTS.md` is Anton's: it states what each project is for and
 where it stands. Change it only when Anton asks for the change in the conversation; if the code
 disagrees with it, report the difference and leave the line. The routine for reading, recording

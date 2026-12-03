@@ -1,38 +1,25 @@
 # Semantisk kontroll före dataleverans
 
-`platform/publish/validate_refresh_delivery.py` kontrollerar innehållet i jobb-,
-nyhets- och DiVA-leveranserna innan `release.py` publicerar dem. Offentliga data
-har sin egen kontroll i `validate_public_data.py`. Publiceringens regler står i
-[r2-delivery-contract.md](r2-delivery-contract.md).
+`platform/helpers/validation/refresh_delivery.py` kontrollerar innehållet i gruppen `jobs`
+(`jobs/market.json`) innan `release.py` publicerar den. Jobbsökets filer kontrolleras av
+`platform/gold/job_assistant/export.py --check` och `features.py --check`. Publiceringens regler står
+i [r2-delivery-contract.md](r2-delivery-contract.md).
 
 ## Anrop och resultat
 
-`--root` är katalogen som innehåller `jobs/`, `parliament/` och `diva/`, inte
-repositoryroten. Varje grupp kontrolleras separat:
+`--root` är katalogen som innehåller `jobs/`, inte repositoryroten:
 
 ```sh
-python platform/publish/validate_refresh_delivery.py --group jobs --root frontend/public/data
-python platform/publish/validate_refresh_delivery.py --group news --root frontend/public/data
-python platform/publish/validate_refresh_delivery.py --group diva --root frontend/public/data
+python platform/helpers/validation/refresh_delivery.py --group jobs --root frontend/public/data
+python platform/helpers/validation/refresh_delivery.py --group jobs --root frontend/public/data --stream-state warehouse/raw/jobtech/stream/state.json
 ```
 
-Jobs kan dessutom kräva färsk streamtäckning:
+Kommandot körs i gruppens publiceringssteg i `platform/orchestration/pipeline.yml` och som `checks` i
+`platform/configs/delivery/jobs.json`, så `release.py` kör det före uppladdningen. Det skriver inga
+dataset, fyller inga luckor och gör inga API- eller R2-anrop.
 
-```sh
-python platform/publish/validate_refresh_delivery.py --group jobs --root frontend/public/data --stream-state warehouse/raw/jobtech/stream/state.json
-```
-
-Grupperna `jobs` och `diva` kör kommandot i sitt publiceringssteg i
-`platform/pipeline.yml`. Alla tre grupperna har det dessutom som `checks` i sin
-spec under `configs/delivery/`, så `release.py` kör det före uppladdningen.
-Validatorn läser JSON med repositoryts `read_json` och använder i
-övrigt standardbiblioteket. Den skriver inga dataset, fyller inga luckor och gör
-inga API- eller R2-anrop. Det finns inga nya beroenden.
-
-Exitkod 0 och JSON-status `validated` betyder att kontrollerna passerade.
-Fel i data eller filer ger exitkod 1 och JSON-status `failed` med ett kort `error`.
-Felaktiga CLI-argument ger argparse-standardens exitkod 2. De koderna gäller
-validatorn; sammanfattarens separata kontrakt använder kod 2 för valfria AI-fel.
+Exitkod 0 och JSON-status `validated` betyder att kontrollerna passerade. Fel i data eller filer
+ger exitkod 1 och JSON-status `failed` med ett kort `error`.
 
 ## Jobs
 
@@ -77,39 +64,3 @@ Noll annonser är alltså inget bevis på avbrott. Stale, saknat, ogiltigt eller
 framtida vattenmärke avslås när `--stream-state` begärs. Detta verifierar det
 angivna vattenmärkets struktur och färskhet, inte råfilernas hash, extern
 fullständighet eller att state hör till just de exporterade bytesen.
-
-## News
-
-`parliament/news.json` måste ha unika artikel-id:n, giltiga publiceringstidsstämplar
-med tidszon och källreferenser som finns i `sources`. Framtida tidsstämplar och
-icke-ändliga numeriska värden avslås. Sammanfattningsfilen är valfri; om den finns
-kontrolleras genereringsdatum, originalperiod, text och citerade artikel-id:n.
-Kända citerade artiklar måste ligga inom sammanfattningens originalperiod, och
-partinoteringar måste stödjas av de citerade artiklarnas partitaggar.
-
-En aktuell sammanfattning med okända citat avslås. En tidigare daterad
-sammanfattning vars period börjar före de synliga artiklarnas första dag får
-behålla äldre id:n som saknas i det nuvarande exportfönstret. Det kräver att
-sammanfattningen genererades före nyhetsexporten och ger en uttrycklig varning om
-att dessa citat behöver verifieras mot arkiverade poster. En period som delvis
-överlappar det synliga fönstret kan också ha sådana äldre citat. Giltiga, kända
-citat kontrolleras fortfarande.
-
-Från ett begränsat exportfönster går det inte att bevisa att ett saknat historiskt
-id fanns i arkivet. Validatorn redovisar den begränsningen och tar aldrig bort en
-gammal sammanfattning eller ändrar dess datum. Den verifierar inte språkmodellens
-tolkning av artikeltext eller att alla relevanta artiklar har arkiverats.
-
-
-## Tester
-
-`platform/tests/python/test_refresh_delivery_validation.py` täcker falska
-deltotaler, dubbla eller oordnade perioder, framtida datum, negativa räknare och
-räknare som inte är heltal, NaN och Infinity, stale eller framtida täckning,
-Stockholms dygnsgräns, giltiga glesa dagsserier, sammanfattningens citat,
-bevarande av äldre citat och period samt DiVA-koordinater. Tiden är fixerad i
-CLI-testerna, så de fungerar oavsett maskinens datum.
-
-```sh
-python -m pytest platform/tests/python/test_refresh_delivery_validation.py -q
-```

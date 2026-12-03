@@ -1,6 +1,6 @@
 <!-- Generated from the Idea Lineage journal. Do not edit; run npm run ideas:build. -->
 
-# Concept Constellation
+# concept-constellation
 
 ## Current direction
 Follow one concept at a time through stories, philosophy, Riksdag speeches and the AI Act; the constellation stays as the exploring view.

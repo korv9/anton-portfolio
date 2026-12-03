@@ -1,7 +1,7 @@
 import { l } from '../i18n'
 import { useEffect, useRef, useState } from 'react'
 import { fetchJson } from '../dataSource'
-import { galleryProjection, type Xyc } from '../clusters/clusterGeometry'
+import { galleryProjection, type Xyc } from './clusterGeometry'
 import { WARM_TONES } from './backdropGeometry'
 
 type Preview = { points: Xyc[] }

@@ -1,6 +1,6 @@
 import { Suspense, lazy, useEffect, useRef, useState } from 'react'
 import { currentLocale, l, type Locale } from './i18n'
-import { sameReport, useRoute } from './router'
+import { useRoute } from './router'
 import { pageTitle } from './site/Header'
 import SiteHeader from './site/SiteHeader'
 import ProjectRail from './site/ProjectRail'
@@ -8,37 +8,13 @@ import { CvViewerProvider } from './site/CvViewer'
 import HomePage from './home/HomePage'
 import DebateBackdrop from './home/DebateBackdrop'
 import ProjectStructure from './projects/ProjectStructure'
-import { PROJECT_WORKSPACE, projectForRoute } from './projects/projectRegistry'
 import { PageBoundary } from './site/PageBoundary'
 import './site/editorial.css'
 
-// Everything but the start page loads on navigation, so the start page ships none of it.
-const ProjectsHub = lazy(() => import('./hub/ProjectsHub'))
-const LabsPage = lazy(() => import('./hub/LabsPage'))
-const SwedenPage = lazy(() => import('./sweden/SwedenPage'))
-const SymbolicAtlasPage = lazy(() => import('./symbolic/SymbolicAtlasPage'))
-const PhilosophyAtlasPage = lazy(
-  () => import('./philosophy/PhilosophyAtlasPage'),
-)
-const ConceptConstellationPage = lazy(
-  () => import('./concepts/ConceptConstellationPage'),
-)
-const ClusterVisualsPage = lazy(() => import('./clusters/ClusterVisualsPage'))
-const MeaningPage = lazy(() => import('./meaning/MeaningPage'))
+// The projects load on navigation, so the start page ships none of them.
+const ProjectsHub = lazy(() => import('./projects/ProjectsHub'))
 const AskTheLaw = lazy(() => import('./lawqa/AskTheLaw'))
 const JobAssistantPage = lazy(() => import('./job-assistant/JobAssistantPage'))
-const ReplikPage = lazy(() => import('./replik/ReplikPage'))
-const AiClockPage = lazy(() => import('./aiclock/AiClockPage'))
-const DoohPage = lazy(() => import('./dooh/DoohPage'))
-const DrugCombPage = lazy(() =>
-  import('./products/CaseStudies').then((m) => ({ default: m.DrugCombPage })),
-)
-const ThesisPage = lazy(() =>
-  import('./products/CaseStudies').then((m) => ({ default: m.ThesisPage })),
-)
-const HomiePage = lazy(() =>
-  import('./products/CaseStudies').then((m) => ({ default: m.HomiePage })),
-)
 
 export default function App() {
   const route = useRoute()
@@ -69,27 +45,17 @@ export default function App() {
       : 'ANTON ERNSTSSON DATA & AI'
   }, [route.path, route.page, language])
 
-  // A new address scrolls to its section on the start page or in the projects hub, or to the
-  // top elsewhere. Changing only a view's filters (the query) keeps the reader where they are.
-  const cameFrom = useRef(route.path)
+  // A new address scrolls to its section on the start page, or to the top elsewhere. Changing
+  // only a view's filters (the query) keeps the reader where they are.
   useEffect(() => {
-    const from = cameFrom.current
-    cameFrom.current = route.path
     if (route.page === 'home' && route.path !== '#start') return
-    if (route.page === 'projects' && route.path !== '#projects') return
-    // A tab of a report opens where the reader stands, like a tab.
-    if (sameReport(from, route.path)) return
     requestAnimationFrame(() =>
       window.scrollTo({ top: 0, behavior: 'instant' }),
     )
   }, [route.path, route.page])
 
   const { page, path } = route
-  const project = projectForRoute(route)
-  const workspace =
-    page === 'sweden'
-      ? 'sweden'
-      : (PROJECT_WORKSPACE[project?.id ?? ''] ?? 'tool')
+  const workspace = page === 'lawqa' ? 'labs' : 'engineering'
   return (
     <CvViewerProvider>
       <div
@@ -131,23 +97,8 @@ export default function App() {
               >
                 {page === 'home' && <HomePage path={path} />}
                 {page === 'projects' && <ProjectsHub />}
-                {page === 'labs' && <LabsPage />}
-                {page === 'sweden' && <SwedenPage route={route} />}
-                {page === 'symbolic' && <SymbolicAtlasPage route={route} />}
-                {page === 'clusters' && <ClusterVisualsPage />}
-                {page === 'meaning' && <MeaningPage />}
                 {page === 'lawqa' && <AskTheLaw route={route} />}
                 {page === 'jobs' && <JobAssistantPage route={route} />}
-                {page === 'philosophy' && <PhilosophyAtlasPage route={route} />}
-                {page === 'concepts' && (
-                  <ConceptConstellationPage route={route} />
-                )}
-                {page === 'drugcomb' && <DrugCombPage route={route} />}
-                {page === 'thesis' && <ThesisPage />}
-                {page === 'homie' && <HomiePage />}
-                {page === 'replik' && <ReplikPage />}
-                {page === 'aiclock' && <AiClockPage />}
-                {page === 'dooh' && <DoohPage route={route} />}
               </Suspense>
             </ProjectStructure>
           </PageBoundary>

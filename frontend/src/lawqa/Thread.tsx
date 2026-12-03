@@ -8,7 +8,7 @@
  */
 import { useEffect, useState, type ReactNode } from 'react'
 import { l } from '../i18n'
-import type { Answer } from '../workersAi/corpus'
+import type { Answer } from './corpus'
 import { Draft, Steps } from './Progress'
 import { anchor, Sources } from './Sources'
 

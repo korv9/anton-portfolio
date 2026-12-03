@@ -8,7 +8,7 @@ are no due dates, streaks or scores, and none should be added.
 importance, certainty, links to other events and implementation references (commit, PR, files,
 run). An extracted event keeps the SHA-256 of the answer it came from, never the answer.
 **Never stored:** prompts, user messages, full answers, transcripts, hidden reasoning or tool
-traces. The schema (`platform/idea_lineage/schema.py`) is a closed list of keys, free text is
+traces. The schema (`scripts/idea_lineage/schema.py`) is a closed list of keys, free text is
 capped at 600 characters, and `platform/tests/idea_lineage` fails if a forbidden key slips in.
 
 **The journal is append-only.** One JSON line per event, one file per day: public events in
@@ -17,7 +17,7 @@ git-ignored `.idea-lineage/journal/` (`--private`; `IDEA_LINEAGE_HOME` moves it)
 edited. A change is a new event that `supersedes`, `rejects`, `answers` or `evolved_from` an
 older one, and the views derive the older event's effective status from it.
 
-**Capture.** The Stop hook (`.claude/settings.json` → `platform/idea_lineage/hook.py`) reads only
+**Capture.** The Stop hook (`.claude/settings.json` → `scripts/idea_lineage/hook.py`) reads only
 the final assistant message, passes it to `extract.py` in auto mode with UTF-8 pipes and rebuilds
 the committed views. The extractor takes only marked items: an `idea-lineage` JSON block,
 labelled lines (`Decision:`, `Finding:`, `Open question:`, `Beslut (Anton):`, `Fynd:`,

@@ -1,11 +1,6 @@
 /** Types and pure logic of the job assistant: the joined rows and the personal statuses. */
-export type MatchClass = 'strong' | 'possible' | 'stretch' | 'outside'
-export const CLASSES: MatchClass[] = [
-  'strong',
-  'possible',
-  'stretch',
-  'outside',
-]
+export type FitClass = 'strong' | 'possible' | 'stretch' | 'outside'
+export const CLASSES: FitClass[] = ['strong', 'possible', 'stretch', 'outside']
 /** The reader's own marks on an ad: the only personal functions on the board. */
 export const MINE = ['saved', 'applied', 'closed'] as const
 export type Mine = (typeof MINE)[number]
@@ -43,6 +38,8 @@ export type Ad = {
   id: string
   headline: string
   employer: string
+  /** A legal entity's number, the key of employers.json; null when JobTech gives none. */
+  organisation_number?: string | null
   municipality: string | null
   region: string | null
   occupation: string | null
@@ -58,62 +55,7 @@ export type Ad = {
   application_url: string | null
   expired: boolean
 }
-/** Where a CV quote comes from (platform/job_assistant); absent in files before it was added. */
-const SOURCES = [
-  'employment',
-  'internship',
-  'education',
-  'project',
-  'skills_list',
-  'summary',
-] as const
-type Source = (typeof SOURCES)[number]
-export type Quote = {
-  quote: string
-  source?: Source
-  line?: number | null
-  field?: string
-  ref?: string
-  level?: string
-}
-export type Judgement = {
-  skill: string
-  strength: 'required' | 'preferred' | 'ambiguous'
-  cv_level: 'practical' | 'education_or_project' | 'listed' | 'interest' | null
-  ad_quotes: Quote[]
-  cv_quotes: Quote[]
-}
-export type Match = {
-  id: string
-  rank: number
-  class: MatchClass
-  role: string
-  role_from_title: boolean
-  reasons: string[]
-  similarity: number | null
-  sample: boolean
-  detailed: boolean
-  gaps?: string[]
-  uncertain?: string[]
-  remote?: string | null
-  seniority?: {
-    title: string | null
-    years: number | null
-    junior: string | null
-  }
-  explanation?: string | null
-  explanation_model?: string | null
-  skills?: Judgement[]
-  checks?: { kind: string; label: string; quote: string; line: number | null }[]
-}
-export type Profile = {
-  profile_version: number
-  cv_sha256: string
-  approved_at: string
-  matched_at: string
-  neurons_after: number | null
-}
-/** status.json (platform/job_assistant/export.py `status`): what moves on every run. */
+/** status.json (platform/gold/job_assistant/export.py `status`): what moves on every run. */
 export type RunStatus = {
   fetched_until: string | null
   /** Absent in files written before it. */
@@ -144,30 +86,131 @@ export type Delivered = {
     ads: Ad[]
   } & Partial<RunStatus>
   status: RunStatus
-  matches: {
-    profile: Profile | null
-    /** rank.py's note on the profile route (platform/job_assistant/export_matches.py). */
-    status?: { skipped?: RouteNote; kept?: RouteNote }
-    matches: Match[]
-  }
-  texts: {
-    texts: Record<string, { description: string; contact_redactions: number }>
-  }
-  demand: {
-    skills: {
-      skill: string
-      ads_required: number
-      ads_preferred: number
-      ads_naming: number
-      share_naming: number
-      cv_level: string | null
-    }[]
-  }
+  features: Features
+  /** links.json (export.py): ads only other job boards carry, without text. */
+  links: { ads: LinkAd[] }
   /** The optional files that failed to load. */
   missing: Optional[]
 }
+/** features.json (platform/silver/job_assistant/features.py): the catalogue and each board ad's features. */
+export type Feature = {
+  name: string
+  kind: string
+  ads: number
+  share: number
+  open: number
+  share_recent: number | null
+  share_before: number | null
+  roles: [string, number][]
+}
+export type Features = {
+  window?: {
+    from: string
+    to: string
+    days: number
+    ads: number
+    covered_from: string
+  }
+  features: Feature[]
+  /** Ad id to indexes into features. */
+  ads: Record<string, number[]>
+  /** Per board ad its role, full remote work and seniority (platform/helpers/job_roles.py). */
+  facts?: Record<string, Facts>
+  /** Organisation numbers of consultancy and staffing firms (platform/silver/job_assistant/industry.py). */
+  intermediaries?: string[]
+}
+/** What an ad says about the job; false and empty facts are left out of the file. */
+export type Facts = {
+  role?: string
+  remote?: boolean
+  junior?: boolean
+  /** A senior or lead title. */
+  senior?: boolean
+  /** The most years of experience the ad asks for. */
+  years?: number
+}
+/** employers.json (features.py): what one legal entity's own Data/IT ads say about it. */
+export type Employer = {
+  name: string
+  /** A consultancy or staffing firm whose people work at its clients (industry.py). */
+  intermediary?: boolean
+  sector:
+    | 'public'
+    | 'company'
+    | 'cooperative'
+    | 'nonprofit'
+    | 'partnership'
+    | 'foreign'
+    | 'other'
+  ads: number
+  open: number
+  first: string
+  last: string
+  months: number[]
+  roles: [string, number][]
+  features: [string, number][]
+  municipalities: [string, number][]
+  median_days_up: number | null
+  /** SNI industry codes from Bolagsverket's register (companies.py), when fetched. */
+  sni?: { code: string; text: string | null }[]
+  /** The SNI section of the main code, e.g. J Information and communication. */
+  section?: { code: string; text: string } | null
+  years?: CompanyYear[]
+  /** Data/IT ads per publication year since 2021 (features.py `hiring`). */
+  hiring?: [string, number][]
+}
+/** One financial year from an annual report (companies.py); a figure the report lacks is absent. */
+export type CompanyYear = {
+  year_end: string
+  employees?: number
+  revenue?: number
+  profit?: number
+}
+/** signals.json (platform/gold/job_assistant/signals.py): the chance of a new Data/IT ad within 60 days. */
+export type Signals = {
+  origin: string
+  horizon_days: number
+  gate: { passed: boolean }
+  employers: Record<
+    string,
+    {
+      name: string
+      percent: number
+      open: number
+      /** Open Data/IT positions on its career board; null when it has none that answered. */
+      ats_open: number | null
+    }
+  >
+}
+export type Employers = {
+  months: string[]
+  hiring?: { years: string[]; partial: string }
+  /** Notices of redundancy per SNI 2025 section and month (varsel.py): the industry's, not the employer's. */
+  varsel?: {
+    months: string[]
+    sections: Record<string, { name: string; months: Record<string, number> }>
+  }
+  method: string
+  employers: Record<string, Employer>
+}
 /** A released file other than ads.json that could not be read; the page goes on without it. */
-export type Optional = 'matches' | 'texts' | 'demand'
+export type Optional = 'features' | 'links'
+export type LinkAd = {
+  link_id: string
+  headline: string
+  employer: string | null
+  municipality: string | null
+  region: string | null
+  employment_type: string | null
+  published: string | null
+  first_seen: string
+  application_deadline: string | null
+  /** JobTech's short summary of the ad, contact details redacted; absent in older files. */
+  brief?: string | null
+  features?: string[]
+  facts?: Facts
+  links: { site: string; url: string }[]
+}
 export type Review = { status: Status; note: string; updated_at?: string }
 export type Records = {
   reviews: Record<string, Review>
@@ -196,19 +239,68 @@ export function recordsNote(p: Records['problem']): [string, string] {
 
 export { https } from '../links.ts'
 
-export type Row = { ad: Ad; match?: Match; mine?: Mine }
+export type Row = {
+  ad: Ad
+  /** Role, full remote work and seniority (features.json `facts`). */
+  facts?: Facts
+  mine?: Mine
+  features?: string[]
+  /** Posted by a consultancy or staffing firm. */
+  intermediary?: boolean
+  /** An ad only other job boards carry (links.json): the boards that hold it. */
+  external?: { site: string; url: string }[]
+  /** JobTech's short summary of an external ad. */
+  brief?: string | null
+}
 
 /**
- * The board's rows: every open ad (not removed, not expired, not a duplicate) with its match
- * when there is one, and any other ad the reader has marked, so a saved ad stays findable.
+ * The board's rows: every open ad (not removed, not expired, not a duplicate), and any other ad the reader has marked, so a saved ad stays findable.
  */
 export function rows(d: Delivered, mine: Record<string, Mine>): Row[] {
-  const matches = new Map(d.matches.matches.map((m) => [m.id, m]))
-  return d.ads.ads.flatMap((ad) =>
-    (!ad.removed_at && !ad.expired && !ad.duplicate_of) || mine[ad.id]
-      ? [{ ad, match: matches.get(ad.id), mine: mine[ad.id] }]
-      : [],
-  )
+  const names = d.features.features.map((f) => f.name)
+  const middle = new Set(d.features.intermediaries)
+  return d.ads.ads
+    .flatMap((ad): Row[] =>
+      (!ad.removed_at && !ad.expired && !ad.duplicate_of) || mine[ad.id]
+        ? [
+            {
+              ad,
+              facts: d.features.facts?.[ad.id],
+              mine: mine[ad.id],
+              features: d.features.ads[ad.id]?.map((i) => names[i]),
+              intermediary: middle.has(ad.organisation_number ?? ''),
+            },
+          ]
+        : [],
+    )
+    .concat(
+      (d.links?.ads ?? []).map((a) => ({
+        ad: {
+          id: `links-${a.link_id}`,
+          headline: a.headline,
+          employer: a.employer ?? '',
+          municipality: a.municipality,
+          region: a.region,
+          occupation: null,
+          employment_type: a.employment_type,
+          working_hours: null,
+          published: a.published,
+          changed: null,
+          first_seen: a.first_seen,
+          application_deadline: a.application_deadline,
+          removed_at: null,
+          duplicate_of: null,
+          source_url: a.links[0].url,
+          application_url: a.links[0].url,
+          expired: false,
+        },
+        mine: mine[`links-${a.link_id}`],
+        facts: a.facts,
+        features: a.features,
+        external: a.links,
+        brief: a.brief,
+      })),
+    )
 }
 
 export const ROLE_NAMES: Record<string, [string, string]> = {
@@ -222,36 +314,4 @@ export const ROLE_NAMES: Record<string, [string, string]> = {
   fullstack: ['Full stack', 'Fullstack'],
   frontend: ['Frontend', 'Frontend'],
   other: ['Other', 'Annat'],
-}
-
-/** Why rank.py matched nothing or kept the last matches: the reason, the HTTP status (null when unreachable), when. */
-export type RouteNote = { reason: string; status: number | null; at: string }
-
-const utc = (at: string) => `${at.slice(0, 10)} ${at.slice(11, 16)} UTC`
-
-/**
- * What the board says when nothing is matched, as [English, Swedish]. Only a 200 without an
- * approved profile means the profile is still to be approved; any other reason reads as a calm
- * pause. The HTTP status stays in matches.json, not in public copy.
- */
-export function unmatchedNote(n?: RouteNote): [string, string] {
-  if (n?.status === 200)
-    return [
-      'Matching starts when the CV profile is approved.',
-      'Matchningen börjar när cv-profilen är godkänd.',
-    ]
-  return [
-    'Matching against my CV is paused for now.',
-    'Matchningen mot mitt cv är pausad just nu.',
-  ]
-}
-
-/** The notice when the last matches stand because the profile route could not be read. */
-export function keptNote(n: RouteNote): [string, string] {
-  const why = n.status == null ? 'could not be reached' : `answered ${n.status}`
-  const varfor = n.status == null ? 'gick inte att nå' : `svarade ${n.status}`
-  return [
-    `The profile route ${why} at ${utc(n.at)}, so these are the matches of the last run that read it.`,
-    `Profilen ${varfor} ${utc(n.at)}, så det här är matchningarna från den senaste körningen som läste den.`,
-  ]
 }

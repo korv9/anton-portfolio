@@ -14,7 +14,6 @@ import type { Route } from '../router'
 import { fetchJson } from '../dataSource'
 import { ReportFrame } from '../report/ReportShell'
 import { PROJECTS } from '../projects/projectRegistry'
-import { Method } from '../ui/PageHead'
 import {
   answer as ask,
   embed,
@@ -24,7 +23,7 @@ import {
   Unavailable,
   type Answer,
   type Corpus,
-} from '../workersAi/corpus'
+} from './corpus'
 import { SourcePanel, useWide } from './Sources'
 import { streamTurn, type Said } from './stream'
 import Thread, { type Item, type Turn } from './Thread'
@@ -171,16 +170,7 @@ export default function AskTheLaw({ route }: { route: Route }) {
           <header className="page-head">
             <h1 className="page-head-title">ALLEGORA</h1>
             <p className="page-head-lede">
-              {l(entry.summary.en, entry.summary.sv)}
-            </p>
-            <p className="page-head-lede">
-              {l(entry.built.en, entry.built.sv)}
-            </p>
-            <p className="page-head-lede">
-              {l(
-                'The answer appears as a draft while it is written. If the check fails, the draft is removed and only the paragraphs found are shown.',
-                'Svaret syns som utkast medan det skrivs. Går kontrollen inte igenom tas utkastet bort, och bara de paragrafer som hittades visas.',
-              )}
+              {l(entry.descriptor.en, entry.descriptor.sv)}
             </p>
           </header>
 
@@ -275,18 +265,6 @@ export default function AskTheLaw({ route }: { route: Route }) {
               />
             )}
           </div>
-          <Method
-            summary={l(
-              'How it is made · sources · method',
-              'Så är det gjort · källor · metod',
-            )}
-          >
-            <p>{l(entry.question.en, entry.question.sv)}</p>
-            <p>{l(entry.result.en, entry.result.sv)}</p>
-            <footer>
-              <p>{entry.tech.join(' · ')}</p>
-            </footer>
-          </Method>
         </section>
       </div>
     </ReportFrame>

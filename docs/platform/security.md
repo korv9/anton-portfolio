@@ -19,7 +19,7 @@ foreign origin (`worker/jobs.ts`). `worker/index.test.ts` tests the AI routes.
 npm audit --audit-level=moderate
 npm run test:security
 python -m pytest platform/tests/architecture/test_security.py -q
-gitleaks git --redact --no-banner .
+gitleaks git --redact --no-banner --config .github/gitleaks.toml --gitleaks-ignore-path .github/gitleaksignore .
 ```
 
 `test:security` builds the site and applies the built `_headers` policy to browser
@@ -32,9 +32,9 @@ external sites cannot embed the page.
 The Security workflow runs on pushes, pull requests and weekly. It audits npm and
 each Python lock, checks the upstream version of the CPU PyTorch wheel, and scans
 Git history with a checksum-verified Gitleaks binary. A failed run on `main` opens or
-comments on an issue, and a successful one closes it. `.gitleaks.toml` extends the default rules
+comments on an issue, and a successful one closes it. `.github/gitleaks.toml` extends the default rules
 and allowlists the generated files under `frontend/public/data/` and one reviewed commit, so a real
-credential committed into that folder would not be reported. `.gitleaksignore` contains reviewed
+credential committed into that folder would not be reported. `.github/gitleaksignore` contains reviewed
 historical false positives for public identifiers, indicator keys and job titles. Each exception
 names an exact commit, file, rule and line. Review new findings individually. A real credential
 must be revoked, not added to the baseline.
@@ -42,7 +42,7 @@ must be revoked, not added to the baseline.
 ## Updating Python locks
 
 The locks target Python 3.12 on Linux, matching GitHub Actions. Keep the small input
-files as the dependency declarations. The ML and news inputs include the base
+files as the dependency declarations. The ML input includes the base
 requirements so their locks resolve the complete environment. The ML input pins
 one CPU PyTorch wheel by URL and SHA-256; check its version and hash against the
 official PyTorch CPU index before changing it.
@@ -52,9 +52,8 @@ Regenerate after changing an input or when addressing an advisory:
 ```sh
 uv pip compile platform/requirements.txt --upgrade --python-version 3.12 --python-platform linux --generate-hashes --no-emit-index-url -o platform/requirements-ci.lock
 uv pip compile platform/requirements-ml.in --upgrade --python-version 3.12 --python-platform linux --generate-hashes --no-emit-index-url -o platform/requirements-ml.lock
-uv pip compile platform/requirements-news.in --upgrade --python-version 3.12 --python-platform linux --generate-hashes --no-emit-index-url -o platform/requirements-news.lock
+uv pip compile platform/requirements-dev.in -c platform/requirements-ci.lock --upgrade --python-version 3.12 --python-platform linux --generate-hashes --no-emit-index-url -o platform/requirements-dev.lock
 uv pip compile platform/requirements-security.in --upgrade --python-version 3.12 --python-platform linux --generate-hashes --no-emit-index-url -o platform/requirements-security.lock
-uv pip compile platform/requirements-drugcomb.in -c platform/requirements-ci.lock --upgrade --python-version 3.12 --python-platform linux --generate-hashes --no-emit-index-url -o platform/requirements-drugcomb.lock
 ```
 
 Install the security tools with

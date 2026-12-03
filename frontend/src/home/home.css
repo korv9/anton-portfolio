@@ -377,7 +377,6 @@
   color: var(--home-body);
   line-height: 1.5;
 }
-.home-job-impact,
 .home-about-text {
   max-width: var(--layout-reading);
   margin: 0 0 var(--sp-3);
@@ -390,8 +389,6 @@
   color: var(--muted);
   font-size: var(--fs-sm);
 }
-/* In the profile the text fills its column. */
-.home-profile .home-job-impact,
 .home-profile .home-about-text {
   max-width: none;
 }

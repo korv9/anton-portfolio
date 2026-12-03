@@ -54,113 +54,11 @@ a {
   outline: 2px solid var(--focus);
   outline-offset: 4px;
 }
-.eyebrow {
-  color: var(--muted);
-  font-family: var(--font-meta);
-  font-size: var(--caption);
-  letter-spacing: 0.08em;
-}
 .ds-container,
 body .project-page {
   max-width: var(--content-width);
   margin-inline: auto;
   padding-inline: var(--gutter);
-}
-.ds-section-head {
-  display: grid;
-  grid-template-columns: minmax(0, 3fr) minmax(0, 9fr);
-  gap: 2rem;
-  align-items: baseline;
-  margin-bottom: clamp(2rem, 4vw, 3.5rem);
-}
-.ds-label,
-.ds-h2 {
-  margin: 0;
-  font-size: var(--h2);
-  line-height: 1.08;
-  max-width: 23ch;
-}
-.ds-label {
-  font-family: var(--font);
-  font-weight: 600;
-}
-.ds-body {
-  font-size: var(--body-large);
-  line-height: 1.65;
-  max-width: 62ch;
-  margin: 0 0 1rem;
-}
-.ds-small {
-  font-size: var(--small);
-  color: var(--muted);
-  line-height: 1.6;
-}
-.ds-button {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.5rem;
-  min-height: 44px;
-  padding: 0.6rem 1.1rem;
-  border: 1px solid var(--ink);
-  border-radius: 0;
-  background: var(--ink);
-  color: var(--on-accent);
-  font-size: 0.9375rem;
-  text-decoration: none;
-  cursor: pointer;
-}
-.ds-button.secondary {
-  background: transparent;
-  color: var(--ink);
-}
-.ds-button:hover {
-  background: var(--accent-2);
-  color: var(--on-accent);
-}
-.ds-button.secondary:hover {
-  background: var(--ink);
-  color: var(--on-accent);
-}
-.ds-link {
-  font-weight: 500;
-  text-underline-offset: 0.25em;
-}
-.ds-tag {
-  display: inline-block;
-  padding: 0.3rem 0.45rem;
-  border: 1px solid var(--line);
-  font: var(--caption) var(--font-meta);
-  text-transform: uppercase;
-}
-.ds-metric {
-  display: grid;
-  gap: 0.4rem;
-}
-.ds-metric strong {
-  font-size: clamp(2rem, 4vw, 3rem);
-  line-height: 1;
-  letter-spacing: -0.04em;
-}
-.ds-metric span {
-  font-size: var(--small);
-  color: var(--muted);
-}
-.ds-visualization {
-  margin: 0;
-}
-.ds-visualization figcaption {
-  font-size: var(--caption);
-  color: var(--muted);
-  padding-top: 1rem;
-}
-.ds-rule-list {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-  border-top: 1px solid var(--line);
-}
-.ds-rule-list > li {
-  border-bottom: 1px solid var(--line);
 }
 .visually-hidden {
   position: absolute;
@@ -173,20 +71,6 @@ body .project-page {
 body .project-page {
   padding-block: 32px 64px;
 }
-body .project-page .page-lead {
-  padding-block: 20px 0;
-  margin-bottom: 40px;
-}
-body .project-page .page-lead > p:not(.eyebrow) {
-  max-width: 65ch;
-  font-size: var(--body-large);
-  color: var(--muted);
-}
-body .project-page .page-lead h1 {
-  max-width: 24ch;
-  font-size: var(--h1);
-  line-height: 1.08;
-}
 body .project-page > .report,
 body .project-page > .reports > .report {
   padding: 28px 0;
@@ -194,48 +78,9 @@ body .project-page > .reports > .report {
   background: transparent;
   border: 0;
 }
-body .topic-tabs {
-  gap: 0;
-  border-bottom: 1px solid var(--line);
-  padding: 0;
-  margin-top: 28px;
-}
-body .topic-tabs a {
-  background: transparent;
-  border: 0;
-  border-bottom: 2px solid transparent;
-  padding: 13px 18px;
-  font-weight: 500;
-  color: var(--muted);
-  min-height: 46px;
-}
-body .topic-tabs a[aria-current='page'] {
-  color: var(--ink);
-  border-bottom-color: var(--ink);
-  background: transparent;
-  font-weight: var(--weight-heading);
-}
-body .topic-tabs a:hover {
-  background: var(--paper);
-  color: var(--ink);
-}
 body .project-page h2 {
   font-size: clamp(1.5rem, 2.5vw, 2.25rem);
   line-height: 1.2;
-}
-body .project-page .ds-h2 {
-  font-size: var(--h2);
-}
-body .welfare-table {
-  font-size: var(--small);
-}
-body .welfare-table td,
-body .welfare-table th {
-  padding-block: 12px;
-}
-body .welfare-table thead,
-body .welfare-table tbody tr:hover {
-  background: var(--paper);
 }
 body .multi-chart {
   padding-top: 16px;
@@ -258,10 +103,6 @@ body .multi-chart .chart-legend {
   gap: 10px 22px;
   margin-bottom: 18px;
   font-size: var(--small);
-}
-body .multi-chart .legend-line {
-  min-width: 28px;
-  width: 28px;
 }
 body .multi-chart .chart-tooltip {
   position: static;
@@ -293,50 +134,7 @@ body .chart-guidance {
 body .politik-main {
   background: var(--page);
 }
-body .theme-head {
-  margin-bottom: 24px;
-}
-body .theme-question {
-  font-size: var(--h2);
-  max-width: 24ch;
-}
-body .theme-why {
-  font-size: var(--body-large);
-  line-height: 1.6;
-}
-body .theme-figure {
-  background: transparent;
-  border: 0;
-  border-bottom: 1px solid var(--line);
-  padding: 24px 0;
-}
-body .theme-takeaway {
-  background: var(--paper);
-  padding: 16px;
-  border-left: 2px solid var(--ink);
-  line-height: 1.6;
-}
-body .theme-filters {
-  border-block: 1px solid var(--line);
-  padding-block: 16px;
-}
-body .theme-meaning {
-  margin-top: 30px;
-  padding: 24px 0;
-  border: 0;
-  border-top: 1px solid var(--line);
-  background: transparent;
-}
-@media (max-width: 760px) {
-  .ds-section-head {
-    grid-template-columns: 1fr;
-    gap: 0.75rem;
-  }
-  body .topic-tabs a {
-    padding: 12px;
-    font-size: var(--small);
-  }
-}
+
 @media (prefers-reduced-motion: reduce) {
   html {
     scroll-behavior: auto;
@@ -349,50 +147,6 @@ body .theme-meaning {
     transition-duration: 0.01ms !important;
     scroll-behavior: auto !important;
   }
-}
-
-/* Composition uses a common whole; category comparisons share a zero baseline. */
-.composition-stack {
-  display: flex;
-  width: 100%;
-  height: 38px;
-  gap: 2px;
-}
-.composition-stack i {
-  display: block;
-  min-width: 0;
-}
-.composition-scale {
-  display: flex;
-  justify-content: space-between;
-  margin: 6px 0 14px;
-  font-size: 12px;
-  color: var(--muted);
-}
-.composition-legend {
-  display: grid;
-  gap: 10px;
-  margin: 0;
-  font-size: 13px;
-}
-.composition-legend > div {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: space-between;
-  gap: 8px;
-}
-.composition-legend dt {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-.composition-legend dt i {
-  width: 10px;
-  height: 10px;
-}
-.composition-legend dd {
-  margin: 0;
-  font-variant-numeric: tabular-nums;
 }
 /* ---------- Disclosure (ui/Disclosure.tsx) ---------- */
 /* One pattern for "more": a quiet underlined label with + / −, the content below it. */
@@ -421,7 +175,4 @@ body .theme-meaning {
 }
 .disclosure > summary:hover {
   text-decoration-color: var(--ink);
-}
-.disclosure-body {
-  padding-top: var(--sp-2);
 }

@@ -4,37 +4,27 @@ The handover for the next session, nothing older. Decisions: `docs/decisions/DEC
 status and next steps: `PROJECTS.md`. Under 30 lines; replace lines, do not append history.
 
 ## Now
-- 2026-11-19 [CODE] Branch `korv9/outdoor` (worktree `tmp/wt-outdoor`, not pushed): new subject
-  `dooh` (renamed from `outdoor` on the owner's word), Labs page `#publiken`, pre-registration
-  committed before the fit (ec7633e8, file keeps the name `outdoor`). Release `dooh` 012301bf
-  (code 23453a78, 2026-11-20) is active in R2; the `outdoor` group was retired from the manifest 2026-11-19 with the new
-  `release.py retire`. Raw pushed, fact-book PDFs kept local. The new-station model missed the
-  pre-registered 25 % (23.7 %): label `not_better_than_median`. No `PROJECTS.md` entry yet.
-  Prediction 3 (audience at opening, pre-registered in cb978935): Region Stockholm's
-  planning-area projection 2025–2035 (`rs_prognos`, workbook local-only, sums pushed) grows the
-  1 km catchments; the "New stations" view has a Today / At opening slicer; released. No per-station
-  boardings after 2022 exist (series discontinued 2026).
-- 2026-11-17 [CODE] PR #270 (`korv9/jobs-archive-tls`) merged: repairs refresh-jobs (Telia chain for
-  data.arbetsformedlingen.se, failing since 2026-11-13; running month in the market export, since
-  2026-11-01), refresh-welfare and build-warehouse (validator import under `-m`, since 2026-11-03;
-  SCB test table TAB2216 without a domain, 2026-11-15). After merge, dispatch refresh-jobs and
-  refresh-welfare on `main`; the jobs group's last release is 2026-10-31, so `market-weekly.json`
-  and the weekly card wait for it. Close #221, #222, #229, #241 and #265 when the runs pass.
-- 2026-11-17 [TOOL] Dependabot held: #212 duckdb 2.0 (storage format shared through R2, needs a
-  migration), #220 TypeScript 7 (knip 5.88.1 peer). #224, #254, #263, #264, #211 pass apart from
-  the Workers Builds preview.
-
-## Uncommitted elsewhere
-- 2026-11-17 [TOOL] Main checkout (old branch `korv9/allegora-stream`): `.claude/launch.json`,
-  `.impeccable/`, journal `2026-11-17.jsonl` and private diary pages; the 11-17 journal entries are
-  in no PR yet. Switch it to `main` once these PRs are merged. 2026-11-19: its
-  `.claude/launch.json` also gained the `outdoor` preview entry (port 5191).
+- 2026-12-02 [CODE] Worktree `tmp/wt-links`, branch `korv9/job-links`. Committed: 7b59c10d (job
+  work). Staged, not committed: the focus on Job search and Allegora. Unstaged on top: own stack,
+  CV matching removed (matches/texts/demand.json gone; role, remote and level filters read
+  `features.json` `facts`), similar ads, .ics deadlines, Links-only ads, employer hiring, register,
+  annual reports, varsel, Bolagsverket client; the cleanup of dead code, CSS and fonts; `platform/`
+  regrouped by medallion layer (orchestration, bronze, silver, gold, helpers, schemas).
+  Also: employer star (`dim_organisation`, `fct_org_*`), Upcoming roles (`signals.py`), career boards,
+  TED, JSearch (`/search-v2`); Airflow removed. All in PR #316 (korv9/job-links), to merge when CI passes.
+  UI cuts for a minimal board proposed, not done (waiting for Anton).
+- After merge: `pip install -e .` once in the main checkout (package `portfolio` is now
+  `helpers`). Airflow is removed; the job flow runs in GitHub Actions every two hours.
+- 2026-12-01 [CODE] New delivery groups `allegora` and `home`. Publish both once from a run that
+  restored the baseline release, before any R2 deletion.
 
 ## Open
-- 2026-11-17 [TOOL] `job_cluster_candidate` has never run: no workflow trains it on a runner, and
-  `warehouse/jobtech/history.duckdb` is only on the owner's machine when built.
-- 2026-11-07 [USER-PENDING] Always-on Airflow host needs an approved budget
-  (`docs/products/jobs/job-ads-airflow.md`, Proposed host and cost); the owner closed the goal.
-- 2026-11-07 [TOOL] Workers Builds previews fail: build token lacks preview permission.
+- [USER-PENDING] Remove the Worker's CV routes and delete the CV and profile rows in D1 (cannot be
+  undone).
+- [USER-PENDING] R2 cleanup from an exact list Anton approves; keep `warehouse/features/experiments`.
+- [USER-PENDING] Bolagsverket API credentials (registered 2026-12-01) as
+  `BOLAGSVERKET_CLIENT_ID`/`_SECRET`; then a first `companies.py` run to confirm the paths.
+- [USER-PENDING] `JSEARCH_API_KEY` as a GitHub secret; Trustly's number in `ats_boards.csv`.
+- [TOOL] Workers Builds previews fail: build token lacks preview permission.
 
-Start with `PROJECTS.md`, then the project's page in `docs/idea-lineage/`; check `git status`.
+Python here: `PYTHONPATH=platform`. Start with `PROJECTS.md`, then `git status`.

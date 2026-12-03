@@ -1,5 +1,5 @@
 # The data platform as one installable package (`pip install -e .`), so scripts import
-# `portfolio.*` instead of editing sys.path. Moved over step by step; see docs/platform/package.md.
+# `helpers.*` and the layers instead of editing sys.path (docs/platform/package.md).
 [build-system]
 requires = ["setuptools>=69"]
 build-backend = "setuptools.build_meta"
@@ -7,26 +7,32 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "portfolio-platform"
 version = "0.1.0"
-description = "The data platform behind antonernstsson.com: ingest, dbt, ML, quality and releases."
+description = "The data platform behind antonernstsson.com: raw store, warehouse and releases."
 requires-python = ">=3.12"
 # Runtime pins live in platform/requirements-*.lock; nothing is resolved from here.
 dependencies = []
 
+# platform/ is the import root: helpers (shared code), bronze, silver, gold and orchestration.
 [tool.setuptools.packages.find]
-where = ["src"]
+where = ["platform"]
+include = ["helpers*", "bronze*", "silver*", "gold*", "orchestration*"]
+namespaces = true
 
-# Higher layers may import lower ones, never the reverse (checked with `lint-imports`).
-# Layers that do not exist yet are optional and start counting once they are moved in.
+# A layer may import the layers below it, never one above (checked with `lint-imports`).
 [tool.importlinter]
-root_package = "portfolio"
+root_packages = ["helpers", "bronze", "silver", "gold", "orchestration"]
 
 [[tool.importlinter.contracts]]
-name = "Platform layers"
+name = "Medallion layers"
+type = "layers"
+layers = ["orchestration", "gold", "silver", "bronze", "helpers"]
+
+[[tool.importlinter.contracts]]
+name = "Helper layers"
 type = "layers"
 layers = [
-    "(portfolio.pipeline)",
-    "(portfolio.publish) | (portfolio.quality)",
-    "(portfolio.ml) | (portfolio.ingest)",
-    "(portfolio.storage)",
-    "portfolio.core",
+    "helpers.publish",
+    "helpers.storage",
+    "helpers.validation",
+    "helpers.core",
 ]

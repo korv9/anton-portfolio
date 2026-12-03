@@ -9,32 +9,7 @@
 import { chromium } from '@playwright/test'
 
 const base = (process.argv[2] ?? 'http://127.0.0.1:5173').replace(/\/$/, '')
-const ROUTES = [
-  '#start',
-  '#projects',
-  '#jobs',
-  '#sweden',
-  '#sweden-matning',
-  '#sweden-arbete',
-  '#sweden-likhet',
-  '#sweden-tillhorighet',
-  '#sweden-framtid',
-  '#sweden-samband',
-  '#what-does-it-even-mean',
-  '#fraga-lagen',
-  '#cluster-visuals',
-  '#projects-platform',
-  '#symbolic-atlas',
-  '#philosophy-atlas',
-  '#concept-journey',
-  '#thesis',
-  '#drugcomb',
-  '#homie',
-  '#replik',
-  '#lag-ankomst',
-  '#publiken',
-  '#sweden-valfard',
-]
+const ROUTES = ['#start', '#projects', '#jobs', '#fraga-lagen']
 // Wording that tells a visitor the work is not finished (docs/site/design-system.md, Validation).
 const NOT_DONE = [
   /not reviewed/i,
