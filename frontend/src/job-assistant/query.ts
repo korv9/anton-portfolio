@@ -19,14 +19,14 @@ export type Query = {
   place: string
   role: string
   level: string
-  /** A feature of features.json the ad names, e.g. Databricks. */
+  /** Features of features.json the ad must all name, comma-separated, e.g. Python,Databricks. */
   skill: string
   /** intermediary: posted by a consultancy or staffing firm; direct: not known to be one. */
   hire: string
   /** The reader's own stack, comma-separated (stack.ts). */
   stack: string
 }
-/** The filters that narrow a list, each a select in the Filters disclosure. */
+/** The filters that narrow a list: technologies as toggles, the rest selects in the Filters disclosure. */
 export const FACETS = ['skill', 'hire', 'place', 'role', 'level'] as const
 export type Facet = (typeof FACETS)[number]
 
@@ -62,9 +62,13 @@ export function parseQuery(
     const v = params.get(k)?.trim()
     if (v && (!CLOSED[k] || CLOSED[k]!.includes(v))) out[k] = v
   }
-  for (const f of ['place', 'role', 'skill'] as const)
+  for (const f of ['place', 'role'] as const)
     if (out[f] && all.length && !all.some((r) => passes(r, f, out as Query)))
       out[f] = DEFAULT_QUERY[f]
+  if (out.skill && all.length)
+    out.skill = stackOf(out.skill)
+      .filter((s) => all.some((r) => r.features?.includes(s)))
+      .join(',')
   return out as Query
 }
 
@@ -112,7 +116,8 @@ function passes(r: Row, f: Facet, q: Query): boolean {
   if (f === 'place')
     return v === 'remote' ? Boolean(r.facts?.remote) : r.ad.municipality === v
   if (f === 'role') return r.facts?.role === v
-  if (f === 'skill') return Boolean(r.features?.includes(v))
+  if (f === 'skill')
+    return stackOf(v).every((s) => Boolean(r.features?.includes(s)))
   if (f === 'hire') return (v === 'intermediary') === Boolean(r.intermediary)
   // level: junior is the ad's own junior wording; not_senior has no senior title and states at
   // most two years, so an ad that names no years does not pass.
@@ -191,7 +196,8 @@ export function facetCounts(all: Row[], q: Query) {
   for (const f of FACETS) {
     const counts = new Map<string, number>()
     const add = (k: string) => counts.set(k, (counts.get(k) ?? 0) + 1)
-    for (const r of filtered(all, q, f)) {
+    // A technology adds to the ones chosen, so its count keeps them: ads that name them all and it.
+    for (const r of filtered(all, q, f === 'skill' ? undefined : f)) {
       if (!inList(r, q.list, stackOf(q.stack))) continue
       if (f === 'place') {
         if (r.ad.municipality) add(r.ad.municipality)

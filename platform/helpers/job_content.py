@@ -1,39 +1,18 @@
 """Public JobSearch text projection and conservative, sentence-bound requirements."""
+import csv
 from datetime import datetime, time, timezone
 from html.parser import HTMLParser
 import ipaddress
 import re
+from pathlib import Path
 from urllib.parse import urlsplit
 from zoneinfo import ZoneInfo
 
-VERSION = 'job-requirements-v5'
-SKILLS = {
-    'Python': ('language', r'\bpython\b'), 'SQL': ('database', r'\bsql\b'),
-    'Java': ('language', r'\bjava\b'), 'JavaScript': ('language', r'\bjavascript\b'),
-    'TypeScript': ('language', r'\btypescript\b'), 'C#': ('language', r'(?<!\w)c#'),
-    'C++': ('language', r'(?<!\w)c\+\+'), 'Go': ('language', r'\bgolang\b'),
-    '.NET': ('framework', r'(?<!\w)\.net\b'), 'React': ('framework', r'\breact(?:\.js)?\b'),
-    'Angular': ('framework', r'\bangular\b'), 'Django': ('framework', r'\bdjango\b'),
-    'Spring': ('framework', r'\bspring(?: boot)?\b'), 'Node.js': ('framework', r'\bnode\.?js\b'),
-    'Azure': ('cloud', r'\bazure\b'), 'AWS': ('cloud', r'\baws\b|amazon web services'),
-    'Google Cloud': ('cloud', r'\bgcp\b|google cloud'),
-    'PostgreSQL': ('database', r'\bpostgres(?:ql)?\b'), 'MongoDB': ('database', r'\bmongodb\b'),
-    'Databricks': ('platform', r'\bdatabricks\b'), 'Docker': ('platform', r'\bdocker\b'),
-    'Kubernetes': ('platform', r'\bkubernetes\b'), 'Power BI': ('platform', r'\bpower bi\b'),
-    'CI/CD': ('practice', r'\bci\s*/\s*cd\b'), 'Git': ('practice', r'\bgit\b'),
-    'PySpark': ('framework', r'\bpyspark\b'), 'Delta Lake': ('platform', r'\bdelta lake\b'),
-    'dbt': ('platform', r'\bdbt(?: core)?\b'), 'DuckDB': ('database', r'\bduckdb\b'),
-    'Parquet': ('platform', r'\bparquet\b'), 'ETL/ELT': ('practice', r'\betl\b|\belt\b'),
-    'REST API': ('practice', r'\brest(?:ful)?[ -]+apis?\b'),
-    'Databricks Workflows': ('platform', r'\bdatabricks workflows\b'),
-    'data modeling': ('practice', r'\bdata model(?:l?ing)\b|datamodellering|stjärnschema|star schema'),
-    'NLP': ('practice', r'\bnlp\b|natural language processing'), 'UMAP': ('practice', r'\bumap\b'),
-    'HDBSCAN': ('practice', r'\bhdbscan\b'), 'sentence-transformers': ('framework', r'\bsentence[ -]transformers\b'),
-    'MLflow': ('platform', r'\bmlflow\b'), 'DAX': ('language', r'\bdax\b'),
-    'Microsoft Fabric': ('platform', r'\bmicrosoft fabric\b'), 'Cloudflare': ('cloud', r'\bcloudflare\b'),
-    'GitHub Actions': ('practice', r'\bgithub actions\b'), 'Scala': ('language', r'\bscala\b'),
-    'Rust': ('language', r'\brust\b'), 'Terraform': ('platform', r'\bterraform\b'), 'Linux': ('platform', r'\blinux\b'),
-}
+VERSION = 'job-requirements-v6'
+# The technology vocabulary, one row per skill: platform/seeds/technology_patterns.csv, also the dbt
+# seed bridge_job_skills reads. Lower-case patterns that Python re and DuckDB's RE2 both accept.
+SKILLS = {r['skill']: (r['kind'], r['pattern']) for r in csv.DictReader(
+    (Path(__file__).resolve().parents[1] / 'seeds/technology_patterns.csv').open(encoding='utf-8'))}
 PREFERRED = r'meriterande|önskvärt|en fördel|ett plus|gärna|nice.to.have|preferred|a plus|an advantage'
 REQUIRED = r'\bkrav\b|måste|du (?:ska|skall|har)|vi (?:kräver|söker dig som har)|required|must.have|you (?:must|have)|(?:minst|minimum|at least)\s+(?:\d+|ett|två|tre|fyra|fem|sex|sju|åtta|nio|tio|one|two|three|four|five|six|seven|eight|nine|ten)\+?\s*(?:års?|years?|yrs?)'
 # Swedish phone numbers: "070 123 45 67", "070.123.45.67", "073 - 123 45 67", "070–1234567", "(08) 123 45 67",
