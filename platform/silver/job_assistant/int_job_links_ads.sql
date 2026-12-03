@@ -1,3 +1,6 @@
+-- A table: the 365 daily snapshots are parsed once, not again by every model and test that reads it
+-- (as views they ran the refresh out of memory).
+{{ config(materialized='table') }}
 -- One row per JobAd Links ad over every stored snapshot day, with its latest content. A day's
 -- snapshot holds every current ad, so an ad is removed on the first snapshot day after the last
 -- one it appears in; snapshots_missed counts the days between its first and last appearance it

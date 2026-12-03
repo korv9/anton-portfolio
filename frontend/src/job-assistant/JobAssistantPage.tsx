@@ -22,6 +22,8 @@ import { stackOf } from './stack'
 import { similar } from './similar'
 import { deadlines } from './ics'
 import { useJobData } from './useJobData'
+import { loaded, useJson } from '../useJson'
+import type { Organisations } from './model'
 import { https, ownerToken, recordsNote, rows as joinRows } from './data'
 import {
   DEFAULT_QUERY,
@@ -60,6 +62,9 @@ export default function JobAssistantPage({ route }: { route: Route }) {
   const [owner, setOwner] = useState(() => Boolean(ownerToken()))
   const { data, records, mine, mark, unsynced, failed, retry } =
     useJobData(owner)
+  const orgs = loaded(
+    useJson<Organisations>('job-assistant/organisations.json'),
+  )
   const [more, setMore] = useState({ key: '', n: PAGE })
   // Motion runs only after the reader acts, never on first paint (job-assistant-motion.css).
   const [moved, setMoved] = useState(false)
@@ -229,6 +234,9 @@ export default function JobAssistantPage({ route }: { route: Route }) {
             counts={counts}
             tab={tab}
             onTab={showTab}
+            orgName={
+              query.org && (orgs?.organisations[query.org]?.name ?? query.org)
+            }
           />
           {!tab && (
             <StackPicker
@@ -242,8 +250,8 @@ export default function JobAssistantPage({ route }: { route: Route }) {
           )}
           {tab === 'upcoming' ? (
             <Upcoming
-              onEmployer={(q) =>
-                setQuery({ ...DEFAULT_QUERY, q, list: 'all' }, true)
+              onEmployer={(org) =>
+                setQuery({ ...DEFAULT_QUERY, org, list: 'all' }, true)
               }
             />
           ) : tab === 'market' ? (
@@ -320,8 +328,8 @@ export default function JobAssistantPage({ route }: { route: Route }) {
                     onSkill={(skill) =>
                       setQuery({ ...query, skill, list: 'all' }, true)
                     }
-                    onEmployer={(q) =>
-                      setQuery({ ...DEFAULT_QUERY, q, list: 'all' }, true)
+                    onEmployer={(org) =>
+                      setQuery({ ...DEFAULT_QUERY, org, list: 'all' }, true)
                     }
                   />
                 ) : (

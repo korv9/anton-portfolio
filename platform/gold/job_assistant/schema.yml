@@ -197,12 +197,21 @@ models:
           arguments:
             columns: [organisation_number, year]
   - name: fct_org_ted_awards
-    description: One row per TED award notice and winning employer.
+    description: >-
+      One row per TED award notice and winning organisation (int_org_ted_awards): eForms results
+      where read, else the search answer (result_source). published_date is the notice's publication,
+      winner_decision_date and contract_signed_date the contracts' own dates; awarded_value is set only
+      when the organisation's own tenders state it.
     data_tests:
       - unique_combination:
           arguments:
             columns: [publication_number, organisation_number]
     columns:
+      - name: result_source
+        data_tests:
+          - accepted_values: {arguments: {values: [eforms, search]}}
+      - name: published_date
+        data_tests: [not_null]
       - name: organisation_number
         data_tests:
           - not_null
@@ -230,11 +239,41 @@ models:
           - relationships:
               arguments: {to: ref('dim_organisation'), field: organisation_number}
   - name: fct_org_link_ads
-    description: One row per JobAd Links ad, tied by employer name to one organisation number where it can be.
+    description: >-
+      One row per JobAd Links ad with its organisation number: the linked JobStream ad's where there
+      is one (store_ad), else the one its employer name ties to (name); null when unresolved.
     columns:
       - name: link_id
         data_tests: [unique, not_null]
+      - name: organisation_source
+        data_tests:
+          - accepted_values: {arguments: {values: [store_ad, name]}}
       - name: organisation_number
         data_tests:
           - relationships:
               arguments: {to: ref('dim_organisation'), field: organisation_number}
+  - name: fct_ted_award_lines
+    description: >-
+      One row per TED notice, lot result, winning tender and tendering organisation (eForms). A lot
+      without a winner keeps one row with no tender. notice_value and framework_max_value repeat per
+      row and are never summed.
+    data_tests:
+      - unique_combination:
+          arguments:
+            columns: [publication_number, result_id, tender_id, tenderer_ref]
+            nullable: [tender_id, tenderer_ref]
+    columns:
+      - name: publication_number
+        data_tests: [not_null]
+      - name: lot_status
+        data_tests:
+          - accepted_values: {arguments: {values: [selec-w, clos-nw, open-nw]}}
+      - name: organisation_number
+        description: >-
+          The tenderer's legal number. A lot closed without a winner (clos-nw) can still list the
+          tenders it received (notice 4585-2025); those tenderers did not win and are not in
+          dim_organisation through this notice.
+        data_tests:
+          - relationships:
+              arguments: {to: ref('dim_organisation'), field: organisation_number}
+              config: {where: "lot_status = 'selec-w'"}

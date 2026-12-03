@@ -6,7 +6,8 @@ JavaScript,language,\bjavascript\b
 TypeScript,language,\btypescript\b
 C#,language,(^|[^a-z0-9_])c#
 C++,language,(^|[^a-z0-9_])c\+\+
-Go,language,\bgolang\b
+Go,language,"\bgolang\b|(?:^|[,/(;:] ?|(?:och|and|or|eller|samt) )go(?: ?[,/);.]| (?:och|and|or|eller|samt)\b|$)"
+R,language,"\brstudio\b|(?:^|[,/(;:] ?|(?:och|and|or|eller|samt) )r(?: ?[,/);.]| (?:och|and|or|eller|samt)\b|$)"
 .NET,framework,(^|[^a-z0-9_])\.net\b|\bdotnet\b
 React,framework,\breact(?:\.js)?\b
 Angular,framework,\bangular\b
@@ -125,7 +126,7 @@ Power Platform,platform,\bpower platform\b|\bpower ?apps\b|\bpower automate\b
 ServiceNow,platform,\bservicenow\b
 SAP,platform,\bsap\b
 Salesforce,platform,\bsalesforce\b
-Excel,platform,\bexcel\b
+Excel,platform,(?:^|[^a-z ]|(?:^|[^o]) |(?:^|[^t])o )excel\b
 Azure Functions,cloud,\bazure functions\b
 Azure Data Factory,platform,\bazure data factory\b|\bdata factory\b
 SSIS,platform,\bssis\b

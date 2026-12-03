@@ -1,13 +1,17 @@
 -- One row per employer industry.py classified, with whether its class passed the gate.
+-- A map's entries give one object per key. Unnesting json_keys beside the whole file, or json_each
+-- (which returns the root document on every row), carried the file on every row and ran the
+-- refresh out of memory.
 with file as (
     select json -> 'employers' as employers, from_json(json -> 'published', '["VARCHAR"]') as published
     from {{ raw_or_empty('job_assistant_companies', 'industry', 'job_assistant/industry.json') }}
 ),
 numbers as (
-    select employers, published, unnest(json_keys(employers)) as number from file
+    select e.key as number, e.value ->> 'industry' as kind, published
+    from (select unnest(map_entries(cast(employers as map(varchar, json)))) as e, published from file)
 )
 select
     number as organisation_number_raw,
-    employers -> number ->> 'industry' as kind,
-    coalesce(list_contains(published, employers -> number ->> 'industry'), false) as kind_published
+    kind,
+    coalesce(list_contains(published, kind), false) as kind_published
 from numbers

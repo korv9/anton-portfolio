@@ -1,0 +1,130 @@
+"""organisations.json: every legal entity the job search knows, keyed by organisation number.
+
+    python platform/gold/job_assistant/organisations.py
+    python platform/gold/job_assistant/organisations.py --check <root>
+
+One entry per organisation in gold.dim_organisation, from gold.mart_organisation_current and
+gold.fct_org_ted_awards. It is the one place the board takes an organisation's name from, so an
+ad, the employer panel, Upcoming roles and a contract award show the same name for the same number:
+
+    name, name_source   dim_organisation's precedence: its own ads' most used name, else its career
+                        board's, else the TED winner name, else SCB's registered name
+    legal_name          SCB's registered name, as SCB writes it
+    aliases             every name a source wrote for the number, so a brand or older name finds it
+    open                what is open now per watched source, null where the source does not cover it:
+                        ads (Platsbanken, JobStream store), elsewhere (JobAd Links, not on Platsbanken,
+                        tied by name), career_board (its own boards that answered on the day given)
+    awards              its latest TED contract awards (at most AWARDS), dated by what each date is:
+                        published (in TED), decided (award decision), signed (contract signed). value
+                        is its own tenders' value, only when the notice states it per tender.
+
+`sources` gives the day each source was last observed; `unnamed` counts the organisations known only
+by number (no source gives them a name), which are left out. An organisation with only a career board
+or only an award is here too, so it can be found and watched without an ad.
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import re
+import sys
+from datetime import date, datetime, timezone
+from pathlib import Path
+
+import duckdb
+
+from bronze.job_assistant.ads import write_atomic  # noqa: E402
+
+ROOT = Path(__file__).resolve().parents[3]
+OUT = ROOT / "frontend/public/data/job-assistant"
+DATABASE = Path(os.environ.get("PORTFOLIO_DB", ROOT / "warehouse/portfolio.duckdb"))
+AWARDS = 5
+NUMBER = re.compile(r"[2-9][0-9][2-9][0-9]{7}")
+
+
+def iso(value) -> str | None:
+    return value.isoformat() if isinstance(value, (date, datetime)) else value
+
+
+def rows(db, sql: str) -> list[dict]:
+    cursor = db.execute(sql)
+    names = [c[0] for c in cursor.description]
+    return [dict(zip(names, r)) for r in cursor.fetchall()]
+
+
+def build(db, now: datetime) -> dict:
+    awards: dict[str, list] = {}
+    for r in rows(db, f"""
+            select * from gold.fct_org_ted_awards
+            qualify row_number() over (partition by organisation_number
+                                       order by published_date desc, publication_number desc) <= {AWARDS}
+            order by organisation_number, published_date desc, publication_number desc"""):
+        awards.setdefault(r["organisation_number"], []).append({
+            "publication_number": r["publication_number"],
+            "published": iso(r["published_date"]), "decided": iso(r["winner_decision_date"]),
+            "signed": iso(r["contract_signed_date"]), "buyer": r["buyer_name"],
+            "buyer_number": r["buyer_organisation_number"], "lots": r["lots_won"],
+            "winners": r["winners_on_notice"], "framework": r["is_framework_agreement"],
+            "value": r["awarded_value"], "currency": r["awarded_value_currency"], "source": r["result_source"]})
+    out, unnamed = {}, 0
+    for r in rows(db, "select * from gold.mart_organisation_current order by organisation_number"):
+        number = r["organisation_number"]
+        if not r["name"]:  # known only by number (no ad, board, register or TED name): not findable by name
+            unnamed += 1
+            continue
+        out[number] = {
+            "name": r["name"], "name_source": r["name_source"], "legal_name": r["legal_name"],
+            "aliases": list(r["aliases"] or []),
+            "sector": r["sector"], "intermediary": bool(r["intermediary"]),
+            "open": {"ads": r["open_ads"], "elsewhere": r["open_elsewhere"],
+                     "career_board": r["career_board_open"]},
+            "last_ad": iso(r["last_ad"]), "career_boards": r["career_boards"],
+            "awards": awards.get(number, [])}
+    (day,) = db.execute("select max(career_board_day) from gold.mart_organisation_current").fetchone()
+    (links,) = db.execute("select max(links_day) from gold.mart_organisation_current").fetchone()
+    (ted,) = db.execute("select max(published_date) from gold.fct_org_ted_awards").fetchone()
+    (ads,) = db.execute("select max(first_seen_date) from gold.fct_org_job_ads where source = 'store'").fetchone()
+    return {"schema_version": 1, "generated_at": now.isoformat(timespec="seconds"),
+            "sources": {"ads": iso(ads), "elsewhere": iso(links), "career_board": iso(day), "ted": iso(ted)},
+            "method": "gold.dim_organisation, gold.mart_organisation_current, gold.fct_org_ted_awards "
+                      "(platform/gold/job_assistant/organisations.py)",
+            "unnamed": unnamed, "organisations": out}
+
+
+def problems(data: dict, employers: dict) -> list[str]:
+    out = []
+    orgs = data.get("organisations", {})
+    if any(not NUMBER.fullmatch(n) for n in orgs):
+        out.append("organisations.json: a key that is not a legal entity's number")
+    if any(not o.get("name") for o in orgs.values()):
+        out.append("organisations.json: an organisation without a name")
+    if not set(employers.get("employers", {})) <= set(orgs):
+        out.append("organisations.json: an employer of employers.json is missing")
+    for o in orgs.values():
+        if any(a["value"] is not None and not a["currency"] for a in o["awards"]):
+            out.append("organisations.json: an award value without its currency")
+            break
+    return out
+
+
+def main() -> None:
+    ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    ap.add_argument("--check", type=Path, help="delivery root to check instead of writing")
+    args = ap.parse_args()
+    folder = (args.check / "job-assistant") if args.check else OUT
+    employers = json.loads((folder / "employers.json").read_text(encoding="utf-8"))
+    if args.check:
+        found = problems(json.loads((folder / "organisations.json").read_text(encoding="utf-8")), employers)
+        print("\n".join(found) or "job-assistant organisations: valid")
+        sys.exit(1 if found else 0)
+    with duckdb.connect(str(DATABASE), read_only=True) as db:
+        data = build(db, datetime.now(timezone.utc))
+    if found := problems(data, employers):
+        sys.exit("\n".join(found))
+    write_atomic(OUT / "organisations.json", data)
+    print(f"organisations.json: {len(data['organisations'])} organisations", flush=True)
+
+
+if __name__ == "__main__":
+    main()

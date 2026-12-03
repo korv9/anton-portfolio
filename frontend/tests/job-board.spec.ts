@@ -1,6 +1,7 @@
 /** #jobs: the lists, my stack, search, a filter, an opened ad with the whole text, and the back button. */
 import { test, expect } from './test'
 import { board, shots, tab } from './job-board-helpers'
+import { jobAssistantFixture } from './fixtures/job-assistant'
 
 test('my stack, search, a filter, an opened ad with its tags and the whole ad, and the back button', async ({
   page,
@@ -70,10 +71,39 @@ test('upcoming roles: chance in percent, the quiet filter, and a name filters th
   await page.getByRole('checkbox').check()
   await expect(rows).toHaveCount(1)
   await expect(rows.first()).toContainText('Tyst Bolag AB')
+  // Covered by every source and holding no ad: said, not shown as a bare zero.
+  await expect(rows.first()).toContainText(
+    'None observed in the watched sources',
+  )
+  await expect(rows.first()).toContainText('Contract award from Testkommunen')
   await page.getByRole('checkbox').uncheck()
+  // A name filters the board on the organisation number, not on the name.
   await page.getByRole('button', { name: 'Testbolag A AB' }).click()
-  await expect(page).toHaveURL(/q=Testbolag/)
+  await expect(page).toHaveURL(/org=5560000001/)
   await expect(
-    page.locator('a.ja-item', { hasText: 'Testbolag A AB' }).first(),
+    page.locator('.ja-lists nav .ja-tab[aria-pressed="true"] .ja-count'),
+  ).toHaveText('5')
+  await expect(page.locator('.ja-org-filter')).toContainText('Testbolag A AB')
+  for (const item of await page.locator('a.ja-item').all())
+    await expect(item).toContainText('Testbolag A AB')
+})
+
+test('upcoming roles without a forecast still list the verified events', async ({
+  page,
+}) => {
+  const f = jobAssistantFixture()
+  // A failed gate publishes the gate and no employers.
+  const failed = { ...f.signals, gate: { passed: false }, employers: {} }
+  await board(page, '#jobs?tab=upcoming', {
+    ...f,
+    signals: failed as unknown as typeof f.signals,
+  })
+  const rows = page.locator(
+    'section[aria-labelledby="ja-upcoming-title"] tbody tr',
+  )
+  await expect(rows).toHaveCount(2)
+  await expect(
+    page.getByText(/No forecast today; the events stand/),
   ).toBeVisible()
+  await expect(page.getByRole('columnheader', { name: /Model/ })).toHaveCount(0)
 })

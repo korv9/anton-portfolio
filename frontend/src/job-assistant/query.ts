@@ -25,6 +25,12 @@ export type Query = {
   hire: string
   /** The reader's own stack, comma-separated (stack.ts). */
   stack: string
+  /**
+   * One legal entity's organisation number (organisations.json): its ads under every name they are
+   * written with. The employer panel and Upcoming roles link with it; an old link with the name in
+   * `q` still searches the text.
+   */
+  org: string
 }
 /** The filters that narrow a list: technologies as toggles, the rest selects in the Filters disclosure. */
 export const FACETS = ['skill', 'hire', 'place', 'role', 'level'] as const
@@ -39,8 +45,11 @@ export const DEFAULT_QUERY: Query = {
   skill: '',
   hire: '',
   stack: '',
+  org: '',
 }
 const KEYS = Object.keys(DEFAULT_QUERY) as (keyof Query)[]
+/** Old technology keys and the ones that replaced them (Fabric became Microsoft Fabric on 2026-12-03). */
+const RENAMED: Record<string, string> = { Fabric: 'Microsoft Fabric' }
 const CLOSED: Partial<Record<keyof Query, readonly string[]>> = {
   list: LISTS,
   level: LEVELS,
@@ -62,9 +71,14 @@ export function parseQuery(
     const v = params.get(k)?.trim()
     if (v && (!CLOSED[k] || CLOSED[k]!.includes(v))) out[k] = v
   }
+  if (!/^[2-9]\d{9}$/.test(out.org)) out.org = DEFAULT_QUERY.org
   for (const f of ['place', 'role'] as const)
     if (out[f] && all.length && !all.some((r) => passes(r, f, out as Query)))
       out[f] = DEFAULT_QUERY[f]
+  // A technology renamed in the vocabulary keeps its old links (technology_patterns.csv).
+  out.skill = stackOf(out.skill)
+    .map((s) => RENAMED[s] ?? s)
+    .join(',')
   if (out.skill && all.length)
     out.skill = stackOf(out.skill)
       .filter((s) => all.some((r) => r.features?.includes(s)))
@@ -88,7 +102,9 @@ export function queryParams(
 }
 
 export const isFiltered = (q: Query) =>
-  Boolean(q.q.trim()) || FACETS.some((f) => q[f] !== DEFAULT_QUERY[f])
+  Boolean(q.q.trim()) ||
+  Boolean(q.org) ||
+  FACETS.some((f) => q[f] !== DEFAULT_QUERY[f])
 
 /** Whole days from a to b, both YYYY-MM-DD at the start; null when either is missing. */
 export function daysBetween(a?: string | null, b?: string | null) {
@@ -165,6 +181,7 @@ function filtered(all: Row[], q: Query, except?: Facet) {
   const words = wordsOf(q)
   return all.filter(
     (r) =>
+      (!q.org || r.ad.organisation_number === q.org) &&
       textPasses(r, words) &&
       FACETS.every((f) => f === except || passes(r, f, q)),
   )

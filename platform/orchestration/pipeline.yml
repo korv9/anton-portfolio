@@ -56,6 +56,8 @@ groups:
     publish:
       - python platform/gold/job_assistant/export.py --check frontend/public/data
       - python platform/silver/job_assistant/features.py --check frontend/public/data
+      - python platform/gold/job_assistant/signals.py --check frontend/public/data
+      - python platform/gold/job_assistant/organisations.py --check frontend/public/data
       - python -m helpers.publish.release publish --group job-assistant --root frontend/public/data --spec platform/configs/delivery/job-assistant.json --code-sha {sha}
   # Allegora's corpora (workers-ai/<corpus>/): the passages the Worker and the page search.
   allegora:
@@ -93,6 +95,10 @@ subjects:
       # Swedish public IT contract awards from TED, per month (ted.py).
       - ingest: python platform/bronze/job_assistant/ted.py
         ok_exit: [3]
+      # Each award notice's eForms results (lots, winning tenders, tenderers, contracts), read once
+      # per notice from its XML, at most 400 a run (ted_results.py).
+      - ingest: python platform/bronze/job_assistant/ted_results.py
+        ok_exit: [3]
       # The year before the store, from JobTech's archives; an archive is read again only when
       # JobTech replaces it (history.py).
       - ingest: python platform/bronze/job_assistant/history.py
@@ -120,6 +126,9 @@ subjects:
       # Upcoming roles: each employer's chance of a new Data/IT ad within 60 days, published only
       # when the model passes its gate (signals.py).
       - export: python platform/gold/job_assistant/signals.py
+      # Every legal entity with its one name, aliases, what is open per source and its TED awards
+      # (organisations.py), the name the board, the employer panel and Upcoming roles show.
+      - export: python platform/gold/job_assistant/organisations.py
 
   market:
     schedule: '23 4 * * *'

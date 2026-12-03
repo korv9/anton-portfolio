@@ -3,7 +3,7 @@
 -- employees) and the employer kind industry.py published. Absent where not fetched.
 with register as (
     select {{ organisation_number('organisation_number_raw') }} as organisation_number,
-           legal_form, active, sni_code, sni_text, section_code, section_text
+           legal_name, trade_name, legal_form, active, sni_code, sni_text, section_code, section_text
     from {{ ref('stg_company_register') }}
 ),
 report as (

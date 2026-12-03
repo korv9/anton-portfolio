@@ -1,3 +1,6 @@
+-- A table: the 365 daily snapshots are parsed once, not again by every model and test that reads it
+-- (as views they ran the refresh out of memory).
+{{ config(materialized='table') }}
 -- Each JobAd Links ad tied to the JobStream store (stg_job_assistant_ads), so an ad is counted
 -- once across both sources:
 --   platsbanken          one of its links is a Platsbanken ad the store holds (exact)

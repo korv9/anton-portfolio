@@ -1,9 +1,10 @@
--- One row per TED contract award notice and named winner (ted.py): Swedish buyers, IT CPV codes.
+-- One row per TED contract award notice and named winner from the search answer (ted.py): Swedish
+-- buyers, IT CPV codes. published_date is the notice's publication in TED, not the award decision.
 -- winner_raw is the identifier as TED gives it; silver turns it into an organisation number.
 with notices as (
     select
         json ->> 'publication-number' as publication_number,
-        cast(left(json ->> 'publication-date', 10) as date) as award_date,
+        cast(left(json ->> 'publication-date', 10) as date) as published_date,
         coalesce(from_json(json -> 'winner-identifier', '["VARCHAR"]'), []) as winners,
         coalesce(from_json(json -> 'buyer-identifier', '["VARCHAR"]'), []) as buyers,
         json -> 'buyer-name' as buyer_names,
@@ -15,7 +16,7 @@ with notices as (
 )
 select
     publication_number,
-    award_date,
+    published_date,
     w.winner_raw,
     len(winners) as winners_on_notice,
     -- A name only when the notice has one winner: TED does not pair names with identifiers.
