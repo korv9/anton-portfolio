@@ -136,6 +136,16 @@ models:
         description: 'skill_share of the month before. Fraction from 0 to 1, not per cent.'
       - name: skill_share
         description: 'Ads with the skill / all ads of the role family in the month. Fraction from 0 to 1, not per cent.'
+      - name: text_source
+        description: "archive when most of the month's ads come from JobTech's archives (description.text without bulleted lists), stream when from JobStream (with them). Changes are null between months of different text_source."
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: [archive, stream]
+      - name: share_low
+        description: 'Lower bound of the 95 % Wilson interval of skill_share.'
+      - name: share_high
+        description: 'Upper bound of the 95 % Wilson interval of skill_share.'
       - name: publication_month
         data_tests: [not_null]
       - name: role_family

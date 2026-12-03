@@ -21,7 +21,7 @@
 {% macro organisation_number(expression) %}
     (select case
         when regexp_full_match(n, '[2-9][0-9][2-9][0-9]{7}')
-             and list_sum(list_transform(range(10), i ->
+             and list_sum(list_transform(range(10), lambda i:
                     (cast(substr(n, i + 1, 1) as integer) * (2 - i % 2)) // 10
                     + (cast(substr(n, i + 1, 1) as integer) * (2 - i % 2)) % 10)) % 10 = 0
             then n

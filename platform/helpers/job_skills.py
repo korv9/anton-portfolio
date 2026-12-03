@@ -1,4 +1,4 @@
-"""One skill vocabulary for CVs and job ads: the job-requirements taxonomy plus a few CV terms.
+"""One skill vocabulary for CVs and job ads: platform/seeds/technology_patterns.csv (helpers/job_content.py).
 
 Evidence levels, strongest first:
 - practical: named in a line of an employment or internship (LIA) entry;
@@ -10,29 +10,8 @@ from __future__ import annotations
 
 import re
 
-from helpers.job_content import SKILLS as REQUIREMENT_SKILLS  # noqa: E402
+from helpers.job_content import SKILLS  # noqa: E402,F401
 
-SKILLS = {
-    **REQUIREMENT_SKILLS,
-    # The requirement pattern also reads "Spring 2026" as the framework.
-    "Spring": ("framework", r"\bspring\b(?!\s+\d{4})"),
-    "Spark SQL": ("language", r"\bspark sql\b"),
-    "pandas": ("framework", r"\bpandas\b"),
-    "pytest": ("practice", r"\bpytest\b"),
-    "Playwright": ("practice", r"\bplaywright\b"),
-    "Vite": ("framework", r"\bvite\b"),
-    "Azure DevOps": ("practice", r"\bazure devops\b"),
-    "incremental loads": ("practice", r"\bincremental(?: loads?)\b|inkrementell"),
-    "machine learning": ("practice", r"\bmachine learning\b|maskininlärning"),
-    "deep learning": ("practice", r"\bdeep learning\b|djupinlärning"),
-    "OAI-PMH": ("practice", r"\boai-pmh\b"),
-    # Graph and semantic data work ("grafdatabaser och kunskapsgrafer", "ontologier").
-    "graph databases": ("database", r"\bgraph ?databas\w*|\bgrafdatabas\w*"),
-    "Neo4j": ("database", r"\bneo4j\b"),
-    "knowledge graphs": ("practice", r"\bknowledge ?graphs?\b|\bkunskapsgraf\w*"),
-    "ontologies": ("practice", r"\bontolog\w*"),
-    "RDF/SPARQL": ("practice", r"\brdf\b|\bsparql\b"),
-}
 LEVELS = ("practical", "education_or_project", "listed", "interest")
 
 

@@ -110,6 +110,16 @@ test('good fit follows the stack; without one the list is by nearest deadline', 
     '2',
     '4',
   ])
+  // Several technologies keep the ads that name them all; each counts what adding it leaves.
+  const both = q({ list: 'all', skill: 'Databricks,SQL' })
+  assert.deepEqual(ids(search(all, both)), ['2'])
+  assert.deepEqual(
+    [...facetCounts(all, q({ list: 'all', skill: 'SQL' })).skill],
+    [
+      ['Databricks', 1],
+      ['SQL', 1],
+    ],
+  )
   // With a stack, good fit is how much of each ad's technologies the stack covers.
   assert.deepEqual(
     ids(search(all, q({ list: 'good', stack: 'Databricks,SQL' }))),

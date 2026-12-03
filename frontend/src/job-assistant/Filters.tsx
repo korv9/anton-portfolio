@@ -1,9 +1,11 @@
 /**
  * The list tabs with their counts (good fit, saved, applied, closed, all), the market tab, How it
  * works, and a
- * Filters disclosure with place, role and seniority, each option with the ads it would leave.
+ * Filters disclosure with place, role and seniority, each option with the ads it would leave. Every
+ * technology the open ads name is a toggle above the list; the ads shown name all the pressed ones.
  */
 import { l } from '../i18n'
+import { stackOf } from './stack'
 import { ROLE_NAMES } from './model'
 import {
   DEFAULT_QUERY,
@@ -90,7 +92,20 @@ export default function Filters({
   onTab,
 }: Props) {
   const set = (f: Facet, v: string) => onQuery({ ...query, [f]: v }, true)
-  const active = FACETS.filter((f) => query[f] !== DEFAULT_QUERY[f]).length
+  const selects = FACETS.filter((f) => f !== 'skill')
+  const active = selects.filter((f) => query[f] !== DEFAULT_QUERY[f]).length
+  const chosen = stackOf(query.skill)
+  const toggle = (s: string) =>
+    set(
+      'skill',
+      (chosen.includes(s)
+        ? chosen.filter((c) => c !== s)
+        : [...chosen, s]
+      ).join(','),
+    )
+  const techs = [...counts.skill]
+    .filter(([s, n]) => n > 0 || chosen.includes(s))
+    .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0], 'sv'))
   return (
     <div className="ja-lists">
       <nav aria-label={l('Lists', 'Listor')}>
@@ -120,6 +135,36 @@ export default function Filters({
           </button>
         ))}
       </nav>
+      {!tab && techs.length > 0 && (
+        <fieldset className="ja-techs">
+          <legend className="ja-label">
+            {l('Technology', 'Teknik')}
+            {chosen.length > 0 && ` (${chosen.length})`}
+          </legend>
+          <ul className="ja-tags">
+            {techs.map(([s, n]) => (
+              <li key={s}>
+                <button
+                  type="button"
+                  aria-pressed={chosen.includes(s)}
+                  onClick={() => toggle(s)}
+                >
+                  {s} <span className="ja-count">{n}</span>
+                </button>
+              </li>
+            ))}
+          </ul>
+          {chosen.length > 0 && (
+            <button
+              type="button"
+              className="btn-text"
+              onClick={() => set('skill', '')}
+            >
+              {l('Clear technologies', 'Rensa tekniker')}
+            </button>
+          )}
+        </fieldset>
+      )}
       {!tab && (
         <details className="ja-filters" open={active > 0 || undefined}>
           <summary className="ja-label">
@@ -127,7 +172,7 @@ export default function Filters({
             {active > 0 && ` (${active})`}
           </summary>
           <div>
-            {FACETS.map((f) => {
+            {selects.map((f) => {
               const c = counts[f]
               const values =
                 f === 'level'

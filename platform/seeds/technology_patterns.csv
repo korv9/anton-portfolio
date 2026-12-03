@@ -1,33 +1,157 @@
-skill,pattern
-Python,\bpython\b
-SQL,\bsql\b
-Databricks,\bdatabricks\b
-dbt,\bdbt\b
-Snowflake,\bsnowflake\b
-Fabric,\b(microsoft fabric|ms fabric)\b
-Azure,\bazure\b
-AWS,\b(aws|amazon web services)\b
-Power BI,\bpower\s*bi\b
-Java,\bjava\b
-JavaScript,\bjavascript\b
-TypeScript,\btypescript\b
-C#,c#|\bc-sharp\b
-.NET,\.net\b|\bdotnet\b
-C++,c\+\+
-Go,\bgolang\b
-Rust,\brust\b
-PHP,\bphp\b
-Kotlin,\bkotlin\b
-Scala,\bscala\b
-Ruby,\bruby\b
-React,\breact\b
-Angular,\bangular\b
-Vue,\bvue\b
-Node.js,\bnode\.?js\b|\bnodejs\b
-Spring,\bspring boot\b|\bspring framework\b|\bspring\b
-Docker,\bdocker\b
-Kubernetes,\bkubernetes\b|\bk8s\b
-Git,\bgit\b
-Linux,\blinux\b
-Kafka,\bkafka\b
-Terraform,\bterraform\b
+skill,kind,pattern
+Python,language,\bpython\b
+SQL,database,\bsql\b
+Java,language,\bjava\b
+JavaScript,language,\bjavascript\b
+TypeScript,language,\btypescript\b
+C#,language,(^|[^a-z0-9_])c#
+C++,language,(^|[^a-z0-9_])c\+\+
+Go,language,\bgolang\b
+.NET,framework,(^|[^a-z0-9_])\.net\b|\bdotnet\b
+React,framework,\breact(?:\.js)?\b
+Angular,framework,\bangular\b
+Django,framework,\bdjango\b
+Spring,framework,\bspring[ -]?(?:boot|framework|cloud|security|mvc|batch|data)\b|\bjava ?/ ?spring\b
+Node.js,framework,\bnode\.?js\b
+Azure,cloud,\bazure\b
+AWS,cloud,\baws\b|amazon web services
+Google Cloud,cloud,\bgcp\b|google cloud
+PostgreSQL,database,\bpostgres(?:ql)?\b
+MongoDB,database,\bmongodb\b
+Databricks,platform,\bdatabricks\b
+Docker,platform,\bdocker\b
+Kubernetes,platform,\bkubernetes\b
+Power BI,platform,\bpower bi\b
+CI/CD,practice,\bci\s*/\s*cd\b
+Git,practice,\bgit\b
+PySpark,framework,\bpyspark\b
+Delta Lake,platform,\bdelta lake\b
+dbt,platform,\bdbt(?: core)?\b
+DuckDB,database,\bduckdb\b
+Parquet,platform,\bparquet\b
+ETL/ELT,practice,\betl\b|\belt\b
+REST API,practice,\brest(?:ful)?[ -]+apis?\b
+Databricks Workflows,platform,\bdatabricks workflows\b
+data modeling,practice,\bdata model(?:l?ing)\b|datamodellering|stjärnschema|star schema
+NLP,practice,\bnlp\b|natural language processing
+UMAP,practice,\bumap\b
+HDBSCAN,practice,\bhdbscan\b
+sentence-transformers,framework,\bsentence[ -]transformers\b
+MLflow,platform,\bmlflow\b
+DAX,language,\bdax\b
+Microsoft Fabric,platform,\b(?:microsoft|ms) fabric\b
+Cloudflare,cloud,\bcloudflare\b
+GitHub Actions,practice,\bgithub actions\b
+Scala,language,\bscala\b
+Rust,language,\brust\b
+Terraform,platform,\bterraform\b
+Linux,platform,\blinux\b
+Spark SQL,language,\bspark sql\b
+pandas,framework,\bpandas\b
+pytest,practice,\bpytest\b
+Playwright,practice,\bplaywright\b
+Vite,framework,\bvite\b
+Azure DevOps,practice,\bazure devops\b
+incremental loads,practice,\bincremental(?: loads?)\b|inkrementell
+machine learning,practice,\bmachine learning\b|maskininlärning
+deep learning,practice,\bdeep learning\b|djupinlärning
+OAI-PMH,practice,\boai-pmh\b
+graph databases,database,\bgraph ?databas\w*|\bgrafdatabas\w*
+Neo4j,database,\bneo4j\b
+knowledge graphs,practice,\bknowledge ?graphs?\b|\bkunskapsgraf\w*
+ontologies,practice,\bontolog\w*
+RDF/SPARQL,practice,\brdf\b|\bsparql\b
+Snowflake,platform,\bsnowflake\b
+Kafka,platform,\bkafka\b
+Spark,framework,\bspark\b
+Airflow,platform,\bairflow\b
+BigQuery,database,\bbigquery\b
+Qlik,platform,\bqlik
+SQL Server,database,\bsql server\b|\bmssql\b|\bt-?sql\b
+Oracle,database,\boracle\b
+MySQL,database,\bmysql\b
+Redis,database,\bredis\b
+Elasticsearch,database,\belastic ?search\b
+NoSQL,database,\bnosql\b
+PHP,language,\bphp\b
+Kotlin,language,\bkotlin\b
+Swift,language,\bswift\b
+Ruby,language,\bruby\b
+MATLAB,language,\bmatlab\b
+Bash,language,\bbash\b
+PowerShell,language,\bpowershell\b
+HTML,language,\bhtml5?\b
+CSS,language,\bcss3?\b
+GraphQL,language,\bgraphql\b
+Vue,framework,\bvue(?:\.?js)?\b
+Next.js,framework,\bnext\.?js\b
+ASP.NET,framework,\basp\.net\b
+Entity Framework,framework,\bentity framework\b
+Blazor,framework,\bblazor\b
+FastAPI,framework,\bfastapi\b
+Quarkus,framework,\bquarkus\b
+React Native,framework,\breact native\b
+PyTorch,framework,\bpytorch\b
+TensorFlow,framework,\btensorflow\b
+Cypress,practice,\bcypress\b
+Selenium,practice,\bselenium\b
+JUnit,practice,\bjunit\b
+SonarQube,practice,\bsonarqube\b
+Android,platform,\bandroid\b
+iOS,platform,\bios\b
+Ansible,platform,\bansible\b
+Jenkins,practice,\bjenkins\b
+GitLab,practice,\bgitlab\b
+GitHub,practice,\bgithub\b
+Bitbucket,practice,\bbitbucket\b
+Maven,practice,\bmaven\b
+Jira,platform,\bjira\b
+Helm,platform,\bhelm\b
+Argo CD,platform,\bargo ?cd\b
+OpenShift,platform,\bopenshift\b
+VMware,platform,\bvmware\b
+Grafana,platform,\bgrafana\b
+Prometheus,platform,\bprometheus\b
+Citrix,platform,\bcitrix\b
+Puppet,platform,\bpuppet\b
+Active Directory,platform,\bactive directory\b
+Entra ID,platform,\bentra id\b|\bazure ad\b|\bazure active directory\b
+Windows Server,platform,\bwindows server\b
+SharePoint,platform,\bsharepoint\b
+Microsoft Intune,platform,\bintune\b
+SCCM,platform,\bsccm\b|\bmecm\b
+Microsoft Dynamics 365,platform,\bdynamics 365\b|\bmicrosoft dynamics\b|\bd365\b
+Power Platform,platform,\bpower platform\b|\bpower ?apps\b|\bpower automate\b
+ServiceNow,platform,\bservicenow\b
+SAP,platform,\bsap\b
+Salesforce,platform,\bsalesforce\b
+Excel,platform,\bexcel\b
+Azure Functions,cloud,\bazure functions\b
+Azure Data Factory,platform,\bazure data factory\b|\bdata factory\b
+SSIS,platform,\bssis\b
+RabbitMQ,platform,\brabbitmq\b
+RTOS,platform,\brtos\b
+Embedded Linux,platform,\bembedded linux\b
+Bicep,practice,\bbicep\b
+infrastructure as code,practice,\binfrastructure as code\b|\biac\b
+serverless,practice,\bserverless\b
+microservices,practice,\bmicro ?services?\b|\bmikrotjänst
+Scrum,practice,\bscrum\b
+Kanban,practice,\bkanban\b
+agile,practice,\bagile\b|\bagil(?:a|t)\b
+TDD,practice,\btdd\b|\btest[ -]driven\b
+OAuth,practice,\boauth\b
+OpenID Connect,practice,\bopenid connect\b|\boidc\b
+SAML,practice,\bsaml\b
+TCP/IP,practice,\btcp ?/ ?ip\b
+DNS,practice,\bdns\b
+VPN,practice,\bvpn\b
+MQTT,practice,\bmqtt\b
+computer vision,practice,\bcomputer vision\b|\bdatorseende\b
+MLOps,practice,\bmlops\b
+LLM,practice,\bllms?\b|\blarge language models?\b|\bspråkmodell
+generative AI,practice,\bgenerativ\w* ai\b|\bgen ?ai\b
+RAG,practice,\brag\b|\bretrieval[ -]augmented
+Copilot,platform,\bcopilot\b
+OpenAI,platform,\bopenai\b
+requirements management,practice,\bkravhantering\b|\brequirements (?:management|engineering)\b

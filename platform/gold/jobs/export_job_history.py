@@ -9,7 +9,7 @@ jobs_analysis) and writes to frontend/public/data/jobs/:
         gold.mart_job_ads_periods, one file per period kind: new ads per period and role family,
         with `complete` false for a period not every day of which was imported (never compared)
     skill-trends.json
-        gold.mart_skill_trends_monthly in the latest complete month: the change in each
+        gold.mart_skill_trends_monthly in the latest complete month whose year-before month has the same text source: the change in each
         technology's share of a role family's ads from the same month a year before, in
         percentage points, only where sufficient_volume holds, with the counts behind both shares
 """
@@ -57,7 +57,8 @@ def periods(connection, kind: str, now: str) -> dict:
 
 def skill_trends(connection, now: str) -> dict:
     (month,) = connection.execute("""
-        select max(publication_month) from gold.mart_skill_trends_monthly where is_complete""").fetchone()
+        select max(publication_month) from gold.mart_skill_trends_monthly
+        where is_complete and share_yoy_pp is not null""").fetchone()
     found = records(connection, """
         select s.role_family, s.skill, s.ads_with_skill, s.total_ads, s.unique_employers,
             s.skill_share, s.previous_year_skill_ads, j.previous_year_ads as previous_year_total_ads,
@@ -74,7 +75,9 @@ def skill_trends(connection, now: str) -> dict:
                    "role's ads that name the technology, against the same month a year before, "
                    "in percentage points (share_yoy_pp). Only rows with sufficient volume (at least "
                    "20 ads of the role and five naming the technology) and a complete month a year "
-                   "before; a descriptive threshold, not a significance test."),
+                   "before; a descriptive threshold, not a significance test. The month is the latest "
+                   "complete one whose year-before month has the same text source: the archives' "
+                   "texts leave out bulleted lists, the JobStream texts keep them."),
         "rows": found,
     }
 

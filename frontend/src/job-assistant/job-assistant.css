@@ -135,6 +135,18 @@
 .ja-filters {
   margin-inline-start: auto;
 }
+.ja-techs {
+  flex-basis: 100%;
+  order: 1;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.ja-techs li:has([aria-pressed='true']) {
+  background: var(--ink);
+  color: var(--on-accent);
+}
 .ja-filters summary {
   display: inline-flex;
   align-items: center;

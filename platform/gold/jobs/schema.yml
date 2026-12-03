@@ -96,7 +96,7 @@ models:
                 field: skill
 seeds:
   - name: technology_patterns
-    description: Reviewable lower-case regex patterns. Fabric requires Microsoft or MS context to reduce false positives.
+    description: The one technology vocabulary (helpers/job_content.py reads it too). Lower-case patterns Python re and DuckDB RE2 both accept; skill_candidates.py lists terms the ads name that it lacks.
     columns:
       - name: skill
         data_tests: [not_null, unique]
