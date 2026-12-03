@@ -18,10 +18,10 @@ Teknikstacken ersätter CV-matchningen. Passform anges som antal tekniker, aldri
   Teknikstacken ersätter CV-matchningen. Passform anges som antal tekniker, aldrig i procent.
 
 ## Latest findings
-- #259 är live — 2026-11-08, `finding-2026-11-08-003`
-  #259 är live: sidan visar 100 körningar, 0 misslyckade steg, 36 ändringar, 30 s per körning och 1188 neurons för senaste dygnet.
-- Sajten läser jobs/* från incheckade kopior; bara job-assistant/ och schema/ läses live från R2, så nya releasefiler syntes inte förrän de… — 2026-11-14, `finding-2026-11-14-005`
 - Marknadsvyn visar arkivdata live efter #269; veckokortet och tid-till-stängning väntar på nästa jobs-release respektive… — 2026-11-14, `finding-2026-11-14-006`
+- refresh-jobs, refresh-welfare och build-warehouse har fallerat sedan 2026-11-01, 11-03 och 11-13 av fyra separata orsaker. — 2026-11-17, `finding-2026-11-17-001`
+  refresh-jobs, refresh-welfare och build-warehouse har fallerat sedan 2026-11-01, 11-03 och 11-13 av fyra separata orsaker. Leveransgruppen jobs har inte slÃ¤ppts sedan 2026-10-31.
+- Allegora i produktion 2026-11-17 gav 1,52 s till fÃ¶rsta svarstext och 4,3 s till verifierat svar, mÃ¤tt som median av 8 frÃ¥gor. — 2026-11-17, `finding-2026-11-17-002`
 - Bolagsverket publicerar gratis veckofiler med alla digitala årsredovisningar sedan 2020, och SCB:s register med SNI. — 2026-12-01, `finding-2026-12-01-012`
   Bolagsverket publicerar gratis veckofiler med alla digitala årsredovisningar sedan 2020, och SCB:s register med SNI. Det kräver inget konto.
 - JobTechs arkiv för 2020 saknar organisationsnummer, så annonser per arbetsgivare och år börjar 2021. — 2026-12-01, `finding-2026-12-01-013`

@@ -2,7 +2,7 @@
 
 # Decisions
 
-What is decided across the portfolio, why, and how far each decision got. Built from the public Idea Lineage journal (`.idea-lineage/public/journal/`, see `docs/platform/idea-lineage.md`). Current project status and next steps are in `PROJECTS.md`.
+What is decided across the portfolio, why, and how far each decision got. Built from the public Idea Lineage journal (`.idea-lineage/public/journal/`, see `docs/platform/idea-lineage.md`). Current project status and next steps are in `docs/agents/PROJECTS.md`.
 
 Each entry shows the steps on record: decided → implemented (a commit, PR or file reference) → verified (a run reference). A later decision that replaces one is linked, and the replaced one moves to *Set aside* with the reason.
 

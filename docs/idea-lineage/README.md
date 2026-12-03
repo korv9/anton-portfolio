@@ -2,7 +2,7 @@
 
 # Idea Lineage
 
-How the projects' ideas and decisions evolved, generated from the public journal. Decisions in force: `../decisions/DECISIONS.md`. Status and next steps: `../../PROJECTS.md`. The per-day diary is private: `npm run ideas:diary`.
+How the projects' ideas and decisions evolved, generated from the public journal. Decisions in force: `../decisions/DECISIONS.md`. Status and next steps: `../agents/PROJECTS.md`. The per-day diary is private: `npm run ideas:diary`.
 
 ## Projects
 - [AI Act](ai-act.md)
@@ -15,5 +15,6 @@ How the projects' ideas and decisions evolved, generated from the public journal
 - [platform](platform.md)
 - [Politics](politics.md)
 - [Portfolio](portfolio.md)
+- [replik](replik.md)
 - [symbolic-atlas](symbolic-atlas.md)
 - [Welfare](welfare.md)
