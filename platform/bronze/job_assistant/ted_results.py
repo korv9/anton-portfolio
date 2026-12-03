@@ -13,7 +13,8 @@ The notice's eForms XML (https://ted.europa.eu/en/notice/<number>/xml) holds tho
 
 Each notice is stored once, projected to those relations, as raw/ted/results/<number>.json with
 the XML's URL and SHA-256 in the provenance line. Contact names, e-mail addresses, telephone
-numbers and street addresses in the XML are never kept. At most --limit notices are read a run;
+numbers and street addresses in the XML are never kept. An empty or broken XML answer is listed
+as unreadable and asked again next run. At most --limit notices are read a run;
 the rest wait for the next one. A refused or failing request stops the run with exit 3 (an
 optional source: the stored notices stay, the subject goes on).
 """
@@ -123,16 +124,22 @@ def run(limit: int, http=None) -> dict:
     http = http or rawstore.session()
     stored = {p.stem for p in (rawstore.RAW / SOURCE / "results").glob("*.json")}
     todo = [n for n in wanted() if n not in stored]
+    unreadable = []
     for number in todo[:limit]:
         url = XML.format(number)
         response = http.get(url, timeout=60)
         response.raise_for_status()
-        notice = {"publication_number": number, **parse(response.content)}
+        try:
+            notice = {"publication_number": number, **parse(response.content)}
+        except ET.ParseError:  # an empty or broken answer: nothing stored, asked again next run
+            unreadable.append(number)
+            continue
         notice["xml_sha256"] = hashlib.sha256(response.content).hexdigest()
         payload = json.dumps(notice, ensure_ascii=False, sort_keys=True).encode("utf-8")
         rawstore.store(SOURCE, f"results/{number}.json", payload, url=url)
         time.sleep(0.5)
-    return {"notices_read": min(limit, len(todo)), "notices_left": max(0, len(todo) - limit)}
+    return {"notices_read": min(limit, len(todo)) - len(unreadable), "notices_left": max(0, len(todo) - limit),
+            "unreadable": unreadable}
 
 
 def main() -> None:

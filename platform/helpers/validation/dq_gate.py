@@ -33,7 +33,7 @@ MIN_ROWS_CHECKED = 100
 def built_by(group: str) -> dict[str, bool]:
     """dbt target directory -> whether only manual subjects build it, for the subjects that deliver
     into the group, in pipeline order."""
-    subjects = yaml.safe_load((PLATFORM / "pipeline.yml").read_text(encoding="utf-8"))["subjects"]
+    subjects = yaml.safe_load((PLATFORM / "orchestration" / "pipeline.yml").read_text(encoding="utf-8"))["subjects"]
     found: dict[str, bool] = {}
     for name, subject in subjects.items():
         if subject.get("group") == group and any("dbt" in step for step in subject["steps"]):
@@ -83,7 +83,7 @@ def dq(group: str) -> dict:
     # release, which passed this gate when it was published (helpers.publish.restore). A subject
     # of this run that builds dbt models must have left results, or the release is blocked.
     if ran_now := os.environ.get("PORTFOLIO_PUBLISH_SUBJECTS", "").split():
-        config = yaml.safe_load((PLATFORM / "pipeline.yml").read_text(encoding="utf-8"))["subjects"]
+        config = yaml.safe_load((PLATFORM / "orchestration" / "pipeline.yml").read_text(encoding="utf-8"))["subjects"]
         expected = {config[n].get("target", n) for n in ran_now if n in config}
         missing = [n for n, s in subjects.items() if s["status"] == "not_run" and n in expected]
     else:

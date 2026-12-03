@@ -96,14 +96,16 @@ def test_each_notice_is_read_once_up_to_the_limit(tmp_path, monkeypatch):
     (tmp_path / "ted/awards/2026-12.json").write_text(json.dumps(
         [{"publication-number": "1-2026"}, {"publication-number": "2-2026"}]))
     http = Http(Answer(NOTICE))
-    assert ted_results.run(1, http) == {"notices_read": 1, "notices_left": 1}
+    assert ted_results.run(1, http) == {"notices_read": 1, "notices_left": 1, "unreadable": []}
     stored = json.loads((tmp_path / "ted/results/1-2026.json").read_text(encoding="utf-8"))
     assert stored["publication_number"] == "1-2026" and len(stored["xml_sha256"]) == 64
+    # An empty answer (TED gave one in run 47129620501) is skipped, not fatal, and asked again.
+    assert ted_results.run(5, Http(Answer(b""))) == {"notices_read": 0, "notices_left": 0, "unreadable": ["2-2026"]}
     http = Http(Answer(NOTICE))
-    assert ted_results.run(5, http) == {"notices_read": 1, "notices_left": 0}
+    assert ted_results.run(5, http) == {"notices_read": 1, "notices_left": 0, "unreadable": []}
     assert http.urls == ["https://ted.europa.eu/en/notice/2-2026/xml"]
     # Nothing left: no request is made (Http() has no answer to give).
-    assert ted_results.run(5, Http()) == {"notices_read": 0, "notices_left": 0}
+    assert ted_results.run(5, Http()) == {"notices_read": 0, "notices_left": 0, "unreadable": []}
     # A refused request (429) stops the run; main() turns that into exit 3.
     (tmp_path / "ted/results/2-2026.json").unlink()
     with pytest.raises(RuntimeError):
