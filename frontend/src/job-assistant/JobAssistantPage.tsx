@@ -17,6 +17,10 @@ import Market, { MARKET_VIEW } from './Market'
 import JobList from './JobList'
 import Sections from './Sections'
 import Upcoming from './Upcoming'
+import ScopeBar from './ScopeBar'
+import CoreShares from './CoreShares'
+import { coreShares } from './shares'
+import { countiesOf, inProfile, profileOf, rowInPlace } from './scope'
 import Company from './Company'
 import StackPicker from './StackPicker'
 import { stackOf } from './stack'
@@ -27,7 +31,6 @@ import { loaded, useJson } from '../useJson'
 import type { Organisations } from './model'
 import { https, ownerToken, recordsNote, rows as joinRows } from './data'
 import {
-  DEFAULT_QUERY,
   daysBetween,
   facetCounts,
   listCounts,
@@ -47,10 +50,6 @@ import { scrollToElement } from '../ui/scrollTo'
 const PAGE = 50
 const narrow = () => matchMedia('(max-width: 760px)').matches
 const EMPTY: Record<List, [string, string]> = {
-  good: [
-    'No good fit matches this view.',
-    'Inget som passar bra i den här vyn.',
-  ],
   saved: ['Nothing saved yet.', 'Inget sparat än.'],
   applied: ['Nothing marked as applied yet.', 'Inget markerat som sökt än.'],
   closed: ['Nothing closed yet.', 'Inget stängt än.'],
@@ -76,8 +75,7 @@ export default function JobAssistantPage({ route }: { route: Route }) {
   const day = today(now)
 
   const all = useMemo(() => (data ? joinRows(data, mine) : []), [data, mine])
-  // Good fit is the first tab once there is a stack to fit.
-  const defaultList: List = route.params.get('stack') ? 'good' : 'all'
+  const defaultList: List = 'all'
   const query = useMemo(
     () => parseQuery(route.params, all, defaultList),
     [route.params, all, defaultList],
@@ -91,6 +89,20 @@ export default function JobAssistantPage({ route }: { route: Route }) {
   const shown = useMemo(() => searchRows(all, query), [all, query])
   const lists = useMemo(() => listCounts(all, query), [all, query])
   const counts = useMemo(() => facetCounts(all, query), [all, query])
+  const counties = useMemo(() => countiesOf(all), [all])
+  // The scope alone (role and place), for the core technology shares.
+  const core = useMemo(
+    () =>
+      coreShares(
+        all.filter(
+          (r) =>
+            rowInPlace(r, query.place) && inProfile(r.facts?.role, query.role),
+        ),
+        data?.features.features ?? [],
+        profileOf(query.role),
+      ),
+    [all, query.place, query.role, data],
+  )
   const qKey = queryParams(new URLSearchParams(), query).toString()
   const limit = more.key === qKey ? more.n : PAGE
   const opened = adId ? all.find((r) => r.ad.id === adId) : undefined
@@ -105,14 +117,16 @@ export default function JobAssistantPage({ route }: { route: Route }) {
 
   const go = (params: URLSearchParams, push = false) =>
     setHashParams(route.path, params, push)
-  const setQuery = (q: Query, push = false) => {
+  const setQuery = (q: Query, push = false, keepTab = false) => {
     setMoved(true)
     const p = queryParams(route.params, q, defaultList)
-    p.delete('tab')
+    if (!keepTab) p.delete('tab')
     for (const k of Object.keys(MARKET_VIEW)) p.delete(k)
     if (q.list !== query.list) p.delete('ad')
     go(p, push)
   }
+  // Role, place and period keep the view they were changed in.
+  const setScope = (q: Query, push = false) => setQuery(q, push, true)
   const withAd = (id: string) => {
     const p = new URLSearchParams(route.params)
     p.set('ad', id)
@@ -228,6 +242,26 @@ export default function JobAssistantPage({ route }: { route: Route }) {
         </p>
       ) : (
         <>
+          {tab !== 'market' && tab !== 'about' && (
+            <ScopeBar
+              query={query}
+              onQuery={setScope}
+              places={counts.place}
+              roles={counts.role}
+              counties={counties}
+              total={lists.all}
+            />
+          )}
+          {!tab && (
+            <CoreShares
+              total={core.total}
+              shares={core.shares}
+              stack={stackOf(query.stack)}
+              onStack={(stack) =>
+                setQuery({ ...query, stack: stack.join(',') }, true)
+              }
+            />
+          )}
           <Filters
             query={query}
             onQuery={setQuery}
@@ -251,9 +285,11 @@ export default function JobAssistantPage({ route }: { route: Route }) {
           )}
           {tab === 'upcoming' ? (
             <Upcoming
-              stack={stackOf(query.stack)}
+              query={query}
+              onQuery={setScope}
+              counties={counties}
               onEmployer={(org) =>
-                setQuery({ ...DEFAULT_QUERY, org, list: 'all' }, true)
+                setQuery({ ...query, org, list: 'all' }, true)
               }
             />
           ) : tab === 'market' ? (
@@ -300,17 +336,16 @@ export default function JobAssistantPage({ route }: { route: Route }) {
                   href={href}
                   onOpen={open}
                   onMore={() => setMore({ key: qKey, n: limit + PAGE })}
-                  empty={
-                    query.list === 'good' && !query.stack
-                      ? l(
-                          'Pick your technologies under My stack to see the ads that fit.',
-                          'Välj dina tekniker under Min stack för att se annonserna som passar.',
-                        )
-                      : l(...EMPTY[query.list])
-                  }
+                  empty={l(...EMPTY[query.list])}
                   day={day}
                   listRef={listRef}
                   listKey={`${query.list}|${qKey}`}
+                  chosen={[
+                    ...new Set([
+                      ...stackOf(query.stack),
+                      ...stackOf(query.skill),
+                    ]),
+                  ]}
                 />
                 {selected ? (
                   <AdDetail
@@ -331,7 +366,7 @@ export default function JobAssistantPage({ route }: { route: Route }) {
                       setQuery({ ...query, skill, list: 'all' }, true)
                     }
                     onEmployer={(org) =>
-                      setQuery({ ...DEFAULT_QUERY, org, list: 'all' }, true)
+                      setQuery({ ...query, org, list: 'all' }, true)
                     }
                   />
                 ) : adId ? (

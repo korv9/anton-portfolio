@@ -1,160 +1,162 @@
-/** #jobs: the lists, my stack, search, a filter, an opened ad with the whole text, and the back button. */
+/** #jobs: role and place as the entry, core technology shares, the lists, Filters, an opened ad,
+ * and Watch employers (upcoming jobs and new contracts). */
 import { test, expect } from './test'
 import { board, shots, tab } from './job-board-helpers'
-import { jobAssistantFixture } from './fixtures/job-assistant'
 
-test('my stack, search, a filter, an opened ad with its tags and the whole ad, and the back button', async ({
+const now = (page: import('@playwright/test').Page) =>
+  page.locator('.ja-scope-now')
+
+test('role and place: Stockholms län by default, the whole country, a county, a municipality, old links', async ({
   page,
 }) => {
   await page.setViewportSize({ width: 1440, height: 900 })
   await board(page)
-  // Without a stack the board opens on every ad.
+  // 16 of the 30 ads are in Stockholm or Solna; every role; the list of every ad first.
+  await expect(now(page)).toContainText(
+    'Every role · Stockholms län (default) · 16 current ads',
+  )
   await expect(tab(page, 'All')).toHaveAttribute('aria-pressed', 'true')
-  await expect(tab(page, 'All')).toContainText('30')
-  await expect(page.locator('.page-head-sentence')).toHaveCount(0)
-  // dbt and Kubernetes cover every ad: two of two, or two of three with SQL, both good fits.
-  await page.getByRole('button', { name: /^\+ dbt/ }).click()
-  // Learn next: Kubernetes would make the other 15 ads a good fit.
-  await page.getByRole('button', { name: '+ Kubernetes 15 more ads' }).click()
-  await expect(page).toHaveURL(/stack=dbt%2CKubernetes/)
-  await page.getByRole('button', { name: /^Good fit/ }).click()
-  await expect(tab(page, 'Good fit')).toContainText('30')
-  await page.getByRole('button', { name: /^All/ }).click()
+  await expect(page.getByRole('button', { name: /^Good fit/ })).toHaveCount(0)
+  // Core technologies: real shares of the 16 ads, the base said and small.
+  const core = page.locator('.ja-core')
+  await expect(core).toContainText('dbt100 % · 16/16')
+  await expect(core).toContainText('SQL50 % · 8/16')
+  await expect(core).toContainText('Few ads')
 
-  await page.getByRole('searchbox', { name: 'Search jobs' }).fill('dbt')
-  await expect(page).toHaveURL(/q=dbt/)
-  // Every ad names dbt among its technologies.
-  await expect(tab(page, 'All')).toContainText('30')
-
-  await page.getByText('Filters', { exact: true }).click()
-  await page.getByLabel('Place').selectOption('Solna')
-  await expect(page).toHaveURL(/place=Solna/)
+  // The whole country is an explicit choice that survives a reload.
+  await page.getByLabel('Place').selectOption('sverige')
+  await expect(page).toHaveURL(/place=sverige/)
+  await expect(now(page)).toContainText('All of Sweden · 30 current ads')
+  await page.reload()
+  await expect(now(page)).toContainText('All of Sweden · 30 current ads')
+  // Another county, then a municipality of it.
+  await page.getByLabel('Place').selectOption('Västra Götalands län')
+  await expect(now(page)).toContainText('Västra Götalands län · 7 current ads')
+  await page.getByLabel('Place').selectOption('Göteborg')
+  await expect(page).toHaveURL(/place=G%C3%B6teborg/)
   for (const item of await page.locator('a.ja-item').all())
-    await expect(item).toContainText('Solna')
+    await expect(item).toContainText('Göteborg')
+  // A role narrows the ads; role and place stay when the view changes.
+  await page.getByLabel('Role').selectOption('data_engineer')
+  await expect(page).toHaveURL(/role=data_engineer/)
+  await page.getByRole('button', { name: 'Watch employers' }).click()
+  await expect(now(page)).toContainText('Data Engineer · Göteborg')
+  await page.getByRole('button', { name: /^All / }).click()
+  await expect(now(page)).toContainText('Data Engineer · Göteborg')
+  // An old link: a role category, a municipality and the removed good-fit list.
+  await page.goto('/#jobs?role=data_engineering&place=Solna&list=good')
+  await expect(now(page)).toContainText('Data Engineer · Solna')
+  await expect(tab(page, 'All')).toHaveAttribute('aria-pressed', 'true')
+  if (shots) await page.screenshot({ path: `${shots}/desk-desktop.png` })
+})
 
+test('the stack sorts, required technologies filter, and an ad says which chosen ones it names', async ({
+  page,
+}) => {
+  await board(page, '#jobs?place=sverige')
+  // A core technology adds to My stack: the sort, not a filter.
+  await page.locator('.ja-core').getByRole('button', { name: /^dbt/ }).click()
+  await expect(page).toHaveURL(/stack=dbt/)
+  await expect(tab(page, 'All')).toContainText('30')
+  // A required technology, under Filters, leaves the ads that name it.
+  await page.getByText('Filters', { exact: true }).click()
+  await page.locator('.ja-techs').getByRole('button', { name: /^SQL/ }).click()
+  await expect(page).toHaveURL(/skill=SQL/)
+  await expect(tab(page, 'All')).toContainText('15')
+  await expect(
+    page.locator('a.ja-item').first().locator('.ja-item-named'),
+  ).toHaveText(/dbt · SQL/)
+  await page.getByLabel('Work form').selectOption('remote')
+  await expect(page).toHaveURL(/work=remote/)
+
+  await page.goto('/#jobs?place=sverige&stack=dbt')
   const first = page.locator('a.ja-item').first()
   const title = await first.locator('.ja-item-title').innerText()
   await first.click()
   await expect(page).toHaveURL(/ad=\d+/)
   await expect(page.locator('#ja-detail-title')).toHaveText(title)
-  // The ad's technologies, those in the stack marked; one filters the board.
-  const asks = page.locator('section:has(#ja-asks)')
-  await expect(asks.locator('li[data-have]')).toHaveCount(2)
-  await expect(page.locator('.ja-facts')).toContainText('in your stack')
-  // One click on the ad shows the whole text, with nothing more to open.
-  await expect(page.locator('.ja-lead')).toHaveText('Vi söker en dataingenjör.')
-  await expect(page.locator('.ja-rest')).toBeVisible()
-  await expect(page.locator('.ja-rest')).toContainText(
-    'Meriterande med Kubernetes.',
+  await expect(page.locator('section:has(#ja-asks) li[data-have]')).toHaveCount(
+    1,
   )
-  await expect(page.getByText('Read the whole ad')).toHaveCount(0)
-  await expect(
-    page.getByRole('link', { name: /Apply at the employer/ }),
-  ).toHaveAttribute('href', /^https:\/\/arbetsformedlingen\.se\//)
-  if (shots) await page.screenshot({ path: `${shots}/desk-desktop.png` })
-
+  await expect(page.locator('.ja-lead')).toHaveText('Vi söker en dataingenjör.')
   await page.goBack()
   await expect(page).not.toHaveURL(/ad=/)
-  await expect(page).toHaveURL(/q=dbt/)
 })
 
-test('upcoming roles: chance in percent, the quiet filter, and a name filters the board', async ({
+test('saved jobs are found again whatever the role and place', async ({
+  page,
+}) => {
+  // A mark kept on this device, on an ad in Stockholm (Data Engineer 1); the scope is elsewhere.
+  await page.addInitScript(() =>
+    localStorage.setItem('job-assistant-status:1000', 'applied'),
+  )
+  await board(page, '#jobs?place=Solna&role=bi_developer')
+  await page.getByRole('button', { name: /^Applied / }).click()
+  await expect(page.locator('a.ja-item')).toHaveCount(1)
+  await expect(page.locator('a.ja-item')).toContainText('Data Engineer 1')
+})
+
+test('upcoming jobs: verified career-board positions and model signals, placed by their own place', async ({
   page,
 }) => {
   await board(page, '#jobs?tab=upcoming')
-  const rows = page.locator(
-    'section[aria-labelledby="ja-upcoming-title"] tbody tr',
-  )
-  await expect(rows).toHaveCount(3)
-  await expect(rows.first()).toContainText('Testbolag A AB')
-  await expect(rows.first()).toContainText('72 %')
-  await page.getByRole('checkbox').check()
-  // No open ad on Platsbanken, other boards or the career board; Sökbolag's career board is not
-  // covered, so it stays in with its gap shown.
-  await expect(rows).toHaveCount(2)
-  await expect(rows.nth(1)).toContainText('Sökbolag AB')
-  await expect(rows.nth(1)).toContainText('0 · 0 · –')
-  await expect(rows.first()).toContainText('Tyst Bolag AB')
-  // Covered by every source and holding no ad: said, not shown as a bare zero.
-  await expect(rows.first()).toContainText(
-    'No open Data/IT ad observed in the watched sources',
-  )
-  await expect(rows.first()).toContainText('Contract award from Testkommunen')
-  await page.getByRole('checkbox').uncheck()
-  // A name filters the board on the organisation number, not on the name.
-  await page.getByRole('button', { name: 'Testbolag A AB' }).click()
-  await expect(page).toHaveURL(/org=5560000001/)
+  const section = page.locator('section[aria-labelledby="ja-upcoming-title"]')
+  await expect(section).toContainText('Open on career boards (verified)')
+  // Stockholms län: the Stockholm position, not the remote one (its location names no place).
   await expect(
-    page.locator('.ja-lists nav .ja-tab[aria-pressed="true"] .ja-count'),
-  ).toHaveText('5')
-  await expect(page.locator('.ja-org-filter')).toContainText('Testbolag A AB')
-  for (const item of await page.locator('a.ja-item').all())
-    await expect(item).toContainText('Testbolag A AB')
+    section.getByRole('link', { name: 'Data Engineer' }),
+  ).toHaveCount(1)
+  await expect(section).toContainText('Stockholm, Stockholms län')
+  await expect(section).toContainText('source: its career board')
+  // The signal is placed by the employer's own ads (Stockholm), not its head office.
+  await expect(section).toContainText('Testbolag A AB · model: 72 %')
+  await expect(section).not.toContainText('Tyst Bolag AB')
+  // The whole country: the remote position too, its place said to be unknown.
+  await page.getByLabel('Place').selectOption('sverige')
+  await expect(section).toContainText('Place not stated (Remote)')
+  // A role: the BI employer's signal, no Data Engineer position.
+  await page.getByLabel('Role').selectOption('bi_developer')
+  await expect(section).toContainText('Tyst Bolag AB · model: 41 %')
+  await expect(section).toContainText('No position matches.')
 })
 
-test('upcoming roles without a forecast still list the verified events', async ({
-  page,
-}) => {
-  const f = jobAssistantFixture()
-  // A failed gate publishes the gate and no employers.
-  const failed = { ...f.signals, gate: { passed: false }, employers: {} }
-  await board(page, '#jobs?tab=upcoming', {
-    ...f,
-    signals: failed as unknown as typeof f.signals,
-  })
-  const rows = page.locator(
-    'section[aria-labelledby="ja-upcoming-title"] tbody tr',
-  )
-  await expect(rows).toHaveCount(3)
-  await expect(
-    page.getByText(/No forecast today; the events stand/),
-  ).toBeVisible()
-  await expect(page.getByRole('columnheader', { name: /Model/ })).toHaveCount(0)
-})
-
-test('new contract awards: lots, kind, two kinds of evidence, the stack and an award-only supplier', async ({
+test('new contracts: where performed, a nationwide one marked, unknown place left out unless asked', async ({
   page,
 }) => {
   await board(page, '#jobs?tab=upcoming')
-  await page.getByRole('button', { name: 'New contract awards' }).click()
+  await page.getByRole('button', { name: 'New contracts' }).click()
   const items = page.locator('.ja-awards-feed > li')
+  // Stockholms län: the nationwide contract and the one performed in the county, newest first.
   await expect(items).toHaveCount(2)
-  // Newest publication in TED first, whatever the supplier's other events.
-  const first = items.first()
-  await expect(first).toContainText('Ramavtal dataplattform')
-  await expect(first).toContainText('Framework agreement')
-  await expect(first).toContainText('Buyer: Testkommunen')
-  await expect(first).toContainText('LOT-0002 Analys och BI')
-  await expect(first).toContainText('(one of 3 winners)')
-  await expect(first).toContainText('awarded')
-  await expect(first).toContainText(
-    'In the procurement documents: Kubernetes (”kubernetes”)',
+  await expect(items.first()).toContainText('Ny webbplats')
+  await expect(items.first()).toContainText(
+    'Performed: Nationwide (anywhere in Sweden)',
   )
+  await expect(items.first()).toContainText(
+    'Could need (reading of the procurement, not a vacancy): Frontend developer (”webbplats”)',
+  )
+  await expect(items.nth(1)).toContainText('Performed: Stockholms län')
+  await expect(items.nth(1)).toContainText('Framework agreement')
+  await expect(items.nth(1)).toContainText('(one of 3 winners)')
   await expect(
-    first.getByRole('link', { name: 'TED 100-2026' }),
+    items.nth(1).getByRole('link', { name: 'TED 100-2026' }),
   ).toHaveAttribute('href', 'https://ted.europa.eu/en/notice/-/detail/100-2026')
-  // Search-only notices say their lots are not verified.
-  await expect(items.nth(1)).toContainText('lots and winners not verified')
-  // The supplier has no ads: its panel opens on its organisation number.
-  await first.getByRole('button', { name: 'Tyst Bolag AB' }).click()
+  // The period is kept in the address and the view stays.
+  await page.getByLabel('Period').selectOption('365')
+  await expect(page).toHaveURL(/days=365/)
+  await expect(items).toHaveCount(2)
+  // A contract whose notice gives no place is left out until asked for, and says so.
+  await page
+    .getByLabel('Include contracts whose place of performance is not stated')
+    .check()
+  await expect(items).toHaveCount(3)
+  await expect(items.nth(2)).toContainText('Place of performance not stated')
+  await expect(items.nth(2)).toContainText('lots and winners not verified')
+  // A role keeps the contracts its text reads as needing it.
+  await page.getByLabel('Role').selectOption('data_engineer')
+  await expect(items).toHaveCount(2)
+  // An award-only supplier opens by its organisation number.
+  await items.first().getByRole('button', { name: 'Tyst Bolag AB' }).click()
   await expect(page).toHaveURL(/org=5560000002/)
   await expect(page.locator('.ja-company')).toContainText('Tyst Bolag AB')
-  await expect(page.locator('.ja-company')).toContainText(
-    'No open Data/IT ad observed in the watched sources',
-  )
-})
-
-test('with a stack, awards match on either evidence and open ads are compared with it', async ({
-  page,
-}) => {
-  await board(page, '#jobs?tab=upcoming&stack=Kubernetes')
-  await page.getByRole('button', { name: 'New contract awards' }).click()
-  const items = page.locator('.ja-awards-feed > li')
-  await expect(items).toHaveCount(1)
-  await expect(items.first()).toContainText(
-    'In the procurement documents: Kubernetes',
-  )
-  await expect(items.first()).toContainText(
-    'No matching ad observed in the watched sources',
-  )
 })

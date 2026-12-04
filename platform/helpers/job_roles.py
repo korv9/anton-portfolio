@@ -12,6 +12,7 @@ import re
 ROLE_PATTERNS = (
     ("analytics_engineering", r"analytics.?engineer"),
     ("data_engineering", r"data.?engineer|dataingenjör|data.?platform|dataplattform|\betl\b|data.?warehouse|\bdwh\b|data.?arkitekt|data.?architect"),
+    ("data_science", r"data.?scien\w*|datavetare"),
     ("ml_engineering", r"machine.?learning|\bml.?(?:engineer|ops)|mlops|maskininlärning|deep.?learning|djupinlärning|computer.?vision"),
     ("applied_ai", r"\bai\b|artificial intelligence|\bllm|\bgen[- ]?ai\b|generativ"),
     ("bi", r"\bbi\b|business intelligence|power bi|rapportutvecklare"),
@@ -19,6 +20,28 @@ ROLE_PATTERNS = (
     ("python_backend", r"python|back.?end"),
     ("fullstack", r"full.?stack"),
     ("frontend", r"front.?end|react|ux.?utvecklare"),
+)
+# The board's role profiles (the role filter, Upcoming roles and contracts use these keys) and the
+# role categories each covers. A generic developer title is a systems developer ("software").
+PROFILES = {
+    "data_engineer": ("data_engineering",), "analytics_engineer": ("analytics_engineering",),
+    "data_analyst": ("data_analysis",), "bi_developer": ("bi",), "data_scientist": ("data_science",),
+    "ml_engineer": ("ml_engineering", "applied_ai"), "frontend_developer": ("frontend",),
+    "systems_developer": ("python_backend", "fullstack", "software"),
+}
+# What a procurement's title and descriptions ask for, read as the role profiles a supplier would
+# staff it with (contract_roles): a reading of the contract, not a vacancy.
+CONTRACT_PATTERNS = (
+    ("data_engineer", r"data.?plattform\w*|data.?platform|data.?warehouse|datalager|\betl\b|dataintegration"
+                      r"|data.?engineer\w*|databricks|microsoft fabric|datamigrering"),
+    ("analytics_engineer", r"analytics engineer\w*|\bdbt\b"),
+    ("data_analyst", r"dataanalys\w*|analystjänst\w*|statistik\w*|analytiker\w*|data analys\w*"),
+    ("bi_developer", r"business intelligence|\bbi\b|beslutsstöd\w*|power bi|\bqlik\w*|tableau"),
+    ("data_scientist", r"data science|maskininlärning|machine learning|artificiell intelligens|\bai\b|prediktiv\w*"),
+    ("ml_engineer", r"mlops|ml.?engineer\w*|ai.?plattform\w*|språkmodell\w*|\bllm\w*"),
+    ("frontend_developer", r"webbplats\w*|webbutveckling|webbdesign|frontend|användargränssnitt|intranät\w*|e-tjänst\w*"),
+    ("systems_developer", r"systemutveckling|programvaruutveckling|applikationsutveckling|mjukvaruutveckling"
+                          r"|utveckling och förvaltning|systemförvaltning|applikationsförvaltning|it-konsult\w*"),
 )
 # A generic developer title is Python backend, read from the title, when the ad names Python.
 GENERIC_DEV = r"systemutvecklare|mjukvaruutvecklare|\butvecklare\b|software (?:engineer|developer)|\bdeveloper\b"
@@ -71,7 +94,20 @@ def role(headline: str, text: str, python: str | None = None) -> tuple[str, bool
                 return name, from_title
         if from_title and python and re.search(GENERIC_DEV, headline or "", re.I):
             return "python_backend", True
+        if from_title and re.search(GENERIC_DEV, headline or "", re.I):
+            return "software", True
     return "other", False
+
+
+def contract_roles(text: str) -> list[list[str]]:
+    """[[profile, the words found], ...] for each role profile a procurement's title and descriptions
+    name, in CONTRACT_PATTERNS order: a reading of what the contract needs, not a vacancy."""
+    out = []
+    for name, pattern in CONTRACT_PATTERNS:
+        m = re.search(pattern, text or "", re.I)
+        if m:
+            out.append([name, m.group()])
+    return out
 
 
 def years_asked(text: str) -> list[int]:
@@ -95,11 +131,13 @@ def remote_quote(text: str) -> str | None:
 
 def facts(headline: str, text: str, workplace: str | None = None) -> dict:
     """The board's facts of one ad. remote: JobTech's workplace model Distansarbete, or full-remote
-    wording in the text; Hybridarbete is not remote. False and empty ones, and the role "other",
-    are left out to keep features.json small."""
+    wording in the text; Hybridarbete is not remote. The role is the title's only: the board's role
+    profiles list an ad by what it is called, not by a role its body mentions. False and empty ones,
+    and the role "other", are left out to keep features.json small."""
     years = years_asked(text)
     remote = workplace == "Distansarbete" or (workplace != "Arbete på plats" and remote_quote(text) is not None)
-    out = {"role": role(headline, text)[0], "remote": remote,
+    name, from_title = role(headline, text)
+    out = {"role": name if from_title else None, "remote": remote,
            "junior": bool(re.search(JUNIOR, f"{headline}\n{text}", re.I)),
            "senior": bool(re.search(SENIOR, headline or "", re.I)), "years": max(years, default=None)}
     return {k: v for k, v in out.items() if v not in (None, False, "other")}
@@ -107,11 +145,17 @@ def facts(headline: str, text: str, workplace: str | None = None) -> dict:
 
 if __name__ == "__main__":
     assert role("Data Engineer", "")[0] == "data_engineering"
+    assert role("Data Scientist", "")[0] == "data_science"
+    assert role("Systemutvecklare .NET", "")[0] == "software"
+    assert role("Systemutvecklare", "", python="required")[0] == "python_backend"
+    assert contract_roles("Ramavtal för BI och beslutsstöd, Power BI") == [["bi_developer", "BI"]]
+    assert contract_roles("Drift av servrar") == []
     assert facts("Senior Data Engineer", "Minst 5 års erfarenhet. Arbetet sker helt på distans.") == {
         "role": "data_engineering", "remote": True, "senior": True, "years": 5}
     assert facts("Junior BI-utvecklare", "Hybrid, två dagar i veckan på distans.") == {"role": "bi", "junior": True}
     assert years_asked("Vi har 12 års erfarenhet av konsulting.") == []
     assert facts("Projektledare", "") == {}
-    assert facts("Utvecklare", "", "Distansarbete") == {"remote": True}
-    assert facts("Utvecklare", "Arbetet sker helt på distans.", "Arbete på plats") == {}
+    assert facts("IT-projektledare", "Du leder en Data Engineer och en BI-utvecklare.") == {}
+    assert facts("Utvecklare", "", "Distansarbete") == {"role": "software", "remote": True}
+    assert facts("Utvecklare", "Arbetet sker helt på distans.", "Arbete på plats") == {"role": "software"}
     print("ok")

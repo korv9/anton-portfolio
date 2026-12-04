@@ -5,9 +5,18 @@
  * technology are kept apart: what the procurement documents name, and what the supplier's own ads
  * have asked for. With a stack, only awards matching it on either evidence are listed, and each
  * says whether the supplier has an open ad that names the stack now, per watched source.
+ *
+ * The place filter reads where the contract is performed (eForms), never the buyer's or the
+ * supplier's address: a nationwide contract matches every place and says so, one performed in the
+ * EEA likewise, and one whose notice gives no place is left out unless asked for. The role filter
+ * reads the roles the procurement's own text names (a reading, not a vacancy).
  */
+import { useState } from 'react'
 import { l } from '../i18n'
 import type { Award, Organisation, Organisations } from './model'
+import type { Query } from './query'
+import { countyOf, type Profile } from './scope'
+import { profileName } from './ScopeBar'
 
 const SHOWN = 100
 const KIND: Record<NonNullable<Award['kind']>, [string, string]> = {
@@ -19,7 +28,31 @@ const KIND: Record<NonNullable<Award['kind']>, [string, string]> = {
 type Props = {
   orgs: Organisations
   stack: string[]
+  query: Query
+  counties: Map<string, string>
+  /** The first publication day shown (the period). */
+  since: string
   onEmployer: (number: string) => void
+}
+
+/** Where an award is performed, in words. */
+function placeText(a: Award) {
+  const p = a.place
+  if (!p || p.scope === 'unknown')
+    return l('Place of performance not stated', 'Utförandeort ej angiven')
+  if (p.scope === 'national')
+    return l('Nationwide (anywhere in Sweden)', 'Riksomfattande (hela Sverige)')
+  if (p.scope === 'eea') return l('Anywhere in the EEA', 'Var som helst i EES')
+  return p.counties.join(', ')
+}
+
+/** Whether an award is performed in the county; a nationwide or EEA contract is. */
+function inCounty(a: Award, county: string | null, unknown: boolean) {
+  const p = a.place
+  if (!p || p.scope === 'unknown') return unknown || county === null
+  if (county === null || p.scope === 'national' || p.scope === 'eea')
+    return true
+  return p.counties.includes(county)
 }
 
 /** Open ads naming the stack, per source; null where the source does not cover the organisation. */
@@ -69,10 +102,25 @@ function dates(a: Award) {
     .join(' · ')
 }
 
-export default function AwardsFeed({ orgs, stack, onEmployer }: Props) {
+export default function AwardsFeed({
+  orgs,
+  stack,
+  query,
+  counties,
+  since,
+  onEmployer,
+}: Props) {
   const mine = new Set(stack)
+  const [unknown, setUnknown] = useState(false)
+  const county = countyOf(query.place, counties)
   const rows = Object.entries(orgs.organisations)
     .flatMap(([id, o]) => o.awards.map((a) => ({ id, o, a })))
+    .filter(
+      ({ a }) =>
+        a.published >= since &&
+        inCounty(a, county, unknown) &&
+        (!query.role || (a.roles ?? []).some(([r]) => r === query.role)),
+    )
     .map((r) => ({
       ...r,
       inNotice: (r.a.skills ?? []).filter((s) => mine.has(s.skill)),
@@ -99,6 +147,19 @@ export default function AwardsFeed({ orgs, stack, onEmployer }: Props) {
             ` Bara tilldelningar som matchar din stack i upphandlingsunderlaget eller i leverantörens egna annonser.`,
           )}
       </p>
+      {county && (
+        <label className="ja-check">
+          <input
+            type="checkbox"
+            checked={unknown}
+            onChange={(e) => setUnknown(e.target.checked)}
+          />{' '}
+          {l(
+            'Include contracts whose place of performance is not stated',
+            'Ta med kontrakt utan angiven utförandeort',
+          )}
+        </label>
+      )}
       {rows.length === 0 && (
         <p className="ja-empty" role="status">
           {l('No award matches.', 'Ingen tilldelning matchar.')}
@@ -163,6 +224,21 @@ export default function AwardsFeed({ orgs, stack, onEmployer }: Props) {
                 TED {a.publication_number}
               </a>
             </p>
+            <p>
+              {l('Performed', 'Utförs')}: {placeText(a)}
+            </p>
+            {(a.roles ?? []).length > 0 && (
+              <p>
+                {l(
+                  'Could need (reading of the procurement, not a vacancy)',
+                  'Kan behöva (tolkning av upphandlingen, inte en ledig tjänst)',
+                )}
+                :{' '}
+                {(a.roles ?? [])
+                  .map(([r, w]) => `${profileName(r as Profile)} (”${w}”)`)
+                  .join(', ')}
+              </p>
+            )}
             <p>
               {l('In the procurement documents', 'I upphandlingsunderlaget')}:{' '}
               {(stack.length ? inNotice : (a.skills ?? []))
