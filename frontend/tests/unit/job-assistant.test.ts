@@ -8,6 +8,8 @@ import {
   type Ad,
   type Delivered,
   type Facts,
+  type Feature,
+  type Row,
 } from '../../src/job-assistant/model.ts'
 import {
   DEFAULT_QUERY,
@@ -22,6 +24,8 @@ import {
   syncAge,
 } from '../../src/job-assistant/query.ts'
 import { merge } from '../../src/job-assistant/mine.ts'
+import { inProfile, placeOf } from '../../src/job-assistant/scope.ts'
+import { CORE, coreShares } from '../../src/job-assistant/shares.ts'
 import { similar } from '../../src/job-assistant/similar.ts'
 import { deadlines } from '../../src/job-assistant/ics.ts'
 import { parseHash } from '../../src/router.ts'
@@ -100,9 +104,9 @@ test('the board lists open ads with their facts, and any ad the reader marked', 
   assert.equal(marked.find((r) => r.ad.id === '1')?.facts?.role, 'bi')
 })
 
-test('good fit follows the stack; without one the list is by nearest deadline', () => {
+test('every ad is the default list, by nearest deadline; a stack weighs the sort', () => {
   const all = board()
-  assert.deepEqual(ids(search(all, DEFAULT_QUERY)), [])
+  assert.deepEqual(ids(search(all, DEFAULT_QUERY)), ['2', '1', '3', '4'])
   // All: the nearest deadline first, ads without one last.
   assert.deepEqual(ids(search(all, q({ list: 'all' }))), ['2', '1', '3', '4'])
   // A technology from features.json keeps the ads that name it, matched or not.
@@ -130,12 +134,14 @@ test('good fit follows the stack; without one the list is by nearest deadline', 
   assert.equal(parseQuery(params('org=5560000004')).org, '5560000004')
   assert.equal(parseQuery(params('org=19800101')).org, '')
   assert.equal(parseQuery(params('q=Exempel')).q, 'Exempel')
-  // With a stack, good fit is how much of each ad's technologies the stack covers.
-  assert.deepEqual(
-    ids(search(all, q({ list: 'good', stack: 'Databricks,SQL' }))),
-    ['2', '4'],
-  )
-  assert.deepEqual(ids(search(all, q({ list: 'good', stack: 'SQL' }))), ['2'])
+  // A stack weighs the sort: the ads it covers best first, then the nearest deadline; it never
+  // filters (the required technologies under Filters do).
+  assert.deepEqual(ids(search(all, q({ stack: 'Databricks,SQL' }))), [
+    '2',
+    '4',
+    '1',
+    '3',
+  ])
   // An ad of a consultancy or staffing firm is told apart from the others.
   assert.deepEqual(ids(search(all, q({ list: 'all', hire: 'intermediary' }))), [
     '4',
@@ -147,7 +153,6 @@ test('the saved, applied and closed tabs hold the marks, and the counts follow t
   assert.deepEqual(ids(search(all, q({ list: 'saved' }))), ['1'])
   assert.deepEqual(ids(search(all, q({ list: 'applied' }))), ['3'])
   assert.deepEqual(listCounts(all, DEFAULT_QUERY), {
-    good: 0,
     saved: 1,
     applied: 1,
     closed: 1,
@@ -170,14 +175,14 @@ test('place, role and seniority narrow the list and count their options', () => 
   const inAll = (extra: Partial<typeof DEFAULT_QUERY>) =>
     ids(search(all, q({ list: 'all', ...extra })))
   assert.deepEqual(inAll({ place: 'Solna' }), ['2'])
-  assert.deepEqual(inAll({ place: 'remote' }), ['2'])
-  assert.deepEqual(inAll({ role: 'bi' }), ['1'])
+  assert.deepEqual(inAll({ work: 'remote' }), ['2'])
+  assert.deepEqual(inAll({ role: 'bi_developer' }), ['1'])
   assert.deepEqual(inAll({ level: 'junior' }), ['2'])
   assert.deepEqual(inAll({ level: 'not_senior' }), [])
   const c = facetCounts(all, q({ list: 'all', place: 'Stockholm' }))
   assert.equal(c.place.get('Stockholm'), 3)
   assert.equal(c.place.get('Solna'), 1)
-  assert.equal(c.role.get('bi'), 1, 'the place filter is kept')
+  assert.equal(c.role.get('bi_developer'), 1, 'the place filter is kept')
 })
 
 test('the query round-trips through the address and drops defaults and junk', () => {
@@ -192,7 +197,7 @@ test('the query round-trips through the address and drops defaults and junk', ()
   )
   assert.deepEqual(
     parseQuery(new URLSearchParams('place=Atlantis&role=bi'), board()),
-    q({ role: 'bi' }),
+    q({ role: 'bi_developer' }),
     'a place or role no loaded ad has falls back to the default',
   )
   // Without a profile the default tab is all, and the address leaves it out.
@@ -328,4 +333,74 @@ test('saved ads and old links survive the organisation and vocabulary changes', 
   assert.equal(parseQuery(p('skill=Fabric')).skill, 'Microsoft Fabric')
   assert.equal(parseQuery(p('skill=Fabric,SQL')).skill, 'Microsoft Fabric,SQL')
   assert.equal(parseQuery(p('q=Exempel AB')).q, 'Exempel AB')
+})
+
+test('role and place are the entry: Stockholms län by default, the whole country by choice', () => {
+  const all = board()
+  const p = (s: string) => parseQuery(new URLSearchParams(s), all)
+  // No place chosen is Stockholms län; the address leaves the default out.
+  assert.equal(placeOf(p('').place), 'Stockholms län')
+  assert.equal(queryParams(new URLSearchParams(), p('')).toString(), '')
+  // An explicit whole country stays in the address, so a reload keeps it.
+  assert.equal(
+    queryParams(new URLSearchParams(), p('place=sverige')).toString(),
+    'place=sverige',
+  )
+  assert.deepEqual(ids(search(all, p('place=sverige'))), ['2', '1', '3', '4'])
+  // A county and a municipality, as the ads write them.
+  assert.deepEqual(ids(search(all, p('place=Solna'))), ['2'])
+  assert.equal(p('place=Stockholms län').place, 'Stockholms län')
+  // Old links: a role category is its profile, list=good opens every ad, place=remote is the
+  // work form, a renamed technology keeps its link.
+  assert.equal(p('role=data_engineering').role, 'data_engineer')
+  assert.equal(p('role=applied_ai').role, 'ml_engineer')
+  assert.equal(p('list=good').list, 'all')
+  assert.deepEqual(
+    [p('place=remote').place, p('place=remote').work],
+    ['', 'remote'],
+  )
+  assert.equal(inProfile('software', 'systems_developer'), true)
+  assert.equal(inProfile('bi', 'data_analyst'), false)
+})
+
+test('core technologies: real shares of current Platsbanken ads, at most eight, no ways of working', () => {
+  const feature = (name: string, kind: string) => ({ name, kind }) as Feature
+  const catalogue = [
+    feature('Python', 'language'),
+    feature('SQL', 'database'),
+    feature('Databricks', 'platform'),
+    feature('Microsoft Fabric', 'platform'),
+    feature('agile', 'practice'),
+    ...'ABCDEFGH'.split('').map((c) => feature(`Tool ${c}`, 'platform')),
+  ]
+  const row = (id: string, features: string[], extra: Partial<Ad> = {}) =>
+    ({ ad: ad(id, extra), features }) as Row
+  const rows = [
+    row('1', ['Python', 'SQL', 'agile', 'Tool A', 'Tool B', 'Tool C']),
+    row('2', ['Python', 'Tool D', 'Tool E', 'Tool F', 'Tool G', 'Tool H']),
+    row('3', ['Python'], { removed_at: '2026-10-01T00:00:00' }), // not current
+    row('4', ['Python'], { duplicate_of: '1' }), // a copy
+    { ad: ad('links-9'), features: ['Python'], external: [] } as unknown as Row, // other boards only
+  ]
+  const got = coreShares(rows, catalogue, 'data_engineer')
+  assert.equal(got.total, 2)
+  assert.equal(got.shares.length, CORE)
+  assert.deepEqual(got.shares[0], {
+    name: 'Python',
+    kind: 'language',
+    ads: 2,
+    share: 1,
+  })
+  assert.equal(
+    got.shares.some((s) => s.name === 'agile'),
+    false,
+  )
+  // Databricks and Fabric are always there for a Data Engineer, even at 0 %.
+  assert.deepEqual(
+    got.shares
+      .filter((s) => s.name.match(/Databricks|Fabric/))
+      .map((s) => s.ads),
+    [0, 0],
+  )
+  assert.deepEqual(coreShares([], catalogue, ''), { total: 0, shares: [] })
 })

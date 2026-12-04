@@ -1,5 +1,6 @@
 /** The left column under its heading, "Ads" and the count: one compact line per ad (title,
- * employer, place, mark, days left), in pages. */
+ * employer, place, mark, days left, and which of the reader's chosen technologies it names), in
+ * pages. */
 import type { CSSProperties, RefObject } from 'react'
 import { l } from '../i18n'
 import type { Row } from './model'
@@ -18,6 +19,8 @@ type Props = {
   listRef: RefObject<HTMLOListElement | null>
   /** The list, search and filters: a change re-mounts the list, so its items fade in once. */
   listKey: string
+  /** The reader's stack and required technologies: each item says which of them it names. */
+  chosen: string[]
 }
 
 export default function JobList(p: Props) {
@@ -48,6 +51,7 @@ export default function JobList(p: Props) {
                 href={p.href(r.ad.id)}
                 current={r.ad.id === p.selectedId}
                 onOpen={p.onOpen}
+                chosen={p.chosen}
               />
             </li>
           ))}
@@ -71,9 +75,18 @@ type ItemProps = {
   href: string
   current: boolean
   onOpen: (id: string) => void
+  chosen: string[]
 }
 
-function Item({ row: { ad, mine }, day, href, current, onOpen }: ItemProps) {
+function Item({
+  row: { ad, mine, features },
+  day,
+  href,
+  current,
+  onOpen,
+  chosen,
+}: ItemProps) {
+  const named = chosen.filter((s) => features?.includes(s))
   const days = daysBetween(day, ad.application_deadline)
   const place =
     ad.municipality ?? ad.region ?? l('place not stated', 'ort ej angiven')
@@ -116,6 +129,14 @@ function Item({ row: { ad, mine }, day, href, current, onOpen }: ItemProps) {
           </>
         )}
       </span>
+      {named.length > 0 && (
+        <span className="ja-item-named">
+          <span className="visually-hidden">
+            {l('Names your chosen: ', 'Nämner dina valda: ')}
+          </span>
+          {named.join(' · ')}
+        </span>
+      )}
     </a>
   )
 }

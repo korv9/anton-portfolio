@@ -36,7 +36,7 @@ from pathlib import Path
 
 import hashlib  # noqa: E402
 from bronze.job_assistant.ads import IT_FIELD, SOURCE, load_ads, project, store_dir  # noqa: E402
-from helpers.job_roles import role  # noqa: E402
+from helpers.job_roles import ROLE_PATTERNS, role  # noqa: E402
 from helpers.job_skills import SKILLS, find_skills  # noqa: E402
 from bronze.jobtech.ingest_history import archive_months, download  # noqa: E402
 from bronze.jobtech.ingest_market import ARCHIVES, INDEX, first, published_archives, remote_stamp  # noqa: E402
@@ -67,7 +67,7 @@ NESTED = ("occupation_field", "occupation", "employer", "workplace_address", "em
 
 # The vocabulary and how it is matched (helpers.job_content.skill_match): a change to either tags
 # the archives again.
-VOCABULARY = hashlib.sha256(json.dumps([SKILLS, "lower-ascii"], sort_keys=True).encode()).hexdigest()[:16]
+VOCABULARY = hashlib.sha256(json.dumps([SKILLS, "lower-ascii", ROLE_PATTERNS], sort_keys=True).encode()).hexdigest()[:16]
 
 
 def tag(row: dict) -> dict:

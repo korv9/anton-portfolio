@@ -19,7 +19,12 @@ ad, the employer panel, Upcoming roles and a contract award show the same name f
                         is its own tenders' value, only when the notice states it per tender. kind:
                         framework, signed or award; title, lot_titles (the lots it won, titled where
                         the eForms notice gives it), skills (the technologies the procurement
-                        documents name, with the words found), url (the notice in TED), first_observed
+                        documents name, with the words found), url (the notice in TED), first_observed,
+                        place (where it is performed: scope national, eea, counties or unknown, and the
+                        counties; never the buyer's address), roles (the role profiles its title and
+                        descriptions read as, with the words found: a reading, not a vacancy)
+    positions           open Data/IT positions on its own career boards on the latest day read, with
+                        the role the title reads as and the municipality its location names, if any
     skills              asked: the technologies its own Platsbanken ads named most, with how many ads;
                         open: per technology its open ads that name it now, [Platsbanken, other job
                         boards, its career board] (gold.mart_org_skills, the job search's vocabulary)
@@ -42,12 +47,15 @@ from pathlib import Path
 import duckdb
 
 from bronze.job_assistant.ads import write_atomic  # noqa: E402
+from gold.job_assistant.places import matcher, performed  # noqa: E402
+from helpers.job_roles import contract_roles, role  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[3]
 OUT = ROOT / "frontend/public/data/job-assistant"
 DATABASE = Path(os.environ.get("PORTFOLIO_DB", ROOT / "warehouse/portfolio.duckdb"))
 AWARDS = 5
 SKILLS = 12  # the technologies its ads named most, at most
+POSITIONS = 20  # open career-board positions per organisation, at most
 NOTICE = "https://ted.europa.eu/en/notice/-/detail/{}"
 NUMBER = re.compile(r"[2-9][0-9][2-9][0-9]{7}")
 
@@ -60,6 +68,29 @@ def rows(db, sql: str) -> list[dict]:
     cursor = db.execute(sql)
     names = [c[0] for c in cursor.description]
     return [dict(zip(names, r)) for r in cursor.fetchall()]
+
+
+def career_positions(db) -> dict[str, list]:
+    """The Data/IT positions open on each organisation's own career boards on the latest day read:
+    title, link, the day first seen there, the role its title reads as (helpers.job_roles), and its
+    municipality and county where its location text names a municipality the ads name; else none."""
+    where = matcher(dict(db.execute(
+        "select municipality, any_value(region) from gold.fct_org_job_ads "
+        "where municipality is not null and region is not null group by 1").fetchall()))
+    out: dict[str, list] = {}
+    for r in rows(db, """
+            with seen as (select url, min(day) as first_seen from gold.fct_org_career_positions group by 1)
+            select p.organisation_number, p.title, p.location, p.url, s.first_seen
+            from gold.fct_org_career_positions as p join seen as s using (url)
+            where p.day = (select max(day) from gold.fct_org_career_positions)
+              and p.counts and p.organisation_number is not null
+            order by p.organisation_number, s.first_seen desc, p.title"""):
+        place = where(r["location"])
+        out.setdefault(r["organisation_number"], []).append({
+            "title": r["title"], "url": r["url"], "first_seen": iso(r["first_seen"]),
+            "role": role(r["title"] or "", "")[0], "location": r["location"],
+            "municipality": place[0] if place else None, "county": place[1] if place else None})
+    return out
 
 
 def build(db, now: datetime) -> dict:
@@ -82,7 +113,11 @@ def build(db, now: datetime) -> dict:
             "kind": "framework" if r["is_framework_agreement"] else "signed" if r["contract_signed_date"] else "award",
             "lot_titles": [{"id": x["lot_id"], "title": x["title"]} for x in (r["lots"] or [])],
             "skills": [{"skill": x["skill"], "matched": x["matched"]} for x in (r["notice_skills"] or [])],
-            "url": NOTICE.format(r["publication_number"]), "first_observed": iso(r["first_observed"])})
+            "url": NOTICE.format(r["publication_number"]), "first_observed": iso(r["first_observed"]),
+            # Where it is performed (not where buyer or supplier sit), and the roles its text reads as.
+            "place": performed(r["places"]),
+            "roles": contract_roles(f"{r['notice_title'] or ''} {r['notice_text'] or ''}")})
+    positions = career_positions(db)
     asked: dict[str, list] = {}
     open_skills: dict[str, dict] = {}
     for r in rows(db, "select * from gold.mart_org_skills order by organisation_number, asked desc, skill"):
@@ -106,7 +141,8 @@ def build(db, now: datetime) -> dict:
                      "career_board": r["career_board_open"]},
             "last_ad": iso(r["last_ad"]), "career_boards": r["career_boards"],
             "awards": awards.get(number, []),
-            "skills": {"asked": asked.get(number, [])[:SKILLS], "open": open_skills.get(number, {})}}
+            "skills": {"asked": asked.get(number, [])[:SKILLS], "open": open_skills.get(number, {})},
+            "positions": positions.get(number, [])[:POSITIONS]}
     (day,) = db.execute("select max(career_board_day) from gold.mart_organisation_current").fetchone()
     (links,) = db.execute("select max(links_day) from gold.mart_organisation_current").fetchone()
     (ted,) = db.execute("select max(published_date) from gold.fct_org_ted_awards").fetchone()

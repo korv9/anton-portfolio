@@ -21,12 +21,27 @@ read once a day. The export runs only when every dbt test passed.
 
 ## The board
 
-- Lists: Good fit (with a stack), Saved, Applied, Closed, All; free-text search.
-- Filters: technology, employer (consultancy or staffing firm or not), place, role, level. Role,
-  full remote work and level come from `features.json` `facts`, read from each ad by the rules in
-  `platform/helpers/job_roles.py`: the role from the title first, junior wording, a senior or lead
-  title, and the most years of experience asked. "Not senior" is no senior title and at most two
-  years asked, so an ad that names no years does not pass.
+- Role and place come first (`ScopeBar.tsx`, `scope.ts`). Role is one of eight profiles (Data
+  Engineer, Analytics Engineer, Data Analyst, BI developer, Data Scientist, ML Engineer, Frontend
+  developer, Systems developer), each a set of role categories of `platform/helpers/job_roles.py`
+  (`PROFILES`). Place is Stockholms län when none is chosen; the whole country (`place=sverige`),
+  another county or a municipality of the chosen county is one pick away. Both live in the address,
+  are kept when the view changes, and an old link's role category or `place=remote` still opens.
+  The line under them says the choice and how many current ads it holds.
+- Core technologies (`shares.ts`, `CoreShares.tsx`): at most eight languages, databases, cloud
+  services and platforms, with the share of the current Platsbanken ads in the role and place
+  whose whole text names each (`features.json`). External ads, removed, expired and duplicate ads
+  are not counted. For Data Engineer, Databricks and Microsoft Fabric are always listed so they
+  can be compared. The base is said; under 20 ads the shares are marked as uncertain, and an empty
+  choice says so. A click adds the technology to My stack, which sorts and never changes a share.
+- Lists: All (the default), Saved, Applied, Closed; free-text search. Saved, Applied and Closed
+  hold every marked ad whatever the role and place. An old link's `list=good` opens All.
+- Filters: required technologies (an ad must name all chosen), employer (consultancy or staffing
+  firm or not), level and work form. Role, full remote work and level come from `features.json`
+  `facts`, read from each ad by the rules in `platform/helpers/job_roles.py`: the role from the
+  title first, junior wording, a senior or lead title, and the most years of experience asked.
+  "Not senior" is no senior title and at most two years asked, so an ad that names no years does
+  not pass. Each ad in the list names the chosen technologies it mentions.
 - My stack (`stack.ts`, `StackPicker.tsx`): the reader picks technologies from the catalogue; the
   choice is kept in the address (`?stack=Python,SQL`) and on the device. An ad is strong when the
   stack covers at least two of its technologies and three quarters of them, possible at half,
@@ -40,7 +55,7 @@ read once a day. The export runs only when every dbt test passed.
   headline, the summary and the competences JobTech's enrichment found.
 - Full remote is JobTech's workplace model "Distansarbete" where JobSearch gives it (the daily
   sweep sets it on every held ad), else full-remote wording in the text. Hybrid is on site.
-- Upcoming roles (`?tab=upcoming`): see below.
+- Watch employers (`?tab=upcoming`): see below.
 
 ## Ingestion, duplicates and removal
 
@@ -352,25 +367,38 @@ firm, because the employers gemma has not yet been asked about count there too.
   ordered. Wikidata covered 143 of 646 current employers on 2026-12-01, and only 31 of them with
   an industry.
 
-## Upcoming roles
+## Watch employers
 
-The tab `#jobs?tab=upcoming` lists the organisations to watch: those with a verified event in the
-last 90 days (a Data/IT ad, open Data/IT positions on its own career board, a TED contract award) from `organisations.json`, whether or not there is
-a forecast, with what is open now on Platsbanken, only on other job boards and on its own career
-board. A source that does not cover the organisation shows "–". When all three were read and none
-holds an open Data/IT ad, the row says "Ingen öppen Data/IT-annons observerad i bevakade källor";
-with a stack chosen, the counts are the open ads that name it, and only then does a row say
-"Ingen matchande annons observerad i bevakade källor". "Only those with no open ad" leaves out an
-organisation with an open ad on any of the three sources; one whose career board is not covered
-stays in with "–". When the model
-passed its gate, a separate column gives its chance, in percent, of a new Data/IT ad on Platsbanken
-within 60 days (`signals.json`, `platform/gold/job_assistant/signals.py`), labelled as a model result;
-the employer panel shows the same figure. A name filters the board on the organisation number.
+The tab `#jobs?tab=upcoming` has two views, both filtered by the board's role and place and by a
+period (`days`: 30, 90 or 365; 90 by default).
+
+**Upcoming jobs** (`WatchJobs.tsx`) keeps two kinds of evidence apart:
+
+- Open on career boards (verified): positions open on the latest day of an employer's own career
+  board (`organisations.json` `positions`, from `career_positions` in
+  `platform/gold/job_assistant/organisations.py`), with the source, the day first seen and the
+  place. The place is the position's own location matched to a municipality; a head office is not
+  used. A position whose location names no place is shown only for the whole country, as "Place
+  not stated".
+- Signals: when the model passed its gate, its chance, in percent, of a new Data/IT ad on
+  Platsbanken within 60 days (`signals.json`, `platform/gold/job_assistant/signals.py`), labelled as
+  a model result. A signal is placed and given a role by the employer's own earlier ads
+  (`employers.json` municipalities and roles), not by its registered address.
+
+A name opens the board filtered on the organisation number.
 
 ### New contract awards
 
-The second view of the tab, **Nya tilldelningar** (`AwardsFeed.tsx`), lists the TED awards in
-`organisations.json` newest publication first, whatever the supplier's other events. Each shows
+The second view of the tab, **New contracts** (`AwardsFeed.tsx`), lists the TED awards in
+`organisations.json` newest publication first, whatever the supplier's other events.
+
+The place is where the contract is performed: the eForms `RealizedLocation` of each lot
+(`ted_results.py`, schema 3), read as NUTS3 codes and mapped to counties
+(`platform/gold/job_assistant/places.py`). The buyer's and the supplier's addresses are never
+used. A contract performed anywhere in Sweden or the EEA is marked and matches every place. One
+whose notice gives no place is left out of a county until the reader asks for it. The role is a
+reading of the procurement's own text (`contract_roles` in `job_roles.py`), shown with the word
+found and labelled as not a vacancy. Each shows
 the procedure's title, the buyer, the supplier (its name opens it by organisation number, with or
 without ads), the lots it won (with their titles where the eForms notice gives them), whether it
 is a framework agreement, a signed contract or an award decision, the dates named for what they
@@ -525,14 +553,14 @@ A local build on 2026-12-03 from the R2 raw files (JobStream store, 364 JobAd Li
 | Role                    | one role family of `helpers/job_roles.py`             | the role key (`data_engineering`); `ROLE_NAMES` holds the labels |
 
 - An ad's own employer name is shown on the ad as written. The organisation's **name** is
-  `dim_organisation`'s, the same in the employer panel, Upcoming roles and `signals.json`: the
+  `dim_organisation`'s, the same in the employer panel, Watch employers and `signals.json`: the
   name its own ads use most (ties: the latest ad's, then the first alphabetically), else its
   career board's, else the TED winner name, else SCB's registered name (`name_source` says
   which). The **registered name** is SCB's `Namn` as SCB writes it. **Aliases** are every name a
   source wrote for the number; a name ties a JobAd Links ad to a number only when the store's ads
   tie that name to exactly one number, else it stays unresolved.
 - `?org=<organisation number>` filters the board on one legal entity, whatever name its ads use;
-  the employer panel and Upcoming roles link with it. An older link with the name in `?q=` still
+  the employer panel and Watch employers link with it. An older link with the name in `?q=` still
   searches the text.
 - Kind (public, consultancy or staffing) comes from `industry.py`'s gate, sector from the
   number's group digit, legal form and industry (SNI) from SCB's register; they are kept apart,

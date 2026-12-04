@@ -24,8 +24,8 @@ export default function StackPicker({
   onStack,
 }: Props) {
   const [text, setText] = useState('')
-  // Open at first without a stack; afterwards the reader opens and closes it.
-  const [open] = useState(stack.length === 0)
+  // Closed at first, so role, place and the first results come first (on a phone too).
+  const [open] = useState(false)
   const picked = new Set(stack)
   const add = (name: string) => {
     if (!picked.has(name)) onStack([...stack, name])

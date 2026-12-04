@@ -45,9 +45,10 @@ XML = "https://ted.europa.eu/en/notice/{}/xml"
 PACKAGE = "https://ted.europa.eu/packages/daily/{}"
 SEARCH = "https://api.ted.europa.eu/v3/notices/search"
 DEGRADED = 3
-# 2: procedure and lot titles. A notice stored with an older projection is read again after the
-# new notices, its first_observed kept.
-SCHEMA = 2
+# 2: procedure and lot titles; 3: where the contract is performed (BT-5071 NUTS, BT-727 anyw-cou
+# for the whole country). A notice stored with an older projection is read again after the new
+# notices, its first_observed kept.
+SCHEMA = 3
 NS = {
     "cbc": "urn:oasis:names:specification:ubl:schema:xsd:CommonBasicComponents-2",
     "cac": "urn:oasis:names:specification:ubl:schema:xsd:CommonAggregateComponents-2",
@@ -77,6 +78,18 @@ def day(value: str | None) -> str | None:
     return value[:10] if value else None
 
 
+def performed(element) -> list[dict]:
+    """Where a procurement or lot is performed (cac:RealizedLocation): a NUTS code (SE110 is Stockholm
+    county), anyw-cou (anywhere in the country) or anyw-eea, and the city where given. Not the buyer's
+    or the supplier's address, which say where they sit."""
+    out = []
+    for place in element.findall("cac:ProcurementProject/cac:RealizedLocation", NS):
+        out.append({"nuts": text(place, "cac:Address/cbc:CountrySubentityCode"),
+                    "anywhere": text(place, "cac:Address/cbc:Region"),
+                    "city": text(place, "cac:Address/cbc:CityName")})
+    return out
+
+
 def parse(xml: bytes) -> dict:
     """The notice's results as relations, without any contact or address."""
     root = ET.fromstring(xml)
@@ -92,10 +105,12 @@ def parse(xml: bytes) -> dict:
     lots, tenders, contracts, parties = [], {}, {}, {}
     titles = {text(lot, "cbc:ID"): text(lot, "cac:ProcurementProject/cbc:Name")
               for lot in root.findall("cac:ProcurementProjectLot", NS)}
+    places = {text(lot, "cbc:ID"): performed(lot) for lot in root.findall("cac:ProcurementProjectLot", NS)}
     if result is not None:
         for lot in result.findall("efac:LotResult", NS):
             lot_id = text(lot, "efac:TenderLot/cbc:ID")
             lots.append({"result_id": text(lot, "cbc:ID"), "lot_id": lot_id, "title": titles.get(lot_id),
+                         "places": places.get(lot_id) or [],
                          "status": text(lot, "cbc:TenderResultCode"),
                          "tenders": ids(lot, "efac:LotTender/cbc:ID"),
                          "contracts": ids(lot, "efac:SettledContract/cbc:ID"),
@@ -121,6 +136,7 @@ def parse(xml: bytes) -> dict:
             "notice_version": text(root, "cbc:VersionID"),
             "procedure_id": text(root, "cbc:ContractFolderID"),
             "title": text(root, "cac:ProcurementProject/cbc:Name"),
+            "places": performed(root),
             "published_date": day(text(root, ".//efac:Publication/efbc:PublicationDate")),
             "dispatch_date": day(text(root, "cbc:IssueDate")),
             "buyers": ids(root, "cac:ContractingParty/cac:Party/cac:PartyIdentification/cbc:ID"),
@@ -274,7 +290,7 @@ def _check() -> None:
       </cbc:ID></efac:LotTender></efac:SettledContract><efac:TenderingParty><cbc:ID>TPA-1</cbc:ID><efac:Tenderer>
       <cbc:ID>ORG-2</cbc:ID></efac:Tenderer></efac:TenderingParty></efac:NoticeResult></N>"""
     got = parse(xml)
-    assert got["lots"][0] == {"result_id": "RES-1", "lot_id": "LOT-1", "title": None, "status": "selec-w",
+    assert got["lots"][0] == {"result_id": "RES-1", "lot_id": "LOT-1", "title": None, "places": [], "status": "selec-w",
                               "tenders": ["TEN-1"], "contracts": [], "framework_max_value": None}, got["lots"]
     assert got["tenders"]["TEN-1"]["value"] == {"amount": 100.0, "currency": "SEK"}
     assert got["contracts"]["CON-1"]["award_date"] == "2026-08-14" and got["contracts"]["CON-1"]["tenders"] == ["TEN-1"]

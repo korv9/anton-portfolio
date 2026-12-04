@@ -4,19 +4,32 @@
  * "12 days left". Pure, so the unit tests run it without a browser.
  */
 import { CLASSES, type Row } from './model.ts'
-import { good, stackFit, stackOf } from './stack.ts'
+import { stackFit, stackOf } from './stack.ts'
+import {
+  ALL_SWEDEN,
+  inProfile,
+  isCounty,
+  PROFILE_KEYS,
+  profileOf,
+  rowInPlace,
+} from './scope.ts'
 
-/** The list tabs: good fit with the reader's stack, the reader's three marks, and every open ad. */
-export const LISTS = ['good', 'saved', 'applied', 'closed', 'all'] as const
+/** The list tabs: every ad in the role and place, and the reader's three marks. */
+export const LISTS = ['all', 'saved', 'applied', 'closed'] as const
 export type List = (typeof LISTS)[number]
 export const LEVELS = ['junior', 'not_senior'] as const
 export const HIRES = ['direct', 'intermediary'] as const
+export const WORKS = ['remote'] as const
+/** Days back the watch views look (new positions and contracts); none is 90. `days`, as the
+ * market view's slicers already use `period`. */
+export const PERIODS = ['30', '90', '365'] as const
 
 export type Query = {
   q: string
   list: List
-  /** A municipality, or 'remote' for ads that mention remote work. */
+  /** A municipality, a county ("Stockholms län") or `sverige`; none is Stockholms län (scope.ts). */
   place: string
+  /** A role profile of scope.ts (data_engineer); none is every role. */
   role: string
   level: string
   /** Features of features.json the ad must all name, comma-separated, e.g. Python,Databricks. */
@@ -31,14 +44,25 @@ export type Query = {
    * `q` still searches the text.
    */
   org: string
+  /** remote: full remote work (features.json facts.remote). */
+  work: string
+  /** Days back the watch views look: 30, 90 or 365. */
+  days: string
 }
-/** The filters that narrow a list: technologies as toggles, the rest selects in the Filters disclosure. */
-export const FACETS = ['skill', 'hire', 'place', 'role', 'level'] as const
+/** The filters that narrow a list. */
+export const FACETS = [
+  'skill',
+  'hire',
+  'place',
+  'role',
+  'level',
+  'work',
+] as const
 export type Facet = (typeof FACETS)[number]
 
 export const DEFAULT_QUERY: Query = {
   q: '',
-  list: 'good',
+  list: 'all',
   place: '',
   role: '',
   level: '',
@@ -46,6 +70,8 @@ export const DEFAULT_QUERY: Query = {
   hire: '',
   stack: '',
   org: '',
+  work: '',
+  days: '',
 }
 const KEYS = Object.keys(DEFAULT_QUERY) as (keyof Query)[]
 /** Old technology keys and the ones that replaced them (Fabric became Microsoft Fabric on 2026-12-03). */
@@ -54,12 +80,14 @@ const CLOSED: Partial<Record<keyof Query, readonly string[]>> = {
   list: LISTS,
   level: LEVELS,
   hire: HIRES,
+  work: WORKS,
+  days: PERIODS,
 }
 
 /**
  * Unknown values fall back to the default, so an edited or old link still opens a list. A place
- * or role is checked against the loaded rows; before they load it is kept as written. `list` is
- * the default tab: good fit with a stack, every ad without one.
+ * is checked against the loaded rows; before they load it is kept as written. An old link's
+ * `list=good` (removed) opens every ad.
  */
 export function parseQuery(
   params: URLSearchParams,
@@ -75,9 +103,14 @@ export function parseQuery(
   const typed = out.q.replace(/^(\d{6})-?(\d{4})$/, '$1$2')
   if (!out.org && /^[2-9]\d{9}$/.test(typed)) [out.org, out.q] = [typed, '']
   if (!/^[2-9]\d{9}$/.test(out.org)) out.org = DEFAULT_QUERY.org
-  for (const f of ['place', 'role'] as const)
-    if (out[f] && all.length && !all.some((r) => passes(r, f, out as Query)))
-      out[f] = DEFAULT_QUERY[f]
+  // An old link's role category is its profile now; `place=remote` is the work form.
+  out.role = profileOf(out.role)
+  if (out.place === 'remote') [out.place, out.work] = ['', 'remote']
+  const known = (p: string) =>
+    p === ALL_SWEDEN ||
+    all.some((r) => (isCounty(p) ? r.ad.region : r.ad.municipality) === p)
+  if (out.place && all.length && !known(out.place))
+    out.place = DEFAULT_QUERY.place
   // A technology renamed in the vocabulary keeps its old links (technology_patterns.csv).
   out.skill = stackOf(out.skill)
     .map((s) => RENAMED[s] ?? s)
@@ -121,20 +154,19 @@ export function daysBetween(a?: string | null, b?: string | null) {
 export const today = (now = new Date()) =>
   new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Stockholm' }).format(now)
 
-/** Whether a row is in a list tab; good fit follows the stack when one is chosen. */
-function inList(r: Row, list: List, stack: string[]) {
-  if (list === 'all') return true
-  if (list === 'good') return stack.length > 0 && good(stackFit(r, stack))
-  return r.mine === list
+/** Whether a row is in a list tab. */
+function inList(r: Row, list: List) {
+  return list === 'all' || r.mine === list
 }
 
 /** Whether a row passes one filter of the query. */
 function passes(r: Row, f: Facet, q: Query): boolean {
+  // The place has a default (Stockholms län), so an empty place is a place too.
+  if (f === 'place') return rowInPlace(r, q.place)
   const v = q[f]
   if (!v) return true
-  if (f === 'place')
-    return v === 'remote' ? Boolean(r.facts?.remote) : r.ad.municipality === v
-  if (f === 'role') return r.facts?.role === v
+  if (f === 'work') return Boolean(r.facts?.remote)
+  if (f === 'role') return inProfile(r.facts?.role, v)
   if (f === 'skill')
     return stackOf(v).every((s) => Boolean(r.features?.includes(s)))
   if (f === 'hire') return (v === 'intermediary') === Boolean(r.intermediary)
@@ -186,23 +218,33 @@ function filtered(all: Row[], q: Query, except?: Facet) {
     (r) =>
       (!q.org || r.ad.organisation_number === q.org) &&
       textPasses(r, words) &&
-      FACETS.every((f) => f === except || passes(r, f, q)),
+      // One employer's ads are all shown, whatever the role and place chosen (both stay in the URL).
+      FACETS.every(
+        (f) =>
+          f === except ||
+          (q.org && (f === 'place' || f === 'role')) ||
+          passes(r, f, q),
+      ),
   )
 }
 
+/** The saved, applied and closed lists hold every marked ad, whatever the role and place, so a
+ * saved job is found again after the scope changed. */
+const scopeFor = (q: Query, list: List): Query =>
+  list === 'all' ? q : { ...q, place: ALL_SWEDEN, role: '' }
+
 export function search(all: Row[], q: Query): Row[] {
-  return filtered(all, q)
-    .filter((r) => inList(r, q.list, stackOf(q.stack)))
+  return filtered(all, scopeFor(q, q.list))
+    .filter((r) => inList(r, q.list))
     .sort(byFit(stackOf(q.stack)))
 }
 
 /** How many rows each list tab holds with the search and filters kept. */
 export function listCounts(all: Row[], q: Query) {
-  const rest = filtered(all, q)
   return Object.fromEntries(
     LISTS.map((l) => [
       l,
-      rest.filter((r) => inList(r, l, stackOf(q.stack))).length,
+      filtered(all, scopeFor(q, l)).filter((r) => inList(r, l)).length,
     ]),
   ) as Record<List, number>
 }
@@ -218,12 +260,15 @@ export function facetCounts(all: Row[], q: Query) {
     const add = (k: string) => counts.set(k, (counts.get(k) ?? 0) + 1)
     // A technology adds to the ones chosen, so its count keeps them: ads that name them all and it.
     for (const r of filtered(all, q, f === 'skill' ? undefined : f)) {
-      if (!inList(r, q.list, stackOf(q.stack))) continue
+      if (!inList(r, q.list)) continue
       if (f === 'place') {
+        add(ALL_SWEDEN)
+        if (r.ad.region) add(r.ad.region)
         if (r.ad.municipality) add(r.ad.municipality)
-        if (r.facts?.remote) add('remote')
       } else if (f === 'role') {
-        if (r.facts?.role) add(r.facts.role)
+        for (const k of PROFILE_KEYS) if (inProfile(r.facts?.role, k)) add(k)
+      } else if (f === 'work') {
+        if (r.facts?.remote) add('remote')
       } else if (f === 'skill') {
         for (const s of r.features ?? []) add(s)
       } else if (f === 'hire') {

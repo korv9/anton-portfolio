@@ -214,6 +214,25 @@ export type Award = {
   url?: string
   /** When this pipeline first held the notice's results. */
   first_observed?: string | null
+  /** Where the contract is performed (not where buyer or supplier sit). */
+  place?: {
+    scope: 'national' | 'eea' | 'counties' | 'unknown'
+    counties: string[]
+  }
+  /** Role profiles its title and descriptions read as, with the words found: a reading, not a vacancy. */
+  roles?: [string, string][]
+}
+/** A Data/IT position open on an employer's own career board on the latest day read. */
+export type Position = {
+  title: string
+  url: string
+  first_seen: string | null
+  /** The role category its title reads as (helpers/job_roles.py). */
+  role: string
+  location: string | null
+  /** Where its location names a municipality the ads name; else null. */
+  municipality: string | null
+  county: string | null
 }
 /** organisations.json (platform/gold/job_assistant/organisations.py): one entry per legal entity. */
 export type Organisation = {
@@ -235,6 +254,7 @@ export type Organisation = {
     /** Per technology its open ads naming it now: [Platsbanken, other job boards, career board]. */
     open: Record<string, [number, number, number]>
   }
+  positions?: Position[]
 }
 export type Organisations = {
   generated_at: string

@@ -1,18 +1,18 @@
 /**
- * The list tabs with their counts (good fit, saved, applied, closed, all), the market tab, How it
- * works, and a
- * Filters disclosure with place, role and seniority, each option with the ads it would leave. Every
- * technology the open ads name is a toggle above the list; the ads shown name all the pressed ones.
+ * The list tabs with their counts (all, saved, applied, closed), the watch and market tabs, and a
+ * Filters disclosure: exact technology requirements (an ad must name every pressed one), seniority,
+ * work form and kind of employer, each option with the ads it would leave. Role and place are the
+ * entry above (ScopeBar).
  */
 import { l } from '../i18n'
 import { stackOf } from './stack'
-import { ROLE_NAMES } from './model'
 import {
   DEFAULT_QUERY,
   FACETS,
   HIRES,
   LEVELS,
   LISTS,
+  WORKS,
   isFiltered,
   type Facet,
   type List,
@@ -20,7 +20,6 @@ import {
 } from './query'
 
 const LIST_NAMES: Record<List, [string, string]> = {
-  good: ['Good fit', 'Passar bra'],
   saved: ['Saved', 'Sparade'],
   applied: ['Applied', 'Sökta'],
   closed: ['Closed', 'Stängda'],
@@ -46,15 +45,12 @@ const NAMES: Record<
       intermediary: ['Consultancy or staffing firm', 'Konsult eller bemanning'],
     },
   },
-  place: {
-    label: ['Place', 'Ort'],
-    any: ['Anywhere', 'Alla orter'],
-    options: { remote: ['Remote mentioned', 'Distans nämns'] },
-  },
-  role: {
-    label: ['Role', 'Roll'],
-    any: ['Any role', 'Alla roller'],
-    options: ROLE_NAMES,
+  place: { label: ['Place', 'Ort'], any: ['', ''] },
+  role: { label: ['Role', 'Roll'], any: ['', ''] },
+  work: {
+    label: ['Work form', 'Arbetsform'],
+    any: ['Any', 'Alla'],
+    options: { remote: ['Fully remote', 'Helt på distans'] },
   },
   level: {
     label: ['Seniority', 'Senioritet'],
@@ -81,7 +77,7 @@ type Props = {
 }
 export type Tab = '' | 'upcoming' | 'market' | 'about'
 const TABS: [Exclude<Tab, ''>, [string, string]][] = [
-  ['upcoming', ['Upcoming roles', 'Kommande roller']],
+  ['upcoming', ['Watch employers', 'Bevaka arbetsgivare']],
   ['market', ['Job market', 'Arbetsmarknaden']],
 ]
 
@@ -95,8 +91,12 @@ export default function Filters({
   orgName,
 }: Props) {
   const set = (f: Facet, v: string) => onQuery({ ...query, [f]: v }, true)
-  const selects = FACETS.filter((f) => f !== 'skill')
-  const active = selects.filter((f) => query[f] !== DEFAULT_QUERY[f]).length
+  const selects = FACETS.filter(
+    (f) => f !== 'skill' && f !== 'place' && f !== 'role',
+  )
+  const active =
+    selects.filter((f) => query[f] !== DEFAULT_QUERY[f]).length +
+    stackOf(query.skill).length
   const chosen = stackOf(query.skill)
   const toggle = (s: string) =>
     set(
@@ -151,42 +151,45 @@ export default function Filters({
           </button>
         </p>
       )}
-      {!tab && techs.length > 0 && (
-        <fieldset className="ja-techs">
-          <legend className="ja-label">
-            {l('Technology', 'Teknik')}
-            {chosen.length > 0 && ` (${chosen.length})`}
-          </legend>
-          <ul className="ja-tags">
-            {techs.map(([s, n]) => (
-              <li key={s}>
-                <button
-                  type="button"
-                  aria-pressed={chosen.includes(s)}
-                  onClick={() => toggle(s)}
-                >
-                  {s} <span className="ja-count">{n}</span>
-                </button>
-              </li>
-            ))}
-          </ul>
-          {chosen.length > 0 && (
-            <button
-              type="button"
-              className="btn-text"
-              onClick={() => set('skill', '')}
-            >
-              {l('Clear technologies', 'Rensa tekniker')}
-            </button>
-          )}
-        </fieldset>
-      )}
       {!tab && (
         <details className="ja-filters" open={active > 0 || undefined}>
           <summary className="ja-label">
             {l('Filters', 'Filter')}
             {active > 0 && ` (${active})`}
           </summary>
+          {techs.length > 0 && (
+            <fieldset className="ja-techs">
+              <legend className="ja-label">
+                {l(
+                  'Required technologies: an ad must name each',
+                  'Krav på teknik: annonsen ska nämna varje',
+                )}
+                {chosen.length > 0 && ` (${chosen.length})`}
+              </legend>
+              <ul className="ja-tags">
+                {techs.map(([s, n]) => (
+                  <li key={s}>
+                    <button
+                      type="button"
+                      aria-pressed={chosen.includes(s)}
+                      onClick={() => toggle(s)}
+                    >
+                      {s} <span className="ja-count">{n}</span>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+              {chosen.length > 0 && (
+                <button
+                  type="button"
+                  className="btn-text"
+                  onClick={() => set('skill', '')}
+                >
+                  {l('Clear technologies', 'Rensa tekniker')}
+                </button>
+              )}
+            </fieldset>
+          )}
           <div>
             {selects.map((f) => {
               const c = counts[f]
@@ -195,16 +198,7 @@ export default function Filters({
                   ? [...LEVELS]
                   : f === 'hire'
                     ? [...HIRES]
-                    : [
-                        ...(f === 'place' && c.has('remote') ? ['remote'] : []),
-                        ...[...c]
-                          .filter(([v]) => v !== 'remote')
-                          .sort(
-                            (a, b) =>
-                              b[1] - a[1] || a[0].localeCompare(b[0], 'sv'),
-                          )
-                          .map(([v]) => v),
-                      ]
+                    : [...WORKS]
               return (
                 <label key={f}>
                   <span>{l(...NAMES[f].label)}</span>
@@ -231,7 +225,17 @@ export default function Filters({
                 type="button"
                 className="btn-text"
                 onClick={() =>
-                  onQuery({ ...DEFAULT_QUERY, list: query.list }, true)
+                  // Role and place are the scope, not filters: kept.
+                  onQuery(
+                    {
+                      ...DEFAULT_QUERY,
+                      list: query.list,
+                      role: query.role,
+                      place: query.place,
+                      stack: query.stack,
+                    },
+                    true,
+                  )
                 }
               >
                 {l('Clear search and filters', 'Rensa sökning och filter')}
