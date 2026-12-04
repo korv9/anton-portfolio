@@ -125,14 +125,14 @@ test('quotes: a quote written before its [[id]] is turned around and checked', (
 
 test('quotes: Markdown marks are ignored on both sides, the words are not', () => {
   const table = {
-    id: 'docs/platform/taxes.md#checks',
-    text: '| Part | Source |\n|---|---|\n| Tax on a **salary** | OECD `Taxing Wages` |',
+    id: 'ai-act-en-art-1#checks',
+    text: '| Part | Source |\n|---|---|\n| Rules for **AI providers** | EU `AI Act` |',
   }
   const q = (quote: string) =>
     checkQuotes(`[[${table.id}]]"${quote}"`, [table]).map((x) => x.verbatim)
-  assert.deepEqual(q('Tax on a salary OECD Taxing Wages'), [true])
-  assert.deepEqual(q('Tax on a **salary** |'), [true])
-  assert.deepEqual(q('Tax on a wage'), [false])
+  assert.deepEqual(q('Rules for AI providers EU AI Act'), [true])
+  assert.deepEqual(q('Rules for **AI providers** |'), [true])
+  assert.deepEqual(q('Rules for AI users'), [false])
   assert.deepEqual(q('| **'), [false])
 })
 
@@ -174,7 +174,7 @@ test('page addresses get the app shell; missing files and data 404', async () =>
   const e = await env()
   const get = (path: string) =>
     worker.fetch(new Request(`https://site.test${path}`), e)
-  const page = await get('/companies/x')
+  const page = await get('/jobs')
   assert.equal(page.status, 200)
   assert.equal(await page.text(), 'asset /')
   for (const path of [

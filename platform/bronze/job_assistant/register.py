@@ -13,14 +13,12 @@ the store. A file is read again only when its ETag changes.
 from __future__ import annotations
 
 import io
-import json
 import zipfile
 from datetime import datetime, timezone
 
-import requests
-
 from bronze.job_assistant.ads import load_ads, store_dir, write_atomic  # noqa: E402
 from bronze.job_assistant import history  # noqa: E402
+from helpers.storage import ingest_run, rawstore  # noqa: E402
 
 BULK = "https://vardefulla-datamangder.bolagsverket.se/scb/scb_bulkfil.zip"
 NAMES = "https://www.scb.se/globalassets/sni-2025.xlsx"
@@ -60,8 +58,8 @@ def rows(bulk: bytes, wanted: set[str]) -> dict[str, dict]:
 
 def main() -> None:
     path = store_dir() / "register.json"
-    old = json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
-    http = requests.Session()
+    old = ingest_run.read_status(path)
+    http = rawstore.session()
     etags = {u: http.head(u, timeout=60, allow_redirects=True).headers.get("ETag") for u in (BULK, NAMES)}
     wanted = followed()
     # A file written before names were kept (schema 1) is read again.

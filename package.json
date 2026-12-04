@@ -21,23 +21,10 @@
     "format": "prettier --write frontend/src frontend/tests frontend/*.ts worker",
     "format:check": "prettier --check frontend/src frontend/tests frontend/*.ts worker",
     "pipeline": "python platform/orchestration/pipeline.py",
-    "data:check": "python platform/gold/job_assistant/export.py --check frontend/public/data && python platform/silver/job_assistant/features.py --check frontend/public/data",
+    "data:check": "python platform/gold/job_assistant/export.py --check frontend/public/data && python platform/silver/job_assistant/features.py --check frontend/public/data && python platform/gold/job_assistant/signals.py --check frontend/public/data && python platform/gold/job_assistant/organisations.py --check frontend/public/data",
     "data:restore": "python platform/helpers/publish/restore.py",
     "data:catalog": "python -m helpers.publish.catalog",
-    "data:upload": "python -m helpers.storage.upload",
-    "ideas:extract": "python scripts/idea_lineage/extract.py",
-    "ideas:add": "python scripts/idea_lineage/add.py",
-    "ideas:state": "python scripts/idea_lineage/views.py state",
-    "ideas:diary": "python scripts/idea_lineage/views.py diary",
-    "ideas:export": "python scripts/idea_lineage/views.py export",
-    "ideas:build": "python scripts/idea_lineage/views.py all",
-    "ideas:search": "python scripts/idea_lineage/query.py search",
-    "ideas:history": "python scripts/idea_lineage/query.py history",
-    "ideas:why": "python scripts/idea_lineage/query.py why",
-    "ai-act:ingest": "python platform/orchestration/pipeline.py run ai_act --only ingest",
-    "ai-act:build": "python platform/orchestration/pipeline.py run ai_act --only dbt",
-    "ai-act:publish": "python platform/orchestration/pipeline.py run ai_act --only export",
-    "ai-act": "python platform/orchestration/pipeline.py run ai_act"
+    "data:upload": "python -m helpers.storage.upload"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.4.0",
@@ -75,6 +62,12 @@
     ],
     "project": [
       "frontend/src/**/*.{ts,tsx}"
+    ],
+    "ignore": [
+      "frontend/src/vite-env.d.ts"
+    ],
+    "ignoreBinaries": [
+      "python"
     ],
     "ignoreExportsUsedInFile": true
   }

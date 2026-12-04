@@ -50,7 +50,15 @@ const NAMES: Record<
   work: {
     label: ['Work form', 'Arbetsform'],
     any: ['Any', 'Alla'],
-    options: { remote: ['Fully remote', 'Helt på distans'] },
+    options: {
+      remote: ['Fully remote', 'Helt på distans'],
+      hybrid: ['Hybrid', 'Hybrid'],
+      onsite: ['On-site', 'På plats'],
+    },
+  },
+  no_clearance: {
+    label: ['No security clearance', 'Utan säkerhetsprövning'],
+    any: ['Any', 'Alla'],
   },
   level: {
     label: ['Seniority', 'Senioritet'],
@@ -69,7 +77,7 @@ type Props = {
   onQuery: (q: Query, push?: boolean) => void
   lists: Record<List, number>
   counts: Record<Facet, Map<string, number>>
-  /** The upcoming, market or How it works tab is open, so no list is pressed. */
+  /** The upcoming, market or status tab is open, so no list is pressed. */
   tab: Tab
   onTab: (tab: Tab) => void
   /** The employer the board is filtered on (`org`), by name. */
@@ -79,6 +87,7 @@ export type Tab = '' | 'upcoming' | 'market' | 'about'
 const TABS: [Exclude<Tab, ''>, [string, string]][] = [
   ['upcoming', ['Watch employers', 'Bevaka arbetsgivare']],
   ['market', ['Job market', 'Arbetsmarknaden']],
+  ['about', ['Status', 'Driftstatus']],
 ]
 
 export default function Filters({
@@ -92,11 +101,13 @@ export default function Filters({
 }: Props) {
   const set = (f: Facet, v: string) => onQuery({ ...query, [f]: v }, true)
   const selects = FACETS.filter(
-    (f) => f !== 'skill' && f !== 'place' && f !== 'role',
+    (f) =>
+      f !== 'skill' && f !== 'place' && f !== 'role' && f !== 'no_clearance',
   )
   const active =
     selects.filter((f) => query[f] !== DEFAULT_QUERY[f]).length +
-    stackOf(query.skill).length
+    stackOf(query.skill).length +
+    (query.no_clearance ? 1 : 0)
   const chosen = stackOf(query.skill)
   const toggle = (s: string) =>
     set(
@@ -220,6 +231,21 @@ export default function Filters({
                 </label>
               )
             })}
+            <label className="ja-check ja-filter-check">
+              <input
+                type="checkbox"
+                checked={query.no_clearance === '1'}
+                onChange={(e) =>
+                  set('no_clearance', e.target.checked ? '1' : '')
+                }
+              />
+              <span>
+                {l(...NAMES.no_clearance.label)}{' '}
+                <span className="ja-count">
+                  ({counts.no_clearance.get('1') ?? 0})
+                </span>
+              </span>
+            </label>
             {isFiltered(query) && (
               <button
                 type="button"

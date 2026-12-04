@@ -19,7 +19,6 @@ import hashlib
 import argparse
 import json
 import os
-import re
 from pathlib import Path
 
 from helpers.core.config import PUBLIC, ROOT  # noqa: F401  (ROOT kept for callers)
@@ -64,8 +63,6 @@ SHARD_DIRECTORIES = (
 LIVE_PREFIXES = ("job-assistant/", "jobs/market-weekly.json", "jobs/ads-",
                  "jobs/skill-trends.json", "jobs/rising-terms.json", "jobs/employer-top.json")
 
-SESSION_PATTERN = re.compile(r"/(?:session=)?(\d{4}-\d{2,4})/")
-
 
 def classify(relative: str) -> str:
     if relative.endswith(".parquet"):
@@ -83,11 +80,7 @@ def product_of(relative: str) -> str:
 
 
 def partition_of(relative: str) -> str | None:
-    match = SESSION_PATTERN.search("/" + relative)
-    if not match:
-        return None
-    raw = match.group(1)
-    return f"session={raw[:4]}/{raw[5:]}" if len(raw) == 7 else f"session={raw[:4]}/{raw[4:]}"
+    return None
 
 
 def row_count(path: Path, fmt: str) -> int | None:
@@ -170,47 +163,6 @@ def build() -> dict:
 
     return {"schema_version": SCHEMA_VERSION, "hash_algorithm": "sha256-exact-bytes",
             "run_id": fingerprint, "bases": BASES, "files": files}
-
-
-def is_atlas_parquet(path: str) -> bool:
-    return path.startswith("symbolic/") and path.endswith(".parquet")
-
-
-def register(paths: list[Path]) -> None:
-    """Add or update these files in catalog.json and delivery.json, leaving every other entry."""
-    catalog = json.loads(CATALOG.read_text(encoding="utf-8"))
-    delivery = json.loads(DELIVERY.read_text(encoding="utf-8"))
-    current = {path.relative_to(PUBLIC).as_posix() for path in paths}
-    entries = {e["path"]: e for e in catalog["files"]}
-    # A new atlas version replaces the old one's Parquet in the catalogue (its copy in storage
-    # stays for the site that still reads it). Only a call that registers atlas Parquet does
-    # this: other exporters (quality) register their own files through here too.
-    if any(is_atlas_parquet(p) for p in current):
-        entries = {k: e for k, e in entries.items() if not is_atlas_parquet(k) or k in current}
-        for name, parts in list(delivery["parquet_datasets"].items()):
-            if any(is_atlas_parquet(p) and p not in current for p in parts):
-                del delivery["parquet_datasets"][name]
-    for path in paths:
-        relative = path.relative_to(PUBLIC).as_posix()
-        # Exact bytes, as build_catalog.py's schema version 2: a binary file is not text.
-        content = path.read_bytes()
-        fmt = classify(relative)
-        entries[relative] = {"path": relative, "product": product_of(relative), "format": fmt,
-                             "bytes": len(content), "rows": row_count(path, fmt),
-                             "schema_version": SCHEMA_VERSION, "partition": partition_of(relative),
-                             "sha256": hashlib.sha256(content).hexdigest(),
-                             "hash_algorithm": "sha256-exact-bytes"}
-        if fmt == "parquet":
-            delivery["parquet_datasets"][relative.split("/")[-1]] = [relative]
-    files = sorted(entries.values(), key=lambda e: e["path"])
-    run_id = hashlib.sha256("".join(f"{e['path']}:{e['sha256']}" for e in files).encode()).hexdigest()[:16]
-    for entry in files:
-        entry["run_id"] = run_id
-    catalog.update(run_id=run_id, files=files)
-    delivery["run_id"] = run_id
-    delivery["parquet_datasets"] = dict(sorted(delivery["parquet_datasets"].items()))
-    CATALOG.write_text(json.dumps(catalog, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
-    DELIVERY.write_text(json.dumps(delivery, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
 
 
 def write_delivery(catalog: dict) -> None:

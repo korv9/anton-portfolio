@@ -5,9 +5,8 @@
     python platform/bronze/jobtech/run_history_pipeline.py --skip-import
 
 Steps: download and import the archives and then the stored JobStream answers after the last of
-them (ingest_history --stream), dbt build of the jobs models into
-warehouse/jobtech/history.duckdb, the presentation export, and a copy of the five tables
-the site reads into frontend/public/data/jobs/. `npm run data:build` then rebuilds gold.
+them (ingest_history --stream), and build the jobs dbt models into
+warehouse/jobtech/history.duckdb (which the jobs_analysis exports in platform/gold/jobs/ then read).
 After the import it logs, once, how many archive payloads carry a removal date
 (warehouse/jobtech/removal-check.json): whether a time-to-close history could be built at all.
 
@@ -15,15 +14,13 @@ JobTech publishes one archive per calendar year, some months after it ends, and 
 year one per quarter (https://data.arbetsformedlingen.se/annonser/historiska/). By default every
 archive from 2020 is used, quarters only for a year without its yearly archive. The stream
 (ingest_stream.py, subject market) covers the days after; without it stored, they are absent.
-The analysis ends in the latest month with coverage; the year comparison (presentation tables)
-uses the latest two calendar years whose twelve months are all complete.
+The analysis ends in the latest month with coverage.
 """
 from __future__ import annotations
 
 import argparse
 import json
 import os
-import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -33,8 +30,6 @@ from bronze.jobtech.ingest_market import published_archives
 PLATFORM = Path(__file__).resolve().parents[2]
 ROOT = PLATFORM.parent
 WAREHOUSE = ROOT / "warehouse/jobtech"
-SITE_TABLES = ("01_overview", "02_ads_by_year_role", "03_ads_by_month",
-               "05_junior_by_month", "06_top_technologies")
 
 
 def archives(names: list[str]) -> list[str]:
@@ -94,7 +89,7 @@ def main() -> None:
     env = dict(os.environ, PORTFOLIO_DB=str(args.database), DBT_SEND_ANONYMOUS_USAGE_STATS="false")
 
     if not args.skip_import:
-        run([sys.executable, "ingest/jobtech/ingest_history.py", "--years", *names,
+        run([sys.executable, "bronze/jobtech/ingest_history.py", "--years", *names,
              "--database", str(args.database), "--directory", str(args.directory)]
             + ([] if args.no_stream else ["--stream"]), env)
     removal_check(args.database)
@@ -109,14 +104,7 @@ def main() -> None:
     # temporary files outgrow a CI runner's disk.
     run([sys.executable, "-m", "dbt.cli.main", "build", "--profiles-dir", ".", "--indirect-selection", "buildable",
          "--select", "+tag:jobs", "--full-refresh", "--threads", "1", "--target-path", "target/jobs", "--vars", dbt_vars], env)
-    presentation = WAREHOUSE / "presentation"
-    run([sys.executable, "ingest/jobtech/export_presentation.py", "--database", str(args.database),
-         "--output", str(presentation)], env)
-    site = ROOT / "frontend/public/data/jobs"
-    for table in SITE_TABLES:
-        shutil.copyfile(presentation / f"{table}.csv", site / f"{table}.csv")
-    print(f"Copied {len(SITE_TABLES)} tables for {years[0]}-{years[-1]} to {site}; "
-          f"analysis {first[:7]} to {last[:7]}")
+    print(f"Built {args.database} for {years[0]}-{years[-1]}; analysis {first[:7]} to {last[:7]}")
 
 
 if __name__ == "__main__":

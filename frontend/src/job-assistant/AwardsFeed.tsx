@@ -13,6 +13,7 @@
  */
 import { useState } from 'react'
 import { l } from '../i18n'
+import { https } from './data'
 import type { Award, Organisation, Organisations } from './model'
 import type { Query } from './query'
 import { countyOf, type Profile } from './scope'
@@ -166,95 +167,103 @@ export default function AwardsFeed({
         </p>
       )}
       <ol className="ja-awards-feed">
-        {rows.slice(0, SHOWN).map(({ id, o, a, inNotice, inAds }) => (
-          <li key={`${a.publication_number}-${id}`}>
-            <p>
-              <strong>
-                {a.title ?? l('Untitled procurement', 'Upphandling utan titel')}
-              </strong>
-              {a.kind && ` · ${l(...KIND[a.kind])}`}
-            </p>
-            <p>
-              {l('Buyer', 'Köpare')}: {a.buyer ?? '–'} ·{' '}
-              {l('Supplier', 'Leverantör')}:{' '}
-              <button
-                type="button"
-                className="btn-quiet"
-                onClick={() => onEmployer(id)}
-              >
-                {o.name}
-              </button>
-              {a.winners != null &&
-                a.winners > 1 &&
-                l(
-                  ` (one of ${a.winners} winners)`,
-                  ` (en av ${a.winners} vinnare)`,
-                )}
-            </p>
-            {a.source === 'eforms' && (a.lot_titles ?? []).length > 0 && (
+        {rows.slice(0, SHOWN).map(({ id, o, a, inNotice, inAds }) => {
+          const tedUrl = https(
+            a.url ??
+              `https://ted.europa.eu/en/notice/-/detail/${encodeURIComponent(a.publication_number)}`,
+          )
+          return (
+            <li key={`${a.publication_number}-${id}`}>
               <p>
-                {l('Lots won', 'Vunna delkontrakt')}:{' '}
-                {(a.lot_titles ?? [])
-                  .map((x) => (x.title ? `${x.id} ${x.title}` : x.id))
-                  .join(' · ')}
+                <strong>
+                  {a.title ??
+                    l('Untitled procurement', 'Upphandling utan titel')}
+                </strong>
+                {a.kind && ` · ${l(...KIND[a.kind])}`}
               </p>
-            )}
-            {a.source === 'search' && (
+              <p>
+                {l('Buyer', 'Köpare')}: {a.buyer ?? '–'} ·{' '}
+                {l('Supplier', 'Leverantör')}:{' '}
+                <button
+                  type="button"
+                  className="btn-quiet"
+                  onClick={() => onEmployer(id)}
+                >
+                  {o.name}
+                </button>
+                {a.winners != null &&
+                  a.winners > 1 &&
+                  l(
+                    ` (one of ${a.winners} winners)`,
+                    ` (en av ${a.winners} vinnare)`,
+                  )}
+              </p>
+              {a.source === 'eforms' && (a.lot_titles ?? []).length > 0 && (
+                <p>
+                  {l('Lots won', 'Vunna delkontrakt')}:{' '}
+                  {(a.lot_titles ?? [])
+                    .map((x) => (x.title ? `${x.id} ${x.title}` : x.id))
+                    .join(' · ')}
+                </p>
+              )}
+              {a.source === 'search' && (
+                <p className="ja-muted">
+                  {l(
+                    "From TED's search answer: lots and winners not verified in the notice",
+                    'Från TED:s sökning: delkontrakt och vinnare ej verifierade i meddelandet',
+                  )}
+                </p>
+              )}
               <p className="ja-muted">
-                {l(
-                  "From TED's search answer: lots and winners not verified in the notice",
-                  'Från TED:s sökning: delkontrakt och vinnare ej verifierade i meddelandet',
+                {dates(a)}
+                {a.value != null &&
+                  a.currency &&
+                  ` · ${l('its tenders', 'dess anbud')} ${Math.round(a.value).toLocaleString('sv-SE')} ${a.currency}`}
+                {' · '}
+                {tedUrl ? (
+                  <a href={tedUrl} rel="noreferrer" target="_blank">
+                    TED {a.publication_number}
+                  </a>
+                ) : (
+                  <span>TED {a.publication_number}</span>
                 )}
               </p>
-            )}
-            <p className="ja-muted">
-              {dates(a)}
-              {a.value != null &&
-                a.currency &&
-                ` · ${l('its tenders', 'dess anbud')} ${Math.round(a.value).toLocaleString('sv-SE')} ${a.currency}`}
-              {' · '}
-              <a
-                href={
-                  a.url ??
-                  `https://ted.europa.eu/en/notice/-/detail/${a.publication_number}`
-                }
-                rel="noreferrer"
-                target="_blank"
-              >
-                TED {a.publication_number}
-              </a>
-            </p>
-            <p>
-              {l('Performed', 'Utförs')}: {placeText(a)}
-            </p>
-            {(a.roles ?? []).length > 0 && (
+              <p>
+                {l('Performed', 'Utförs')}: {placeText(a)}
+              </p>
+              {(a.roles ?? []).length > 0 && (
+                <p>
+                  {l(
+                    'Could need (reading of the procurement, not a vacancy)',
+                    'Kan behöva (tolkning av upphandlingen, inte en ledig tjänst)',
+                  )}
+                  :{' '}
+                  {(a.roles ?? [])
+                    .map(([r, w]) => `${profileName(r as Profile)} (”${w}”)`)
+                    .join(', ')}
+                </p>
+              )}
+              <p>
+                {l('In the procurement documents', 'I upphandlingsunderlaget')}:{' '}
+                {(stack.length ? inNotice : (a.skills ?? []))
+                  .map((s) => `${s.skill} (”${s.matched}”)`)
+                  .join(', ') || l('no technology named', 'ingen teknik nämnd')}
+              </p>
               <p>
                 {l(
-                  'Could need (reading of the procurement, not a vacancy)',
-                  'Kan behöva (tolkning av upphandlingen, inte en ledig tjänst)',
+                  "In the supplier's own ads",
+                  'I leverantörens egna annonser',
                 )}
                 :{' '}
-                {(a.roles ?? [])
-                  .map(([r, w]) => `${profileName(r as Profile)} (”${w}”)`)
-                  .join(', ')}
+                {(stack.length ? inAds : (o.skills?.asked ?? []).slice(0, 6))
+                  .map(([s, n]) => `${s} ${n}`)
+                  .join(', ') ||
+                  l('no ad naming one', 'ingen annons som nämner någon')}
               </p>
-            )}
-            <p>
-              {l('In the procurement documents', 'I upphandlingsunderlaget')}:{' '}
-              {(stack.length ? inNotice : (a.skills ?? []))
-                .map((s) => `${s.skill} (”${s.matched}”)`)
-                .join(', ') || l('no technology named', 'ingen teknik nämnd')}
-            </p>
-            <p>
-              {l("In the supplier's own ads", 'I leverantörens egna annonser')}:{' '}
-              {(stack.length ? inAds : (o.skills?.asked ?? []).slice(0, 6))
-                .map(([s, n]) => `${s} ${n}`)
-                .join(', ') ||
-                l('no ad naming one', 'ingen annons som nämner någon')}
-            </p>
-            <p>{openText(o, stack)}</p>
-          </li>
-        ))}
+              <p>{openText(o, stack)}</p>
+            </li>
+          )
+        })}
       </ol>
     </>
   )

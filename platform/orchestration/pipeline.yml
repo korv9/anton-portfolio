@@ -5,10 +5,9 @@
 #   ingest   a command that fetches or prepares inputs
 #   dbt      {select, exclude, freshness}; built into platform/target/<subject>; freshness: true
 #            first runs dbt source freshness on the sources upstream of select, warn-only
-#   ml       a command, skipped by --ml missing when `marker` (under warehouse/features) exists;
-#            `stale_arg` is appended unless --ml always, and makes the stage check its inputs
 #   export   a command that writes delivery files; runs only if the subject's dbt tests passed
 # Step options: when_env (skip unless the variable is set), ok_exit (tolerated exit codes),
+# optional (ingest step only: warn, record in stale, and continue remaining ingest steps),
 # secrets (variables only this step of the subject receives; its other steps run without them).
 # Commands run from the repository root. ${NAME:-default} reads the environment, {sha} is the
 # commit being published.
@@ -20,8 +19,6 @@
 # the same run), raw and features (paths under warehouse/raw and warehouse/features kept in R2),
 # prune (raw pushes delete remote files that are gone locally), target (dbt target folder when it
 # differs from the subject name), manual (left out of --all, and not required by its group),
-# sources (raw folders whose fetch log is kept outside R2 by the ingest itself, for the
-# ingestion status in status/ingestion.json; the first segments of `raw` count already),
 # lane (the parallel ingest job of build-warehouse.yml that runs its ingest steps; subjects that
 # write the same raw source share one, see platform/orchestration/pipeline_lanes.py), ingest_timeout (minutes
 # for its lane's ingest step, default 70).
@@ -54,10 +51,6 @@ groups:
       - python -m helpers.publish.release publish --group jobs-analysis --root frontend/public/data --spec platform/configs/delivery/jobs-analysis.json --code-sha {sha}
   job-assistant:
     publish:
-      - python platform/gold/job_assistant/export.py --check frontend/public/data
-      - python platform/silver/job_assistant/features.py --check frontend/public/data
-      - python platform/gold/job_assistant/signals.py --check frontend/public/data
-      - python platform/gold/job_assistant/organisations.py --check frontend/public/data
       - python -m helpers.publish.release publish --group job-assistant --root frontend/public/data --spec platform/configs/delivery/job-assistant.json --code-sha {sha}
   # Allegora's corpora (workers-ai/<corpus>/): the passages the Worker and the page search.
   allegora:
@@ -88,33 +81,42 @@ subjects:
       - ingest: python platform/bronze/job_assistant/jsearch.py
         secrets: [JSEARCH_API_KEY]
         ok_exit: [3]
+        optional: true
       # The open positions on employers' own career boards: Teamtailor, Greenhouse, Lever, Ashby and
       # SmartRecruiters, found in the store's and JobAd Links' links, JSearch and a hand list (ats.py).
       - ingest: python platform/bronze/job_assistant/ats.py
         ok_exit: [3]
+        optional: true
       # Swedish public IT contract awards from TED, per month (ted.py).
       - ingest: python platform/bronze/job_assistant/ted.py
         ok_exit: [3]
+        optional: true
       # Each award notice's eForms results (lots, winning tenders, tenderers, contracts), read once
       # per notice from its XML, at most 400 a run (ted_results.py).
       - ingest: python platform/bronze/job_assistant/ted_results.py
         ok_exit: [3]
+        optional: true
       # The year before the store, from JobTech's archives; an archive is read again only when
       # JobTech replaces it (history.py).
       - ingest: python platform/bronze/job_assistant/history.py
       # Each employer's SNI industry from SCB's register (register.py) and annual-report figures from
       # Bolagsverket's free weekly bulk files (annual_reports.py, at most 2 GB of new files a run).
       - ingest: python platform/bronze/job_assistant/register.py
+        optional: true
       - ingest: python platform/bronze/job_assistant/annual_reports.py
+        optional: true
       # Notices of redundancy per SNI 2025 section and month (varsel.py), once a month.
       - ingest: python platform/bronze/job_assistant/varsel.py
+        optional: true
       # The same from Bolagsverket's API where credentials exist (companies.py); nothing without them.
       - ingest: python platform/bronze/job_assistant/companies.py
         secrets: [BOLAGSVERKET_CLIENT_ID, BOLAGSVERKET_CLIENT_SECRET]
+        optional: true
       # Whether an employer is public or a consultancy or staffing firm, from its own ads (industry.py;
       # gemma on Workers AI for the ones the rules leave open, inside the project's neuron cap).
       - ingest: python platform/silver/job_assistant/industry.py
         secrets: [CLOUDFLARE_API_TOKEN]
+        optional: true
       # People's names out of the texts the board shows, before matching quotes them (names.py; needs
       # the ML dependencies). A text not yet checked is left out of the export.
       - ingest: python platform/silver/job_assistant/names.py
@@ -168,7 +170,6 @@ subjects:
     steps:
       - ingest: python platform/bronze/eu_ai_act/run.py
       - dbt: {select: [tag:ai_act], freshness: true}
-      - export: python platform/gold/eu_ai_act/export_ai_act.py
 
   sfs:
     schedule: on demand
@@ -176,7 +177,7 @@ subjects:
     write: {raw: {merge: [path]}, warehouse: overwrite, delivery: versioned}
     group: allegora
     lane: sfs
-    # Its export also splits the AI Act texts that ai_act's export writes.
+    # Its export also splits the AI Act texts that ai_act's dbt build writes to the warehouse.
     needs: [ai_act]
     raw: [sfs]
     steps:

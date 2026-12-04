@@ -29,8 +29,7 @@
   gap: 1.75rem;
 }
 .site-navigation > a,
-.site-navigation > .cv-trigger,
-.project-menu summary {
+.site-navigation > .cv-trigger {
   font-size: 0.9rem;
   font-weight: 650;
   color: var(--ink);
@@ -38,66 +37,9 @@
   cursor: pointer;
   text-transform: uppercase;
 }
-.project-menu summary {
-  list-style: none;
-  white-space: nowrap;
-}
-.site-navigation > a:hover,
-.project-menu summary:hover {
+.site-navigation > a:hover {
   text-decoration: underline;
   text-underline-offset: 0.25em;
-}
-.project-menu summary::-webkit-details-marker {
-  display: none;
-}
-.project-menu summary span {
-  margin-left: 0.3rem;
-}
-.project-menu-panel {
-  position: absolute;
-  top: 100%;
-  left: 0;
-  right: 0;
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: 2rem;
-  padding: 2.5rem var(--gutter);
-  background: var(--page);
-  border-bottom: 1px solid var(--line-strong);
-  max-height: calc(100dvh - var(--header-h, 90px));
-  overflow-y: auto;
-}
-.project-menu-panel h2 {
-  margin: 0 0 1.25rem;
-  font-size: 0.8rem;
-  text-transform: uppercase;
-  letter-spacing: 0.08em;
-  color: var(--muted);
-}
-.project-menu-panel ul {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-}
-.project-menu-panel li + li {
-  margin-top: 0.75rem;
-}
-.project-menu-panel a {
-  color: var(--ink);
-  text-decoration: none;
-  font-size: 1.05rem;
-}
-.project-menu-panel a:hover,
-.project-menu-panel a[aria-current] {
-  text-decoration: underline;
-  text-underline-offset: 0.3em;
-}
-.project-menu-tools {
-  grid-column: 1 / -1;
-  display: flex;
-  gap: 2rem;
-  border-top: 1px solid var(--line);
-  padding-top: 1.25rem;
 }
 @media (max-width: 1000px) {
   .site-header {
@@ -121,11 +63,6 @@
   .site-identity strong {
     font-size: 1.1rem;
   }
-  .project-menu-panel {
-    grid-template-columns: 1fr;
-    gap: 1.75rem;
-    padding: 1.5rem var(--gutter);
-  }
 }
 
 .project-shell .site-header {
@@ -144,19 +81,10 @@
   justify-self: end;
   gap: var(--sp-5);
 }
-.project-shell
-  :is(
-    .site-navigation > a,
-    .site-navigation > .cv-trigger,
-    .project-menu summary
-  ) {
+.project-shell :is(.site-navigation > a, .site-navigation > .cv-trigger) {
   font-size: var(--small);
   font-weight: var(--weight-ui);
   text-transform: none;
-}
-.project-shell .project-menu-panel {
-  background: var(--paper);
-  padding-block: var(--sp-5);
 }
 @media (max-width: 760px) {
   .project-shell .site-header {

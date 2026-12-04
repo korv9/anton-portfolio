@@ -1,11 +1,5 @@
 version: 2
 models:
-  - name: mart_skill_year_comparison
-    description: One row per role and technology comparing complete baseline/comparison years. Annual shares use counts, not averages of monthly percentages.
-    data_tests:
-      - unique_combination:
-          arguments:
-            columns: [role_family, skill]
   - name: stg_collection_coverage
     description: Archive completion by publication month; absent/loading periods are incomplete, not zero demand.
   - name: int_analysis_months

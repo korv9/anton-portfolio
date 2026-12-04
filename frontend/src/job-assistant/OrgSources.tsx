@@ -5,6 +5,7 @@
  * does not cover the organisation says so; zero is only shown where the source was read.
  */
 import { l } from '../i18n'
+import { https } from './data'
 import type { Award, Organisation, Organisations } from './model'
 
 const money = (a: Award) =>
@@ -78,7 +79,9 @@ export function Awards({ awards }: { awards: Award[] }) {
           {awards.map((a) => (
             <li key={a.publication_number}>
               <a
-                href={`https://ted.europa.eu/en/notice/-/detail/${a.publication_number}`}
+                href={https(
+                  `https://ted.europa.eu/en/notice/-/detail/${encodeURIComponent(a.publication_number)}`,
+                )}
                 rel="noreferrer"
                 target="_blank"
               >

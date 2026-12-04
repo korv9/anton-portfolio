@@ -1,0 +1,34 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "required": ["schema_version", "generated_at", "origin", "horizon_days", "gate", "employers"],
+  "properties": {
+    "schema_version": {"const": 2},
+    "generated_at": {"type": "string", "minLength": 10},
+    "origin": {"type": ["string", "null"]},
+    "ats_day": {"type": ["string", "null"]},
+    "horizon_days": {"type": "integer", "minimum": 1},
+    "gate": {
+      "type": "object",
+      "required": ["passed"],
+      "properties": {
+        "passed": {"type": "boolean"},
+        "auc": {"type": ["number", "null"]},
+        "brier": {"type": ["number", "null"]}
+      }
+    },
+    "employers": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "object",
+        "required": ["name", "open"],
+        "properties": {
+          "name": {"type": "string"},
+          "open": {"type": "integer", "minimum": 0},
+          "percent": {"type": ["number", "null"], "minimum": 0, "maximum": 100},
+          "ats_open": {"type": ["integer", "null"], "minimum": 0}
+        }
+      }
+    }
+  }
+}

@@ -37,12 +37,12 @@ from collections import defaultdict
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
-import duckdb
 import numpy as np
 from sklearn.linear_model import LogisticRegression
 from sklearn.metrics import brier_score_loss, roc_auc_score
 
 from bronze.job_assistant.ads import write_atomic  # noqa: E402
+from helpers.core import db as warehouse_db  # noqa: E402
 from helpers.core.config import ROOT  # noqa: E402
 
 OUT = ROOT / "frontend/public/data/job-assistant"
@@ -170,6 +170,8 @@ def build(today: date, known: dict, s: dict) -> dict:
         return out
     model = LogisticRegression(max_iter=1000).fit(X, y)
     scored = sorted(known)
+    if not scored:
+        return out
     for n, p in zip(scored, model.predict_proba(np.array([describe(n, today, s) for n in scored]))[:, 1]):
         out["employers"][n] = {"name": s["names"].get(n, known[n]["name"]), "percent": min(99, max(1, int(round(p * 100)))),
                                "open": known[n].get("open", 0), "ats_open": s["boards"].get(n)}
@@ -203,7 +205,7 @@ def main() -> None:
         print("\n".join(found) or "job-assistant signals: valid")
         sys.exit(1 if found else 0)
     today = date.today()
-    with duckdb.connect(str(DATABASE), read_only=True) as db:
+    with warehouse_db.connect(DATABASE) as db:
         s = star(db, today)
     data = build(today, employers["employers"], s)
     if found := problems(data, employers):

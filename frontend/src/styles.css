@@ -43,81 +43,9 @@ h3 {
 .skip-link:focus {
   top: 1rem;
 }
-.nav {
-  display: flex;
-  align-items: center;
-  gap: 1.6rem;
-  font-size: 0.9rem;
-  order: 1;
-  margin-left: auto;
-}
-.nav a {
-  text-decoration: none;
-}
-.nav a:hover {
-  color: var(--teal);
-}
 /* Clip sideways overflow without making main a scroll container, so sticky bars inside work. */
 main {
   overflow-x: clip;
-}
-.project-grid {
-  display: grid;
-  grid-template-columns: minmax(0, 1.55fr) minmax(300px, 0.65fr);
-  gap: 1rem;
-}
-.project-side > a,
-.project-side > article {
-  border: 1px solid var(--line);
-  background: var(--paper);
-}
-.project-card-head {
-  display: flex;
-  justify-content: space-between;
-  gap: 1rem;
-  color: var(--muted);
-  text-transform: uppercase;
-  letter-spacing: 0.09em;
-  font-size: 0.75rem;
-  font-weight: 750;
-}
-.project-card-head strong {
-  color: var(--teal);
-}
-.project-side {
-  display: grid;
-  grid-template-rows: 1fr 1fr auto;
-  gap: 1rem;
-}
-.project-side > a,
-.project-side > article {
-  display: block;
-  padding: 1.5rem;
-  text-decoration: none;
-}
-.project-side > a:hover {
-  border-color: var(--teal);
-  background: var(--wash);
-}
-.project-side span {
-  color: var(--muted);
-  text-transform: uppercase;
-  letter-spacing: 0.1em;
-  font-size: 0.75rem;
-  font-weight: 750;
-}
-.project-side h3 {
-  margin: 0.7rem 0;
-  font-size: 1.45rem;
-  line-height: 1.15;
-}
-.project-side p {
-  color: var(--ink-2);
-  font-size: 0.86rem;
-}
-.project-side > a > strong {
-  color: var(--teal);
-  font-size: 0.78rem;
 }
 .report {
   max-width: none;
@@ -128,31 +56,6 @@ main {
 .report + .report {
   border-top: 1px solid var(--line);
 }
-.kpis {
-  display: grid;
-  grid-template-columns: repeat(4, 1fr);
-  border: 1px solid var(--line);
-  margin: 2rem 0 0.8rem;
-  background: var(--wash);
-}
-.kpis div {
-  padding: 1.3rem 1.5rem;
-  border-right: 1px solid var(--line);
-}
-.kpis div:last-child {
-  border: 0;
-}
-.kpis strong {
-  display: block;
-  font: 750 clamp(1.65rem, 2.5vw, 2.5rem)/1 var(--font);
-  letter-spacing: -0.05em;
-}
-.kpis span {
-  display: block;
-  color: var(--muted);
-  font-size: 0.8rem;
-  margin-top: 0.45rem;
-}
 select {
   min-width: 120px;
   padding: 0.5rem 2rem 0.5rem 0.6rem;
@@ -160,63 +63,6 @@ select {
   background: var(--paper);
   border-radius: 3px;
   color: var(--ink);
-}
-.speaker {
-  color: var(--muted);
-  font-size: 0.88rem;
-}
-.method a {
-  color: var(--teal);
-  font-weight: 700;
-  font-size: 0.88rem;
-}
-.loading {
-  min-height: 450px;
-  display: grid;
-  place-items: center;
-  color: var(--muted);
-}
-.finding h3 {
-  font-size: clamp(1.7rem, 3vw, 2.8rem);
-  line-height: 1.13;
-}
-.finding p:last-child {
-  color: var(--muted);
-}
-.bar {
-  display: block;
-  height: 7px;
-  background: var(--wash);
-  margin-top: 0.35rem;
-}
-.bar i {
-  display: block;
-  height: 100%;
-  background: var(--teal);
-}
-.method {
-  border-top: 1px solid var(--line);
-  border-bottom: 1px solid var(--line);
-}
-.method summary {
-  cursor: pointer;
-  padding: 1.1rem 0;
-  font-weight: 750;
-}
-.method > div {
-  max-width: 860px;
-  padding: 0 0 1.5rem;
-  color: var(--ink-2);
-}
-.job-chart-head {
-  padding: 1.5rem 1.5rem 0;
-  display: flex;
-  align-items: end;
-  justify-content: space-between;
-  gap: 1rem;
-}
-.job-chart-head h3 {
-  font-size: 1.8rem;
 }
 .chart-wrap {
   padding: 0.5rem 1rem 1rem;
@@ -229,8 +75,6 @@ select {
   fill: var(--muted);
   font-size: 0.75rem;
 }
-.project-log,
-.project-log h2,
 button:focus-visible,
 a:focus-visible,
 select:focus-visible,
@@ -239,65 +83,17 @@ summary:focus-visible {
   outline-offset: 3px;
 }
 
-@media (max-width: 900px) {
-  /* Eight links still fit on one line down to the 680px menu breakpoint. */
-  .nav {
-    gap: 0.7rem;
-    font-size: 0.82rem;
-  }
-  .project-log {
-    grid-template-columns: 1fr;
-  }
-  .project-grid {
-    grid-template-columns: 1fr;
-  }
-}
 @media (max-width: 680px) {
-  .nav {
-    display: none;
-    position: absolute;
-    top: 62px;
-    left: 0;
-    right: 0;
-    padding: 1rem;
-    background: var(--paper);
-    border-bottom: 1px solid var(--line);
-    align-items: stretch;
-    flex-direction: column;
-    gap: 0.5rem;
-  }
-  .nav.open {
-    display: flex;
-  }
-  .nav a {
-    padding: 0.7rem;
-  }
   .report {
     padding-top: 5rem;
   }
-  .kpis {
-    grid-template-columns: 1fr 1fr;
-  }
-  .kpis div:nth-child(2) {
-    border-right: 0;
-  }
-  .kpis div:nth-child(-n + 2) {
-    border-bottom: 1px solid var(--line);
-  }
   select {
     width: 100%;
-  }
-  .job-chart-head {
-    align-items: start;
-    flex-direction: column;
   }
   .chart-wrap {
     overflow-x: auto;
     padding-left: 0;
     padding-right: 0;
-  }
-  .project-log {
-    gap: 2rem;
   }
   footer {
     flex-direction: column;

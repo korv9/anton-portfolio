@@ -1,15 +1,1 @@
-{
-  "hooks": {
-    "Stop": [
-      {
-        "hooks": [
-          {
-            "type": "command",
-            "command": "python scripts/idea_lineage/hook.py",
-            "timeout": 60
-          }
-        ]
-      }
-    ]
-  }
-}
+{}

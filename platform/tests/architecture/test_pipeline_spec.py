@@ -1,4 +1,4 @@
-"""platform/pipeline.yml's spec: every subject declares an SLA and the write mode per layer that
+"""platform/orchestration/pipeline.yml's spec: every subject declares an SLA and the write mode per layer that
 the code uses, its dbt source freshness warns at that SLA, and the hourly heartbeat that checks
 it reads public data only."""
 import re
@@ -14,7 +14,7 @@ import heartbeat  # noqa: E402
 
 SUBJECTS = yaml.safe_load((ROOT / "platform/orchestration/pipeline.yml").read_text(encoding="utf-8"))["subjects"]
 KEYS = {"schedule", "sla", "write", "group", "needs", "raw", "features", "prune", "target", "manual",
-        "sources", "steps", "lane", "ingest_timeout"}
+        "steps", "lane", "ingest_timeout"}
 MERGE_BY_PATH = {"merge": ["path"]}
 
 
@@ -44,9 +44,6 @@ def test_write_modes_match_what_each_layer_does():
         # pipeline.py push --prune deletes remote raw files that are gone locally; nothing else does.
         if subject.get("raw"):
             assert write["raw"] == ("mirror" if subject.get("prune") else MERGE_BY_PATH), name
-        elif subject.get("sources"):
-            # An ingest that keeps its own archive in R2, merged by item (news).
-            assert set(write["raw"]) == {"merge"} and write["raw"]["merge"], name
         else:
             assert "raw" not in write, name
         assert write.get("features") == (MERGE_BY_PATH if subject.get("features") else None), name

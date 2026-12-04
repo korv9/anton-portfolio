@@ -14,5 +14,6 @@ The site has four pages (`frontend/src/router.ts`):
 Any other address, old ones included, leads to `#start` (`#lagboken` leads to `#fraga-lagen`).
 The project names and one-line descriptions are in `frontend/src/projects/projectRegistry.ts`
 (`PROJECT_GROUPS` sets the projects page); the rail beside a project page
-(`frontend/src/site/ProjectRail.tsx`) lists Overview and the two projects. The start page's
-backdrop reads `politics/parliament/backdrop.json`, published in the `home` delivery group.
+(`frontend/src/site/ProjectRail.tsx`) lists Overview and the two projects. On `#start`,
+`DebateBackdrop` (`frontend/src/home/DebateBackdrop.tsx`) reads `politics/parliament/backdrop.json`,
+published in the static `home` delivery group.

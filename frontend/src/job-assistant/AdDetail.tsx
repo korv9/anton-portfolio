@@ -5,7 +5,7 @@
  * technology is a button that filters the board on it.
  */
 import { l } from '../i18n'
-import { https, type Mine, type Row } from './data'
+import { https, workModeOf, type Mine, type Row, type WorkMode } from './data'
 import AdText from './AdText'
 import Company from './Company'
 import { day, left } from './labels'
@@ -44,6 +44,11 @@ const MARKS: [Mine, [string, string]][] = [
   ['applied', ['Mark as applied', 'Markera som sökt']],
   ['closed', ['Close', 'Stäng']],
 ]
+const WORK_MODE_LABEL: Record<WorkMode, [string, string]> = {
+  remote: ['Remote', 'Distans'],
+  hybrid: ['Hybrid', 'Hybrid'],
+  onsite: ['On-site', 'På plats'],
+}
 
 export default function AdDetail({
   row,
@@ -64,8 +69,32 @@ export default function AdDetail({
   const place = [ad.municipality, ad.region].filter(Boolean).join(', ')
   const days = daysBetween(today, ad.application_deadline)
   const skills = row.features ?? []
+  const reqSkills = row.required ?? row.facts?.required ?? []
+  const prefSkills = row.preferred ?? row.facts?.preferred ?? []
+  const reqSet = new Set(reqSkills)
+  const prefSet = new Set(prefSkills)
+  const otherSkills = skills.filter((s) => !reqSet.has(s) && !prefSet.has(s))
+  const hasStrengths = reqSkills.length > 0 || prefSkills.length > 0
+  const workMode =
+    row.work_mode ?? workModeOf(row.facts, row.ad.workplace_model)
+  const languages = row.languages ?? row.facts?.languages ?? []
+  const clearance = Boolean(row.clearance ?? row.facts?.clearance)
   const own = stackFit(row, stack)
   const inStack = new Set(stack)
+  const renderSkills = (
+    list: string[],
+    strength: 'required' | 'preferred' | 'ambiguous',
+  ) => (
+    <ul className="ja-tags" data-strength={strength}>
+      {list.map((skill) => (
+        <li key={skill} data-have={(own && inStack.has(skill)) || undefined}>
+          <button type="button" onClick={() => onSkill(skill)}>
+            {skill}
+          </button>
+        </li>
+      ))}
+    </ul>
+  )
 
   return (
     <article className="ja-detail" aria-labelledby="ja-detail-title">
@@ -86,19 +115,51 @@ export default function AdDetail({
           {ad.employer}
           {place && ` · ${place}`}
         </p>
+        {(workMode || languages.length > 0 || clearance) && (
+          <ul
+            className="ja-meta-badges"
+            aria-label={l('Work conditions', 'Villkor')}
+          >
+            {workMode && (
+              <li className="ja-badge">{l(...WORK_MODE_LABEL[workMode])}</li>
+            )}
+            {languages.includes('sv') && (
+              <li className="ja-badge">
+                {l('Swedish required', 'Svenska krävs')}
+              </li>
+            )}
+            {languages.includes('en') && (
+              <li className="ja-badge">
+                {l('English required', 'Engelska krävs')}
+              </li>
+            )}
+            {clearance && (
+              <li className="ja-badge">
+                {l('Security clearance', 'Säkerhetsprövning')}
+              </li>
+            )}
+          </ul>
+        )}
 
         {row.external ? (
           <section aria-labelledby="ja-external">
             {row.brief && <p className="ja-brief">{row.brief}</p>}
             <h3 id="ja-external">{l('The ad is on', 'Annonsen finns på')}</h3>
             <ul className="ja-similar">
-              {row.external.map((x) => (
-                <li key={x.url}>
-                  <a href={x.url} target="_blank" rel="noreferrer">
-                    {x.site} ↗
-                  </a>
-                </li>
-              ))}
+              {row.external.map((x) => {
+                const url = https(x.url)
+                return (
+                  <li key={x.url}>
+                    {url ? (
+                      <a href={url} target="_blank" rel="noreferrer">
+                        {x.site} ↗
+                      </a>
+                    ) : (
+                      <span>{x.site}</span>
+                    )}
+                  </li>
+                )
+              })}
             </ul>
           </section>
         ) : (
@@ -110,24 +171,42 @@ export default function AdDetail({
             <h3 id="ja-asks">
               {l('What the ad asks for', 'Vad annonsen efterfrågar')}
             </h3>
-            <ul className="ja-tags" data-strength="ambiguous">
-              {skills.map((skill) => (
-                <li
-                  key={skill}
-                  data-have={(own && inStack.has(skill)) || undefined}
-                >
-                  <button type="button" onClick={() => onSkill(skill)}>
-                    {skill}
-                  </button>
-                </li>
-              ))}
-            </ul>
-            <p className="ja-label">
-              {l(
-                'The ad does not separate required from nice to have',
-                'Annonsen skiljer inte på krav och meriterande',
-              )}
-            </p>
+            {hasStrengths ? (
+              <div className="ja-skill-groups">
+                {reqSkills.length > 0 && (
+                  <div className="ja-skill-group">
+                    <p className="ja-label">{l('Required', 'Krav')}</p>
+                    {renderSkills(reqSkills, 'required')}
+                  </div>
+                )}
+                {prefSkills.length > 0 && (
+                  <div className="ja-skill-group">
+                    <p className="ja-label">
+                      {l('Nice to have', 'Meriterande')}
+                    </p>
+                    {renderSkills(prefSkills, 'preferred')}
+                  </div>
+                )}
+                {otherSkills.length > 0 && (
+                  <div className="ja-skill-group">
+                    <p className="ja-label">
+                      {l('Also mentioned', 'Nämns även')}
+                    </p>
+                    {renderSkills(otherSkills, 'ambiguous')}
+                  </div>
+                )}
+              </div>
+            ) : (
+              <>
+                {renderSkills(skills, 'ambiguous')}
+                <p className="ja-label">
+                  {l(
+                    'The ad does not separate required from nice to have',
+                    'Annonsen skiljer inte på krav och meriterande',
+                  )}
+                </p>
+              </>
+            )}
           </section>
         )}
         {similar.length > 0 && (

@@ -3,8 +3,8 @@
     python platform/silver/job_assistant/industry.py             # updates raw/job_assistant/industry.json
     python platform/silver/job_assistant/industry.py --evaluate  # against the labelled employers
 
-No register gives industry here (SCB's company register needs a certificate, which is not ordered),
-so it is read from the employer's ads in three steps; the first that answers decides:
+Reads employer kind and industry from the employer's ads in three steps (SNI codes from SCB's
+register are fetched separately in register.py); the first that answers decides:
 1. public: the organisation number's group digit is 2 (state, region, municipality);
 2. intermediary: a consultancy or staffing firm that places people at clients, by its name
    ("Consulting", "Bemanning", ...) or by its ads speaking of clients and assignments (MIDDLE, at
@@ -34,8 +34,9 @@ from datetime import date, timedelta
 from pathlib import Path
 
 from bronze.job_assistant import history  # noqa: E402
-from helpers import workers_ai  # noqa: E402
 from bronze.job_assistant.ads import store_dir, write_atomic  # noqa: E402
+from helpers import workers_ai  # noqa: E402
+from helpers.storage import ingest_run, rawstore  # noqa: E402
 
 AGENT = "job-assistant"
 CAP = 1500  # neurons per UTC day for this project, of the 10,000 the account shares
@@ -92,12 +93,11 @@ def spent() -> float:
 
 
 def session():
-    """A Workers AI session, or None without credentials: the run then leaves gemma out."""
+    """A Workers AI session with retry/backoff, or None without credentials."""
     token = os.environ.get("CLOUDFLARE_API_TOKEN", "").strip()
     if not token or not os.environ.get("CLOUDFLARE_ACCOUNT_ID", "").strip():
         return None
-    import requests
-    http = requests.Session()
+    http = rawstore.session()
     http.headers["Authorization"] = "Bearer " + token
     return http
 
@@ -206,7 +206,7 @@ def main() -> None:
     args = ap.parse_args()
     groups = history.employers(str(date.today() - timedelta(days=365)))
     path = store_dir() / "industry.json"
-    cached = json.loads(path.read_text(encoding="utf-8"))["employers"] if path.exists() else {}
+    cached = ingest_run.read_status(path).get("employers") or {}
     known = labels()
     http = session()
     if args.evaluate:

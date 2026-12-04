@@ -10,7 +10,7 @@ A reader is fixed when it does not guess a schema from the data: `read_json`/`re
 `read_blob`, `read_parquet`). A source table may keep its columns in `meta.columns` (a mapping of
 column to DuckDB type) and write `columns = {columns}` in its location; dbt-duckdb formats the
 location with the table's meta, and so does `contract()`. INFERRED lists the tables that still
-guess; it may only shrink (platform/tests/python/test_raw_contract.py).
+guess; it may only shrink.
 """
 from __future__ import annotations
 
@@ -34,7 +34,7 @@ FIXED_BY_FORMAT = frozenset({"read_json_objects", "read_text", "read_blob", "rea
 # raw_schemas.py report gives each one's current columns; a table leaves this list when its
 # location takes `columns = {columns}` from meta.columns.
 INFERRED = frozenset({
-    "eu_ai_act.fetches", "eu_ai_act.guidance_sources", "eu_ai_act.text_attempts", "jobtech_governance.manifests", "jobtech_market.manifests", "sfs.catalogue", "sfs.fetches", "sfs.selection",
+    "eu_ai_act.fetches", "eu_ai_act.text_attempts", "jobtech_market.manifests", "sfs.catalogue", "sfs.fetches", "sfs.selection",
 })
 
 

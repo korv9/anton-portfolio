@@ -1,10 +1,5 @@
 # Delivered data whose hashes are catalogued: checked out byte for byte as committed.
 frontend/public/data/gold/** text eol=lf
-frontend/public/data/products/**/*.csv text eol=lf
-frontend/public/data/products/**/*.json text eol=lf
-frontend/public/data/discovery/** text eol=lf
-# Preserve the generated upstream Matplotlib SVGs verbatim.
-frontend/public/data/products/drugcomb/figures/*.svg -whitespace
 
 # Source, configuration and documentation: LF everywhere, whatever the editor's platform.
 frontend/src/** text eol=lf
@@ -19,7 +14,6 @@ platform/**/*.py text eol=lf
 platform/**/*.sql text eol=lf
 platform/**/*.yml text eol=lf
 platform/seeds/** text eol=lf
-ml/**/*.py text eol=lf
 docs/** text eol=lf
 .claude/**/*.md text eol=lf
 .github/** text eol=lf

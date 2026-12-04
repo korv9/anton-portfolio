@@ -121,9 +121,22 @@ export default function JobAssistantPage({ route }: { route: Route }) {
     setMoved(true)
     const p = queryParams(route.params, q, defaultList)
     if (!keepTab) p.delete('tab')
-    for (const k of Object.keys(MARKET_VIEW)) p.delete(k)
+    if (p.get('tab') !== 'market')
+      for (const k of Object.keys(MARKET_VIEW)) p.delete(k)
+    if (p.get('tab') !== 'upcoming') p.delete('days')
+    if (p.get('tab') !== 'about') p.delete('owner')
     if (q.list !== query.list) p.delete('ad')
     go(p, push)
+  }
+  const saveStack = (stack: string[]) => {
+    const value = stack.join(',')
+    try {
+      if (value) localStorage.setItem(STACK_KEY, value)
+      else localStorage.removeItem(STACK_KEY)
+    } catch {
+      // Storage refused (private window): the address alone keeps the stack.
+    }
+    setQuery({ ...query, stack: value }, true)
   }
   // Role, place and period keep the view they were changed in.
   const setScope = (q: Query, push = false) => setQuery(q, push, true)
@@ -149,8 +162,12 @@ export default function JobAssistantPage({ route }: { route: Route }) {
   }
   const showTab = (t: Tab) => {
     const p = new URLSearchParams(route.params)
-    p.set('tab', t)
+    if (t) p.set('tab', t)
+    else p.delete('tab')
     p.delete('ad')
+    if (t !== 'market') for (const k of Object.keys(MARKET_VIEW)) p.delete(k)
+    if (t !== 'upcoming') p.delete('days')
+    if (t !== 'about') p.delete('owner')
     go(p, true)
   }
 
@@ -164,14 +181,6 @@ export default function JobAssistantPage({ route }: { route: Route }) {
       // Storage refused (private window): the address alone keeps the stack.
     }
   }, [])
-  useEffect(() => {
-    try {
-      if (query.stack) localStorage.setItem(STACK_KEY, query.stack)
-      else localStorage.removeItem(STACK_KEY)
-    } catch {
-      // As above.
-    }
-  }, [query.stack])
 
   // An opened ad on a phone: its back button is where the reader lands, below the site header.
   useEffect(() => {
@@ -257,9 +266,7 @@ export default function JobAssistantPage({ route }: { route: Route }) {
               total={core.total}
               shares={core.shares}
               stack={stackOf(query.stack)}
-              onStack={(stack) =>
-                setQuery({ ...query, stack: stack.join(',') }, true)
-              }
+              onStack={saveStack}
             />
           )}
           <Filters
@@ -278,9 +285,7 @@ export default function JobAssistantPage({ route }: { route: Route }) {
               catalogue={data.features.features}
               stack={stackOf(query.stack)}
               rows={all}
-              onStack={(stack) =>
-                setQuery({ ...query, stack: stack.join(',') }, true)
-              }
+              onStack={saveStack}
             />
           )}
           {tab === 'upcoming' ? (
@@ -298,7 +303,7 @@ export default function JobAssistantPage({ route }: { route: Route }) {
             <Sections
               data={data}
               owner={owner}
-              ownerTools={owner || route.params.has('owner')}
+              ownerOpen={route.params.has('owner')}
               onOwner={setOwner}
               available={records.available}
               problem={records.problem}
@@ -316,10 +321,11 @@ export default function JobAssistantPage({ route }: { route: Route }) {
                         { type: 'text/calendar' },
                       )
                       const a = document.createElement('a')
-                      a.href = URL.createObjectURL(file)
+                      const url = URL.createObjectURL(file)
+                      a.href = url
                       a.download = 'ansokningsdagar.ics'
                       a.click()
-                      URL.revokeObjectURL(a.href)
+                      setTimeout(() => URL.revokeObjectURL(url), 1000)
                     }}
                   >
                     {l(

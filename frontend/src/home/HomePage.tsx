@@ -1,7 +1,7 @@
 /**
  * The start page, about Anton for a recruiter: the signature, name, role and links on the first
  * screen, then About with the contact links, selected work, experience above education, and the
- * way on to the projects (#projects) beside the job-ads map.
+ * way on to the projects (#projects).
  */
 import { useEffect, useRef } from 'react'
 import Lenis from 'lenis'
@@ -21,7 +21,6 @@ import {
 } from './orbitContent'
 import { PROJECTS } from '../projects/projectRegistry'
 import LanguageToggle from '../site/LanguageToggle'
-import JobsMap from './JobsMap'
 import Signature from './Signature'
 import './home.css'
 
@@ -239,7 +238,6 @@ export default function HomePage({ path }: { path: string }) {
         <a className="home-cta-link" href="#projects">
           {l('Projects', 'Projekt')} <span aria-hidden="true">→</span>
         </a>
-        <JobsMap />
       </footer>
     </div>
   )

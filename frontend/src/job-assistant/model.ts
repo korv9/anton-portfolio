@@ -45,6 +45,8 @@ export type Ad = {
   occupation: string | null
   employment_type: string | null
   working_hours: string | null
+  /** JobTech workplace model label when available (Distansarbete, Hybridarbete, Arbete på plats). */
+  workplace_model?: string | null
   published: string | null
   changed: string | null
   first_seen: string
@@ -119,6 +121,7 @@ export type Features = {
   /** Organisation numbers of consultancy and staffing firms (platform/silver/job_assistant/industry.py). */
   intermediaries?: string[]
 }
+export type WorkMode = 'remote' | 'hybrid' | 'onsite'
 /** What an ad says about the job; false and empty facts are left out of the file. */
 export type Facts = {
   role?: string
@@ -128,7 +131,18 @@ export type Facts = {
   senior?: boolean
   /** The most years of experience the ad asks for. */
   years?: number
+  /** Canonical skills found in required/must-have context. */
+  required?: string[]
+  /** Canonical skills found in meriterande/nice-to-have context. */
+  preferred?: string[]
+  /** Language codes explicitly required by the ad (e.g. ['sv'], ['sv', 'en']). */
+  languages?: string[]
+  /** True when security clearance or citizenship is required. */
+  clearance?: boolean
+  /** Normalized work arrangement derived from workplace_model or description. */
+  work_mode?: WorkMode
 }
+export type AdFeatures = Facts
 /** employers.json (features.py): what one legal entity's own Data/IT ads say about it. */
 export type Employer = {
   name: string
@@ -243,6 +257,14 @@ export type Organisation = {
   aliases: string[]
   sector: Employer['sector']
   intermediary: boolean
+  /** Registration/founding date from Bolagsverket API (YYYY-MM-DD), when fetched. */
+  registered_date?: string | null
+  /** True when Bolagsverket reports deregistration or ongoing insolvency/restructuring. */
+  insolvency_warning?: boolean
+  /** Official registered business description from Bolagsverket API, when fetched. */
+  business_description?: string | null
+  /** Registered HQ postal city from Bolagsverket API, when fetched. */
+  hq_city?: string | null
   /** Open now per watched source; null where the source does not cover it. */
   open: { ads: number; elsewhere: number; career_board: number | null }
   last_ad: string | null
@@ -330,16 +352,74 @@ export { https } from '../links.ts'
 
 export type Row = {
   ad: Ad
-  /** Role, full remote work and seniority (features.json `facts`). */
+  /** Role, work mode, seniority, clearance, languages and requirements (features.json `facts`). */
   facts?: Facts
   mine?: Mine
   features?: string[]
+  required?: string[]
+  preferred?: string[]
+  languages?: string[]
+  clearance?: boolean
+  work_mode?: WorkMode
   /** Posted by a consultancy or staffing firm. */
   intermediary?: boolean
   /** An ad only other job boards carry (links.json): the boards that hold it. */
   external?: { site: string; url: string }[]
   /** JobTech's short summary of an external ad. */
   brief?: string | null
+}
+
+const WORKPLACE_MODE: Record<string, WorkMode> = {
+  distansarbete: 'remote',
+  hybridarbete: 'hybrid',
+  'arbete på plats': 'onsite',
+}
+const VALID_WORK_MODES = new Set<string>(['remote', 'hybrid', 'onsite'])
+
+function stringList(v: unknown): string[] | undefined {
+  if (!Array.isArray(v)) return undefined
+  const out = v.filter(
+    (x): x is string => typeof x === 'string' && x.length > 0,
+  )
+  return out.length ? out : undefined
+}
+
+export function workModeOf(
+  facts?: Facts,
+  workplaceModel?: string | null,
+): WorkMode | undefined {
+  if (facts?.work_mode && VALID_WORK_MODES.has(facts.work_mode))
+    return facts.work_mode
+  const mapped = workplaceModel
+    ? WORKPLACE_MODE[workplaceModel.trim().toLowerCase()]
+    : undefined
+  if (mapped) return mapped
+  return facts?.remote ? 'remote' : undefined
+}
+
+export function parseFacts(
+  raw?: Facts,
+  workplaceModel?: string | null,
+): Facts | undefined {
+  const mode = workModeOf(raw, workplaceModel)
+  if (!raw && !mode) return undefined
+  const required = stringList(raw?.required)
+  const preferred = stringList(raw?.preferred)
+  const languages = stringList(raw?.languages)
+  const clearance = raw?.clearance === true ? true : undefined
+  const out: Facts = {
+    ...(raw?.role ? { role: raw.role } : {}),
+    ...(raw?.remote ? { remote: true } : {}),
+    ...(raw?.junior ? { junior: true } : {}),
+    ...(raw?.senior ? { senior: true } : {}),
+    ...(raw?.years != null ? { years: raw.years } : {}),
+    ...(required ? { required } : {}),
+    ...(preferred ? { preferred } : {}),
+    ...(languages ? { languages } : {}),
+    ...(clearance ? { clearance } : {}),
+    ...(mode ? { work_mode: mode } : {}),
+  }
+  return Object.keys(out).length ? out : undefined
 }
 
 /**
@@ -349,48 +429,64 @@ export function rows(d: Delivered, mine: Record<string, Mine>): Row[] {
   const names = d.features.features.map((f) => f.name)
   const middle = new Set(d.features.intermediaries)
   return d.ads.ads
-    .flatMap((ad): Row[] =>
-      (!ad.removed_at && !ad.expired && !ad.duplicate_of) || mine[ad.id]
-        ? [
-            {
-              ad,
-              facts: d.features.facts?.[ad.id],
-              mine: mine[ad.id],
-              features: d.features.ads[ad.id]?.map((i) => names[i]),
-              intermediary: middle.has(ad.organisation_number ?? ''),
-            },
-          ]
-        : [],
-    )
-    .concat(
-      (d.links?.ads ?? []).map((a) => ({
-        ad: {
-          id: `links-${a.link_id}`,
-          headline: a.headline,
-          employer: a.employer ?? '',
-          municipality: a.municipality,
-          region: a.region,
-          occupation: null,
-          employment_type: a.employment_type,
-          working_hours: null,
-          published: a.published,
-          changed: null,
-          first_seen: a.first_seen,
-          application_deadline: a.application_deadline,
-          removed_at: null,
-          duplicate_of: null,
-          source_url: a.links[0].url,
-          application_url: a.links[0].url,
-          expired: false,
-          organisation_number: a.organisation_number ?? null,
+    .flatMap((ad): Row[] => {
+      if (!((!ad.removed_at && !ad.expired && !ad.duplicate_of) || mine[ad.id]))
+        return []
+      const facts = parseFacts(d.features.facts?.[ad.id], ad.workplace_model)
+      return [
+        {
+          ad,
+          facts,
+          mine: mine[ad.id],
+          features:
+            d.features.ads[ad.id]?.map((i) => names[i]) ??
+            (names.length ? [] : undefined),
+          ...(facts?.required ? { required: facts.required } : {}),
+          ...(facts?.preferred ? { preferred: facts.preferred } : {}),
+          ...(facts?.languages ? { languages: facts.languages } : {}),
+          ...(facts?.clearance ? { clearance: true } : {}),
+          ...(facts?.work_mode ? { work_mode: facts.work_mode } : {}),
+          intermediary: middle.has(ad.organisation_number ?? ''),
         },
-        mine: mine[`links-${a.link_id}`],
-        facts: a.facts,
-        features: a.features,
-        external: a.links,
-        brief: a.brief,
-        intermediary: middle.has(a.organisation_number ?? ''),
-      })),
+      ]
+    })
+    .concat(
+      (d.links?.ads ?? []).map((a) => {
+        const facts = parseFacts(a.facts)
+        return {
+          ad: {
+            id: `links-${a.link_id}`,
+            headline: a.headline,
+            employer: a.employer ?? '',
+            municipality: a.municipality,
+            region: a.region,
+            occupation: null,
+            employment_type: a.employment_type,
+            working_hours: null,
+            published: a.published,
+            changed: null,
+            first_seen: a.first_seen,
+            application_deadline: a.application_deadline,
+            removed_at: null,
+            duplicate_of: null,
+            source_url: a.links[0].url,
+            application_url: a.links[0].url,
+            expired: false,
+            organisation_number: a.organisation_number ?? null,
+          },
+          mine: mine[`links-${a.link_id}`],
+          facts,
+          ...(facts?.required ? { required: facts.required } : {}),
+          ...(facts?.preferred ? { preferred: facts.preferred } : {}),
+          ...(facts?.languages ? { languages: facts.languages } : {}),
+          ...(facts?.clearance ? { clearance: true } : {}),
+          ...(facts?.work_mode ? { work_mode: facts.work_mode } : {}),
+          features: a.features,
+          external: a.links,
+          brief: a.brief,
+          intermediary: middle.has(a.organisation_number ?? ''),
+        }
+      }),
     )
 }
 

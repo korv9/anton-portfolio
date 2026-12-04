@@ -43,6 +43,12 @@ sources:
           external_location: >-
             read_json_objects('{{ env_var('PORTFOLIO_RAW', '../warehouse/raw') }}/job_assistant/industry.json',
             format = 'auto', filename = true)
+      - name: companies_api
+        description: companies.py's file from Bolagsverket's API (värdefulla datamängder v1), by organisation number.
+        meta:
+          external_location: >-
+            read_json_objects('{{ env_var('PORTFOLIO_RAW', '../warehouse/raw') }}/job_assistant/companies.json',
+            format = 'auto', filename = true)
 
   - name: ted
     description: Swedish public IT contract award notices from TED, one file per publication month (ted.py).

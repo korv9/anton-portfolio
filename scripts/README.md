@@ -8,4 +8,5 @@ Repository tools run by npm scripts and CI. None of them installs, deletes or de
 | `preflight.py` | called by `verify.mjs` | Checks free disk space and installed dependencies |
 | `workspaces.py` | `npm run workspaces` | Reports worktrees that look merged and clean; removes nothing |
 | `check_security_headers.py` | `python scripts/check_security_headers.py URL` | Checks a deployed site's HTTPS headers and HTTP redirect |
+| `npm_audit.mjs` | `node scripts/npm_audit.mjs` | Runs `npm audit` at moderate and above, failing on any unaccepted or expired advisory |
 | `goals.mjs` | `npm run goals [-- URL]` | Opens every product route on desktop and phone against the site-wide checks in [design-system.md](../docs/site/design-system.md#validation) |

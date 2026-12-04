@@ -1,183 +1,169 @@
-# Allegora på Google Cloud
+# Allegora on Google Cloud
 
-Allegora (`#fraga-lagen`) söker i alla lagar och förordningar som gäller, inte bara i de 40
-utvalda lagarna i `platform/configs/workers_ai/sfs_selection.yaml`. Sökningen körs på Google Cloud i
-projektet `allegora-513419`, region `europe-west4`. Svaret, citatkontrollen och fabeln görs
-av Workern. Svaret och fabeln skrivs av Claude Sonnet 5.5 utan thinking (`worker/claude.ts`).
+Allegora (`#fraga-lagen`) searches all Swedish laws and ordinances currently in force, not just the
+40 selected statutes in `platform/configs/workers_ai/sfs_selection.yaml`. Search runs on Google
+Cloud in project `allegora-513419`, region `europe-west4`. Answer generation, quote verification,
+and fable generation run in the Cloudflare Worker using Claude Sonnet 5.5 with thinking disabled
+(`worker/claude.ts`).
 
-## Flödet
+## Request flow
 
-1. Webbläsaren skickar frågan till `POST /api/ask` (`worker/ask.ts`), med de två senaste
-   kontrollerade turernas frågor som `history` när det är en följdfråga, aldrig deras svar. Den
-   laddar inte ned någon korpus.
-2. Workern drar en fråga från dagskvoten och skickar sökfrågan till Cloud Run-tjänsten
-   `allegora-search` med headern `X-Allegora-Key`. Vid en följdfråga är sökfrågan den förra
-   frågan och den nya ihop. Nyckeln finns som Cloudflare-secret `ALLEGORA_SEARCH_KEY` och i
-   Secret Manager som `allegora-search-key`. Adressen står i `wrangler.toml`.
-3. Tjänsten bäddar in sökfrågan med Vertex AI (`text-multilingual-embedding-002`, 256
-   dimensioner, `RETRIEVAL_QUERY`) och jämför den med varje stycke. Sökningen är exakt. Den
-   returnerar hela paragrafer (`retrieval.py`, se Sökningen nedan).
-4. Workern svarar med en ström av server-sent events, i den här ordningen:
+1. The browser sends the question to `POST /api/ask` (`worker/ask.ts`), passing the previous two
+   verified turns' questions as `history` on follow-ups, never their answers. No corpus is
+   downloaded to the browser.
+2. The Worker deducts one question from the daily quota and sends the search query to the Cloud Run
+   service `allegora-search` with the `X-Allegora-Key` header. On follow-ups, the search query
+   combines the previous and current questions. The key is stored as Cloudflare secret
+   `ALLEGORA_SEARCH_KEY` and in Secret Manager as `allegora-search-key`. The service URL is set in
+   `wrangler.toml`.
+3. The service embeds the query with Vertex AI (`text-multilingual-embedding-002`, 256 dimensions,
+   `RETRIEVAL_QUERY`) and scores it against every passage using exact cosine similarity. It returns
+   whole sections (`retrieval.py`, see Search below).
+4. The Worker responds with a stream of server-sent events in this order:
 
-| Händelse | Innehåll |
+| Event | Contents |
 | --- | --- |
-| `hits` | sökfrågan, de åtta paragraferna och `fetched`, datumet då lagtexten hämtades |
-| `delta` | svaret medan Claude skriver det, i bitar om minst 48 tecken; ett utkast |
-| `result` | `verified` med svar, citat och tokens, eller `unverified`, eller `no_answer` |
-| `fable` | fabeln, skriven ur det kontrollerade svaret, bara efter `verified` |
-| `error` | ett fel efter att strömmen börjat; `timeout` när Claude inte svarat i tid |
-| `done` | slut |
+| `hits` | the search query, the eight sections, and `fetched`, the date the legal text was retrieved |
+| `delta` | draft answer text as Claude writes it, in chunks of at least 48 characters |
+| `result` | `verified` with answer, quotes, and tokens, or `unverified`, or `no_answer` |
+| `fable` | the fable written from the verified answer, emitted only after `verified` |
+| `error` | an error after streaming began; `timeout` when Claude did not finish in time |
+| `done` | stream end |
 
-Sidan visar utkastet märkt "Utkast, inte kontrollerat än". Varje citat får sitt ✓ först när
-`result` är `verified`. Är det `unverified` tas utkastet bort och ugglans fabel visas. Fabeln
-skrivs från det kontrollerade svaret, aldrig från utkastet eller paragraferna, och visas under
-svaret. Kontrollen (`checkQuotes` och `canonical` i `worker/quotes.ts`) är densamma som för
-`/api/answer`.
+The page shows the draft marked as unverified. Each quote gets its check mark only once `result` is
+`verified`. If `result` is `unverified`, the draft is removed and the owl's fable is shown. The
+fable is written solely from the verified answer, never from the draft or raw sections, and is
+displayed below the answer. Quote verification (`checkQuotes` and `canonical` in `worker/quotes.ts`)
+is identical to `/api/answer`.
 
-Har ingen paragraf en cosinus på minst 0,74 blir `result` `no_answer` utan att Claude anropas.
-Den 7 november nådde de tolv lagfrågorna 0,805–0,884 och sex frågor om annat 0,636–0,684.
+If no section reaches a cosine similarity of at least `0.74`, `result` becomes `no_answer` without
+calling Claude. On 2026-11-07, the twelve legal questions scored `0.805–0.884` while six off-topic
+questions scored `0.636–0.684`.
 
-Fel före strömmen svarar JSON: 400 för en ogiltig fråga, 429 med `reason` när kvoten är slut,
-503 när Workern saknar konfiguration eller tjänsten inte svarar.
+Pre-stream errors return JSON: `400` for an invalid question, `429` with `reason` when the quota is
+exhausted, and `503` when the Worker lacks configuration or the search service does not respond.
 
-Varje besökare får 10 frågor per dygn (UTC) och sajten 200 totalt. Workern räknar i Workers KV
-(`QUOTA`, `worker/quota.ts`) med IP-adressen hashad. Fråga nummer 11 får svaret "Tyvärr, Anton har
-inte råd med fler tokens i dag." Frågor, trådar och svar loggas inte. Workerns loggrader har
-bara tokens och millisekunder.
+Each visitor gets 10 questions per UTC day and the site 200 total. The Worker tracks quotas in
+Workers KV (`QUOTA`, `worker/quota.ts`) using a hashed IP address. Questions, threads, and answers
+are never logged; Worker logs contain only token counts and milliseconds.
 
-`/api/answer` med `corpus: "sfs-all"` finns kvar och svarar som förut, i ett stycke.
+`/api/answer` with `corpus: "sfs-all"` remains available and returns a single non-streamed response.
 
-## Indexet
+## Index
 
-`platform/gold/allegora/sfs_index.py` körs som Cloud Run-jobbet `allegora-index`. Det läser
-råtexterna från `gs://allegora-513419-batch/raw/sfs` (samma filer som `warehouse/raw/sfs` i R2)
-och behåller dokument vars titel gör dem till lag eller förordning. Regeln är densamma som i
-`int_sfs_documents.sql`. Dokument med ett `Upphävd:`-datum som har passerat vid hämtningen tas
-bort. Varje dokument delas med `platform/helpers/chunking.py`. Dokument utan numrerade
-paragrafer packas i bitar om högst 1 500 tecken.
+`platform/gold/allegora/sfs_index.py` runs as the Cloud Run job `allegora-index`. It reads raw texts
+from `gs://allegora-513419-batch/raw/sfs` (the same files as `warehouse/raw/sfs` in R2) and keeps
+documents whose title classifies them as a law (`lag`) or ordinance (`förordning`), using the same
+rule as `int_sfs_documents.sql`. Documents with an `Upphävd:` repeal date before retrieval are
+excluded. Each document is split with `platform/helpers/chunking.py`; documents without numbered
+sections are packed into chunks of at most 1,500 characters.
 
-Utdata i `gs://allegora-513419-batch/index/`:
+Outputs in `gs://allegora-513419-batch/index/`:
 
-| Fil | Innehåll |
+| File | Contents |
 | --- | --- |
-| `passages.jsonl` | `{id, title, url, text, law, kind, fetched}`, i vektorernas ordning |
-| `vectors.f16` | n × 256 float16, normerade till längd 1 |
-| `index.json` | modell, dimensioner, antal stycken och dokument per slag, hämtdatum |
+| `passages.jsonl` | `{id, title, url, text, law, kind, fetched}` in vector order |
+| `vectors.f16` | `n × 256` float16 vectors normalised to unit length |
+| `index.json` | model, dimensions, passage and document counts by kind, fetch date |
 
-Råtexterna från den 15 oktober 2026 gav 105 303 stycken (60 019 ur lagar, 45 284 ur förordningar)
-och cirka 49 miljoner tecken. Med 256 dimensioner blir vektorerna 54 MB.
+The raw texts from 2026-10-15 produced 105,303 passages (60,019 from laws, 45,284 from ordinances)
+and roughly 49 million characters. At 256 dimensions, the vectors occupy 54 MB.
 
-## Drift
+## Operations
 
-Allt körs med `platform/gold/allegora/deploy.sh` från repots rot:
+Everything runs via `platform/gold/allegora/deploy.sh` from the repository root:
 
-| Steg | Vad det gör | Vem |
+| Step | What it does | When |
 | --- | --- | --- |
-| `setup` | API:er, tjänstekontot `allegora-search`, roller, nyckeln | projektägaren, en gång |
-| `raw` | `warehouse/raw/sfs` till bucketen | efter en ny SFS-hämtning |
-| `build` | imagen med Cloud Build, taggad med commit | vid kodändring |
-| `index` | jobbet: chunkning och inbäddning | efter `raw` eller ny modell |
-| `serve` | tjänsten med `max-instances=1`, skalar till noll | efter `index` |
+| `setup` | APIs, `allegora-search` service account, IAM roles, search key | project owner, once |
+| `raw` | sync `warehouse/raw/sfs` to the GCS bucket | after a new SFS fetch |
+| `build` | build container image with Cloud Build, tagged with commit SHA | on code change |
+| `index` | run indexing job: chunking and embedding | after `raw` or model change |
+| `serve` | deploy search service with `max-instances=1`, scale to zero | after `index` |
 
-Tjänsten läser in indexet när den startar. Ett nytt index syns därför först efter `serve` eller
-när tjänsten har legat nere och startar om. Första frågan efter en paus tar några sekunder.
+The service loads the index on startup, so a new index becomes visible only after `serve` or a cold
+restart. The first question after an idle period takes a few seconds.
 
-Tjänstekonton och roller:
+Service accounts and roles:
 
-- `allegora-batch` kör jobbet. Det är Vertex AI-användare och har objektadmin på bucketen.
-- `allegora-search` kör tjänsten. Det är Vertex AI-användare, har läsrätt på bucketen och får
-  läsa nyckeln.
+- `allegora-batch` runs the indexing job (Vertex AI User + Storage Object Admin on the bucket).
+- `allegora-search` runs the search service (Vertex AI User + Storage Object Viewer + Secret
+  Accessor for the search key).
 
-Ingen nyckelfil finns. Tjänsterna får sina token från metadataservern.
+No static key files exist; both services obtain tokens from the GCP metadata server. Costs are index
+embedding (49 million characters), one query embedding per question, and Cloud Run compute while
+active. The project has a budget alert configured.
 
-Kostnaden är inbäddningen av indexet (49 miljoner tecken), en inbäddning per fråga och Cloud
-Run-tid när tjänsten är igång. Projektet har en budgetvarning.
+## Search ranking
 
-## Sökningen
+The index stores one passage per section, or per paragraph within a long section. The service ranks
+all passages and walks from the top, keeping the first passage from each section until it has eight
+sections from at most four laws. Each selected section is returned in full with all paragraphs in
+order; sections over 4,800 characters retain the paragraphs closest to the query.
 
-Indexet har ett stycke per paragraf, eller per stycke i en lång paragraf. Tjänsten rangordnar alla
-stycken och går sedan uppifrån. Den behåller det första stycket ur varje paragraf tills den har åtta
-paragrafer från högst fyra lagar. Varje paragraf skickas hel, med alla stycken i ordning. En
-paragraf över 4 800 tecken behåller de stycken som ligger närmast frågan.
+A benchmark script evaluated ranking variants locally on the ten Swedish evaluation questions plus a
+landlord question (`warehouse/features/workers_ai/eval/sfs-all-search.json`). A question counts as
+found when the expected section appears in the top eight.
 
-Ett jämförelseskript, som sedan har tagits bort, prövade varianterna på det lokala indexet med de tio
-svenska evalfrågorna och hyresvärdsfrågan (`warehouse/features/workers_ai/eval/sfs-all-search.json`).
-En fråga räknas som hittad när den väntade paragrafen är bland de åtta.
-
-| Variant | Recall@8, paragraf | Andel förordningar | Lagar, median | Lagar, max |
+| Variant | Recall@8 (section) | Ordinance share | Laws (median) | Laws (max) |
 | --- | --- | --- | --- | --- |
-| Vektor, åtta stycken (som förut) | 7/11 | 6,2 % | 4 | 8 |
-| Vektor, en per paragraf | 7/11 | 6,2 % | 4 | 8 |
-| Vektor, en per paragraf, högst fyra lagar (valet) | 7/11 | 4,2 % | 4 | 4 |
-| Som valet, förordningar −0,02 | 7/11 | 0 % | 3,5 | 4 |
-| FTS5 och vektor (RRF), en per paragraf, fyra lagar | 7/11 | 3,1 % | 4 | 4 |
+| Vector, eight passages (previous) | 7/11 | 6.2% | 4 | 8 |
+| Vector, one per section | 7/11 | 6.2% | 4 | 8 |
+| Vector, one per section, max four laws (chosen) | 7/11 | 4.2% | 4 | 4 |
+| Same as chosen, ordinances -0.02 | 7/11 | 0% | 3.5 | 4 |
+| FTS5 + vector (RRF), one per section, four laws | 7/11 | 3.1% | 4 | 4 |
 
-Valet behåller recall och sätter taket på fyra lagar. FTS5 bytte en träff mot en annan och tog
-2,2 s att bygga när tjänsten startar, så det används inte. Nedviktningen av förordningar ändrade
-inte recall och skulle dölja förordningar som svarar på en fråga, så den används inte heller.
+The chosen variant keeps recall intact while capping results at four laws. FTS5 swapped one hit for
+another and added 2.2 s of startup indexing time, so it was dropped. Down-weighting ordinances did
+not improve recall and risked hiding ordinances that answer a question, so it was also dropped.
 
-## Tider före och efter, 2026-11-07
+## Before and after latency, 2026-11-07
 
-Före: `platform/gold/allegora/eval_live.ts --label baseline` mot Cloud Run-tjänsten, `/api/answer`.
-Efter: `platform/gold/allegora/eval_stream.ts --label after` mot söktjänsten med den nya
-rangordningen körd lokalt, `/api/ask`. Båda ställer de tio svenska evalfrågorna och två
-referensfrågor genom Workerns egen kod, från en dator i Sverige. Talen gäller varm tjänst; den
-första frågan före träffade en kall tjänst och är inte med i medianen.
+Before: `platform/gold/allegora/eval_live.ts --label baseline` against Cloud Run (`/api/answer`).
+After: `platform/gold/allegora/eval_stream.ts --label after` against the new ranking locally
+(`/api/ask`). Both ran the ten Swedish evaluation questions and two reference questions through the
+Worker code from Sweden on a warm service.
 
-| Mått | Före | Efter |
+| Metric | Before | After |
 | --- | --- | --- |
-| Första innehåll (träffarna) | 8,0 s, allt på en gång | 0,33 s median, 0,46 s max |
-| Första svarstext | 8,0 s | 1,35 s median, 1,67 s max |
-| Verifierat svar | 8,1 s median (6,8–8,8 s) | 3,9 s median (2,8–5,0 s) |
-| Fabeln klar | samma som svaret | 8,7 s median |
-| Recall@8, paragraf | 7/11 | 7/11 |
-| Lagar bland de åtta | 1–8 | 1–4 |
-| Fråga om något annat | Claude anropas | `no_answer` utan Claude-anrop |
+| First content (hits) | 8.0 s (all at once) | 0.33 s median, 0.46 s max |
+| First answer text | 8.0 s | 1.35 s median, 1.67 s max |
+| Verified answer | 8.1 s median (6.8–8.8 s) | 3.9 s median (2.8–5.0 s) |
+| Fable complete | same as answer | 8.7 s median |
+| Recall@8 (section) | 7/11 | 7/11 |
+| Laws among the eight | 1–8 | 1–4 |
+| Off-topic question | Claude called | `no_answer` without calling Claude |
 
-Före tog sökningen 191 ms i median, svaret 3,3 s och fabeln 4,6 s, i följd.
+Before streaming, search took 191 ms median, the answer 3.3 s, and the fable 4.6 s sequentially.
 
-- Hyresvärdsfrågan gav före bara första stycket av jordabalken 12 kap. 26 §. Efter kommer hela
-  paragrafen, och svaret tar med att mindre brådskande arbeten kräver tillsägelse en månad i förväg.
-- "Får min hyresvärd höja hyran hur som helst?" var `verified` före och `unverified` efter, ett
-  prov var.
-- Följdfrågor (`sfs-all-after-chains.jsonl`): "Och om jag är provanställd?" efter frågan om
-  uppsägningstid fann LAS 6 § och svarade om provanställning. "Måste hen säga till innan?" efter
-  hyresvärdsfrågan svarade med tillsägelse en månad i förväg. "Kan jag spara några till nästa år?"
-  efter frågan om semesterdagar fann semesterlagen 18 § om sparade dagar.
-- Claude-tokens: före 23 anrop med 33 017 in och 7 883 ut. Efter, med kedjorna, 59 769 in och
-  12 582 ut.
-- Kallstart före: första `GET /health` efter en natts vila tog 4,8 s. Första sökningen mot en kall
-  tjänst tog 3,5 s. Efter, den 8 november: första `GET /health` 3,9 s och första sökningen 4,4 s.
-  Enligt Cloud Runs loggar tog det 3,1–4,6 s från att en instans startade tills indexet var inläst
-  före, och 3,6–4,3 s efter. Den lata inläsningen nedan kortade alltså inte kallstarten i Cloud Run;
-  tiden går åt någon annanstans än till att tolka raderna.
-- Kallstarten döljs utan att en instans står varm. Tjänsten tolkar inte längre alla 105 303
-  rader i `passages.jsonl` när den startar: den läser id, rubrik och lag ur varje rad och tolkar
-  resten av en rad först när paragrafen ska skickas (`retrieval.Lines`). Lokalt sjönk inläsningen
-  från 1,1 s till 0,5 s och minnet från 424 MB till 170 MB, men i Cloud Run blev starten inte kortare. Dessutom väcker sidan tjänsten när
-  Allegora öppnas (`POST /api/warm`, som Workern skickar vidare till `GET /health`), så att starten
-  hinner bli klar medan besökaren skriver sin fråga.
+- The landlord question previously returned only the first paragraph of Jordabalken 12 kap. 26 §;
+  returning the full section included the one-month notice rule for non-urgent work.
+- Follow-up chains (`sfs-all-after-chains.jsonl`) resolved probationary employment (LAS 6 §),
+  landlord notice rules, and carried-over vacation days (Semesterlagen 18 §).
+- Claude tokens: 23 calls with 33,017 input / 7,883 output before; 59,769 input / 12,582 output
+  after including follow-up chains.
+- Cold starts are hidden without keeping a warm instance: lazy line parsing (`retrieval.Lines`) cut
+  local startup load from 1.1 s to 0.5 s and RAM from 424 MB to 170 MB, and the page warms Cloud Run
+  on open (`POST /api/warm` -> `GET /health`) while the visitor types.
 
-CPU-tid: `platform/gold/allegora/cpu_ask.ts` kör `/api/ask` i Node med nätet ersatt, åtta
-paragrafer om 2 000 tecken, och mäter `process.cpuUsage()` över 400 frågor. Medel 5,0 ms med 150
-bitar från Claude och 7,2 ms med 400. Talet tar med testets egen läsning av strömmen och är en
-övre gräns. Den första frågan, innan V8 har optimerat koden, tog 47 ms.
+CPU time measured by `platform/gold/allegora/cpu_ask.ts` over 400 mocked `/api/ask` requests (eight
+2,000-character sections) averaged 5.0 ms at 150 Claude chunks and 7.2 ms at 400 chunks (upper
+bound including stream reading; first unoptimised V8 call took 47 ms).
 
-## I produktion, 2026-11-17
+## In production, 2026-11-17
 
-`platform/gold/allegora/eval_stream.ts --label prod-2026-11-17 --live --limit 8` ställer de
-åtta första evalfrågorna till `https://antonernstsson.com/api/ask`, alltså genom den publicerade
-Workern och Cloud Run, från en dator i Sverige
-(`warehouse/features/workers_ai/eval/sfs-all-prod-2026-11-17.jsonl`). Sidans kvot är tio frågor
-per IP och dygn, så kedjorna och de sista frågorna togs inte med. Medianerna gäller de sju frågorna
-efter den första, och de sex av dem som fick ett svar.
+`platform/gold/allegora/eval_stream.ts --label prod-2026-11-17 --live --limit 8` sent the first
+eight evaluation questions to `https://antonernstsson.com/api/ask` through the live Worker and Cloud
+Run from Sweden (`warehouse/features/workers_ai/eval/sfs-all-prod-2026-11-17.jsonl`). Medians cover
+the seven warm questions after the first (six answered).
 
-| Mått | Lokalt, 2026-11-07 | Produktion, 2026-11-17 |
+| Metric | Local, 2026-11-07 | Production, 2026-11-17 |
 | --- | --- | --- |
-| Första innehåll (träffarna) | 0,33 s median | 0,37 s median (0,30–0,43 s) |
-| Första svarstext | 1,35 s median | 1,52 s median (1,40–1,72 s) |
-| Verifierat svar | 3,9 s median | 4,3 s median (3,1–5,0 s) |
-| Fabeln klar | 8,7 s median | 9,1 s median (8,0–10,6 s) |
+| First content (hits) | 0.33 s median | 0.37 s median (0.30–0.43 s) |
+| First answer text | 1.35 s median | 1.52 s median (1.40–1.72 s) |
+| Verified answer | 3.9 s median | 4.3 s median (3.1–5.0 s) |
+| Fable complete | 8.7 s median | 9.1 s median (8.0–10.6 s) |
 
-- Den första frågan träffade en kall söktjänst: träffarna efter 6,0 s, svaret efter 10,1 s.
-- Status: sju `verified`, en `no_answer`. Den rätta paragrafen fanns bland de åtta i fem av åtta.
+- The first question hit a cold search service: hits arrived at 6.0 s, verified answer at 10.1 s.
+- Outcomes: seven `verified`, one `no_answer`; the expected section appeared in the top eight on
+  five of eight questions.

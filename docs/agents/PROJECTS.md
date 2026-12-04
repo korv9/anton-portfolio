@@ -5,26 +5,33 @@ Anton's: an agent reads it first and changes it only when Anton asks for the cha
 conversation. If the code disagrees with a line here, the agent reports the difference and leaves
 the line alone.
 
-What was decided and why: `docs/decisions/DECISIONS.md`. Where the last session stopped:
-`docs/agents/CONTINUITY.md`. Per-project history: `docs/idea-lineage/`.
+Where the last session stopped: `docs/agents/CONTINUITY.md`.
 
 The site has two projects (decided 2026-12-01); every other project was removed with its code,
 runs and data.
 
 ### jobs · Job search
 Every open Data/IT job ad in Sweden, for one job seeker's search. Ads come from JobTech's
-JobStream (every ten minutes with Airflow, hourly as fallback), a daily JobSearch sweep and
-JobAd Links (other job boards, daily), with JobTech's archives for the year before. The board
-searches and filters by technology, employer kind, place, role and level; an opened ad shows the
-whole text, with names removed, and the employer's facts beneath it; ads can be saved, marked
-applied and closed.
+JobStream (every two hours in GitHub Actions, `7 */2 * * *`; Airflow retired), a daily JobSearch
+sweep and JobAd Links (other job boards, daily), with JobTech's archives for the year before.
+Employer context comes from SCB's company register, Bolagsverket's free weekly bulk annual
+reports, Arbetsförmedlingen's industry varsel, employers' ATS career boards and TED contract
+awards, unified in `organisations.json`. The board searches and filters by own technology stack
+(CV matching removed), employer kind, place (Stockholms län default scope), role profiles and
+level; an opened ad shows the whole text with names removed, similar ads, saved deadlines to
+the calendar (`.ics`), and the employer's facts beneath it; ads can be saved, marked applied and
+closed, and Watch employers (`#jobs?tab=upcoming`) lists career-board positions, TED awards and
+hiring signals.
 
-- Status: live. Technology filter and employer panel built 2026-12-01; a year of ads loaded. Own
-  stack, the CV matching removed, similar ads, deadlines to the calendar and the employer's
-  hiring, register, annual reports and industry varsel built on `korv9/job-links`, not merged.
+- Status: live. The `#jobs` work on `korv9/job-links` is merged (`#320`, `#321`): own stack with CV
+  matching removed, similar ads, calendar deadlines, role profiles with Stockholm default scope,
+  SCB register, Bolagsverket annual reports, industry varsel, TED awards, ATS career boards,
+  hiring signals and `organisations.json`, running on 2-hourly GitHub Actions (`7 */2 * * *`).
 - Code and data: `platform/{bronze,silver,gold}/job_assistant/`, `frontend/src/job-assistant/`,
   `worker/jobs.ts`, `docs/products/jobs/job-assistant.md`.
-- Next: Bolagsverket's register facts once the API credentials arrive.
+- Next: optional Bolagsverket API credentials (`BOLAGSVERKET_CLIENT_ID` /
+  `BOLAGSVERKET_CLIENT_SECRET`) for `companies.py` live lookups only; SCB's company register and
+  bulk annual reports already run from free weekly bulk files.
 
 ### ask-the-law · Allegora
 Questions about Swedish law and the EU AI Act, answered with quotes checked word for word

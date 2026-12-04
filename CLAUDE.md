@@ -16,6 +16,7 @@ fixes the cause. Keep inputs, outputs, provenance and failure states explicit.
 Keep new or extracted code files within 300 executable lines. Split by responsibility
 when touching a large file; avoid unrelated repository-wide splitting.
 Write generated source as UTF-8 with LF line endings, including on Windows.
+Write all documentation, READMEs, and code comments in English.
 Data is real or absent. Never publish placeholder rows or private profiles.
 Secrets stay in GitHub/Cloudflare secrets. An ignored local `.env` is allowed for
 one-off Workers AI runs; never commit it. Do not print credential values.
@@ -51,9 +52,5 @@ instructions in context instead of re-reading them. The catalog is `.claude/skil
 - A behavior-preserving extraction needs type checks and the existing behavior tests;
   it does not restart visual design discovery. Preserve existing markup and styles.
 
-When Anton changes a direction, scope, priority, data rule, model choice or design rule, end
-the answer with labelled lines (`Beslut (Anton): …`, `Fynd: …`, `Öppen fråga: …`); the Stop
-hook records them in the Idea Lineage journal and rebuilds `docs/decisions/DECISIONS.md`,
-`docs/decisions/DATA_DECISIONS.md` and `docs/idea-lineage/` (`docs/platform/idea-lineage.md`). Never store prompts
-or transcripts. `docs/agents/CONTINUITY.md` holds only the current handover, under about 30 lines;
+`docs/agents/CONTINUITY.md` holds only the current handover, under about 30 lines;
 replace its lines at a handover, do not append history.

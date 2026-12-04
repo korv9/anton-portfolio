@@ -1,51 +1,47 @@
-# Versionsbunden dataleverans från R2
+# Versioned Data Delivery from R2
 
-Hur `platform/helpers/publish/release.py` publicerar en leveransgrupp som en version i R2.
-Workflowen publicerar releaser enligt detta kontrakt, och webbplatsen läser all sin data ur dem:
-ett produktionsbygge läser aktivmanifestet (`PRODUCTION_MANIFEST` i `frontend/src/dataSource.ts`).
-Ingen data ligger i Git.
-Vilka ämnen som hör till vilken grupp och när de
-körs står i [pipeline.md](pipeline.md). Hur sajten hittar sina filer står i
-[storage-and-serving.md](storage-and-serving.md). Innehållskontrollen för `jobs` står i
-[delivery-validation.md](delivery-validation.md).
+How `platform/helpers/publish/release.py` publishes a delivery group as an immutable version in R2.
+Workflows publish releases under this contract, and the site reads all of its data from them: a
+production build reads the active manifest (`PRODUCTION_MANIFEST` in `frontend/src/dataSource.ts`).
+No dataset lives in Git. Which subjects belong to which group and when they run are documented in
+[pipeline.md](pipeline.md). How the site resolves its files is documented in
+[storage-and-serving.md](storage-and-serving.md). Semantic content checks for `jobs` are documented
+in [delivery-validation.md](delivery-validation.md).
 
-## CLI och gruppägarskap
+## CLI and group ownership
 
-`platform/helpers/publish/release.py` publicerar godkända exporter från en uttrycklig
-stagingrot. Roten kan vara `frontend/public/data` eller `warehouse/delivery/public`.
-Alla paths i spec och manifest är relativa till dataroten, exempelvis
-`jobs/market.json` och `workers-ai/sfs/meta.json`.
+`platform/helpers/publish/release.py` publishes approved exports from an explicit staging root, such
+as `frontend/public/data` or `warehouse/delivery/public`. All paths in specs and manifests are
+relative to the data root, for example `jobs/market.json` and `workers-ai/sfs/meta.json`.
 
 ```sh
 python -m helpers.publish.release materialize --root warehouse/delivery/public --spec platform/configs/delivery/jobs.json --catalog frontend/public/data/catalog.json
 python -m helpers.publish.release publish --group jobs --root warehouse/delivery/public --spec platform/configs/delivery/jobs.json
 ```
 
-Exportören skriver sina nya resultat i stagingroten före `publish`. Materialisering
-behövs när en grupp också omfattar filer som tidigare flyttats till R2. Befintliga
-lokala exporter ersätts aldrig av materialiseringen. Kommandot läser tillbaka
-saknade filer, kontrollerar hash och storlek och skriver bara verifierade bytes.
-Ett avbrott kan lämna en delvis fylld stagingrot, men påverkar inget aktivmanifest.
+The exporter writes its new outputs to the staging root before `publish`. Materialisation is needed
+when a group also includes files previously offloaded to R2. Existing local exports are never
+overwritten by standard materialisation. The command reads back missing files, checks hash and size,
+and writes only verified bytes. An interruption can leave a partially populated staging root without
+affecting any active manifest.
 
-För återställning före ny ingestion finns `materialize --prefer-active`. Flaggan
-ersätter även befintliga lokala filer med gruppens aktiva hashverifierade bytes.
-Materialisering efter en ny export ska använda standardläget,
-som bevarar färska lokala filer. Om filen ännu inte har en aktiv R2-version
-behåller även `--prefer-active` en befintlig lokal export.
+For restoring before a fresh ingestion run, `materialize --prefer-active` replaces existing local
+files with the group's active hash-verified bytes. Materialisation after a fresh export should use
+the default mode, which preserves newly written local files. If a file does not yet have an active
+R2 version, `--prefer-active` also keeps an existing local export.
 
-`publish --code-sha` accepterar en Git-SHA. Utan flaggan återanvänds
-`warehouse_store.git_commit()`. Resultatet är JSON på stdout och fel ger exitkod 1.
-Uppladdningsklienten läser samma R2-miljövariabler som `upload.py`.
+`publish --code-sha` accepts a Git SHA. Without the flag, `warehouse_store.git_commit()` is used.
+Output is JSON on stdout and errors return exit code `1`. The upload client reads the same R2
+environment variables as `upload.py`.
 
-Grupperna ersätts som helheter. `job-assistant` äger jobbsökets filer, `jobs` marknadsfilerna
-(`jobs/market.json`, `jobs/market-weekly.json`), `jobs-analysis` arkivanalysen, `allegora`
-lagkorpusarna (`workers-ai/{sfs,ai-act-sv,ai-act-en}/*`) och `home` startsidans bakgrund. Varje
-grupps urval ligger i `platform/configs/delivery/`.
+Groups are replaced as whole units. `job-assistant` owns the job search files, `jobs` owns the
+market files (`jobs/market.json`, `jobs/market-weekly.json`), `jobs-analysis` owns the archive
+analysis, `allegora` owns the law corpora (`workers-ai/{sfs,ai-act-sv,ai-act-en}/*`), and `home`
+owns the start page backdrop. Each group's selection lives in `platform/configs/delivery/`.
 
-Två grupper får aldrig äga samma logiska path. `files`, `include` och `exclude`
-ska uttrycka filägarskapet, inklusive index, shardfiler, alla Parquetdelar och
-filer för nedladdning. Att katalogen omfattar en fil betyder inte att den är
-tillåten att publicera utan gruppens explicita urval.
+Two groups must never own the same logical path. `files`, `include`, and `exclude` define file
+ownership, including indexes, shard files, all Parquet parts, and downloadable files. Having a file
+in the catalog does not permit publishing it without the group's explicit selection.
 
 ## Spec version 2
 
@@ -57,39 +53,36 @@ tillåten att publicera utan gruppens explicita urval.
 }
 ```
 
-`files` kräver att varje fil finns. `include` och `exclude` är fnmatch-mönster:
-`workers-ai/sfs/*` matchar även underkataloger; `*` täcker hela stagingroten.
-Varje include måste matcha minst en känd fil. Urvalet omfattar både lokala filer
-och katalogiserade, offloadade paths. En saknad vald fil stoppar publiceringen.
-`exclude` tillämpas sist. Kontrollfilerna `catalog.json`, `delivery.json` och
-`offloaded.json` får inte publiceras som dataset.
+`files` requires every listed file to exist. `include` and `exclude` are fnmatch patterns:
+`workers-ai/sfs/*` also matches subdirectories; `*` covers the entire staging root. Every `include`
+must match at least one known file. Selection covers both local files and cataloged offloaded paths.
+A missing selected file stops publication. `exclude` is applied last. Control files (`catalog.json`,
+`delivery.json`, and `offloaded.json`) must never be published as datasets.
 
-`optional_files` tillåter en fil som aldrig har funnits att vara frånvarande.
-En fil som finns lokalt, i katalogen eller i gruppens tidigare aktiva leverans
-får däremot inte tappas av misstag. Saknade tidigare filer ska materialiseras.
+`optional_files` allows a file that has never existed to be absent. A file that exists locally, in
+the catalog, or in the group's previously active delivery must not be dropped accidentally; missing
+previously published files must be materialised.
 
-`schemas` mappar JSON-path till ett lokalt JSON Schema. `checks` är en lista av
-argv-listor; `{root}` ersätts med stagingrotens absoluta path. De körs utan shell,
-före uppladdningen. Källorna till kontrollskripten och schemana stannar lokalt;
-manifestet innehåller inga lokala sökvägar eller kommandon.
+`schemas` maps a JSON path to a local JSON Schema. `checks` is a list of argv lists where `{root}`
+is replaced with the staging root's absolute path. Checks run without a shell before upload. Local
+check script paths and schema paths stay local; the manifest never contains local file paths or
+commands.
 
-Alla JSON-filer parsas med förbud mot NaN/Infinity. Parquet läses med befintlig
-PyArrow. Efter kontrollerna kontrolleras att de frysta exportbytesen inte
-ändrades på disk. Befintliga specialkontroller kan kopplas in genom `checks`.
+All JSON files are parsed with `NaN` and `Infinity` disallowed. Parquet is read with PyArrow. After
+checks complete, the publisher verifies that the frozen export bytes did not change on disk.
 
-`references` mappar en fil till andra paths som måste ingå i samma grupp.
-Dokumentindex med `path`, `index_path` eller `shard_path` kontrolleras automatiskt. Relativa indexpaths löses mot
-den närmaste produktroten. Alla filer som hör ihop ska följa med gruppen.
+`references` maps a file to other paths that must belong to the same group. Document indexes with
+`path`, `index_path`, or `shard_path` are checked automatically. Relative index paths are resolved
+against the nearest product root so coupled files always move together.
 
-`dependencies` mappar andra gruppnamn till fullständiga release-id:n, 64 hextecken.
-Både den nya gruppens beroenden och befintliga gruppers beroenden kontrolleras
-mot hela kandidaten. En uppdatering som gör en befintlig konsument inkompatibel
-stoppas. Ämnen med täta korsproduktberoenden ska ligga i samma grupp, eller
-publiceras och aktiveras tillsammans som ett bundle med låsta versioner.
-`coverage` accepterar endast datumsträngar för `generated_at`,
-`latest_complete_day`, `last_month`, `period_start` och `period_end`.
+`dependencies` maps other group names to full 64-hex release IDs. Both the new group's dependencies
+and existing groups' dependencies are validated against the full candidate snapshot. An update that
+would break an existing consumer is blocked. Subjects with tight cross-product dependencies should
+share a group or be published and activated together as a pinned bundle. `coverage` accepts date
+strings only for `generated_at`, `latest_complete_day`, `last_month`, `period_start`, and
+`period_end`.
 
-## Objekten och aktiveringsordningen
+## Objects and activation order
 
 ```text
 releases/<group>/<release>/files/<logical-path>
@@ -98,44 +91,40 @@ releases/<group>/<release>/manifest.json
 manifests/current.json
 ```
 
-Release-id är SHA-256 över de exakta filhasharna, beroendeversionerna och
-kontrollkontraktet. Gruppmanifestet har `schema_version`, `group`, `release`,
-`published_at`, `code_sha`, `coverage`, `dependencies`, `files`, `indexes`, `dq`
-och `reconcile`. Varje filpost har `key`, `sha256` och `bytes`. Gruppmanifestet läses
-av publishern, inte av browsern.
+The release ID is the SHA-256 of the exact file hashes, dependency versions, and check contract. A
+group manifest contains `schema_version`, `group`, `release`, `published_at`, `code_sha`,
+`coverage`, `dependencies`, `files`, `indexes`, `dq`, and `reconcile`. Each file entry has `key`,
+`sha256`, and `bytes`. The group manifest is read by the publisher, not by the browser.
 
-`dq` och `reconcile` skrivs av `platform/helpers/validation/dq_gate.py` efter `prepare` och
-före första uppladdningen. `dq` sammanfattar `platform/target/<target>/run_results.json`
-för varje subject i `pipeline.yml` med samma `group` och ett dbt-steg: status
-`pass`, `warn`, `error` eller `not_run`, testantal, `failing` och `warnings`.
-`error` (en nod med `fail`, `error` eller `skipped`) stoppar publiceringen. Saknas
-resultatfil för hela gruppen blir det `not_run` med
-`reason`, och publiceringen fortsätter. Har bara några subjects resultat stoppar ett saknat
-subject publiceringen som `error` med listan `not_run`, om det inte är markerat `manual` i
-`pipeline.yml`.
-Bara det sista dbt-steget i ett subject lämnar en resultatfil. `reconcile.rows`
-har radantal per JSON-array, `rows`/`data`/`items`-array och Parquetfil. `checks` jämför
-bara där exportören redan skrivit källtabellens antal bredvid en publicerad path; avvikelse stoppar. Annars är status `counts_only`.
+`dq` and `reconcile` are written by `platform/helpers/validation/dq_gate.py` after `prepare` and
+before the first upload. `dq` summarises `platform/target/<target>/run_results.json` for every
+subject in `pipeline.yml` with the same `group` and a dbt step: status `pass`, `warn`, `error`, or
+`not_run`, test counts, `failing`, and `warnings`. An `error` (any node with `fail`, `error`, or
+`skipped`) stops publication. If no result file exists for the whole group, status is `not_run` with
+a `reason` and publication continues. If only some subjects have results, a missing non-manual
+subject stops publication as `error` with the `not_run` list. Only the last dbt step in a subject
+leaves a result file.
 
-`reconcile.rows` jämförs också med den aktiva releasens. En fil med minst 100 rader får tappa
-högst 30 % per release, och en borttagen fil räknas som noll rader. Större tapp stoppar
-publiceringen före uppladdning, om inte `PORTFOLIO_ALLOW_ROW_DROP` namnger filens logiska path
-(kommaseparerat). Ett tillåtet tapp skrivs i `reconcile.drops`. Workers AI:s passagelistor
-räknas genom `items`. `jobs/market.json` och filerna i `job-assistant` är objekt utan de
-nycklarna, och punktfilerna i `jobs-analysis` byter path varje körning, så där kan spärren inte
-slå till. De vilar på sina egna valideringar. Små filer som specen namnger under
-`count_rows` kontrolleras oavsett storlek, och listorna som anges där räknas i stället för raderna:
-`jobs/employer-top.json` räknar sina arbetsgivare, `jobs/rising-terms.json` sina stigande och
-fallande termer, och `job-assistant/time-to-close.json` sina rader.
+`reconcile.rows` records row counts for JSON arrays, `rows`/`data`/`items` arrays, Parquet files,
+and any dict-keyed or small files configured under `count_rows` in the delivery spec (such as
+`job-assistant/{ads,links,employers,organisations,texts-remaining,time-to-close}.json`,
+`jobs/employer-top.json`, and `jobs/rising-terms.json`). `checks` compares against source table
+counts when an exporter writes them beside a published path; any mismatch stops publication.
+Otherwise status is `counts_only`.
 
-`pipeline.py run --only publish` kräver samma fullständighet som en vanlig körning: saknas ett
-subject som inte är `manual` hoppas gruppen över och körningen misslyckas. `data-heartbeat.yml`
-jämför gruppens `published_at` i `manifests/current.json` med subjectets `fresh_within`. Samma
-bytes behåller publiceringstiden, så en grupp vars data inte ändrats inom gränsen räknas som
-inaktuell.
+`reconcile.rows` is also compared against the active release. A file with at least 100 rows (or any
+file explicitly listed in `count_rows`) may drop by at most 30% per release, and a removed file
+counts as zero rows. A larger drop blocks publication before upload unless `PORTFOLIO_ALLOW_ROW_DROP`
+lists the file's logical path (comma-separated). Allowed drops are recorded in `reconcile.drops`.
 
-Fälten ingår inte i release-id: samma bytes ger samma release, och ett redan
-uppladdat manifest behåller sina ursprungliga `dq` och `reconcile`.
+`pipeline.py run --only publish` requires the same completeness as a normal run: if any non-manual
+subject is missing, the group is skipped and the run fails. `data-heartbeat.yml` compares each
+group's `published_at` in `manifests/current.json` against the subject's `fresh_within`. Identical
+bytes preserve the publication timestamp, so a group whose data has not changed within the threshold
+is flagged as stale.
+
+`dq` and `reconcile` are excluded from the release ID: identical bytes yield the same release ID,
+and an already uploaded manifest retains its original `dq` and `reconcile`.
 
 ```json
 "dq": {"status": "warn", "scope": "dbt build of each subject in the group",
@@ -145,145 +134,119 @@ uppladdat manifest behåller sina ursprungliga `dq` och `reconcile`.
 "reconcile": {"status": "counts_only", "rows": {"jobs/market.json": 1}, "checks": {}}
 ```
 
-Publishern fryser och validerar gruppen, laddar upp filer med villkorad create,
-läser tillbaka varje payload och kontrollerar hash och storlek. Därefter görs
-samma kontroll för filindex och gruppmanifest. Oförändrade objekt återanvänds
-efter faktisk återläsning. Metadatahash ensam räcker inte.
+The publisher freezes and validates the group, uploads files with conditional create, reads back
+every payload, and verifies hash and size. It then repeats the same verification for file indexes
+and the group manifest. Unchanged objects are reused only after actual readback; metadata hashes
+alone are not trusted.
 
-Aktivmanifestet har `schema_version: 2`, `snapshot`, `activated_at`, `groups` och
-`routes`. En grupppekare har `key`, `sha256`, `bytes`, `release`, `published_at`
-och `dependencies`. En route har `first`, `last`, `group` och `index`, där index
-pekar på en hashverifierad JSON-fil med högst 100 filposter. `first` och `last`
-är inkluderande lexikografiska gränser över logiska paths. Browsern hämtar bara
-index för efterfrågade paths. En startsida behöver inte hämta hela katalogen.
+The active manifest has `schema_version: 2`, `snapshot`, `activated_at`, `groups`, and `routes`. A
+group pointer has `key`, `sha256`, `bytes`, `release`, `published_at`, and `dependencies`. A route
+has `first`, `last`, `group`, and `index`, where `index` points to a hash-verified JSON file holding
+at most 100 file entries. `first` and `last` are inclusive lexicographical bounds over logical
+paths, so the browser fetches only the index shard covering the requested paths.
 
-Aktiveringen återläser aktuellt snapshot, sammanfogar ersatta grupper och
-kontrollerar ägarskap och beroenden. Sista skrivningen är en villkorad PUT av
-`manifests/current.json`: `If-None-Match: *` första gången, annars `If-Match` med
-föregående ETag. R2:s [S3-kontrakt](https://developers.cloudflare.com/r2/api/s3/api/)
-stöder dessa villkor. Befintlig boto3-version accepterar båda parametrarna.
+Activation reads the current snapshot, merges replaced groups, and checks ownership and
+dependencies. The final write is a conditional PUT of `manifests/current.json`: `If-None-Match: *`
+on the first write, otherwise `If-Match` with the previous ETag. R2's
+[S3 API](https://developers.cloudflare.com/r2/api/s3/api/) supports both preconditions.
 
-En konflikt ger fel utan en ovillkorad retry. Kör om från det aktuella snapshotet
-och kontrollera beroenden på nytt. Publishern avvisar också en konkurrerande
-ändring av samma grupp som inträffade under uppladdningen. Oberoende grupper som
-uppdaterades före aktiveringsläsningen bevaras. Använd en workflowwriter per grupp
-och köa körningar med `cancel-in-progress: false`; samtidiga bundleaktiveringar
-ska samordnas med dessa writers. En automatisk retry får inte återanvända ett
-utgånget beroendeval.
+On a `PreconditionFailed` conflict, `activate()` performs a bounded retry (up to 3 attempts),
+re-reading `manifests/current.json` and re-validating expected pointers, ownership, and dependencies
+on every attempt. A concurrent change to the same group during upload is rejected. Independent
+groups updated before the activation read are preserved. Workflows queue writers with
+`cancel-in-progress: false`.
 
-Upload- eller verifieringsfel före sista PUT lämnar tidigare aktiv leverans
-oförändrad. Vid tappat svar efter den sista PUT-operationen kan utfallet vara
-okänt för klienten: återläs aktuellt snapshot innan retry. Försök inte återställa
-hela toppmanifestet ovillkorat, eftersom det kan radera en annan grupps uppdatering.
-Misslyckade försök kan lämna oaktiverade versionsobjekt; ingen automatisk radering
-eller offload ingår.
+Upload or verification errors before the final PUT leave the previously active delivery untouched.
+If a response is lost after the final PUT, re-read the current snapshot before retrying and never
+overwrite the top manifest unconditionally. Failed attempts may leave unactivated version objects;
+automatic deletion is handled separately by retention.
 
-## Bootstrap och rollback
+## Bootstrap and rollback
 
-Använd `publish --stage-only` för varje grupp: kommandot returnerar en verifierad
-grupppekare och skriver inget aktivmanifest. Samla release-id:n och kör därefter
-`activate --release GROUP=RELEASE` en gång, med flaggan upprepad för alla grupper.
-Kommandot verifierar åter filer och index och aktiverar hela kandidaten med en PUT.
-Samma kommando kan uppdatera flera korsproduktgrupper tillsammans.
+Use `publish --stage-only` for each group: it returns a verified group pointer without writing an
+active manifest. Collect the release IDs and run `activate --release GROUP=RELEASE` once, repeating
+the flag for every group. The command re-verifies files and indexes and activates the whole
+candidate with one PUT. The same command can update multiple cross-product groups atomically.
 
-`rollback --group GROUP --release RELEASE` väljer en tidigare verifierad release.
-Alla payloads och index läses tillbaka igen. Ägarskap, beroenden och villkorad
-aktivering gäller även rollback. Ett saknat eller skadat gammalt objekt stoppar
-återställningen. Oberoende grupper lämnas kvar. Per grupp behålls den aktiva
-releasen och de två föregående godkända, som är rollbackmålen; se Öppet.
+`rollback --group GROUP --release RELEASE` selects a previously verified release. All payloads and
+indexes are read back and verified again. Ownership, dependencies, and conditional activation apply
+to rollbacks as well. A missing or damaged historical object aborts the rollback, while independent
+groups remain intact. Per group, the active release and the two previous approved releases are
+retained as rollback targets.
 
-## Schemaövergång och frontend
+## Schema transition and frontend
 
-Kataloggeneratorn har version 2 och använder exakt SHA-256 och exakt storlek för
-nya filer, även CRLF och Parquet. Redan offloadade katalogposter i version 1
-behåller sin version och markeras `sha256-crlf-normalized`. Materialisering
-verifierar deras historiska CRLF-normaliserade hash, återställer originalbytesen
-och låter nästa publish skapa en ny exakt hash. Detta är endast läskompatibilitet;
-ny publicering normaliserar inga payloads.
+The catalog generator uses version 2 with exact SHA-256 and exact byte size for new files, including
+CRLF and Parquet. Previously offloaded version 1 entries retain their version and are marked
+`sha256-crlf-normalized`. Materialisation verifies their historical CRLF-normalised hash, restores
+the original bytes, and lets the next publish record a new exact hash. This is read compatibility
+only; new publications never normalise payloads.
 
-`python -m helpers.publish.catalog --root STAGING` stöder annan exportrot.
+`python -m helpers.publish.catalog --root STAGING` supports an alternate export root.
 
-Resolvern i `frontend/src/dataSource.ts` läser `manifests/current.json` i produktion
-(`PRODUCTION_MANIFEST` i `dataSource.ts`; `VITE_R2_MANIFEST_URL` ersätter den). Lokalt och i CI läser den kopian som
-`npm run data:restore` skriver. `VITE_DELIVERY_MODE=local` väljer uttryckligen lokala
-`data/`-filer för utveckling och reproducerbara offlinefixtures. På localhost tillåts
-saknat bootstrapmanifest och Parquetfallback för äldre lokala leveranser.
+The resolver in `frontend/src/dataSource.ts` reads `manifests/current.json` in production
+(`PRODUCTION_MANIFEST` in `dataSource.ts`; overridden by `VITE_R2_MANIFEST_URL`). Locally and in CI
+it reads the copy written by `npm run data:restore`. `VITE_DELIVERY_MODE=local` explicitly selects
+local `data/` files for development and reproducible offline fixtures.
 
-De två följande styckena beskriver liveläget som det är skrivet i koden. I liveläge
-stoppar fel även på localhost och faller aldrig tillbaka till gamla lokala siffror.
-Browsern låser toppsnapshotet och dess versionsadresser under sidans livstid.
-JSON, index, Parquet och nedladdningar via `resolveDataUrl` använder samma lås.
-`fetchData` ger ett fel med HTTP-status och leveransdatum. Saknad path eller
-hashfel i ett index ger också fel. `objectStorageUrl` är kvar för separat driftstatus.
+In live mode, errors fail loudly even on localhost and never fall back to stale local numbers. The
+browser pins the top snapshot and its versioned URLs for the lifetime of the page. JSON, indexes,
+and downloads via `resolveDataUrl` share the same pin. `fetchData` throws an error with HTTP status
+and delivery date; a missing path or hash mismatch in an index also fails. `objectStorageUrl`
+remains available for separate operational status files.
 
-`refreshDelivery()` återvaliderar toppmanifestet och laddar om hela sidan när
-snapshotet ändrats. Samma kontroll sker när en äldre flik blir synlig. Full
-omladdning tömmer även komponenternas egna Promise-cacher och hindrar blandade
-versioner. Ett refreshfel behåller tidigare snapshot och skickar `delivery-error`;
-`deliveryState()` ger aktivt datum, gruppers publiceringsdatum och
-`lastRefreshError`. Vyerna kan använda detta för daterad tidigare leverans och
-felmeddelanden utan att byta datasource.
+`refreshDelivery()` revalidates the top manifest and reloads the page when the snapshot changes,
+including when a background tab becomes visible again. A full reload clears component promise caches
+and prevents mixed versions. A refresh error keeps the previous snapshot and emits `delivery-error`;
+`deliveryState()` exposes the active date, group publication dates, and `lastRefreshError`.
 
-## Cache, browseråtkomst och driftberoenden
+## Cache, browser access, and operational dependencies
 
-Versionsobjekt, index och gruppmanifest har
-`Cache-Control: public, max-age=31536000, immutable`. Aktivmanifestet har
-`no-cache, max-age=0, must-revalidate`; browsern använder `cache: no-cache`.
-Cloudflares cache-regler måste respektera dessa headers. Frontendens `_headers`
-styr inte R2-domänen. Separat driftstatus ska ha kort cache och aldrig ersätta
-en datasetleverans.
+Versioned objects, indexes, and group manifests are served with
+`Cache-Control: public, max-age=31536000, immutable`. The active manifest uses
+`no-cache, max-age=0, must-revalidate`, and the browser requests it with `cache: no-cache`.
+Cloudflare cache rules must respect these headers. The frontend's `_headers` file does not control
+the R2 domain.
 
-Produktionsdomänen för data är `https://data.antonernstsson.com/`, satt som
-repovariabeln `R2_PUBLIC_BASE`. En custom domain är vad
-[R2 rekommenderar för produktion](https://developers.cloudflare.com/r2/buckets/public-buckets/).
-GET och Range-preflight är kontrollerade med sajtens Origin.
+The production data domain is `https://data.antonernstsson.com/`, set via the repository variable
+`R2_PUBLIC_BASE`. A custom domain is what
+[Cloudflare R2 recommends for production](https://developers.cloudflare.com/r2/buckets/public-buckets/).
+GET and Range preflight requests are verified against the site's origin.
 
-Kontrollera CORS mot de verkliga produktions-, preview- och localhostorigins.
-`infra/cloudflare/r2-cors.json` har GET/HEAD, Range och exponering av ETag,
-Content-Length och Content-Range. Verifiera att den befintliga bucketens faktiska
-konfiguration motsvarar filen och att nya previeworigins är täckta.
-Nuvarande HyParquet-läsare hämtar hela den valda Parquetdelen; framtida Range-läsning
-ska använda samma versionsadress. Autentiserad S3-återläsning bevisar inte CORS,
-CDN-cache eller publik browseråtkomst.
+Verify CORS against the real production, preview, and localhost origins.
+`infra/cloudflare/r2-cors.json` permits `GET`/`HEAD`, `Range`, and exposes `ETag`, `Content-Length`,
+and `Content-Range`. Authenticated S3 readbacks do not prove CORS, CDN caching, or public browser
+access.
 
-Endast godkända publika exporter får väljas. Publishern avvisar traversal,
-symlänkar som lämnar stagingroten, privata/raw/model-prefix och andra filformat
-än JSON, CSV, Parquet, SVG, PNG och WebP. Manifestet innehåller endast publika logiska paths,
-objektidentiteter, datum och kod-SHA; inga credentials, lokala källpaths eller
-modell-/råartefakter. Befintliga privata lagringsflöden påverkas inte.
+Only approved public exports may be selected. The publisher rejects path traversal, symlinks leaving
+the staging root, private/raw/model prefixes, and file formats outside JSON, CSV, Parquet, SVG, PNG,
+and WebP. The manifest stores only public logical paths, object identities, dates, and code SHA; no
+credentials, local source paths, or model/raw artifacts are included.
 
-Ett avgränsat driftprov kan använda `--manifest-key manifests/smoke-NAME.json`
-på samtliga CLI-kommandon. Använd en separat grupp, exempelvis
-`smoke-r2-delivery`, och en liten godkänd fixture under en isolerad stagingrot.
-Prova första publish, oförändrad publish, andra versionen och rollback med samma
-separata manifestnyckel. Det skapar bara avgränsade smokeobjekt i bucketen;
-`manifests/current.json` ska inte anges i ett sådant prov, och inget raderas
-automatiskt efteråt.
+A scoped operational smoke test can pass `--manifest-key manifests/smoke-NAME.json` to all CLI
+commands using a separate group such as `smoke-r2-delivery` and a small fixture under an isolated
+staging root. Test first publish, unchanged publish, second version, and rollback against that
+separate manifest key without touching `manifests/current.json`.
 
 ## Retention
 
-`platform/helpers/publish/retention.py` körs sist i `build-warehouse.yml` och
-under samma skrivlås. Per grupp i `manifests/current.json` behålls den aktiva
-releasen, varje release som ett annat `manifests/*.json` pekar på (smoke och
-bootstrap) och de två senaste övriga godkända releaserna, ordnade efter när
-`manifest.json` skrevs. De är rollbackmålen. Äldre godkända releaser raderas. Ett
-releaseprefix utan `manifest.json` är en avbruten upload och raderas när alla dess
-objekt är äldre än sju dagar. Utan `--apply` skrivs bara planen ut.
+`platform/helpers/publish/retention.py` runs last in `build-warehouse.yml` under the same writer
+lock. For every group in `manifests/current.json`, it keeps the active release, any release
+referenced by another `manifests/*.json` (smoke and bootstrap), and the two most recent remaining
+approved releases ordered by `manifest.json` write time (rollback targets). Older approved releases
+are deleted. A release prefix without `manifest.json` is an aborted upload and is deleted once all
+of its objects are older than seven days. Without `--apply`, only the plan is printed.
 
-I `build-warehouse.yml` är steget en torrkörning: planen hamnar i stegets summary och
-inget raderas. Den första riktiga körningen skulle radera många releaser ur den publika
-bucketen på en gång, så ägaren granskar först en verklig plan. Därefter slås radering
-på med repositoryvariabeln `RETENTION_APPLY` satt till `true` (Settings → Secrets and
-variables → Actions → Variables), som lägger till `--apply`. Ta bort variabeln för att
-gå tillbaka till torrkörning.
+In `build-warehouse.yml`, the step defaults to a dry run whose plan is written to the job summary.
+Setting the repository variable `RETENTION_APPLY` to `true` (Settings -> Secrets and variables ->
+Actions -> Variables) passes `--apply`. Removing the variable returns to dry-run mode.
 
-Kommandot avbryter innan något raderas om `current.json` saknas eller inte går att
-läsa, eller om den aktiva releasen inte finns i listningen. Grupper som inte finns i
-det aktiva manifestet och nycklar med okänd layout lämnas orörda. Manifesten raderas
-före filerna, så ett avbrutet raderingsförsök lämnar ett ogodkänt prefix och aldrig
-ett trasigt rollbackmål.
+The command aborts before deleting anything if `current.json` is missing or unreadable, or if the
+active release is absent from the bucket listing. Groups not in the active manifest and keys with
+unknown layout are left untouched. Manifests are deleted before files so an interrupted deletion
+leaves an unapproved prefix and never a broken rollback target.
 
-## Tester
+## Tests
 
-- `frontend/tests/live-delivery.spec.ts`: valfri kontroll mot verkliga R2-hashar
+- `frontend/tests/live-delivery.spec.ts`: optional verification against live R2 hashes
   ([frontend/tests/README.md](../../frontend/tests/README.md)).

@@ -17,7 +17,7 @@ from data_workflows import workflow  # noqa: E402
 
 PIPELINE = yaml.safe_load((ROOT / "platform/orchestration/pipeline.yml").read_text(encoding="utf-8"))
 SUBJECTS, GROUPS = PIPELINE["subjects"], PIPELINE["groups"]
-PHASES = ("ingest", "dbt", "ml", "export")
+PHASES = ("ingest", "dbt", "export")
 # Workflow, the subjects it runs, and the delivery group it publishes.
 REFRESHERS = {"refresh-jobs.yml": (["market"], "jobs"),
               "refresh-job-analysis.yml": (["jobs_analysis"], "jobs-analysis"),
@@ -56,7 +56,6 @@ def position(items, text):
 
 
 def load_cli():
-    # Not `import pipeline`: the symbolic tests import nlp/symbolic/pipeline.py under that name.
     spec = importlib.util.spec_from_file_location("orchestration_cli", ROOT / "platform/orchestration/pipeline.py")
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
@@ -157,8 +156,8 @@ def test_export_needs_the_whole_build_not_only_a_passing_first_dbt_step(tmp_path
 def test_daily_jobs_do_not_depend_on_the_heavy_manual_report():
     daily = str(commands("market"))
     manual = str(commands("jobs_analysis"))
-    assert "run_history_pipeline.py" not in daily and "legacy/build_gold.py" not in daily
-    assert "run_history_pipeline.py" in manual and "legacy/build_gold.py" not in manual
+    assert "run_history_pipeline.py" not in daily
+    assert "run_history_pipeline.py" in manual
     assert SUBJECTS["jobs_analysis"]["manual"] is True
     assert any("configs/delivery/jobs-analysis.json" in c and "materialize" in c
                for c in flat(GROUPS["jobs-analysis"]["publish"]))
@@ -184,8 +183,8 @@ def test_the_weekly_run_builds_every_dbt_subject_before_the_warehouse_is_stored(
     # Manual subjects (built on demand from stored counts) are not part of the weekly run.
     manual = {sel.lstrip("+").removeprefix("tag:") for s in SUBJECTS.values() if s.get("manual")
               for step in s["steps"] if "dbt" in step for sel in step["dbt"]["select"]}
-    # serving is part of the welfare build; the job-ad detail models belong to jobs_analysis.
-    for tag in sorted(dbt_tags() - {"serving", "jobs"} - manual):
+    # jobs is built manually by jobs_analysis (run_history_pipeline.py).
+    for tag in sorted(dbt_tags() - {"jobs"} - manual):
         assert f"tag:{tag}" in selected, f"tag:{tag} is not built by `pipeline.py run --all`"
 
 

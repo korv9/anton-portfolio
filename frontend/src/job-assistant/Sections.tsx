@@ -12,7 +12,7 @@ type Props = {
   available: boolean
   problem?: Records['problem']
   owner: boolean
-  ownerTools: boolean
+  ownerOpen?: boolean
   onOwner: (owner: boolean) => void
 }
 
@@ -21,7 +21,7 @@ export default function Sections({
   available,
   problem,
   owner,
-  ownerTools,
+  ownerOpen,
   onOwner,
 }: Props) {
   return (
@@ -60,14 +60,13 @@ export default function Sections({
         </div>
       </section>
 
-      {ownerTools && (
-        <Owner
-          owner={owner}
-          available={available}
-          problem={problem}
-          onOwner={onOwner}
-        />
-      )}
+      <Owner
+        owner={owner}
+        available={available}
+        problem={problem}
+        defaultOpen={ownerOpen}
+        onOwner={onOwner}
+      />
     </div>
   )
 }
@@ -99,8 +98,8 @@ function Freshness({
       {median != null &&
         ' ' +
           l(
-            `Median delay from an ad's change at the source to publication, last day: ${Math.round(median)} min (near real time by polling every ten minutes).`,
-            `Mediantid från att en annons ändras hos källan till publicering, senaste dygnet: ${Math.round(median)} min (nära realtid genom polling var tionde minut).`,
+            `Median delay from an ad's change at the source to publication, last day: ${Math.round(median)} min (scheduled runs every two hours).`,
+            `Mediantid från att en annons ändras hos källan till publicering, senaste dygnet: ${Math.round(median)} min (schemalagd körning varannan timme).`,
           )}
       {runs &&
         runs.runs + runs.failed > 0 &&

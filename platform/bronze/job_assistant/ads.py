@@ -61,7 +61,7 @@ def store_dir() -> Path:
 
 
 def write_atomic(path: Path, value: object) -> None:
-    write_json(path, value, indent=1, sort_keys=True, atomic=True)
+    write_json(path, value, indent=1, sort_keys=True, allow_nan=False, atomic=True)
 
 
 def load_ads(path: Path) -> dict:
@@ -251,24 +251,35 @@ def fetch(http, path: str, params: dict, name: str) -> list[dict]:
 def bootstrap(http, until: datetime) -> list[dict]:
     """Every current Data/IT ad, from JobSearch one publication day at a time (JobStream's snapshot
     ignores the occupation filter and returns the whole country)."""
-    found = []
+    found: dict[str, dict] = {}
     for day in range(BOOTSTRAP_DAYS, -1, -1):
-        lo = datetime.combine((until - timedelta(days=day)).date(), datetime.min.time())
-        hi = min(lo + timedelta(days=1), until)
-        params = {"occupation-field": IT_FIELD, "published-after": lo.strftime(STAMP),
-                  "published-before": hi.strftime(STAMP), "sort": "pubdate-asc"}
+        day_lo = datetime.combine((until - timedelta(days=day)).date(), datetime.min.time())
+        day_hi = min(day_lo + timedelta(days=1), until)
         pages = []
 
-        def observe(response, query, pages=pages):
-            pages.append(response.content)
-            rawstore.store(SOURCE, f"raw/search-{lo:%Y-%m-%d}-{len(pages)}.json", response.content,
-                           url=SEARCH_URL + "?" + "&".join(f"{k}={v}" for k, v in query.items()))
+        def collect(lo: datetime, hi: datetime) -> list[dict]:
+            params = {"occupation-field": IT_FIELD, "published-after": lo.strftime(STAMP),
+                      "published-before": hi.strftime(STAMP), "sort": "pubdate-asc"}
 
-        ads, coverage = fetch_search(http, params, 20, observe=observe, sleep=pause)
-        if not coverage["complete"]:
-            raise ValueError(f"JobSearch day {lo:%Y-%m-%d} was not read completely: {coverage}")
-        found.extend(ads)
-    return found
+            def observe(response, query):
+                pages.append(response.content)
+                rawstore.store(SOURCE, f"raw/search-{day_lo:%Y-%m-%d}-{len(pages)}.json", response.content,
+                               url=SEARCH_URL + "?" + "&".join(f"{k}={v}" for k, v in query.items()))
+
+            ads, coverage = fetch_search(http, params, 20, observe=observe, sleep=pause, allow_window_split=True)
+            if coverage["requires_window_split"]:
+                half = int((hi - lo).total_seconds()) // 2
+                if half <= 0:
+                    raise ValueError(f"JobSearch window {lo.strftime(STAMP)}..{hi.strftime(STAMP)} cannot be split")
+                mid = lo + timedelta(seconds=half)
+                return collect(lo, mid) + collect(mid, hi)
+            if not coverage["complete"]:
+                raise ValueError(f"JobSearch day {lo:%Y-%m-%d} was not read completely: {coverage}")
+            return ads
+
+        for ad in collect(day_lo, day_hi):
+            found.setdefault(str(ad["id"]), ad)
+    return list(found.values())
 
 
 def run(until: datetime, http=None, now=None, overlap: timedelta = timedelta(0)) -> dict:

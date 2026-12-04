@@ -24,11 +24,10 @@ import zipfile
 from datetime import datetime, timezone
 from pathlib import Path
 
-import requests
-
 from bronze.job_assistant.ads import store_dir, write_atomic  # noqa: E402
 from bronze.job_assistant.companies import archive_figures  # noqa: E402
 from bronze.job_assistant.register import followed  # noqa: E402
+from helpers.storage import rawstore  # noqa: E402
 
 BASE = "https://vardefulla-datamangder.bolagsverket.se/arsredovisningar-bulkfiler"
 
@@ -61,6 +60,14 @@ def read(path: Path, wanted: set[str]) -> dict[str, dict]:
     return out
 
 
+def key_year(key: str) -> int | None:
+    """Extract the 4-digit year segment from an S3 bulk key like arsredovisningar/2025/01_1.zip."""
+    parts = key.split("/")
+    if len(parts) < 3 or key.endswith("/") or not re.fullmatch(r"\d{4}", parts[1]):
+        return None
+    return int(parts[1])
+
+
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--gigabytes", type=float, default=2.0, help="new bytes to read this run; 0 for all")
@@ -68,9 +75,12 @@ def main() -> None:
     args = ap.parse_args()
     path = store_dir() / "annual_reports.json"
     state = json.loads(path.read_text(encoding="utf-8")) if path.exists() else {"read": {}, "companies": {}}
-    http = requests.Session()
+    http = rawstore.session()
     wanted = followed()
-    todo = [f for f in listing(http) if state["read"].get(f[0]) != f[1] and int(f[0].split("/")[1]) >= args.from_year]
+    todo = [
+        f for f in listing(http)
+        if state["read"].get(f[0]) != f[1] and (year := key_year(f[0])) is not None and year >= args.from_year
+    ]
     budget, used, done = args.gigabytes * 1e9, 0, 0
     for key, etag, size in todo:
         if budget and used + size > budget and done:

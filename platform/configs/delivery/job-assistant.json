@@ -12,9 +12,22 @@
     "job-assistant/organisations.json"
   ],
   "schemas": {
+    "job-assistant/ads.json": "platform/schemas/delivery/job-assistant-ads.json",
+    "job-assistant/links.json": "platform/schemas/delivery/job-assistant-links.json",
+    "job-assistant/status.json": "platform/schemas/delivery/job-assistant-status.json",
+    "job-assistant/features.json": "platform/schemas/delivery/job-assistant-features.json",
+    "job-assistant/employers.json": "platform/schemas/delivery/job-assistant-employers.json",
+    "job-assistant/signals.json": "platform/schemas/delivery/job-assistant-signals.json",
+    "job-assistant/organisations.json": "platform/schemas/delivery/job-assistant-organisations.json",
+    "job-assistant/texts-remaining.json": "platform/schemas/delivery/job-assistant-texts.json",
     "job-assistant/time-to-close.json": "platform/schemas/delivery/job-assistant-time-to-close.json"
   },
   "count_rows": {
+    "job-assistant/ads.json": {"key": "ads"},
+    "job-assistant/links.json": {"key": "ads"},
+    "job-assistant/employers.json": {"key": "employers"},
+    "job-assistant/organisations.json": {"key": "organisations"},
+    "job-assistant/texts-remaining.json": {"key": "texts"},
     "job-assistant/time-to-close.json": []
   },
   "checks": [

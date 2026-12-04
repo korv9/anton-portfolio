@@ -1,0 +1,59 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "required": ["schema_version", "generated_at", "source", "counts", "ads"],
+  "additionalProperties": false,
+  "properties": {
+    "schema_version": {"const": 1},
+    "generated_at": {"type": "string", "minLength": 10},
+    "source": {
+      "type": "object",
+      "required": ["name", "url", "licence"],
+      "properties": {
+        "name": {"type": "string", "minLength": 1},
+        "url": {"type": "string", "minLength": 1},
+        "licence": {"type": "string", "minLength": 1},
+        "occupation_field": {"type": "object"}
+      }
+    },
+    "counts": {
+      "type": "object",
+      "required": ["current", "removed", "duplicates"],
+      "additionalProperties": false,
+      "properties": {
+        "current": {"type": "integer", "minimum": 0},
+        "removed": {"type": "integer", "minimum": 0},
+        "duplicates": {"type": "integer", "minimum": 0}
+      }
+    },
+    "ads": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["id", "headline", "first_seen", "source_url", "content_hash", "expired"],
+        "properties": {
+          "id": {"type": "string", "minLength": 1},
+          "headline": {"type": ["string", "null"]},
+          "employer": {"type": ["string", "null"]},
+          "organisation_number": {"type": ["string", "null"]},
+          "municipality": {"type": ["string", "null"]},
+          "region": {"type": ["string", "null"]},
+          "occupation": {"type": ["string", "null"]},
+          "employment_type": {"type": ["string", "null"]},
+          "working_hours": {"type": ["string", "null"]},
+          "workplace_model": {"type": ["string", "null"]},
+          "published": {"type": ["string", "null"]},
+          "changed": {"type": ["string", "null"]},
+          "first_seen": {"type": "string", "minLength": 10},
+          "application_deadline": {"type": ["string", "null"]},
+          "removed_at": {"type": ["string", "null"]},
+          "duplicate_of": {"type": ["string", "null"]},
+          "source_url": {"type": "string", "minLength": 1},
+          "application_url": {"type": ["string", "null"]},
+          "content_hash": {"type": "string", "minLength": 1},
+          "expired": {"type": "boolean"}
+        }
+      }
+    }
+  }
+}

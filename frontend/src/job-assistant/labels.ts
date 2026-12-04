@@ -1,6 +1,7 @@
 /** Display names for the job assistant's marks, numbers and dates. */
 import { currentLocale, l } from '../i18n'
 import { type Mine } from './data'
+import { parseTimestamp } from './query'
 
 const MARK: Record<Mine, [string, string]> = {
   saved: ['Saved', 'Sparad'],
@@ -39,8 +40,9 @@ export function day(value: string | null | undefined) {
 }
 /** A sync time as "14:07" today, else "27 Oct, 14:07", in Stockholm time. */
 export function clock(iso: string, today: string) {
-  const d = new Date(iso)
-  if (Number.isNaN(d.getTime())) return '–'
+  const t = parseTimestamp(iso)
+  if (Number.isNaN(t)) return '–'
+  const d = new Date(t)
   const sameDay =
     new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Stockholm' }).format(
       d,

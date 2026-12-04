@@ -37,7 +37,7 @@ import xml.etree.ElementTree as ET
 from datetime import datetime, timezone
 
 from bronze.job_assistant.ads import write_atomic  # noqa: E402
-from helpers.storage import rawstore  # noqa: E402
+from helpers.storage import ingest_run, rawstore  # noqa: E402
 
 SOURCE = "ted"
 XML = "https://ted.europa.eu/en/notice/{}/xml"
@@ -260,15 +260,15 @@ def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--limit", type=int, default=12, help="daily packages a run")
     args = ap.parse_args()
-    stamp = datetime.now(timezone.utc).isoformat(timespec="seconds")
+    stamp = ingest_run.utc_now()
     status_path = rawstore.RAW / SOURCE / "results_status.json"
     try:
         found = run(args.limit, stamp=stamp)
     except Exception as error:  # an optional source: record, keep what is stored, do not stop the subject
-        write_atomic(status_path, {"last_error": stamp, "error": f"{type(error).__name__}: {str(error)[:300]}"})
+        ingest_run.record_error(status_path, error, stamp=stamp, preserve_previous=False)
         print(f"TED results failed, stored notices kept: {type(error).__name__}: {error}", file=sys.stderr)
-        sys.exit(DEGRADED)
-    write_atomic(status_path, {"last_ok": stamp, **found})
+        sys.exit(ingest_run.DEGRADED)
+    ingest_run.record_ok(status_path, found, stamp=stamp)
     print(f"TED results: {found}", flush=True)
 
 

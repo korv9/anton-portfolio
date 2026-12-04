@@ -125,10 +125,15 @@ def tests_passed(target: str) -> bool:
     return bool(results) and not any(r["status"] in ("fail", "error", "skipped") for r in results)
 
 
+class CriticalIngestError(RuntimeError):
+    """Raised when a required (non-optional) ingest step fails."""
+
+
 class Runner:
     def __init__(self, dry_run: bool):
         self.dry_run = dry_run
         self.missing: list[str] = []
+        self.warnings: dict[str, list[str]] = {}
 
     def __call__(self, argv: list[str], cwd: Path = ROOT, ok_exit=(), hide=()) -> None:
         shown = " ".join("python" if a == sys.executable else a for a in argv)
@@ -186,7 +191,17 @@ def run_subject(name: str, subject: dict, phases: set[str], run: Runner) -> None
         else:
             if phase == "export" and has_dbt and not run.dry_run and not tests_passed(target):
                 raise RuntimeError(f"no passing dbt build in platform/target/{target}; not exporting")
-            run(expand(step[phase]), ok_exit=step.get("ok_exit", ()), hide=hide)
+            try:
+                run(expand(step[phase]), ok_exit=step.get("ok_exit", ()), hide=hide)
+            except RuntimeError as error:
+                if phase == "ingest":
+                    if step.get("optional"):
+                        print(f"::warning::{name}: optional ingest failed; continuing: {error}", flush=True)
+                        if hasattr(run, "warnings"):
+                            run.warnings.setdefault(name, []).append(str(error))
+                        continue
+                    raise CriticalIngestError(str(error)) from error
+                raise
     if building:
         mark_built(target)
 
@@ -261,12 +276,17 @@ def command_run(args, config: dict) -> int:
         os.environ["PORTFOLIO_SUBJECT"] = name
         try:
             run_subject(name, subjects[name], fetch, run)
+        except CriticalIngestError as error:
+            failed[name] = str(error)
         except RuntimeError as error:
             stale[name] = str(error)
-        try:
-            run_subject(name, subjects[name], own - fetch, run)
-        except RuntimeError as error:
-            failed[name] = str(error)
+        if warnings := getattr(run, "warnings", {}).get(name):
+            stale.setdefault(name, "; ".join(warnings))
+        if name not in failed:
+            try:
+                run_subject(name, subjects[name], own - fetch, run)
+            except RuntimeError as error:
+                failed[name] = str(error)
         if "ingest" in own and not run.dry_run and (
                 bad := rawstore.mismatched(subjects[name].get("raw", []), since=now.timestamp() - 1)):
             failed.setdefault(name, f"{MISMATCH}: {', '.join(bad[:3])}")

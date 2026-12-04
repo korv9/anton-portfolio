@@ -1,0 +1,28 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "required": ["schema_version", "generated_at", "runs"],
+  "properties": {
+    "schema_version": {"const": 1},
+    "generated_at": {"type": "string", "minLength": 10},
+    "fetched_until": {"type": ["string", "null"]},
+    "pipeline": {"type": ["object", "null"]},
+    "runs": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["day", "runs", "runs_ok", "runs_failed"],
+        "properties": {
+          "day": {"type": "string", "minLength": 10},
+          "runs": {"type": "integer", "minimum": 0},
+          "runs_ok": {"type": "integer", "minimum": 0},
+          "runs_failed": {"type": "integer", "minimum": 0},
+          "ads_new": {"type": ["integer", "null"]},
+          "ads_changed": {"type": ["integer", "null"]},
+          "ads_removed": {"type": ["integer", "null"]},
+          "last_finished": {"type": ["string", "null"]}
+        }
+      }
+    }
+  }
+}

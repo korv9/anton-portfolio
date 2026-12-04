@@ -33,10 +33,6 @@ export const PLATFORM = {
       'Allt körs på en egen dataplattform, byggd så att ett nytt projekt kan ansluta till samma pipeline utan att börja om. Jag lägger regelbundet till nya projekt och fortsätter att förbättra dem som redan finns.',
       'Everything runs on one data platform of my own, built so a new project can join the same pipeline without starting over. I add new projects regularly and keep polishing the ones already here.',
     ),
-    t(
-      'En del är experiment, som klustringslabben, där jag prövar en metod på riktig data och visar vad den gav.',
-      'Some are experiments, such as the clustering labs, where I try a method on real data and show what came of it.',
-    ),
   ],
   link: t('Se plattformen och projekten', 'See the platform and projects'),
 }

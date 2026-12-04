@@ -6,6 +6,8 @@ import hashlib
 import json
 import re
 import subprocess
+import sys
+import time
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 from fnmatch import fnmatch
@@ -217,7 +219,9 @@ def prepare(root: Path, spec: dict, group: str, others=frozenset()):
     for command in spec.get("checks", []):
         if not isinstance(command, list) or not command or not all(isinstance(x, str) for x in command):
             raise ValueError("checks must contain argv arrays")
-        subprocess.run([arg.replace("{root}", str(root)) for arg in command], check=True)
+        argv = [sys.executable if i == 0 and arg == "python" else arg.replace("{root}", str(root))
+                for i, arg in enumerate(command)]
+        subprocess.run(argv, check=True)
     # Validators run on disk: refuse any race/change after freezing bytes.
     for relative, data in payloads.items():
         if sha256(root / relative) != digest(data):
@@ -227,7 +231,7 @@ def prepare(root: Path, spec: dict, group: str, others=frozenset()):
         if source not in payloads or not set(targets) <= paths:
             raise ValueError(f"Incomplete references: {source}")
     for path, data in payloads.items():
-        if path.endswith("/index.json") or path == "welfare/datasets.json":
+        if path.endswith("/index.json"):
             check_references(path, strict_json(data), paths)
     return payloads
 
@@ -252,48 +256,61 @@ def file_indexes(files: dict):
             for start in range(0, len(paths), 100)}
 
 
-def activate(s3, bucket: str, replacements: dict, expected=None, retired=()):
+def _is_precondition_failed(error: Exception) -> bool:
+    code = getattr(error, "response", {}).get("Error", {}).get("Code")
+    if code in ("PreconditionFailed", "412", "ConditionalRequestConflict"):
+        return True
+    return type(error).__name__ == "PreconditionFailed"
+
+
+def activate(s3, bucket: str, replacements: dict, expected=None, retired=(), attempts: int = 3):
     """Merge with current snapshot; CAS prevents another writer being lost.
     Groups in `retired` leave the snapshot; their immutable releases stay in the bucket."""
-    data, etag = read(s3, bucket, CURRENT)
-    current = strict_json(data) if data is not None else {"schema_version": 2, "groups": {}}
-    if current.get("schema_version") != 2:
-        raise ValueError("Unsupported active manifest schema")
-    for group, release in (expected or {}).items():
-        if current["groups"].get(group, {}).get("release") != release:
-            raise ValueError(f"Concurrent writer changed group {group}; rebuild from current")
-    for group in retired:
-        if group not in current["groups"]:
-            raise ValueError(f"Group {group} is not active")
-    candidate = {g: p for g, p in {**current["groups"], **replacements}.items() if g not in retired}
-    manifests = {g: group_manifest(s3, bucket, p) for g, p in candidate.items()}
-    owners = {}
-    routes = []
-    for g, manifest in manifests.items():
-        if manifest["group"] != g:
-            raise ValueError("Group identity differs")
-        for dep, release in manifest.get("dependencies", {}).items():
-            if candidate.get(dep, {}).get("release") != release:
-                raise ValueError(f"Incompatible dependency: {g} requires {dep}@{release}")
-        for path in manifest["files"]:
-            if path in owners:
-                raise ValueError(f"Path owned by both {owners[path]} and {g}: {path}")
-            owners[path] = g
-        routes.extend({"first": first, "last": entry["last"], "group": g, "index": entry}
-                      for first, entry in manifest["indexes"].items())
-    if current["groups"] == candidate:
-        return current
-    snapshot = {"schema_version": 2, "groups": candidate,
-                "routes": routes,
-                "activated_at": datetime.now(timezone.utc).isoformat(timespec="seconds")}
-    snapshot["snapshot"] = digest(encoded(candidate))
-    condition = {"IfMatch": etag} if data is not None else {"IfNoneMatch": "*"}
-    if data is not None and not etag:
-        raise ValueError("Active manifest has no ETag; cannot activate safely")
-    # Final write. All data and group manifests have already been read back.
-    s3.put_object(Bucket=bucket, Key=CURRENT, Body=encoded(snapshot),
-                  ContentType="application/json", CacheControl=SHORT, **condition)
-    return snapshot
+    for attempt in range(attempts):
+        data, etag = read(s3, bucket, CURRENT)
+        current = strict_json(data) if data is not None else {"schema_version": 2, "groups": {}}
+        if current.get("schema_version") != 2:
+            raise ValueError("Unsupported active manifest schema")
+        for group, release in (expected or {}).items():
+            if current["groups"].get(group, {}).get("release") != release:
+                raise ValueError(f"Concurrent writer changed group {group}; rebuild from current")
+        for group in retired:
+            if group not in current["groups"]:
+                raise ValueError(f"Group {group} is not active")
+        candidate = {g: p for g, p in {**current["groups"], **replacements}.items() if g not in retired}
+        manifests = {g: group_manifest(s3, bucket, p) for g, p in candidate.items()}
+        owners = {}
+        routes = []
+        for g, manifest in manifests.items():
+            if manifest["group"] != g:
+                raise ValueError("Group identity differs")
+            for dep, release in manifest.get("dependencies", {}).items():
+                if candidate.get(dep, {}).get("release") != release:
+                    raise ValueError(f"Incompatible dependency: {g} requires {dep}@{release}")
+            for path in manifest["files"]:
+                if path in owners:
+                    raise ValueError(f"Path owned by both {owners[path]} and {g}: {path}")
+                owners[path] = g
+            routes.extend({"first": first, "last": entry["last"], "group": g, "index": entry}
+                          for first, entry in manifest["indexes"].items())
+        if current["groups"] == candidate:
+            return current
+        snapshot = {"schema_version": 2, "groups": candidate,
+                    "routes": routes,
+                    "activated_at": datetime.now(timezone.utc).isoformat(timespec="seconds")}
+        snapshot["snapshot"] = digest(encoded(candidate))
+        condition = {"IfMatch": etag} if data is not None else {"IfNoneMatch": "*"}
+        if data is not None and not etag:
+            raise ValueError("Active manifest has no ETag; cannot activate safely")
+        try:
+            # Final write. All data and group manifests have already been read back.
+            s3.put_object(Bucket=bucket, Key=CURRENT, Body=encoded(snapshot),
+                          ContentType="application/json", CacheControl=SHORT, **condition)
+            return snapshot
+        except Exception as error:
+            if not _is_precondition_failed(error) or attempt == attempts - 1:
+                raise
+            time.sleep(0.5 * (attempt + 1))
 
 
 def publish(s3, bucket: str, group: str, root: Path, spec: dict, code_sha=None, stage_only=False):

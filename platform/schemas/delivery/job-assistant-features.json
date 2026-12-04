@@ -1,0 +1,59 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "required": ["schema_version", "generated_at", "method", "window", "trend", "features", "ads", "facts", "intermediaries"],
+  "additionalProperties": false,
+  "properties": {
+    "schema_version": {"const": 1},
+    "generated_at": {"type": "string", "minLength": 10},
+    "method": {"type": "string", "minLength": 1},
+    "window": {"type": "object"},
+    "trend": {"type": "object"},
+    "features": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["name", "kind", "ads", "open", "share"],
+        "properties": {
+          "name": {"type": "string", "minLength": 1},
+          "kind": {"type": "string", "minLength": 1},
+          "ads": {"type": "integer", "minimum": 0},
+          "open": {"type": "integer", "minimum": 0},
+          "share": {"type": "number", "minimum": 0, "maximum": 1},
+          "share_before": {"type": ["number", "null"]},
+          "share_recent": {"type": ["number", "null"]},
+          "roles": {"type": "object"}
+        }
+      }
+    },
+    "ads": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "array",
+        "items": {"type": "integer", "minimum": 0}
+      }
+    },
+    "facts": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "object",
+        "properties": {
+          "remote": {"type": "boolean"},
+          "remote_quote": {"type": "string"},
+          "work_mode": {"enum": ["remote", "hybrid", "onsite"]},
+          "years": {"type": "integer", "minimum": 0},
+          "senior": {"type": "boolean"},
+          "junior": {"type": "boolean"},
+          "clearance": {"type": "boolean"},
+          "languages": {"type": "array", "items": {"enum": ["sv", "en"]}},
+          "required": {"type": "array", "items": {"type": "string"}},
+          "preferred": {"type": "array", "items": {"type": "string"}}
+        }
+      }
+    },
+    "intermediaries": {
+      "type": "array",
+      "items": {"type": "string", "minLength": 1}
+    }
+  }
+}

@@ -47,5 +47,4 @@ methods, the graph is the index and the source is the evidence. Mark every state
 Give at most three alternatives, each with its evidence, the use it would serve, the strongest
 objection and that smallest experiment. Graph proximity proves navigation, not usefulness,
 semantic likeness or cause. Decisions and intentions are not in the graph: read `docs/agents/PROJECTS.md`
-and `docs/idea-lineage/<project>.md` for those. Write the alternatives as `Idé:` lines so they
-enter the journal as proposed, never as decisions.
+for those.

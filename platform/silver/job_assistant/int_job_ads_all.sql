@@ -11,8 +11,9 @@ with store as (
         cast(coalesce(published, cast(first_seen as timestamp)) as date) as published_date,
         cast(removed_at as date) as removed_date,
         cast(first_seen as date) as first_seen_date,
-        application_deadline
-    from {{ ref('stg_job_assistant_ads') }}
+        application_deadline,
+        is_open
+    from {{ ref('int_job_assistant_ads') }}
     where duplicate_of is null
 ),
 archive as (
@@ -22,9 +23,10 @@ archive as (
         cast(published as date) as published_date,
         cast(null as date) as removed_date,
         cast(null as date) as first_seen_date,
-        cast(null as timestamp) as application_deadline
+        cast(null as timestamp) as application_deadline,
+        false as is_open
     from {{ ref('stg_job_assistant_archived_ads') }}
-    where ad_id not in (select ad_id from {{ ref('stg_job_assistant_ads') }}) and published is not null
+    where ad_id not in (select ad_id from {{ ref('int_job_assistant_ads') }}) and published is not null
     qualify row_number() over (partition by coalesce(duplicate_key, ad_id) order by length(ad_id), ad_id) = 1
 ),
 ads as (
@@ -44,6 +46,5 @@ select
     published_date,
     removed_date,
     first_seen_date,
-    source = 'store' and removed_date is null
-        and coalesce(application_deadline >= cast(timezone('Europe/Stockholm', now()) as timestamp), true) as is_open
+    is_open
 from ads

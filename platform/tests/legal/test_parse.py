@@ -1,4 +1,4 @@
-"""platform/legal: parsing EU acts from both XHTML renderings, comparing versions, Cellar."""
+"""platform/helpers/legal: parsing EU acts from both XHTML renderings, comparing versions, Cellar."""
 import sys
 from pathlib import Path
 

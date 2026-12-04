@@ -1,7 +1,3 @@
-.politik-main:has(> .dk) {
-  padding: 0;
-}
-
 /* ---------- Key figures ---------- */
 .dk-kpis {
   display: grid;

@@ -36,13 +36,17 @@ type Props = {
 }
 
 export default function Company({ number, onSkill, onEmployer }: Props) {
-  const file = loaded(useJson<Employers>('job-assistant/employers.json'))
+  const file = loaded(
+    useJson<Employers>(number ? 'job-assistant/employers.json' : null),
+  )
   const orgs = loaded(
-    useJson<Organisations>('job-assistant/organisations.json'),
+    useJson<Organisations>(number ? 'job-assistant/organisations.json' : null),
   )
   const e = number ? file?.employers[number] : undefined
   const o = number ? orgs?.organisations[number] : undefined
-  const signal = loaded(useJson<Signals>('job-assistant/signals.json'))
+  const signal = loaded(
+    useJson<Signals>(number ? 'job-assistant/signals.json' : null),
+  )
   const coming = number ? signal?.employers[number] : undefined
   if (!number || (!e && !o)) return null
   const name = o?.name ?? e!.name
@@ -56,13 +60,32 @@ export default function Company({ number, onSkill, onEmployer }: Props) {
         <strong>{name}</strong> · {l(...SECTORS[sector])}
         {(o?.intermediary ?? e?.intermediary) &&
           ` · ${l('consultancy or staffing firm', 'konsult- eller bemanningsbolag')}`}
+        {o?.registered_date &&
+          ` · ${l(`founded ${o.registered_date.slice(0, 4)}`, `grundat ${o.registered_date.slice(0, 4)}`)}`}
+        {o?.hq_city && ` · ${o.hq_city}`}
       </p>
+      {o?.insolvency_warning && (
+        <p className="ja-stale" role="status">
+          {l(
+            'Bolagsverket reports deregistration or ongoing insolvency/restructuring.',
+            'Bolagsverket anger avregistrering eller pågående avveckling/omstrukturering.',
+          )}
+        </p>
+      )}
       {o?.legal_name && o.legal_name.toLowerCase() !== name.toLowerCase() && (
         <p className="ja-muted">
           {l('Registered name', 'Registrerat namn')}: {o.legal_name} ({number})
         </p>
       )}
       <dl className="ja-company-facts">
+        {o?.business_description && (
+          <div>
+            <dt className="ja-label">
+              {l('Registered business', 'Verksamhetsbeskrivning')}
+            </dt>
+            <dd lang="sv">{o.business_description}</dd>
+          </div>
+        )}
         {o && orgs && <OpenBySource org={o} sources={orgs.sources} />}
         {o && <Awards awards={o.awards} />}
       </dl>

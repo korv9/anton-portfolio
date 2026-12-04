@@ -1,0 +1,41 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "required": ["schema_version", "generated_at", "source", "ads"],
+  "additionalProperties": false,
+  "properties": {
+    "schema_version": {"const": 1},
+    "generated_at": {"type": "string", "minLength": 10},
+    "source": {
+      "type": "object",
+      "required": ["name", "licence"],
+      "properties": {
+        "name": {"type": "string", "minLength": 1},
+        "licence": {"type": "string", "minLength": 1}
+      }
+    },
+    "ads": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["link_id", "headline", "links"],
+        "properties": {
+          "link_id": {"type": "string", "minLength": 1},
+          "headline": {"type": ["string", "null"]},
+          "employer": {"type": ["string", "null"]},
+          "organisation_number": {"type": ["string", "null"]},
+          "municipality": {"type": ["string", "null"]},
+          "region": {"type": ["string", "null"]},
+          "employment_type": {"type": ["string", "null"]},
+          "published": {"type": ["string", "null"]},
+          "first_seen": {"type": ["string", "null"]},
+          "application_deadline": {"type": ["string", "null"]},
+          "brief": {"type": ["string", "null"]},
+          "features": {"type": "array", "items": {"type": "string"}},
+          "facts": {"type": "object"},
+          "links": {"type": "array"}
+        }
+      }
+    }
+  }
+}

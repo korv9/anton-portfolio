@@ -7,12 +7,11 @@ and source material provide meaning. Nothing follows `prefers-color-scheme`.
 
 ## Precedence
 
-When instructions disagree, this order decides: Anton's instruction in the conversation, then a
-decision recorded in the Idea Lineage journal (`docs/decisions/DECISIONS.md`), then this document, then the
-tokens in `frontend/src/tokens.css`, then any general design skill. A general skill never
-reopens a decided direction: no new palette, typeface, theme or layout exploration unless Anton
-asks for one by name. If this document and the code disagree, report the difference; do not
-pick one silently.
+When instructions disagree, this order decides: Anton's instruction in the conversation, then this
+document, then the tokens in `frontend/src/tokens.css`, then any general design skill. A general
+skill never reopens a decided direction: no new palette, typeface, theme or layout exploration
+unless Anton asks for one by name. If this document and the code disagree, report the difference;
+do not pick one silently.
 
 ### Eyebrows
 
@@ -80,26 +79,24 @@ uppercase, tracked at -0.045em, filled with the signature's gradient from the fo
 The existing React components form the system. Add a component only when the existing
 primitive cannot express the interaction. Use native links, buttons, selects and disclosures.
 
-| Responsibility                             | Existing implementation                                                       |
-| ------------------------------------------ | ----------------------------------------------------------------------------- |
-| App shell and workspace identity           | `App.tsx`, `.site-shell`, `data-workspace`                                    |
-| Project index on wide screens              | `site/ProjectRail.tsx`, `site/project-rail.css`                               |
-| Header and project menu on phones          | `site/SiteHeader.tsx`, `site/header.css`                                      |
-| Breadcrumbs and project pager              | `site/Header.tsx`                                                             |
-| Project and section navigation             | `projects/ProjectStructure.tsx`                                               |
-| Project title, sentence and KPIs           | `ui/PageHead.tsx`, `ui/page-head.css`                                         |
-| Content and workspace alignment            | `site/editorial.css`, `.ds-container`                                         |
-| Project header and section header          | `ui/Project.tsx`, `ProjectHero`, `ProjectSection`                             |
-| Dashboard grid and panel                   | `ui/dash/Dash.tsx`, `DashGrid`, `ChartCard`                                   |
-| Analytical chart, header, source and table | `charts/feature/Feature.tsx`, `Feature`                                       |
-| Visualization stage                        | `ui/Stage.tsx`, `Stage`, `StageBlock`, `StageFacts`                           |
-| Metrics and tables                         | `KpiRow`, `Feature` table alternatives and existing native `.dk-table` tables |
-| Ranked comparison and time series          | `charts/RankBars.tsx`, `MultiLineChart.tsx`                                   |
-| Filter bar and select                      | `Pick`, `report-chips`, `SlicerSelect` and existing project filters           |
-| Disclosure                                 | Native `details` for local methodology                                        |
-| Loading, empty and error states            | Existing data-page states, `site/PageBoundary.tsx`                            |
+| Responsibility                             | Existing implementation                                                                                                   |
+| ------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------- |
+| App shell and workspace identity           | `App.tsx`, `.site-shell`, `data-workspace`                                                                                |
+| Project index on wide screens              | `site/ProjectRail.tsx`, `site/project-rail.css`                                                                           |
+| Header and navigation on phones            | `site/SiteHeader.tsx`, `site/header.css`                                                                                  |
+| Document title from route                  | `site/Header.tsx`                                                                                                         |
+| Project section navigation                 | `projects/ProjectStructure.tsx`                                                                                           |
+| Project title, sentence, lede and KPIs     | `ui/PageHead.tsx`, `ui/page-head.css`                                                                                     |
+| Report shell and dashboard styles          | `report/ReportShell.tsx` (`ReportFrame`), `report/dash.css`, `report/report.css`                                          |
+| Content and workspace alignment            | `site/editorial.css`, `.ds-container`                                                                                     |
+| Analytical chart, header, source and table | `charts/feature/Feature.tsx`, `Feature`                                                                                   |
+| Metrics and tables                         | `PageHead` KPIs (`ui/PageHead.tsx`), `job-assistant/MarketKpis.tsx`, `Feature` table alternatives, `.dk-kpis`, `.ja-table` |
+| Ranked comparison and time series          | `charts/RankBars.tsx`, `charts/MultiLineChart.tsx`                                                                        |
+| Filter bar and select                      | `Pick` (`charts/feature/Feature.tsx`), `SlicerSelect` (`ui/dash/Dash.tsx`), `job-assistant/Filters.tsx`                   |
+| Disclosure                                 | Native `details` for local methodology                                                                                    |
+| Loading, empty and error states            | Existing data-page states, `site/PageBoundary.tsx`                                                                        |
 
-Shared layout rules live in `site/editorial.css`. Chart and stage internals live in their
+Shared layout rules live in `site/editorial.css`. Chart and page internals live in their
 own stylesheets. `tokens.css` supplies tokens, shared control states and the scoped plate.
 Do not add a second theme or an override sheet for individual projects.
 

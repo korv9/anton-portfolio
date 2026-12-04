@@ -20,6 +20,8 @@ export const test = base.extend<{
       }
       await page.route('**/data/delivery.json', async (route) => {
         const response = await route.fetch()
+        if (!response.headers()['content-type']?.includes('application/json'))
+          return route.fulfill({ status: 404 })
         const delivery = await response.json()
         delete delivery.manifest_url
         await route.fulfill({ json: delivery })

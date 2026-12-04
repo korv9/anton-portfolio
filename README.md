@@ -1,46 +1,41 @@
-# Anton Ernstsson · portfolio
+# Anton Ernstsson · Data Platform & Portfolio
 
-Two products on one data platform.
+Two live data products built on one Medallion data platform.
 
 **Live: [antonernstsson.com](https://antonernstsson.com)**
 
-- **Job search** (`#jobs`): every open Data/IT job ad in Sweden, from Arbetsförmedlingen and
-  other job boards. Search, filter by technology and employer, open the whole ad with the
-  employer's facts beneath it, and save, apply and close.
-- **Allegora** (`#fraga-lagen`): questions about Swedish law and the EU AI Act, answered with
-  quotes checked word for word against the legal text.
+- [Job search](docs/products/jobs/README.md) (`#jobs`, flagship): Sweden's open Data/IT job ads from Arbetsförmedlingen (JobStream/JobSearch), JobAd Links, and 400+ employer ATS career boards, enriched with SCB SNI 2025, Bolagsverket annual reports, AF varsel, and EU TED public IT contract awards. Filter by your own tech stack (with required skills weighted 2× over nice-to-have), role profile, work mode (`Remote`/`Hybrid`/`On-site`), language, and clearance; inspect every employer's facts beneath each ad; and track applications in a private D1 shortlist.
+- [Allegora](docs/products/allegora/allegora-gcp.md) (`#fraga-lagen`): questions about Swedish law (SFS) and the EU AI Act, answered with quotes verified word for word against the legal text.
 
-## Stack
+## Architecture & Engineering Highlights
 
-Python, dbt and DuckDB in a medallion warehouse (bronze, silver, gold), scheduled in GitHub
-Actions and published as versioned releases to Cloudflare R2. React and TypeScript on Cloudflare
-Workers, with D1 for the owner's records and Workers AI and Google Cloud for Allegora. Terraform
-for the infrastructure.
+The warehouse runs on Python, dbt Core, and DuckDB organised into `bronze/`, `silver/`, and `gold/` layers. Every `job_assistant` Gold model reads exclusively from Silver (`0` Gold-to-Bronze bypasses), enforced in CI by `import-linter` and `test_medallion_layers.py`.
 
-## Run it
+Every scheduled GitHub Actions release passes three validation stages before publication: dbt schema, contract, and relationship tests; Draft 2020-12 JSON Schema contracts for all 9 `job-assistant` delivery artifacts; and `dq_gate.py` 30% row-drop anomaly detection plus domain `--check` scripts. Verified releases are written to content-addressed Cloudflare R2 paths and activated through an atomic `If-Match` CAS manifest swap.
+
+The frontend is a React + TypeScript SPA served by Cloudflare Workers, with Cloudflare D1 for private shortlist state, Workers AI and Google Cloud Run for Allegora, Swedish BERT NER redaction of recruiter PII before publication, and Terraform (`infra/`) for Cloudflare and GitHub infrastructure.
+
+## Run locally
 
 ```bash
 npm ci
-npm run data:restore   # the active R2 releases into frontend/public/data, verified (Python 3)
-npm run dev            # http://127.0.0.1:5173
-npm run verify:quick   # types, formatting, unit tests
+npm run data:restore    # download verified active R2 releases into frontend/public/data (Python 3)
+npm run dev             # http://127.0.0.1:5173
+npm run verify:quick    # TypeScript, Prettier, unit tests, Knip
+npm run verify:delivery # domain --check scripts and pipeline dry-run
+pytest                  # Python platform & architecture test suite
 ```
 
-The site's data is not in Git: it is the active R2 releases, which the production site reads
-directly and `data:restore` copies for development and tests. Rebuilding a subject is described
-in [the pipeline](docs/platform/pipeline.md) and [the development workflow](docs/platform/development.md).
-
-Most of the code is written with AI agents; [CLAUDE.md](CLAUDE.md) holds the rules they work by.
+The site's data is not stored in Git: production reads versioned immutable releases directly from Cloudflare R2, and `npm run data:restore` restores the active releases locally for development and testing. See [the pipeline guide](docs/platform/pipeline.md) and [the development workflow](docs/platform/development.md).
 
 ## Repository map
 
 | Folder | What it holds |
 |---|---|
-| [`platform/`](platform/README.md) | The data platform by medallion layer: `orchestration/`, `bronze/`, `silver/`, `gold/`, shared `helpers/` and `schemas/` |
-| [`frontend/`](frontend/README.md) | The React site and its tests |
-| `worker/` | The Cloudflare Worker: static assets, Allegora's endpoints, the job search API |
-| [`scripts/`](scripts/README.md) | Verification and workspace tools |
-| [`infra/`](infra/README.md) | Terraform for Cloudflare and GitHub |
-| [`docs/`](docs/README.md) | One document per topic |
-| `warehouse/` | The local DuckDB warehouse and raw files; gitignored, stored in R2 |
-| `CLAUDE.md`, [`docs/agents/`](docs/agents/) | The rules the coding agents work by; each project's status and the last handover |
+| [`platform/`](platform/README.md) | Medallion data platform (`orchestration/`, `bronze/`, `silver/`, `gold/`, `helpers/`, `schemas/`, `configs/`, `tests/`) |
+| [`frontend/`](frontend/README.md) | React + TypeScript site and Vitest / Playwright tests |
+| `worker/` | Cloudflare Worker: static assets, Allegora endpoints, Job search D1 shortlist API |
+| [`scripts/`](scripts/README.md) | Verification, preflight, and workspace tooling |
+| [`infra/`](infra/README.md) | Terraform for Cloudflare (R2, D1, custom domains) and GitHub |
+| [`docs/`](docs/README.md) | Product, platform, and design documentation |
+| `warehouse/` | Local DuckDB warehouse and raw files (gitignored; synced via R2) |

@@ -104,6 +104,16 @@ jobs:
           R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
           R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY || secrets.R2_SECRET_ACCESS_KEY_ID }}
           R2_BUCKET: ${{ secrets.R2_BUCKET }}
+          # Without them the employer panel leaves the industry step out (platform/silver/job_assistant/industry.py).
+          # A Workers-AI-only CLOUDFLARE_AI_TOKEN when it exists; otherwise the owner's choice of one token,
+          # CLOUDFLARE_API_TOKEN (docs/products/jobs/job-assistant.md, Secrets).
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_AI_TOKEN || secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID || vars.CLOUDFLARE_ACCOUNT_ID }}
+          # Bolagsverket's open API for the employers' register facts (platform/bronze/job_assistant/companies.py).
+          BOLAGSVERKET_CLIENT_ID: ${{ secrets.BOLAGSVERKET_CLIENT_ID }}
+          BOLAGSVERKET_CLIENT_SECRET: ${{ secrets.BOLAGSVERKET_CLIENT_SECRET }}
+          # JSearch (Google for Jobs via RapidAPI) for more career boards (platform/bronze/job_assistant/jsearch.py).
+          JSEARCH_API_KEY: ${{ secrets.JSEARCH_API_KEY }}
         # Unquoted on purpose: one argument per subject.
         run: python platform/orchestration/pipeline.py run $SUBJECTS --only ingest --results "tmp/lanes/ingest-$LANE.json"
       - name: Store what the lane fetched, whatever the outcome
@@ -155,6 +165,12 @@ jobs:
         with:
           pull: --all
           ml: 'true'
+      # The job assistant's name model (platform/silver/job_assistant/names.py, revision pinned there).
+      - name: Hugging Face model cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/huggingface
+          key: hf-${{ hashFiles('platform/silver/job_assistant/names.py') }}
       - name: Collect the lanes' outcomes
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:

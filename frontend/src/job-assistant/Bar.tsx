@@ -6,7 +6,7 @@
 import { l } from '../i18n'
 import { type Delivered } from './model'
 import { clock } from './labels'
-import { STALE_HOURS, syncAge } from './query'
+import { freshnessAt, isStale, syncAge } from './query'
 
 const MISSING: Record<Delivered['missing'][number], [string, string]> = {
   features: ['the technologies', 'teknikerna'],
@@ -21,6 +21,7 @@ type Props = {
 }
 
 export default function Bar({ data, q, onSearch, day }: Props) {
+  const updatedAt = data ? freshnessAt(data) : ''
   return (
     <header className="ja-bar">
       <div role="search" className="ja-search-wrap">
@@ -55,9 +56,7 @@ export default function Bar({ data, q, onSearch, day }: Props) {
       {data && (
         <p className="ja-label ja-updated">
           {l('Updated', 'Uppdaterad')}{' '}
-          <time dateTime={data.ads.generated_at}>
-            {clock(data.ads.generated_at, day)}
-          </time>
+          <time dateTime={updatedAt}>{clock(updatedAt, day)}</time>
         </p>
       )}
     </header>
@@ -66,11 +65,12 @@ export default function Bar({ data, q, onSearch, day }: Props) {
 
 /** The notes under the bar; none when the data is current and complete. */
 export function Notes({ data, now }: { data: Delivered; now: Date }) {
-  const hours = syncAge(data.ads.generated_at, now)
+  const hours = syncAge(freshnessAt(data), now)
+  const stale = isStale(data, now)
   const missing = data.missing.map((m) => l(...MISSING[m]))
   const notes = [
-    hours != null &&
-      hours > STALE_HOURS &&
+    stale &&
+      hours != null &&
       l(
         `The ads were last synced ${Math.floor(hours)} hours ago, so the scheduled run may have stopped. New and removed ads since then are missing.`,
         `Annonserna synkades senast för ${Math.floor(hours)} timmar sedan, så den schemalagda körningen kan ha stannat. Nya och borttagna annonser sedan dess saknas.`,

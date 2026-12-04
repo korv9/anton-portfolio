@@ -18,13 +18,14 @@ delivery changes need Delivery as well. GitHub retains all required checks on PR
 and main, including real delivery checks; local scopes do not replace that gate.
 
 Every Full step also runs in `ci.yml`. Delivery covers the pipeline dry run and `data:check`
-(`export.py --check` and `features.py --check` on `frontend/public/data`). No level covers
+(`export.py --check`, `features.py --check`, `signals.py --check` and `organisations.py --check`
+on `frontend/public/data`). No level covers
 `security.yml` (npm and pip audits, the Gitleaks history scan). Preflight for Full stops early when
 `lint-imports` or `dbt` is missing from `PATH`. Quick runs `npm run knip`; no CI job runs it.
 There is no lint script.
 
-In a Git worktree, `pip install -e .` may point the `portfolio` package at another checkout. The
-package then runs that checkout's `src` and finds that checkout's root, so it writes to its
+In a Git worktree, `pip install -e .` may point the `portfolio-platform` package at another checkout. The
+package then runs that checkout's `platform/` code and finds that checkout's root, so it writes to its
 warehouse. Run Python in the worktree with `PYTHONPATH=platform`; `PORTFOLIO_ROOT=<worktree>` also pins
 the root. Locally, Playwright reuses any server already on port 5173, which may be another
 checkout's dev server; set `PLAYWRIGHT_PORT` to a free port so the tests start their own.

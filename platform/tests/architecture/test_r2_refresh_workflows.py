@@ -73,7 +73,7 @@ def run_script(tmp_path, script, **overrides):
     events.write_text("")
     env = dict(os.environ, **{name: "fixture" for name in CREDENTIALS}, GITHUB_SHA=SHA,
                GITHUB_OUTPUT=str(output), RUNNER_TEMP=str(tmp_path), EVENT_LOG=str(events),
-               PYTHON_EXECUTABLE=sys.executable, SUMMARY_EXIT="0", FAIL_GROUP="", CHECK_EXIT="0",
+               PYTHON_EXECUTABLE=sys.executable, FAIL_GROUP="", CHECK_EXIT="0",
                FAIL_MATERIALIZE="0", BROKEN_RECEIPT="0", EXISTING_GROUP="", CURRENT_EXIT="0",
                EXISTING_SOURCE_GROUP="")
     env.update(overrides)
@@ -86,7 +86,6 @@ python() {
   fi
   printf '%s\t' "$@" >> "$EVENT_LOG"; printf '\n' >> "$EVENT_LOG"
   case "$*" in
-    *summarize_news.py*) return "$SUMMARY_EXIT" ;;
     *helpers.publish.release\ current*)
       if [ "$CURRENT_EXIT" != 0 ]; then return "$CURRENT_EXIT"; fi
       if [ -n "$EXISTING_SOURCE_GROUP" ] && [[ " $* " == *" --group $EXISTING_SOURCE_GROUP "* ]] && [[ " $* " == *" --manifest-key manifests/pipeline-smoke.json "* ]]; then

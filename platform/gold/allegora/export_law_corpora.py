@@ -8,10 +8,10 @@
 embeds and `text` is what a quote is checked against:
 
     sfs         one row of int_sfs_paragraphs per passage (paragraph, or stycke of a long one)
-    ai-act-sv   the AI Act in Swedish and English, from the published article and annex texts
-    ai-act-en   (frontend/public/data/ai-act/article-text-<lang>.json), split per paragraph
-                and point (art_5-1-a, anx_III-1-a), plus the 180 recitals (rct_<n>) parsed from
-                the Official Journal text in warehouse/raw/eu_ai_act/acts/32024R1689.<lang>.xhtml
+    ai-act-sv   the AI Act in Swedish and English, from silver.int_ai_act_provisions (the current
+    ai-act-en   version in silver.int_ai_act_documents), split per paragraph and point
+                (art_5-1-a, anx_III-1-a), plus the 180 recitals (rct_<n>) parsed from the
+                Official Journal text in warehouse/raw/eu_ai_act/acts/32024R1689.<lang>.xhtml
 
 `meta` writes frontend/public/data/workers-ai/<corpus>/meta.json in the order of the embed run's
 ids.json (vectors.bin and pca.json come from `workers_ai.py compress`, which also reports the
@@ -37,7 +37,6 @@ from helpers.legal.parse import parse_act, text_hash  # noqa: E402
 
 FEATURES = ROOT / "warehouse" / "features" / "workers_ai"
 SITE = ROOT / "frontend" / "public" / "data" / "workers-ai"
-AI_ACT = ROOT / "frontend" / "public" / "data" / "ai-act"
 RAW = Path(os.environ.get("PORTFOLIO_RAW", ROOT / "warehouse" / "raw"))
 DATABASE = Path(os.environ.get("PORTFOLIO_DB", ROOT / "warehouse" / "portfolio.duckdb"))
 OJ = "32024R1689"
@@ -105,15 +104,34 @@ def title(ident: str, lang: str, heading: str) -> str:
     return f"{label}, {heading}" if heading else label
 
 
+def eurlex_html(source_url: str | None, celex: str, lang: str) -> str:
+    if source_url:
+        return (source_url.split("#")[0]
+                .replace("/EN/", f"/{lang.upper()}/")
+                .replace("/TXT/?", "/TXT/HTML/?"))
+    return f"https://eur-lex.europa.eu/legal-content/{lang.upper()}/TXT/HTML/?uri=CELEX:{celex}"
+
+
 def ai_act_chunks(lang: str) -> list[dict]:
-    texts = json.loads((AI_ACT / f"article-text-{lang}.json").read_text(encoding="utf-8"))
-    articles = {a["article_id"]: a for a in json.loads(
-        (AI_ACT / "articles.json").read_text(encoding="utf-8"))}
-    base = next(iter(articles.values()))["source_url"].split("#")[0].replace(
-        "/EN/", f"/{lang.upper()}/")
+    import duckdb
+
+    with duckdb.connect(str(DATABASE), read_only=True) as db:
+        provisions = db.execute(
+            """
+            select p.provision_id, p.provision_kind, p.title, p.text, d.source_url, d.celex
+            from silver.int_ai_act_provisions as p
+            join silver.int_ai_act_documents as d on p.version_celex = d.celex
+            where d.is_current and p.language = ? and p.provision_kind in ('article', 'annex')
+            order by case when p.provision_kind = 'article' then 0 else 1 end, p.position
+            """,
+            [lang],
+        ).fetchall()
+    if not provisions:
+        raise ValueError(f"ai-act-{lang}: no current provisions in silver.int_ai_act_provisions")
     rows = []
-    for provision, text in texts.items():
-        heading = (articles.get(provision) or {}).get(f"title_{lang}", "").strip("'")
+    for provision, kind, heading_raw, text, source_url, celex in provisions:
+        base = eurlex_html(source_url, celex, lang)
+        heading = (heading_raw or "").strip("'") if kind == "article" else ""
         for ident, part in split_provision(provision, text, lang):
             rows.append({"id": ident, "title": title(ident, lang, heading),
                          "url": f"{base}#{provision}", "text": part, "lang": lang})

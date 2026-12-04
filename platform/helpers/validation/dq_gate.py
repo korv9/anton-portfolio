@@ -98,16 +98,63 @@ def dq(group: str) -> dict:
     return {"status": status, "scope": "dbt build of each subject in the group", "subjects": subjects}
 
 
-def rows(path: str, value, nested: list[str] | None = None) -> int | None:
-    """Rows of a tabular file: a JSON array, a JSON object's `rows`, `data` or `items` array (the
-    news feed, the Workers AI passage lists), or Parquet. With `nested` keys, the items of those
-    lists inside each row are counted instead."""
+DICT_ROW_KEYS = ("ads", "employers", "organisations", "links", "texts")
+
+
+def _normalize_count_rows(count_rows) -> dict:
+    """Normalize count_rows whether passed as a mapping or as a list of path/dict entries."""
+    if not count_rows:
+        return {}
+    if isinstance(count_rows, dict):
+        return count_rows
+    normalized = {}
+    for entry in count_rows:
+        if isinstance(entry, str):
+            normalized[entry] = []
+        elif isinstance(entry, dict) and "path" in entry:
+            normalized[entry["path"]] = {k: v for k, v in entry.items() if k != "path"}
+    return normalized
+
+
+def rows(path: str, value, nested: list[str] | dict | str | None = None) -> int | None:
+    """Rows of a tabular or keyed JSON file, or Parquet.
+
+    Supports top-level JSON lists, JSON objects with tabular list keys (`rows`, `data`, `items`),
+    explicit key mappings (`{"key": "ads"}`), and keyed collections (`ads`, `employers`,
+    `organisations`, `links`, `texts`, whether list or dict). With `nested` keys, the items of
+    those lists inside each row are counted instead.
+    """
     if path.endswith(".parquet"):
         import pyarrow as pa
         import pyarrow.parquet as pq
         return pq.ParquetFile(pa.BufferReader(value)).metadata.num_rows
     if isinstance(value, dict):
-        value = next((value[k] for k in ("rows", "data", "items") if isinstance(value.get(k), list)), None)
+        if isinstance(nested, str):
+            target = value.get(nested)
+            return len(target) if isinstance(target, (list, dict)) else None
+        if isinstance(nested, dict) and "key" in nested:
+            target = value.get(nested["key"])
+            if isinstance(target, dict):
+                return len(target)
+            if isinstance(target, list):
+                sub = nested.get("nested")
+                if not sub:
+                    return len(target)
+                return sum(len(row.get(k) or []) for row in target if isinstance(row, dict) for k in sub)
+            return None
+        tabular = next((value[k] for k in ("rows", "data", "items") if isinstance(value.get(k), list)), None)
+        if tabular is not None:
+            value = tabular
+        elif isinstance(nested, list) and nested:
+            matched = [len(value[k]) for k in nested if isinstance(value.get(k), (list, dict))]
+            return sum(matched) if matched else None
+        elif "gate" not in value and "features" not in value:
+            for key in DICT_ROW_KEYS:
+                if isinstance(value.get(key), (list, dict)):
+                    return len(value[key])
+            return None
+        else:
+            return None
     if not isinstance(value, list):
         return None
     if not nested:
@@ -115,22 +162,13 @@ def rows(path: str, value, nested: list[str] | None = None) -> int | None:
     return sum(len(row.get(key) or []) for row in value if isinstance(row, dict) for key in nested)
 
 
-def reconcile(payloads: dict[str, bytes], count_rows: dict[str, list[str]] | None = None) -> dict:
-    """Row counts per published file. Where an exporter recorded the source table's count beside a
-    published path (welfare/datasets.json: {table, path, rows}), the published count must equal it."""
+def reconcile(payloads: dict[str, bytes], count_rows=None) -> dict:
+    """Row counts per published file."""
     values = {p: json.loads(d) if p.endswith(".json") else d
               for p, d in payloads.items() if p.endswith((".json", ".parquet"))}
-    count_rows = count_rows or {}
-    counts = {p: n for p, v in values.items() if (n := rows(p, v, count_rows.get(p))) is not None}
-    checks = {}
-    for path, value in values.items():
-        for entry in value if isinstance(value, list) else []:
-            if isinstance(entry, dict) and isinstance(entry.get("rows"), int) and entry.get("path") in counts:
-                checks[entry["path"]] = {"source": f"{path}#{entry.get('table', entry['path'])}",
-                                         "expected": entry["rows"], "published": counts[entry["path"]],
-                                         "match": entry["rows"] == counts[entry["path"]]}
-    return {"status": "mismatch" if any(not c["match"] for c in checks.values())
-            else "match" if checks else "counts_only", "rows": counts, "checks": checks}
+    spec = _normalize_count_rows(count_rows)
+    counts = {p: n for p, v in values.items() if (n := rows(p, v, spec.get(p))) is not None}
+    return {"status": "counts_only", "rows": counts, "checks": {}}
 
 
 def row_drops(active: dict[str, int], published: dict[str, int], always=()) -> dict:
@@ -145,10 +183,11 @@ def row_drops(active: dict[str, int], published: dict[str, int], always=()) -> d
 
 
 def gate(group: str, payloads: dict[str, bytes], active_rows: dict[str, int] | None = None,
-         count_rows: dict[str, list[str]] | None = None) -> tuple[dict, dict]:
+         count_rows=None) -> tuple[dict, dict]:
     """The manifest's `dq` and `reconcile`; raises before upload when either blocks. active_rows is
     `reconcile.rows` of the group's active release; count_rows is the delivery spec's."""
-    quality, counts = dq(group), reconcile(payloads, count_rows)
+    spec = _normalize_count_rows(count_rows)
+    quality, counts = dq(group), reconcile(payloads, spec)
     if quality["status"] == "error":
         failing = sorted({n for s in quality["subjects"].values() for n in s.get("failing", [])})
         failing += [f"{n} (not run)" for n in quality.get("not_run", [])]
@@ -156,7 +195,7 @@ def gate(group: str, payloads: dict[str, bytes], active_rows: dict[str, int] | N
     if counts["status"] == "mismatch":
         bad = [p for p, c in counts["checks"].items() if not c["match"]]
         raise ValueError(f"Row reconciliation failed for {group}: {', '.join(bad)}")
-    drops = row_drops(active_rows or {}, counts["rows"], set(count_rows or {}))
+    drops = row_drops(active_rows or {}, counts["rows"], set(spec))
     if blocked := [f"{p} ({d['active']} to {d['published']})" for p, d in drops.items() if not d["allowed"]]:
         raise ValueError(f"Row drop blocks {group}: {', '.join(blocked[:10])}; if intended, name the "
                          "paths in PORTFOLIO_ALLOW_ROW_DROP")

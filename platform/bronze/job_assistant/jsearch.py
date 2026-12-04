@@ -16,22 +16,21 @@ reads those links as a fourth source of career boards.
 """
 from __future__ import annotations
 
-import json
 import os
 import re
 import sys
-from datetime import date, datetime, timezone
+from datetime import date
 
 from bronze.job_assistant.ads import write_atomic  # noqa: E402
 from helpers.core.config import load_env  # noqa: E402
-from helpers.storage import rawstore  # noqa: E402
+from helpers.storage import ingest_run, rawstore  # noqa: E402
 
 SOURCE = "job_jsearch"
 HOST = "jsearch.p.rapidapi.com"
 URL = f"https://{HOST}/search-v2"  # /search answered 404 from 2026-12-02
 QUERIES = ["data engineer", "data scientist", "machine learning engineer", "analytics engineer",
            "python developer", "AI engineer"]
-DEGRADED = 3  # exit code of a failed run; the pipeline tolerates it
+DEGRADED = ingest_run.DEGRADED
 
 
 def project(job: dict) -> dict:
@@ -50,7 +49,7 @@ def run(http=None, key: str | None = None) -> list[dict] | None:
         return None
     day = date.today().isoformat()
     done = rawstore.RAW / SOURCE / "jobs.json"
-    if done.exists() and json.loads(done.read_text(encoding="utf-8")).get("day") == day:
+    if ingest_run.already_ran_today(done, today=day):
         print("JSearch: already read today", flush=True)
         return None
     http = http or rawstore.session()
@@ -82,16 +81,14 @@ def run(http=None, key: str | None = None) -> list[dict] | None:
 def main() -> None:
     load_env()
     status_path = rawstore.RAW / SOURCE / "status.json"
-    status = json.loads(status_path.read_text(encoding="utf-8")) if status_path.exists() else {}
-    stamp = datetime.now(timezone.utc).isoformat(timespec="seconds")
     try:
         found = run()
     except Exception as error:  # quota or outage: record it, keep yesterday's jobs.json, go on
-        write_atomic(status_path, {**status, "last_error": stamp, "error": f"{type(error).__name__}: {str(error)[:300]}"})
+        ingest_run.record_error(status_path, error)
         print(f"JSearch failed: {type(error).__name__}", file=sys.stderr, flush=True)
         sys.exit(DEGRADED)
     if found is not None:
-        write_atomic(status_path, {**status, "last_ok": stamp, "jobs": len(found)})
+        ingest_run.record_ok(status_path, {"jobs": len(found)})
 
 
 if __name__ == "__main__":
