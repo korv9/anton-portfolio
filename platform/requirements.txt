@@ -4,11 +4,11 @@ dbt-duckdb==1.11.0
 duckdb==2.0.0
 requests==2.34.2
 pytest==9.1.1
-pandas==3.1.0            # the dbt Python models for SFS and the AI Act, nlp/workers_ai.py
-pyarrow==25.0.1          # ingest/jobtech, helpers.publish
+pandas==3.1.0            # the dbt Python models for SFS and the AI Act, helpers/workers_ai.py
+pyarrow==25.0.1          # bronze/jobtech, helpers.publish
 PyYAML==6.0.3            # pipeline.py, helpers.validation.raw_contract
 boto3==1.43.120          # helpers.storage.upload (R2 is S3-compatible)
 openpyxl==3.1.5          # job_assistant/register.py and varsel.py read SCB's and AF's workbooks
 jsonschema==4.26.0       # helpers.publish.release
-scikit-learn==1.9.1      # nlp/job_ad_words.py (English stop words)
+scikit-learn==1.9.1      # gold/jobs/job_ad_words.py (English stop words)
 setuptools==84.2.1       # pip install -e . (pyproject.toml)

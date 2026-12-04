@@ -12,7 +12,7 @@ hired. The CV matching it started with was removed on 2026-12-01.
 | Sources              | JobTech JobSearch and JobStream (every two hours), JobAd Links (daily), JobTech's archives (yearly and quarterly), SCB's company register and Bolagsverket's annual reports (weekly bulk files), Arbetsförmedlingen's varsel statistics (monthly), employers' career boards (daily), TED contract awards (monthly), JSearch (daily, with a key) | `platform/bronze/job_assistant/`                                                         |
 | Raw                  | Every answer with its provenance line; the ad store, the run log and the derived files below                                                                                                                                                                                                                                                    | `warehouse/raw/job_assistant/`                                                           |
 | Bronze, silver, gold | Ads, ad events, runs, the Links snapshots and their tie to the store                                                                                                                                                                                                                                                                            | `platform/{bronze,silver,gold}/job_assistant/`                                           |
-| Delivery             | `job-assistant/{ads,status,texts-remaining,time-to-close,features,employers,links,signals}.json`, checked, released as the group `job-assistant`                                                                                                                                                                                                | `export.py`, `features.py`, `signals.py`, `platform/configs/delivery/job-assistant.json` |
+| Delivery             | `job-assistant/{ads,status,texts-remaining,time-to-close,features,employers,links,signals,organisations}.json`, checked, released as the group `job-assistant`                                                                                                                                                                                                | `export.py`, `features.py`, `signals.py`, `organisations.py`, `platform/configs/delivery/job-assistant.json` |
 | Owner records        | The owner's marks (saved, applied, closed)                                                                                                                                                                                                                                                                                                      | Worker and D1                                                                            |
 
 The subject `job_assistant` in `platform/orchestration/pipeline.yml` runs from
@@ -56,6 +56,10 @@ read once a day. The export runs only when every dbt test passed.
 - Full remote is JobTech's workplace model "Distansarbete" where JobSearch gives it (the daily
   sweep sets it on every held ad), else full-remote wording in the text. Hybrid is on site.
 - Watch employers (`?tab=upcoming`): see below.
+- Operations and owner tools (`?tab=about`, `?tab=about&owner`, `Sections.tsx`, `Owner.tsx`): shows
+  the last fetch and publication timestamps (`status.json` `pipeline.last_fetch`) and the 7-day
+  UTC run table (`status.json` `runs`). Adding `&owner` (or having a stored token) opens the
+  **Owner tools** disclosure to save or forget `JOB_ASSIST_TOKEN` in `localStorage`.
 
 ## Ingestion, duplicates and removal
 
@@ -93,8 +97,8 @@ name made of words on the exclusion list for titles, teams and companies (`NOT_A
 - Ads with the same employer, title and text hash under different ids form one duplicate group;
   the list shows the group once.
 - A `removed` record sets the removed time. So does a change that moves the ad out of the Data/IT
-  occupation field (history event `left_field`). The row stays so the owner's status and labels
-  still have something to point at. An ad that comes back after removal is reopened.
+  occupation field (history event `left_field`). The row stays so the owner's review status and
+  note still have something to point at. An ad that comes back after removal is reopened.
 - A passed application deadline sets `expired` in the list. JobTech gives the deadline as a
   Stockholm local timestamp, usually 23:59:59, and the ad expires when that moment has passed.
 - The store is written atomically before the cursor moves. A run that stops halfway asks for the
@@ -127,47 +131,39 @@ The search API is not used: it stops at offset 2,000 and its pages overlap.
 
 ## Security of writes
 
-Reads are public, except the CV files, the unapproved draft and the owner's statuses, notes and
-labels, which sit next to named employers. Every write route, both CV routes
-and the draft require a Worker secret, `JOB_ASSIST_TOKEN`, sent as a bearer token: status, note, label, profile draft, profile
-version, CV upload, the list of uploads and the files, which are served with `no-store`. The routes are in
-`worker/jobs.ts` under `/api/jobs/`. The Worker compares the token in constant time, as SHA-256
-digests, and refuses a write whose `Origin` header names another site. Writes without an `Origin`
-come from the Actions run. A missing or wrong token gets 401 and changes nothing. All job routes
-use the rate limit of 20 requests a minute per visitor, counted apart for reads and writes so
-public reads cannot use up the write budget; without the limiter binding the routes answer 503.
-A body whose declared length is over the limit is refused before it is read, and a body sent
-without a length (chunked) stops being read once it passes the limit (`readCapped`). Two approvals of the
-same version number cannot both be stored: the second gets 409. There is no open write endpoint.
+Reads of the delivered JSON files are public. Reads and writes of the owner's statuses and notes
+sit next to named employers, so both require a Worker secret, `JOB_ASSIST_TOKEN`, sent as a bearer
+token, and responses carry `Cache-Control: no-store`. The routes are in `worker/jobs.ts` under
+`/api/jobs/`. The Worker compares the token in constant time, as SHA-256 digests, and refuses any
+request whose `Origin` header names another site. A missing or wrong token gets 401 and changes
+nothing. All job routes use the rate limit of 20 requests a minute per visitor, counted apart for
+reads and writes (`jobs-read:<ip>`, `jobs-write:<ip>`) so public reads cannot use up the write
+budget; without the `RATE_LIMITER` binding the routes answer 503. A body whose declared length is
+over the 8 KB limit is refused before it is read, and a chunked body sent without a length stops
+being read once it passes the limit (`readCapped`). There is no open write endpoint.
 
-| Route                                   | Read                                                                     | Write (token)                                                                                                                            |
-| --------------------------------------- | ------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------- |
-| `/api/jobs/profile`                     | latest approved profile, list of versions; the draft only with the token |                                                                                                                                          |
-| `/api/jobs/profile/draft`               |                                                                          | `PUT {profile, approval_requested, problems}`; schema v1, status draft, no contact details (e-mail, phone, personnummer, street address) |
-| `/api/jobs/profile/versions`            |                                                                          | `POST` the next approved version only (the scheduled run)                                                                                |
-| `/api/jobs/cv`, `/api/jobs/cv/<sha256>` | owner only: list of uploads, the file                                    | `POST` a PDF or DOCX up to 1.4 MB, checked by its first bytes; D1 holds at most 2 MB per value and base64 adds a third                   |
-| `/api/jobs/reviews`, `/reviews/<ad id>` | owner only: every status and note                                        | `PUT {status, note}`                                                                                                                     |
-| `/api/jobs/labels`, `/labels/<ad id>`   | owner only: every label                                                  | `PUT {label, note, shown_class}`                                                                                                         |
+| Route                                     | Read (token)                              | Write (token)        |
+| ----------------------------------------- | ----------------------------------------- | -------------------- |
+| `/api/jobs/reviews`, `/reviews/<ad id>`   | owner only: all reviews, or one ad's row  | `PUT {status, note}` |
 
-D1 holds one table, `records(kind, key, value, updated_at)` (`worker/migrations/0001_job_assistant.sql`).
-The CV routes remain in the Worker, but no page and no run reads them since the CV matching was
-removed; deleting them and their D1 rows waits for the owner.
+D1 holds one table, `records(kind, key, value, updated_at)` (`worker/migrations/0001_job_assistant.sql`;
+`0002_remove_cv_records.sql` deletes retired `cv`, `draft`, `version` and `label` rows).
 
 A secret token was chosen over Cloudflare Access because one person writes, Access would need a
-Zero Trust application and policy for a few routes, and the token works the same for the browser
-and for the Actions run. The owner pastes the token once per device; the page keeps it in
-`localStorage` and sends it only to the site's own `/api/jobs/` routes.
+Zero Trust application and policy for two routes, and the token works directly from the browser.
+The owner pastes the token once per device under **Owner tools** (`?tab=about&owner`); the page
+keeps it in `localStorage` and sends it only to the site's own `/api/jobs/` routes.
 
-## Secrets and one-time setup
+## Secrets
 
 Every secret lives in the GitHub environment `anton-portfolio`; nothing is set from a laptop.
 
 | Secret                                                            | Used by                                                                                            | Token permissions                                                                                                    |
 | ----------------------------------------------------------------- | -------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------- |
-| `CLOUDFLARE_ACCOUNT_ID`                                           | `ops-setup-job-assistant.yml`, the scheduled run (`industry.py`)                                   | none; it is the account id (a repository variable of the same name also works)                                       |
+| `CLOUDFLARE_ACCOUNT_ID`                                           | `ops-setup-job-assistant.yml`, the scheduled run (`industry.py`)                                   | none; it is the account id (the repository variable `vars.CLOUDFLARE_ACCOUNT_ID` also works)                         |
 | `CLOUDFLARE_API_TOKEN`                                            | `ops-setup-job-assistant.yml`; the scheduled run when there is no `CLOUDFLARE_AI_TOKEN`            | Account > D1 > Edit, Account > Workers Scripts > Edit and Account > Workers AI > Read and Edit, on this account only |
 | `CLOUDFLARE_AI_TOKEN` (optional)                                  | `industry.py` in the scheduled run, through `data-subject.yml`, in place of `CLOUDFLARE_API_TOKEN` | Account > Workers AI > Read and Edit, nothing else                                                                   |
-| `JOB_ASSIST_TOKEN`                                                | copied into the Worker by `ops-setup-job-assistant.yml`                                            | none; a long random value, also pasted on the review page                                                            |
+| `JOB_ASSIST_TOKEN`                                                | copied into the Worker by `ops-setup-job-assistant.yml`                                            | none; a long random value, also pasted on `?tab=about&owner`                                                         |
 | `JSEARCH_API_KEY` (optional)                                      | `jsearch.py` in the scheduled run, through `data-subject.yml`                                      | a RapidAPI key subscribed to JSearch; without it the step stores nothing                                             |
 | `BOLAGSVERKET_CLIENT_ID`, `BOLAGSVERKET_CLIENT_SECRET` (optional) | `companies.py` in the scheduled run                                                                | Bolagsverket's open API client; without them the bulk files alone are used                                           |
 
@@ -176,33 +172,10 @@ for Workers AI. That token also has D1 Edit and Workers Scripts Edit, which an u
 run does not need. Adding a Workers-AI-only `CLOUDFLARE_AI_TOKEN` narrows the scheduled run to that
 token without any code change.
 
-The R2 secrets the other subjects use are in the same environment. Setup, in this order:
-
-1. Add `CLOUDFLARE_ACCOUNT_ID` and `CLOUDFLARE_API_TOKEN` to the environment.
-2. Run the workflow "Set up the job assistant" from `main`. It finds or creates the D1 database
-   `job-assistant`, applies `worker/migrations`, and prints the database id in the run summary.
-   It is safe to run again: an existing database is reused and applied migrations are skipped.
-   A missing secret or a missing token permission fails the step and names it.
-3. Commit the printed id into the `[[d1_databases]]` block of `wrangler.toml` and uncomment the
-   block. Workers Builds deploys from that file, and the id is not a secret, so a committed id is
-   simpler to review than one looked up at deploy time.
-4. Add `JOB_ASSIST_TOKEN` and run the workflow again. It pipes the value into
-   `wrangler secret put` through stdin; without the secret the step is skipped with a notice.
-
-Without `JOB_ASSIST_TOKEN` the public part runs: the ad list and the market data are published
-every run. The owner's statuses and notes wait for the token; before step 3 `/api/jobs/*`
-answers 503 and the board keeps them on the device.
-
-From GitHub's runners `/api/jobs/profile` answered 403 on 2026-10-23 to 25. The Worker never
-answers 403, so probably Cloudflare's edge in front of it refuses the runner. Actions now reach the
-Worker through its workers.dev address (`JOB_ASSIST_API` in `data-subject.yml`), so no WAF or bot
-rule is needed.
-
-The Terraform workflow cannot plan while the repository variable `TF_WORKER_DOMAIN_IDS` is unset,
-and there is no `terraform` environment, so the setup workflow creates the database instead of
-`cloudflare_d1_database.job_assistant`. Bringing it under Terraform later is optional:
-
-    terraform -chdir=infra/cloudflare import cloudflare_d1_database.job_assistant '<account id>/<database id>'
+The R2 secrets the other subjects use are in the same environment. The D1 database `job-assistant`
+is bound in `wrangler.toml`; re-running `.github/workflows/ops-setup-job-assistant.yml` from `main`
+applies any pending migrations in `worker/migrations/` and updates `JOB_ASSIST_TOKEN` in the Worker.
+Without `JOB_ASSIST_TOKEN` the public board still runs and marks stay in `localStorage` on the device.
 
 ## Monitoring
 
@@ -213,14 +186,14 @@ top-level rows, so the row-drop gate cannot fire for this group ([pipeline](../.
 export's own checks are the guard. `runs.jsonl` keeps one row per run, which is the
 record for the seven days of scheduled operation after the merge.
 
-The cron is `7 * * * *`, but GitHub does not start every scheduled run. The ten runs from
-2026-10-23 23:04 to 2026-10-25 11:12 UTC began 2.4 to 5.7 hours apart, each created hours after
-its slot. They did not wait in the `data-refresh` concurrency queue: each run was created and
-started in the same second, and no other refresh was running at those times. The data heartbeat
-(`41 * * * *`, its own concurrency group) ran just as sparsely, every 2.4 to 5.6 hours. The cause is
-GitHub's scheduler, which delays and drops scheduled runs under load, so a separate concurrency
-group would not help. The SLA is 8 hours for that reason, and the page calls the ads stale after
-8 hours.
+The cron is `7 */2 * * *` (every two hours), though GitHub does not start every scheduled run on
+time. Earlier when running hourly (`7 * * * *`), the ten runs from 2026-10-23 23:04 to 2026-10-25
+11:12 UTC began 2.4 to 5.7 hours apart, each created hours after its slot. They did not wait in
+the `data-refresh` concurrency queue: each run was created and started in the same second, and no
+other refresh was running at those times. The data heartbeat (`41 * * * *`, its own concurrency
+group) ran just as sparsely, every 2.4 to 5.6 hours. The cause is GitHub's scheduler, which delays
+and drops scheduled runs under load, so a separate concurrency group would not help. The SLA is
+8 hours for that reason, and the page calls the ads stale after 8 hours.
 
 ## Test plan
 
@@ -241,7 +214,7 @@ The board has one browser test (`frontend/tests/job-board.spec.ts`) and the quer
 file (`frontend/tests/unit/job-assistant.test.ts`). The security tests stay:
 
 - writes need the owner token (`worker/jobs.test.ts`);
-- private files are not served (`frontend/tests/job-profile-access.spec.ts`).
+- Vite denies private filesystem artifacts (`frontend/tests/job-profile-access.spec.ts`).
 
 ## People's names
 
@@ -298,7 +271,8 @@ and role once, when it is stored, and tagged again without a download when the v
 
 `job-assistant/features.json`:
 
-- Every skill of the vocabulary (`skills.py`) that an ad names in its headline or text, with:
+- Every skill of the vocabulary (`platform/helpers/job_skills.py`, reading
+  `platform/seeds/technology_patterns.csv`) that an ad names in its headline or text, with:
   - its share of the store's ads and its open ads, from the whole text;
   - the role families it marks (a log odds ratio against the other ads, z of at least 2);
   - a trend inside the archives: their first three full months in the window against their
@@ -307,6 +281,12 @@ and role once, when it is stored, and tagged again without a download when the v
     from 2.61 % to 1.98 %.
 - The features of each ad on the board. The **Technology** filter (`?skill=Databricks`) and the
   technology buttons in an ad read this.
+
+To expand the vocabulary without guessing, `platform/silver/job_assistant/skill_candidates.py`
+reads JobTech Taxonomy's IT skill concepts and Stack Overflow's popular tags, counts terms in the
+JobStream store that `platform/helpers/job_skills.py` does not yet match, and writes
+`tmp/skills/candidates.tsv` for manual review (`platform/seeds/technology_patterns.csv` is never
+edited automatically).
 
 ### Register, annual reports and industry notices
 
@@ -331,9 +311,10 @@ result per year, with the change in employees between the last two reports.
 
 ### Employer kind
 
-No register gives an employer's industry here. SCB's company register needs a certificate, and that
-is not ordered. `platform/silver/job_assistant/industry.py` therefore reads the employer's own ads. The
-first step that answers decides:
+Registered SNI codes from SCB do not separate IT consultancies and staffing firms (which hire people
+to place at client companies) from direct product employers. To power the **Employer** filter and
+tag public bodies, `platform/silver/job_assistant/industry.py` classifies each employer from its
+organisation number and own ads; the first step that answers decides:
 
 1. Public: the organisation number's group digit is 2.
 2. Consultancy or staffing firm, by the employer's name ("Consulting", "Bemanning") or by its ads
@@ -355,17 +336,20 @@ firm, because the employers gemma has not yet been asked about count there too.
 
 `job-assistant/employers.json`:
 
-- Per legal entity, keyed by organisation number, what its own ads in both sources give (top
-  technologies from the store's ads only):
+- Per legal entity, keyed by organisation number, combining its ads in both sources with SCB's
+  register and Bolagsverket's annual reports (top technologies from the store's ads only):
   - the sector, from the number's group digit;
-  - ads per month over the months the window covers;
-  - open ads, roles, top technologies and places;
-  - the median days its removed ads stayed up, over at least three.
+  - `intermediary` (whether `industry.py`'s gate classifies it as a consultancy or staffing firm);
+  - ads per month over the months the window covers, open ads, roles, top technologies and
+    municipalities;
+  - the median days its removed ads stayed up, over at least three;
+  - `sni` and `section` from `register.py` (SCB's SNI 2025 codes) and `years` from
+    `annual_reports.py` (net turnover, result and average employees per financial year), with
+    `companies.py` API results taking precedence when Bolagsverket API credentials exist.
+- Top-level `varsel` (`varsel.py`) holds monthly national redundancy notices per SNI 2025 section,
+  and `history` (`history.py`) counts Data/IT ads per employer and year since 2021.
 - It feeds the "About the employer" panel under an ad.
 - Sole traders are left out, and no workplace or address is published.
-- Industry and size are not here. They need SCB's Företagsregistret, whose certificate is not yet
-  ordered. Wikidata covered 143 of 646 current employers on 2026-12-01, and only 31 of them with
-  an industry.
 
 ## Watch employers
 
@@ -377,9 +361,10 @@ period (`days`: 30, 90 or 365; 90 by default).
 - Open on career boards (verified): positions open on the latest day of an employer's own career
   board (`organisations.json` `positions`, from `career_positions` in
   `platform/gold/job_assistant/organisations.py`), with the source, the day first seen and the
-  place. The place is the position's own location matched to a municipality; a head office is not
-  used. A position whose location names no place is shown only for the whole country, as "Place
-  not stated".
+  place. `platform/gold/job_assistant/places.py` (`matcher`) maps a position's own location text
+  to a known ad municipality (longest whole-word match); a head office is never used, and a text
+  that names no municipality (such as `"Remote"` or a country) is shown only for the whole country,
+  as "Place not stated".
 - Signals: when the model passed its gate, its chance, in percent, of a new Data/IT ad on
   Platsbanken within 60 days (`signals.json`, `platform/gold/job_assistant/signals.py`), labelled as
   a model result. A signal is placed and given a role by the employer's own earlier ads
@@ -392,11 +377,13 @@ A name opens the board filtered on the organisation number.
 The second view of the tab, **New contracts** (`AwardsFeed.tsx`), lists the TED awards in
 `organisations.json` newest publication first, whatever the supplier's other events.
 
-The place is where the contract is performed: the eForms `RealizedLocation` of each lot
-(`ted_results.py`, schema 3), read as NUTS3 codes and mapped to counties
-(`platform/gold/job_assistant/places.py`). The buyer's and the supplier's addresses are never
-used. A contract performed anywhere in Sweden or the EEA is marked and matches every place. One
-whose notice gives no place is left out of a county until the reader asks for it. The role is a
+The place is where the contract is performed: `platform/gold/job_assistant/places.py` (`performed`)
+maps each lot's eForms `RealizedLocation` (`ted_results.py`, schema 3) from Swedish NUTS 3 codes
+(`SE110`–`SE332`) to JobTech counties (`Stockholms län`, etc.), or marks `national` (`anyw-cou` /
+`SE`) or `eea` (`anyw-eea` / `anyw`); broader NUTS 1/2 codes and missing locations are `unknown`.
+The buyer's and the supplier's addresses are never used. A contract performed anywhere in Sweden or
+the EEA matches every place; one with `unknown` place is left out of a county until the reader asks
+for it. The role is a
 reading of the procurement's own text (`contract_roles` in `job_roles.py`), shown with the word
 found and labelled as not a vacancy. Each shows
 the procedure's title, the buyer, the supplier (its name opens it by organisation number, with or
@@ -464,11 +451,18 @@ supplier, after a median 27 days (quartiles 7 and 71), counted from the publicat
   publishes the gate and no employers, and the tab says there is no forecast. On 2026-12-02:
   AUC 0.885 against 0.804, Brier 0.083 against 0.136, calibration +0.7 points. JobAd Links
   raised the AUC from 0.877 and is the largest weight; the TED features did not change it.
-- Career boards (`ats.py`): Teamtailor (RSS), Greenhouse, Lever, Ashby and SmartRecruiters
-  public feeds. Boards come from the store's apply links, JobAd Links, JSearch's apply links and
-  the hand list `platform/bronze/job_assistant/ats_boards.csv`. A position counts when the title
-  is a Data/IT role and the place is Sweden or not given. `ats_open` is null for an employer
-  with no board that answered within two days. Not in the model until enough days exist.
+- Career boards (`ats.py`, `ats_discover.py`): Teamtailor (RSS), Greenhouse, Lever, Ashby and
+  SmartRecruiters public feeds. Boards come from the store's apply links, JobAd Links, JSearch's
+  apply links, the hand list `platform/bronze/job_assistant/ats_boards.csv`, and
+  `platform/bronze/job_assistant/ats_discover.py`. Before `ats.py` reads the boards,
+  `ats_discover.py` probes Teamtailor RSS and Greenhouse for employers with an open ad and a legal
+  organisation number that lack a board from links, deriving candidate slugs from the employer's name
+  (legal-form words stripped, å/ä/ö folded: joined, hyphenated, first word) and keeping a board only
+  when the feed's own company name matches (`same()`, at least 4 letters); results are cached in
+  `raw/job_ats/discovered.json` (misses retried after 30 days, capped by `--max-probes`, stopping on
+  HTTP 429). A position counts when the title is a Data/IT role and the place is Sweden or not
+  given. `ats_open` is null for an employer with no board that answered within two days. Not in the
+  model until enough days exist.
 - TED (`ted.py`): contract award notices (`notice-type=can-standard`; corrections and contract
   modifications are not read) with a Swedish buyer under CPV 72000000 or 48000000 (the term
   matches every sub-code), per publication month since two years back. The search answer gives a
@@ -536,6 +530,25 @@ A local build on 2026-12-03 from the R2 raw files (JobStream store, 364 JobAd Li
   no organisation at all. 85 tenders sit in lots closed without a winner (4585-2025).
 - Two builds from the same files give the same rows in every model above and the same
   `organisations.json` and `links.json`.
+
+`job-assistant/organisations.json` (`platform/gold/job_assistant/organisations.py`) is the single
+lookup read by the board, the employer panel and Watch employers:
+
+- Top-level fields: `schema_version`, `generated_at`, `sources` (latest observed day per source:
+  `ads`, `elsewhere`, `career_board`, `ted`), `ted_coverage` (`notices`, `eforms`), `method`,
+  `unnamed` (count of organisations known only by number, omitted) and `organisations` (keyed by
+  10-digit legal `organisation_number`).
+- Per organisation entry: `name`, `name_source` (`ads`, `career_board`, `ted`, `register`),
+  `legal_name` (SCB's registered `Namn`), `aliases`, `sector`, `intermediary`, `open` (`{ads,
+  elsewhere, career_board}`, with `career_board` null when no board answered on the latest day),
+  `last_ad`, `career_boards`, `awards` (up to 5 latest TED awards with `publication_number`,
+  `published`, `decided`, `signed`, `buyer`, `buyer_number`, `lots`, `winners`, `framework`,
+  `value`, `currency`, `source`, `title`, `kind` (`framework`/`signed`/`award`), `lot_titles`,
+  `skills`, `url`, `first_observed`, `place` (`{scope, counties}`), `roles`), `skills` (`asked`: up
+  to 12 technologies most named in its Platsbanken ads; `open`: per technology `[open_platsbanken,
+  open_elsewhere, open_career_board]` from `mart_org_skills`), and `positions` (up to 20 open
+  career-board Data/IT positions with `title`, `url`, `first_seen`, `role`, `location`,
+  `municipality`, `county`).
 
 ### Keys, names and dates
 
@@ -610,7 +623,7 @@ whose file is missing, or whose figure falls under its volume limit, is left out
   role in both months: in run 43535161468 that was Kubernetes for software developers, 68 of 386
   ads in December 2025 against 61 of 528 a year before, +6.1 points.
 - Words and phrases compare the latest 12 complete months with the 12 before by weighted
-  log-odds (`platform/gold/jobs/log_odds.py`, shared with the AI Act terms). Function words, numbers,
+  log-odds (`platform/gold/jobs/log_odds.py`). Function words, numbers,
   ad boilerplate, employer and place names, and terms one employer wrote more than a third of are
   left out; at most 30 per side, with counts. No ad text is published.
 - The employer list holds the 20 that posted the most IT ads, name and count only, legal entities only
@@ -633,17 +646,14 @@ builds and exports without publishing and uploads the files as an artifact.
 
 ## Status
 
-- 2026-10-23: plan, CV parser, profile schema and checks (`platform/job_assistant/`), tests.
-- 2026-10-23: hourly ad store, list export and delivery group. A local run read 2,263 current
-  Data/IT ads in 41 seconds, 30 of them duplicates of another id.
-- 2026-10-23: matching, embeddings and checked explanations within the budget, and the public
-  match and text files.
-- 2026-10-23: dbt bronze, silver and gold models with contracts (66 tests pass on the local run of
-  2,269 ads), and the export reads gold.
-- 2026-10-23: owner records in D1 behind token-protected Worker routes, the hourly CV and approval
-  sync, and the D1 Terraform.
-- 2026-10-23: the review page `#jobs` with the method, demand, evaluation and owner sections.
-- 2026-10-23: `#jobs` as a job board: search, counted filters with chips, sort and the open ad in
-  the address, result cards, the split detail view, the application pipeline and the status line.
-- 2026-10-25: without an approved profile the run publishes the ad list with an empty match
-  store, and the SLA is 8 hours, which matches how often GitHub starts the scheduled runs.
+- 2026-10-23: JobStream and JobSearch ingestion (`ads.py`), dbt bronze/silver/gold models, D1 owner
+  reviews (`worker/jobs.ts`) and the `#jobs` board launched.
+- 2026-12-01: CV matching replaced by reader-chosen technology stack (`My stack`), core technology
+  shares (`features.json`), employer panel (`employers.json`, `industry.py`) and Swedish NER name
+  redaction (`names.py`).
+- 2026-12-03: Merged `#jobs` expansion (`korv9/job-links`, `#320`, `#321`): role profiles with
+  Stockholm default scope, similar ads, calendar deadlines (`.ics`), SCB register (`register.py`),
+  Bolagsverket bulk annual reports (`annual_reports.py`), industry varsel (`varsel.py`), Watch
+  employers (`?tab=upcoming`, ATS boards + `ats_discover.py`, TED eForms awards via
+  `ted_results.py`, hiring signals `signals.py`), unified `organisations.json`
+  (`organisations.py`), and 2-hourly GitHub Actions refresh (`7 */2 * * *`, Airflow retired).

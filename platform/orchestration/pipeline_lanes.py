@@ -3,11 +3,10 @@
 A lane is the subjects whose ingest steps run in one job. That job pulls their raw and feature
 files, runs their ingest steps, and pushes the files back even when a step failed or timed out.
 The next run then reuses what was already fetched. Subjects that write the same raw source (the first
-path segment, such as scb or riksdagen) share that source's _manifest.jsonl and pruned folders,
+path segment, such as jobtech) share that source's _manifest.jsonl and pruned folders,
 so they share a lane. platform/tests/architecture/test_pipeline_lanes.py checks this.
 
-Subjects without `lane` ingest in the build job itself: news restores the published release into
-the checkout, and quality reads the built warehouse.
+Subjects without `lane` ingest in the build job itself (or are marked `manual`).
 
 Each lane job writes ingest-<lane>.json, {subject: null | error}. The build job reads every file.
 A lane subject whose ingest failed, or whose file is missing because the job was cancelled,
@@ -76,8 +75,8 @@ if __name__ == "__main__":
 def with_needs(subjects: dict, names: list[str]) -> list[str]:
     """The named subjects and everything they need, transitively; needs first, then pipeline.yml order.
 
-    A subject's dbt models may read another subject's tables (parliament's export reads welfare's
-    gold.fct_indicator), so a subject built alone builds its needs in the same warehouse first.
+    A subject's exports or dbt models may read another subject's tables (`sfs` reads `ai_act`'s
+    silver tables), so a subject built alone builds its needs in the same warehouse first.
     """
     wanted: set[str] = set()
     pending = list(names)

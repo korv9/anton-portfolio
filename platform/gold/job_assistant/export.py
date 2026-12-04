@@ -10,7 +10,7 @@ ads.json stays the same while no ad changes, so an unchanged release keeps its b
 time-to-close.json holds mart_job_assistant_time_to_close (days from
 publication to removal of the removed ads, per occupation and outcome). texts-remaining.json comes
 from export_texts.py. The
-marts are built by `dbt build --select tag:job_assistant` (platform/models/*/job_assistant).
+marts are built by `dbt build --select tag:job_assistant` (platform/{bronze,silver,gold}/job_assistant).
 """
 from __future__ import annotations
 
@@ -22,23 +22,41 @@ import sys
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-import duckdb
-
+from bronze.job_assistant.ads import IT_FIELD, STREAM_URL, load_ads, store_dir, write_atomic  # noqa: E402
+from gold.job_assistant import export_texts  # noqa: E402
+from gold.job_assistant.export_texts import iso, rows  # noqa: E402
+from helpers.core import db as warehouse_db  # noqa: E402
 from helpers.job_content import PHONE, instant, redact  # noqa: E402
 from helpers.job_roles import facts  # noqa: E402
 from helpers.job_skills import find_skills  # noqa: E402
-from gold.job_assistant import export_texts  # noqa: E402
-from bronze.job_assistant.ads import IT_FIELD, STREAM_URL, load_ads, store_dir, write_atomic  # noqa: E402
-from gold.job_assistant.export_texts import iso, rows  # noqa: E402
+from helpers.storage import ingest_run  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[3]
 DATABASE = Path(os.environ.get("PORTFOLIO_DB", ROOT / "warehouse/portfolio.duckdb"))
 OUT = ROOT / "frontend/public/data/job-assistant"
 FIELDS = ("id", "headline", "employer", "organisation_number", "municipality", "region", "occupation",
-          "employment_type", "working_hours", "published", "changed", "first_seen", "application_deadline",
-          "removed_at", "duplicate_of", "source_url", "application_url", "content_hash", "expired")
+          "employment_type", "working_hours", "workplace_model", "published", "changed", "first_seen",
+          "application_deadline", "removed_at", "duplicate_of", "source_url", "application_url", "content_hash",
+          "expired")
+OPTIONAL_FIELDS = frozenset({"workplace_model"})
 RUN_DAYS = 7
 MIN_ADS = 20  # the dbt var time_to_close_min_ads: below it the mart publishes no median
+MIN_EXPORT_ADS = 100
+
+
+def _read_jsonl(path: Path) -> list[dict]:
+    """Read a JSONL file, skipping any truncated or malformed lines."""
+    if not path.exists():
+        return []
+    out = []
+    for line in path.read_text(encoding="utf-8").splitlines():
+        try:
+            item = json.loads(line)
+            if isinstance(item, dict):
+                out.append(item)
+        except ValueError:
+            continue
+    return out
 
 
 def pipeline(state: dict, now: datetime) -> dict:
@@ -50,15 +68,13 @@ def pipeline(state: dict, now: datetime) -> dict:
     ponytail: drop the realtime fields here and in the owner tab once no stored file carries them.
     """
     folder = store_dir()
-    status = json.loads((folder / "pipeline.json").read_text(encoding="utf-8")) if (folder / "pipeline.json").exists() else {}
+    status = ingest_run.read_status(folder / "pipeline.json")
     collect = (status.get("collect") or {}).get("ok") or {}
-    runs = (folder / "runs.jsonl").read_text(encoding="utf-8").splitlines() if (folder / "runs.jsonl").exists() else []
-    last = next((r for r in map(json.loads, reversed(runs)) if r["outcome"] == "ok"), None)
-    fetch = last and {"at": last["finished"], "fetched_until": state.get("fetched_until")}
+    runs = _read_jsonl(folder / "runs.jsonl")
+    last = next((r for r in reversed(runs) if r.get("outcome") == "ok"), None)
+    fetch = last and {"at": last.get("finished"), "fetched_until": state.get("fetched_until")}
     since = (now - timedelta(days=1)).isoformat()
-    log = folder / "realtime_runs.jsonl"
-    day = [e for e in map(json.loads, log.read_text(encoding="utf-8").splitlines() if log.exists() else [])
-           if e["finished"] >= since]
+    day = [e for e in _read_jsonl(folder / "realtime_runs.jsonl") if (e.get("finished") or "") >= since]
     latencies = sorted(e["latency"]["max_minutes"] for e in day
                        if e["stage"] == "publish" and e["outcome"] == "ok" and e.get("mode") == "r2" and e.get("latency"))
     realtime = bool(collect) and collect.get("fetched_until") == state.get("fetched_until")
@@ -166,7 +182,7 @@ def links_problems(data: dict) -> list[str]:
     return out
 
 
-def problems(data: dict, now: datetime) -> list[str]:
+def problems(data: dict, now: datetime, *, min_ads: int = MIN_EXPORT_ADS) -> list[str]:
     out = []
     if data.get("schema_version") != 1 or not isinstance(data.get("ads"), list):
         return ["ads.json: schema_version 1 with an ads list is required"]
@@ -175,16 +191,24 @@ def problems(data: dict, now: datetime) -> list[str]:
         out.append("ads.json: generated_at is missing or older than two days")
     if not data["ads"]:
         out.append("ads.json: no ads")
+    else:
+        if len(data["ads"]) < min_ads:
+            out.append(f"ads.json: too few ads ({len(data['ads'])} < {min_ads})")
+        if not any(not a.get("removed_at") and not a.get("expired") for a in data["ads"]):
+            out.append("ads.json: no current open ads")
     ids = [a.get("id") for a in data["ads"]]
-    if len(ids) != len(set(ids)):
+    id_set = set(ids)
+    if len(ids) != len(id_set):
         out.append("ads.json: duplicate ad ids")
+    required = set(FIELDS) - OPTIONAL_FIELDS
+    allowed = set(FIELDS)
     for a in data["ads"]:
-        if set(a) != set(FIELDS):
+        if not (required <= set(a) <= allowed):
             out.append(f"ad {a.get('id')}: fields differ from the contract")
             break
         if not str(a["source_url"]).startswith("https://"):
             out.append(f"ad {a['id']}: source_url is not https")
-        if a["duplicate_of"] and a["duplicate_of"] not in ids:
+        if a["duplicate_of"] and a["duplicate_of"] not in id_set:
             out.append(f"ad {a['id']}: duplicate_of points at a missing ad")
     if re.search(r"[\w.+-]+@[\w-]+\.[a-z]{2,}", json.dumps(data["ads"], ensure_ascii=False), re.I):
         out.append("ads.json: an e-mail address is present")
@@ -214,17 +238,14 @@ def main() -> None:
         print("\n".join(found) or "job-assistant: valid")
         sys.exit(1 if found else 0)
     state = json.loads((store_dir() / "state.json").read_text(encoding="utf-8"))
-    db = duckdb.connect(str(DATABASE), read_only=True)
-    db.execute("set memory_limit = '1GB'")
-    db.execute("set TimeZone = 'UTC'")
-    data = build(db, now)
-    current = status(db, state, now)
-    closing = time_to_close(db, now)
-    others = links_only(db, now)
     store = load_ads(store_dir() / "ads.json")
-    remaining = export_texts.build(db, data["generated_at"],
-                                   {k for k, r in store.items() if r.get("names_checked") != r["content_hash"]})
-    db.close()
+    with warehouse_db.connect(DATABASE) as db:
+        data = build(db, now)
+        current = status(db, state, now)
+        closing = time_to_close(db, now)
+        others = links_only(db, now)
+        remaining = export_texts.build(db, data["generated_at"],
+                                       {k for k, r in store.items() if r.get("names_checked") != r["content_hash"]})
     found = (problems(data, now) + status_problems(current) + export_texts.problems(remaining, data)
              + links_problems(others))
     if found:

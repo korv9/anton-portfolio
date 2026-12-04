@@ -9,9 +9,8 @@ Data publication jobs accept only `main` and use the separate environment.
 
 The Worker fails closed. Both `/api/embed` and `/api/answer` take POST only, answer 403 to a request
 with another site's `Origin`, and answer 503 when the `RATE_LIMITER` binding is missing, because
-Workers AI spends the account's neurons. `/api/jobs/*` also answers 503 without the limiter. Job
-writes, CV reads and the draft profile need the `JOB_ASSIST_TOKEN` bearer token, and writes refuse a
-foreign origin (`worker/jobs.ts`). `worker/index.test.ts` tests the AI routes.
+Workers AI spends the account's neurons. `/api/jobs/*` also answers 503 without the limiter. Reads and writes of the owner's job reviews (`/api/jobs/reviews*`) need the `JOB_ASSIST_TOKEN`
+bearer token and refuse a foreign origin (`worker/jobs.ts`). `worker/index.test.ts` tests the AI routes.
 
 ## Local checks
 

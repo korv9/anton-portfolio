@@ -11,13 +11,11 @@ December 2025, the first month on SNI 2025. An empty cell is no published count 
 from __future__ import annotations
 
 import io
-import json
 import re
 from datetime import datetime, timezone
 
-import requests
-
 from bronze.job_assistant.ads import store_dir, write_atomic  # noqa: E402
+from helpers.storage import ingest_run, rawstore  # noqa: E402
 
 PAGE = "https://arbetsformedlingen.se/statistik/sok-statistik/tidigare-statistik-tidsserier"
 SHEET = "Avd 202512-"
@@ -48,13 +46,12 @@ def sections(xlsx: bytes) -> tuple[list[str], dict[str, dict]]:
 
 
 def main() -> None:
-    http = requests.Session()
-    http.headers["User-Agent"] = "portfolio job search (https://antonernstsson.com)"
+    http = rawstore.session()
     page = http.get(PAGE, timeout=60)
     page.raise_for_status()
     url = workbook_url(page.text)
     path = store_dir() / "varsel.json"
-    if path.exists() and json.loads(path.read_text(encoding="utf-8")).get("url") == url:
+    if ingest_run.read_status(path).get("url") == url:
         print(f"varsel: unchanged ({url.rsplit('/', 1)[-1]})")
         return
     book = http.get(url, timeout=120)

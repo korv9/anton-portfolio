@@ -1,25 +1,3 @@
-.project-page {
-  min-height: calc(100vh - 72px);
-  padding: 5rem 0 2rem;
-}
-.project-page .reports {
-  padding-top: 0;
-}
-.project-page .report {
-  padding-top: 2rem;
-}
-.project-page .project-grid {
-  display: block;
-}
 footer a {
   color: inherit;
-}
-@media (max-width: 680px) {
-  .project-page {
-    padding-top: 3rem;
-  }
-}
-
-#budget-outturn {
-  scroll-margin-top: 90px;
 }

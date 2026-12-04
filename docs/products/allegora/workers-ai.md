@@ -1,267 +1,219 @@
 # Workers AI
 
-Två demos på sajten använder Cloudflare Workers AI: en besökares mening placerad på kartan över
-partiledardebatterna och frågor med citat över ett urval av SFS och EU:s AI-förordning (Allegora,
-`#fraga-lagen`, här kallad Fråga lagen). Den tredje, Fråga plattformen, handlade om hur plattformen
-själv är byggd. Den är borttagen; avsnittet [Fråga plattformen](#fråga-plattformen) sammanfattar den.
+Allegora (`#fraga-lagen`) uses Cloudflare Workers AI for quote-verified answers over a selection of
+Swedish statutes (SFS) and the EU AI Act (`ai-act-sv`, `ai-act-en`). Outside Allegora, job search
+(`platform/silver/job_assistant/industry.py`) also uses Gemma on Workers AI during scheduled runs
+to classify employers.
 
-## Regeln
+## Rule
 
-Endast öppen, publicerad data skickas till Workers AI. Besökarens text loggas aldrig och sparas inte.
+Only open, published data is sent to Workers AI. Visitor text is never logged or stored.
 
-Nycklarna ligger i Cloudflares och GitHubs secrets. För engångskörningar får en lokal `.env`
-användas; den är gitignorerad och checkas aldrig in.
+Keys live in Cloudflare and GitHub secrets. For one-off local runs, an ignored `.env` file is
+allowed and is never committed.
 
-## Kontots gränser
+## Account limits
 
-Kontot har Workers Free:
+The account runs on Workers Free:
 
-- 10 000 neurons per dag, delade av alla anrop. Över gränsen misslyckas anropen.
-- 10 ms CPU per request. Väntan på modellen räknas inte.
-- Ingen Vectorize.
+- 10,000 neurons per day shared across all calls; calls above the limit fail.
+- 10 ms CPU per request (model wait time does not count).
+- No Vectorize.
 
-## Principen
+## Principle
 
-Workern gör bara två saker: den bäddar in text och genererar svar. All vektorsökning körs i
-webbläsaren, mot komprimerade vektorer som byggts offline.
+The Worker does only two things: embed text and generate answers. All vector search for the browser
+corpora runs client-side against compressed vectors built offline.
 
-## Workern
+## The Worker
 
-`worker/index.ts` svarar på tre adresser, alla med POST. Den tredje, `/api/ask`, är Allegoras
-strömmade svar över hela SFS och beskrivs i [allegora-gcp.md](allegora-gcp.md); den använder
-Claude och inte Workers AI.
+`worker/index.ts` handles four POST routes: `/api/embed` and `/api/answer` via Workers AI (or Claude
+when `ANTHROPIC_API_KEY` is set), plus `/api/ask` and `/api/warm` (`worker/ask.ts`) for Allegora's
+streamed whole-SFS search via Cloud Run and Claude ([allegora-gcp.md](allegora-gcp.md)).
 
-- `/api/embed` tar en text på högst 500 tecken och returnerar dess vektor från `@cf/baai/bge-m3`.
-- `/api/answer` tar frågan, korpusen (`sfs`, `ai-act-sv` eller `ai-act-en`) och högst
-  8 stycken på högst 5 000 tecken vardera. Varje stycke kontrolleras först mot korpusens
-  verifieringslista, så att bara publicerad text går vidare till modellen. Svaret får högst 2 048
-  tokens och returneras bara om varje citat står ordagrant i sitt stycke.
+- `/api/embed` accepts up to 500 characters and returns an embedding from `@cf/baai/bge-m3`.
+- `/api/answer` accepts a question, a corpus (`sfs`, `ai-act-sv`, `ai-act-en`, or `sfs-all`), and up
+  to 8 passages of at most 5,000 characters each. Every passage is first checked against the corpus
+  verification hash list so only published text reaches the model. Answers are capped at 2,048
+  tokens and returned only if every quote appears verbatim in its cited passage.
+- `/api/ask` streams Allegora's answer and fable over the full SFS from Claude as server-sent
+  events.
+- `/api/warm` forwards `GET /health` to the Cloud Run service to wake it before the first question.
 
-Kontrollen visar att styckena är publicerad text (hashen stämmer) och att citaten står i dem. Den
-visar inte att svaret besvarar frågan rätt eller att texten runt citaten stämmer. "Verifierat"
-betyder i hela dokumentet just detta.
+Verification proves that the passages are published text (hashes match) and that each quote appears
+verbatim in them. It does not prove that the answer is legally complete or that prose outside quotes
+is accurate. "Verified" carries this exact meaning throughout this document.
 
-Ett citat skrivs `[[id]]"citat"`. Sedan 2026-10-22 godtar Workern också den omvända ordningen,
-`"citat" [[id]]`, när id:t inte har något eget citat efter sig. Den skrivs om till
-`[[id]]"citat"` innan kontrollen, så citatet måste fortfarande stå ordagrant i sitt stycke.
-Ändringen gäller alla korpusar. Evalen för Fråga lagen nedan kördes före den, så fråga 7 räknas
-där som stoppad.
+Quotes use the syntax `[[id]]"quote"`. Since 2026-10-22, the Worker also accepts the reversed order
+`"quote" [[id]]` when the ID has no trailing quote of its own, rewriting it to `[[id]]"quote"`
+before verbatim verification. This applies to all corpora; the evaluation below ran before that
+change, so question 7 was rejected there.
 
-Bindningen `RATE_LIMITER` släpper igenom 20 anrop per minut och besökare. Saknas bindningen svarar
-Workern 503, och ett anrop från en annan webbplats (`Origin`) får 403. Är dagens kvot slut
-svarar Workern 503 med `reason: quota`, och sidorna visar då bara de förberäknade exemplen.
+The `RATE_LIMITER` binding permits 20 requests per minute per visitor. If the binding is missing,
+the Worker returns `503`; requests from another `Origin` receive `403`. When the daily quota is
+exhausted, the Worker returns `503` with `reason: quota`, and the page falls back to precomputed
+examples.
 
-## Modellval
+## Model choice
 
-`/api/answer` använder `@cf/google/gemma-4-26b-a4b-it` med tänkandet avstängt
-(`chat_template_kwargs: { enable_thinking: false }`). Kandidaterna kördes på de 20 evalfrågorna i
-`platform/configs/workers_ai/eval_questions.yaml` genom samma väg som sidan: inbäddning med bge-m3, sökning
-i webbläsarkoden och svar genom Workern, natten till 2026-10-15 (UTC). Ett svar räknas som verifierat
-när Workern godkänner det, alltså när varje citat står ordagrant i det stycke det pekar på.
+`/api/answer` uses `@cf/google/gemma-4-26b-a4b-it` with thinking disabled
+(`chat_template_kwargs: { enable_thinking: false }`). Candidate models were evaluated on the 20
+questions in `platform/configs/workers_ai/eval_questions.yaml` through the exact browser path
+(bge-m3 embedding, client-side search, Worker verification) on 2026-10-15 (UTC).
 
-| Modell             | Inställning             | Frågor | Verifierade | Tokens in | Tokens ut | Neurons per svar |
-| ------------------ | ----------------------- | ------ | ----------- | --------- | --------- | ---------------- |
-| gemma-4-26b-a4b-it | tänkande av             | 20     | 15 (75 %)   | 2 341     | 331       | 30,2             |
-| gpt-oss-20b        | `reasoning_effort: low` | 19     | 12 (63 %)   | 2 328     | 293       | minst 50,3       |
-| gpt-oss-20b        | standard (medium)       | 16     | 7 (44 %)    | 2 337     | 1 268     | minst 77,1       |
+| Model | Setting | Questions | Verified | Input tokens | Output tokens | Neurons / answer |
+| --- | --- | --- | --- | --- | --- | --- |
+| gemma-4-26b-a4b-it | thinking off | 20 | 15 (75%) | 2,341 | 331 | 30.2 |
+| gpt-oss-20b | `reasoning_effort: low` | 19 | 12 (63%) | 2,328 | 293 | at least 50.3 |
+| gpt-oss-20b | default (medium) | 16 | 7 (44%) | 2,337 | 1,268 | at least 77.1 |
 
-Tokens och neurons är medelvärden per svar, räknade från tokenantalen och Cloudflares pris per
-modell. Cloudflare stoppade anropen kl. 00.15 UTC den 2026-10-15 med felkod 4006, alltså att dagens
-10 000 neurons var slut, fast loggen bara hade räknat 2 793. Inga andra anrop än evalkörningen
-gjordes efter midnatt, så gpt-oss kostar mer än tokenantalen visar, troligen för att dess resonemang
-inte räknas in i `usage`. Siffrorna för gpt-oss är därför en undre gräns räknad från loggen, och den
-verkliga kostnaden var ungefär fyra gånger högre. Gemmas pris stämde dagen innan, då 2 725 neurons i
-loggen gick igenom utan stopp.
+Tokens and neurons are averages per answer derived from token usage and Cloudflare model pricing.
+Cloudflare halted calls at 00:15 UTC on 2026-10-15 with error 4006 (daily 10,000-neuron cap
+reached) even though logged usage showed only 2,793 neurons, indicating `gpt-oss` reasoning tokens
+were billed outside `usage` (roughly 4× the logged estimate). Gemma's logged cost matched billing on
+the prior day (2,725 neurons without throttling).
 
-Kvoten tog slut innan gpt-oss hann svara på alla frågor. Valet håller ändå: även om de saknade
-svaren hade blivit verifierade skulle gpt-oss nå högst 13 av 20 med låg ansträngning och 11 av 20
-med standard. Med standardinställningen nådde gpt-oss taket på 2 048 tokens i fyra svar.
+Even if the remaining unanswered questions had verified, `gpt-oss` would have reached at most 13/20
+at low effort and 11/20 at default effort, hitting the 2,048-token cap on four answers. Earlier runs
+also showed that enabling thinking exhausted the token budget on reasoning (0/20 verified at 700
+tokens, 3/19 at 2,048 tokens at 72 neurons/answer), and omitting a quote-format example from the
+system prompt dropped verification to 4/20.
 
-Två tidigare körningar ligger bakom inställningen. Med tänkandet på gick hela budgeten åt till
-resonemang: med `max_tokens` 700 blev inget av 20 svar verifierat, och med 2 048 blev 3 av 19
-verifierade till 72 neurons per svar. Utan exemplet på citatformatet i systemprompten blev 4 av 20
-svar verifierade; modellen skrev ofta `[[id]"` i stället för `[[id]]"`.
+## Recall after compression
 
-## Recall efter komprimering
+Embeddings from `bge-m3` have 1,024 dimensions and are compressed with PCA and `int8`. Recall@10
+measures how many of the ten nearest full-vector neighbours are recovered after compression.
 
-Vektorerna från bge-m3 har 1 024 dimensioner. De komprimeras med PCA och int8. Recall@10 mäter hur
-stor del av de tio närmaste grannarna med fulla vektorer som också hittas med de komprimerade.
+| Corpus | Passages | Recall@10, 256 dim | Recall@10, 384 dim | Delivered |
+| --- | --- | --- | --- | --- |
+| sfs | 9,970 | 0.940 | 0.977 | 256 |
+| ai-act-sv | 1,413 | 0.961 | 0.987 | 256 |
+| ai-act-en | 1,413 | 0.969 | 0.987 | 256 |
 
-| Korpus    | Stycken | Recall@10, 256 dim | Recall@10, 384 dim | Levereras |
-| --------- | ------- | ------------------ | ------------------ | --------- |
-| sfs       | 9 970   | 0,940              | 0,977              | 256       |
-| ai-act-sv | 1 413   | 0,961              | 0,987              | 256       |
-| ai-act-en | 1 413   | 0,969              | 0,987              | 256       |
-| debate    | 33 023  | 0,860              | 0,941              | 384       |
+## Evaluation results
 
-Debattkartans filer i `frontend/public/data/workers-ai/debate/` skrivs av
-`python -m ml.research.export_workers_ai --map debate`, som läser vektorerna från
-`platform/helpers/workers_ai.py embed`. `--examples` skriver tre exempelmeningar med vektorer och anropar Workers AI.
+Search retrieved an expected passage in the top 8 for 17 of 20 questions and in the top 10 for 18.
+The three misses in the top 8 were questions 6 (public access to official documents), 8 (intestate
+inheritance), and 16 (emotion-recognition AI); Gemma still produced verified answers on all three
+from other retrieved passages.
 
-## Evalresultat
+| No. | Corpus | Topic | Gemma | gpt-oss low | gpt-oss medium |
+| --- | --- | --- | --- | --- | --- |
+| 1 | sfs | Notice period after five years | yes | yes | yes |
+| 2 | sfs | Number of vacation days | yes | yes | yes |
+| 3 | sfs | Right to withdraw online purchase | yes | yes | no |
+| 4 | sfs | Penalty for theft | yes | yes | yes |
+| 5 | sfs | Cohabitants separating | no | yes | yes |
+| 6 | sfs | Reading public agency records | yes | no | no |
+| 7 | sfs | Terminating a rental lease | no | no | no |
+| 8 | sfs | Intestate inheritance | yes | yes | yes |
+| 9 | sfs | Agency case handling time | no | no | no |
+| 10 | sfs | Statute of limitations on debt | yes | yes | no |
+| 11 | ai-act-sv | Prohibited AI | yes | no | no |
+| 12 | ai-act-sv | Definition of an AI system | yes | yes | no |
+| 13 | ai-act-sv | Chatbot disclosure | yes | yes | yes |
+| 14 | ai-act-sv | Deepfake labelling | yes | yes | yes |
+| 15 | ai-act-sv | Real-time facial recognition | no | no | no |
+| 16 | ai-act-sv | Emotion-recognition AI | yes | no | no |
+| 17 | ai-act-sv | Fines for prohibited AI | yes | yes | - |
+| 18 | ai-act-sv | Application date of the regulation | yes | yes | - |
+| 19 | ai-act-sv | Staff AI literacy | no | no | - |
+| 20 | ai-act-sv | High-risk AI systems | yes | - | - |
 
-Sökningen hittade ett förväntat stycke bland de åtta första för 17 av 20 frågor och bland de tio
-första för 18. Missarna bland de åtta första var fråga 6 (offentlighetsprincipen), 8 (arv utan
-testamente) och 16 (AI som läser av känslor). Gemma fick ändå fram ett verifierat svar på alla tre
-från andra stycken i träfflistan.
+`yes` means verified, `no` means rejected by the Worker, and `-` means not run before quota
+exhaustion. No answer returned `NO_ANSWER`. Gemma's five rejections were formatting or quote-text
+mismatches:
 
-| Nr  | Korpus    | Fråga                          | Gemma | gpt-oss låg | gpt-oss medium |
-| --- | --------- | ------------------------------ | ----- | ----------- | -------------- |
-| 1   | sfs       | Uppsägningstid efter fem år    | ja    | ja          | ja             |
-| 2   | sfs       | Antal semesterdagar            | ja    | ja          | ja             |
-| 3   | sfs       | Ångra ett köp på nätet         | ja    | ja          | nej            |
-| 4   | sfs       | Straff för stöld               | ja    | ja          | ja             |
-| 5   | sfs       | Sambor som flyttar isär        | nej   | ja          | ja             |
-| 6   | sfs       | Läsa myndigheters handlingar   | ja    | nej         | nej            |
-| 7   | sfs       | Uppsägning av hyreskontrakt    | nej   | nej         | nej            |
-| 8   | sfs       | Arv utan testamente            | ja    | ja          | ja             |
-| 9   | sfs       | Handläggningstid hos myndighet | nej   | nej         | nej            |
-| 10  | sfs       | Preskription av skuld          | ja    | ja          | nej            |
-| 11  | ai-act-sv | Förbjuden AI                   | ja    | nej         | nej            |
-| 12  | ai-act-sv | Vad som är ett AI-system       | ja    | ja          | nej            |
-| 13  | ai-act-sv | Chattbotar måste framgå        | ja    | ja          | ja             |
-| 14  | ai-act-sv | Märkning av deepfakes          | ja    | ja          | ja             |
-| 15  | ai-act-sv | Ansiktsigenkänning i realtid   | nej   | nej         | nej            |
-| 16  | ai-act-sv | AI som läser av känslor        | ja    | nej         | nej            |
-| 17  | ai-act-sv | Böter för förbjuden AI         | ja    | ja          | –              |
-| 18  | ai-act-sv | När förordningen gäller        | ja    | ja          | –              |
-| 19  | ai-act-sv | Utbildning av personal         | nej   | nej         | –              |
-| 20  | ai-act-sv | Högrisksystem                  | ja    | –           | –              |
+- Question 5: wrote `[[id]"` with one closing bracket missing.
+- Question 7: placed the quote before `[[id]]`.
+- Question 9: truncated a quote with `...`.
+- Questions 15 and 19: omitted quotes on some citations and paraphrased one quote.
 
-`ja` betyder verifierat svar, `nej` att Workern stoppade svaret och `–` att frågan inte hann köras.
-Inget svar blev `NO_ANSWER`. Gemmas fem stoppade svar föll på formen eller på ordalydelsen:
+Per-question evaluation logs with raw model output are stored in
+`warehouse/features/workers_ai/eval/`.
 
-- Fråga 5: citaten skrevs som `[[id]"`, med en hakparentes för lite.
-- Fråga 7: citatet kom före `[[id]]` i stället för efter.
-- Fråga 9: ett citat kortades med `...`.
-- Fråga 15 och 19: några hänvisningar saknade citat, och ett citat var omskrivet.
+The precomputed page examples are three verified Gemma answers per corpus (`sfs` and `ai-act-sv`),
+taken directly from the evaluation logs. Question vectors were embedded locally with `bge-m3` and
+included only when the local vector retrieved the exact same eight passages as Workers AI (6 of 7).
+`ai-act-en` has no precomputed examples and prompts visitors to ask in their own words.
 
-Raderna per fråga, med modellens råa text, ligger i `warehouse/features/workers_ai/eval/`.
+Because the example on when the AI Act applies cited recital 179 instead of article 113,
+`frontend/src/lawqa/AskTheLaw.tsx` filters out examples whose quotes come solely from recitals
+(`rct_`).
 
-Exempelfrågorna på sidan är tre av Gemmas verifierade svar per korpus, för `sfs` och `ai-act-sv`,
-tagna direkt från evalraderna utan nya anrop. Frågornas vektorer bäddades in lokalt med samma
-bge-m3. En fråga togs bara med när den lokala vektorn gav exakt samma åtta stycken som vektorn från
-Workers AI, vilket gällde sex av sju. `ai-act-en` har inga exempel, eftersom inga engelska frågor
-har körts; där ber sidan läsaren fråga med egna ord.
+The page opens on the first example using only `examples.json`. The corpus (`pca.json`,
+`vectors.bin`, and `sfs/meta.json` from R2, roughly 12 MB total) is fetched lazily when the visitor
+focuses the input, picks another example, or opens sources. Measured on the dev server on
+2026-10-25, this reduced initial load of `#fraga-lagen` from 14.1 MB to 2.3 MB.
 
-Exemplet "När börjar AI-förordningen gälla?" besvarades från skäl 179 ("bör tillämpas") i stället
-för artikel 113. Sidan visar därför inte exempel vars citat bara kommer ur skäl (`rct_`); filtret
-ligger i `frontend/src/lawqa/AskTheLaw.tsx` tills frågan körs om och exporten skrivs på nytt.
+## Neurons per step
 
-Sidan öppnar på det första exemplets svar, som bara kräver `examples.json`. Korpusen (`pca.json`,
-`vectors.bin` och `sfs/meta.json` från R2, sammanlagt cirka 12 MB) hämtas först när läsaren går
-till fältet, väljer ett exempel eller öppnar källorna. Mätt på utvecklingsservern 2026-10-25 sjönk
-första laddningen av `#fraga-lagen` från 14,1 MB till 2,3 MB.
+Calls are logged in a local neuron ledger (`warehouse/features/workers_ai/workers_ai_ledger.jsonl`).
 
-## Neurons per steg
+| Step | Day (UTC) | Scope | Neurons |
+| --- | --- | --- | --- |
+| `law` | 2026-10-14 | Embedding `sfs`, `ai-act-sv`, and `ai-act-en` | 1,618.8 |
+| `law-eval` | 2026-10-14 | Evaluation questions, Gemma and gpt-oss | 2,792.8 |
+| `law-eval` | 2026-10-15 | Evaluation questions, Gemma and gpt-oss | 2,792.9 |
 
-Varje anrop skrevs som en rad i en lokal neuronlogg. Agenterna delade
-en gräns på 9 500 neurons per UTC-dygn i loggen, och en körning över 2 000 krävde klartecken först.
+Test calls from the Worker and pages added 13.2 neurons. Outside Allegora,
+`platform/silver/job_assistant/industry.py` also calls `@cf/google/gemma-4-26b-a4b-it` via the
+Workers AI REST API with its own cap of 1,500 neurons per UTC day.
 
-| Steg       | Dygn (UTC) | Vad                                              | Neurons |
-| ---------- | ---------- | ------------------------------------------------ | ------- |
-| `debate`   | 2026-10-14 | Inbäddning av debattens 33 023 stycken           | 4 509,6 |
-| `law`      | 2026-10-14 | Inbäddning av `sfs`, `ai-act-sv` och `ai-act-en` | 1 618,8 |
-| `law-eval` | 2026-10-14 | Evalfrågor, Gemma och gpt-oss                    | 2 792,8 |
-| `law-eval` | 2026-10-15 | Evalfrågor, Gemma och gpt-oss                    | 2 792,9 |
-| `platform` | 2026-10-22 | Inbäddning av plattformens 1 423 stycken, i tre omgångar | 599,9 |
-| `platform-eval` | 2026-10-22 | Fyra evalkörningar och exemplen, Gemma | 2 010,7 |
+## Full Swedish Code of Statutes (SFS)
 
-Fråga plattformen och Fråga lagen delade dygnets 9 500 neurons lika, 4 750 var. Den 22 oktober
-använde Fråga plattformen 2 610,6, varav 66,5 till exemplen. Loggens rader för dagen ligger i
-arbetskatalogens egen logg; andra agenters anrop samma dygn, 3 170 neurons enligt deras loggar,
-räknades in innan körningarna startade.
+Beyond the 40 selected laws in `platform/configs/workers_ai/sfs_selection.yaml`, the full SFS is
+ingested without Workers AI embeddings. Allegora searches all laws and ordinances in force via
+Google Cloud ([allegora-gcp.md](allegora-gcp.md)), while the EU AI Act is still searched in the
+browser and answered via `/api/answer`.
 
-Provanropen från Workern och sidorna kostade 13,2 neurons till. Loggen räknar från tokenantalen.
-För gpt-oss underskattar den kostnaden, som avsnittet om modellvalet visar.
+`python platform/bronze/sfs/ingest.py --all` fetches Riksdagen's document list (`doktyp=sfs`) into
+`raw/sfs/catalogue.json`. Because the API returns at most 50 pages of 200 hits per query, the list
+is fetched newest-first and then oldest-first. Each text is downloaded to `raw/sfs/texts/` with a
+one-second delay; subsequent runs fetch only missing texts or those whose `systemdatum` is on or
+after the last fetch date. In the pipeline, this step runs when `SFS_ALL` is set. Raw texts live in
+R2 (`warehouse/raw/sfs/`: 11,564 files, 203,251,795 bytes), not in Git.
 
-Exemplen för `ai-act-en` (ungefär 180 neurons) kördes aldrig. Den engelska sidan har därför inga
-exempel och ber läsaren fråga med egna ord.
+The initial full fetch on 2026-10-15 took 3 hours 23 minutes:
 
-## Hela författningssamlingen
-
-Utöver de 40 lagarna i `platform/configs/workers_ai/sfs_selection.yaml` finns hela SFS som dataprodukt,
-utan inbäddningar och utan anrop till Workers AI. Allegora söker i alla lagar och förordningar som
-gäller med ett index på Google Cloud ([allegora-gcp.md](allegora-gcp.md)). Den svenska sidan
-frågar `/api/ask`, och sökningen, svaret och fabeln görs där. AI-förordningen söks fortfarande i
-webbläsaren och besvaras av `/api/answer`.
-
-`python platform/bronze/sfs/ingest.py --all` läser Riksdagens dokumentlista med `doktyp=sfs`
-till `raw/sfs/catalogue.json`. API:t lämnar högst 50 sidor om 200 träffar per fråga, så listan
-läses först med nyaste dokumenten först och sedan med äldsta först. Därefter hämtas varje text
-till `raw/sfs/texts/` med en sekunds paus. En ny körning hämtar bara texter som saknas eller vars
-`systemdatum` i listan är samma dag som den senaste hämtningen eller senare. I pipelinen körs
-steget när `SFS_ALL` är satt. Råtexterna ligger i warehouse och R2 (`raw: [sfs]`), inte i Git.
-I R2 ligger de under `warehouse/raw/sfs/`: 11 564 filer och 203 251 795 byte, samma antal och
-storlek som lokalt. `python platform/orchestration/pipeline.py push sfs --only raw` laddade upp dem den 15
-oktober 2026, och `pull sfs --only raw` hittar alla och hämtar 0, eftersom SHA-256 stämmer.
-
-Körningen den 15 oktober 2026 tog 3 timmar och 23 minuter:
-
-| | Dokument | Hämtade | Upphävda | Paragrafer |
+| Kind | Documents | Fetched | Repealed | Sections |
 | --- | ---: | ---: | ---: | ---: |
-| lag | 3 038 | 3 038 | 1 264 | 94 903 |
-| förordning | 6 732 | 6 732 | 3 509 | 99 558 |
-| övrigt | 1 797 | 1 791 | 1 124 | 10 736 |
-| Summa | 11 567 | 11 561 | 5 897 | 205 197 |
+| law (`lag`) | 3,038 | 3,038 | 1,264 | 94,903 |
+| ordinance (`förordning`) | 6,732 | 6,732 | 3,509 | 99,558 |
+| other | 1,797 | 1,791 | 1,124 | 10,736 |
+| Total | 11,567 | 11,561 | 5,897 | 205,197 |
 
-Sex dokument gav 404. Alla har dok_id av formen `sfs-1895-bih. 52 s. 1`, och Riksdagen
-lämnar inte ut dem under någon adress. Råtexterna tar 215 MB.
+Six historical documents returned HTTP 404 (`sfs-1895-bih. 52 s. 1` format). Raw texts total 215 MB.
 
-- `int_sfs_documents` har en rad per dokument i listan. Upphävda dokument ligger kvar med
-  datumet från raden `Upphävd:`. Tabellen har också sista ändrings-SFS från `Ändrad:`, textens
-  längd och SHA-256 samt ett parsningsstatus. Typen (`lag`, `förordning`, `other`) tas från
-  titelns första ord. Grundlagarna och riksdagsordningen räknas som lag.
-- `int_sfs_corpus_paragraphs` delar alla texter med samma regler som demons
-  `int_sfs_paragraphs` (`platform/helpers/chunking.py`). Id:t är dok_id plus Riksdagens
-  ankare, till exempel `sfs-1962-700-K3P1`, eftersom delningens eget id kan läsas på två sätt.
-  Ett dokument utan numrerade paragrafer får i stället hela texten som `kind` `whole_text`.
-  Huvudet och övergångsbestämmelserna ingår inte, precis som för paragraferna. Texten delas vid
-  tomma rader och styckena packas i bitar om högst 1 500 tecken (`chunking.pack`). Ett stycke
-  över gränsen delas vid meningsslut och, om en mening ändå är för lång, rakt av vid 1 500. En
-  text som får plats har id `<dok_id>-whole`, annars `<dok_id>-whole-1`, `-2` och så vidare.
+- `int_sfs_documents` has one row per catalogued document, preserving repeal dates (`Upphävd:`),
+  latest amendment (`Ändrad:`), length, SHA-256, and parse status. Document kind (`lag`,
+  `förordning`, `other`) is derived from the title's opening word, with constitutional laws and the
+  Riksdag Act classified as laws.
+- `int_sfs_corpus_paragraphs` splits every text using `platform/helpers/chunking.py` with IDs
+  formatted as `<dok_id>-<anchor>` (for example `sfs-1962-700-K3P1`). Documents without numbered
+  sections are stored as `whole_text` packed into chunks of at most 1,500 characters
+  (`chunking.pack`), excluding headers and transitional provisions.
 
-8 960 dokument gav paragrafer. 2 601 saknar numrerade paragrafer: enparagrafsförfattningar,
-tabeller, avtal i bilaga och 132 ocr-skannade reglementen från Riksbanken och Riksgälden, som
-`.text` levererar som XML. Ingen text med numrerade paragrafer blev utan paragrafer. Testet
-`assert_sfs_catalogue_fetched` varnar för de sex saknade texterna och fallerar vid fler än tolv.
+8,960 documents yielded numbered sections. Of the 2,601 documents without numbered sections, 2,195
+produced `whole_text` chunks (4,590 chunks after splitting 463 long texts), 133 OCR-scanned XML
+documents were excluded due to poor OCR quality, and 273 had no body after the header.
+`assert_sfs_catalogue_fetched` warns on the six missing texts and fails above twelve;
+`assert_sfs_whole_text_only_without_paragraphs` verifies no document has both kinds and no XML
+leaks into the corpus.
 
-Av de 2 601 dokumenten utan paragrafer fick 2 195 ett helt-text-stycke. De 133 XML-texterna
-står utanför: de 132 reglementena och en bevillningsförordning från 1869. OCR-texten är för
-dålig att söka i. Hos 273 dokument finns inget efter huvudet. Före delningen var de 2 195
-helt-text-styckena upp till 107 700 tecken långa (p50 458, p95 8 128), och 463 av dem var över
-1 500. De 463 blev 2 858 bitar, så korpusen har nu 4 590 helt-text-stycken. Längderna i tecken:
-
-| `kind` | Stycken | p50 | p95 | Max | Över 1 500 |
+| `kind` | Passages | p50 | p95 | Max | Over 1,500 |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| paragraph | 205 197 | 296 | 981 | 9 398 | 1 177 |
-| whole_text | 4 590 | 1 146 | 1 489 | 1 500 | 0 |
+| paragraph | 205,197 | 296 | 981 | 9,398 | 1,177 |
+| whole_text | 4,590 | 1,146 | 1,489 | 1,500 | 0 |
 
-Flest bitar, 82, fick ett dubbelbeskattningsavtal (`sfs-1977-580`). Paragrafstyckena är inte
-delade. 1 177 av dem är över 1 500 tecken, det längsta 9 398, och inbäddningssteget får välja
-hur de ska delas. Testet `test_whole_text_packs_into_pieces_that_join_back` kontrollerar att
-ingen bit är över 1 500 tecken och att bitarna blir samma text igen, blanktecken frånsett. Fråga lagens
-`int_sfs_paragraphs` har kvar sina 9 970 stycken, och tabellens innehåll har samma md5 före
-och efter ändringen. `assert_sfs_whole_text_only_without_paragraphs` kontrollerar att inget
-dokument har båda sorterna och att ingen XML-text kommit med.
+## Local development
 
-Raden `Ändrad:` anger bara den senaste ändrings-SFS:en, inte hur många ändringar en lag fått, så
-exporten har inga mest ändrade lagar. Fråga lagen söker fortfarande bara i de 40 utvalda lagarna.
+The R2 bucket CORS configuration (`infra/cloudflare/r2-cors.json`) allows only
+`http://localhost:5173` and `http://127.0.0.1:5173` locally. On any other port the browser cannot
+load R2 files such as `sfs/meta.json` and `vectors.bin`. E2E tests serve their own fixtures and are
+unaffected.
 
-## Fråga plattformen
+## Live runs without wrangler dev
 
-Korpusen `platform` byggdes av plattformens egna publika filer: dokument, dbt-modeller, grafen och
-katalogen, 1 423 stycken den 22 oktober 2026. Evalens 20 frågor gav som bäst 14 verifierade svar
-(70 %) mot målet 75 %. Sidan togs bort 2026-11-01 och korpusen, dess byggskript, evalfrågor och
-Workerns `PLATFORM_SYSTEM` den 2026-11-02. Allt finns i Git-historiken.
-
-## Lokal utveckling
-
-R2-hinkens CORS (`infra/cloudflare/r2-cors.json`) släpper bara in `http://localhost:5173` och
-`http://127.0.0.1:5173` lokalt. På en annan port laddar webbläsaren inte debattens delfiler eller
-`sfs/meta.json`, som ligger i R2. Demonas e2e-tester serverar egna fixturer och påverkas inte.
-
-## Livekörningar utan wrangler dev
-
-`platform/gold/allegora/eval_answer.ts` kör Workerns egen kod med `env.AI.run` skickat till
-Workers AI:s REST-API. Så går evalen att köra mot de riktiga modellerna utan `wrangler dev`.
+`platform/gold/allegora/eval_answer.ts` runs the Worker code directly with `env.AI.run` routed to
+the Workers AI REST API so evaluations can run against live models without `wrangler dev`.

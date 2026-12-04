@@ -1,9 +1,8 @@
 # The job market
 
 This pipeline counts every job ad published on Arbetsförmedlingen since 2020, in all
-occupations. The Labour Market Observatory page (`#jobb`) was withdrawn on 2026-10-21; its
-addresses lead to `#what-does-it-even-mean`, whose job-market posts
-(`frontend/src/meaning/posts/job-market-*.tsx`) read `jobs/market.json`. The IT report on
+occupations. Its figures are shown on `#jobs?tab=market` (`frontend/src/job-assistant/Market.tsx`),
+which reads `jobs/market.json` and `jobs/market-weekly.json`. The IT report on
 software and data roles, which reads whole ads, is built from `platform/bronze/jobtech/`.
 
 ## Source

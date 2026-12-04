@@ -90,6 +90,7 @@ jobs:
       - run: pip install --require-hashes -r platform/requirements-dev.lock
       # The platform as a package (pyproject.toml); its deps are the locks above, so none resolve here.
       - run: pip install --no-deps --no-build-isolation -e .
+      - run: lint-imports
       - run: python -m pytest platform/tests -q
       # Every subject in platform/orchestration/pipeline.yml resolves to commands whose files exist.
       - name: Pipeline registry (dry run of every subject)

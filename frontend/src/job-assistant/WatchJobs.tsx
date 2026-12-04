@@ -8,6 +8,7 @@
  *   municipalities they were for and the roles they were). A head office is never a place.
  */
 import { l } from '../i18n'
+import { https } from './data'
 import type { Employers, Organisations, Signals } from './model'
 import type { Query } from './query'
 import { ALL_SWEDEN, inPlace, inProfile, placeOf } from './scope'
@@ -78,32 +79,42 @@ export default function WatchJobs({
         </p>
       ) : (
         <ul className="ja-watch-list">
-          {positions.slice(0, SHOWN).map(({ id, o, p }) => (
-            <li key={p.url}>
-              <a href={p.url} rel="noreferrer" target="_blank">
-                {p.title}
-              </a>{' '}
-              ·{' '}
-              <button
-                type="button"
-                className="btn-quiet"
-                onClick={() => onEmployer(id)}
-              >
-                {o.name}
-              </button>
-              <p className="ja-muted">
-                {p.municipality
-                  ? `${p.municipality}, ${p.county}`
-                  : l(
-                      `Place not stated (${p.location ?? '–'})`,
-                      `Ort ej angiven (${p.location ?? '–'})`,
-                    )}{' '}
+          {positions.slice(0, SHOWN).map(({ id, o, p }) => {
+            const url = https(p.url)
+            return (
+              <li key={p.url}>
+                {url ? (
+                  <a href={url} rel="noreferrer" target="_blank">
+                    {p.title}
+                  </a>
+                ) : (
+                  <span>{p.title}</span>
+                )}{' '}
                 ·{' '}
-                {l(`first seen ${p.first_seen}`, `först sedd ${p.first_seen}`)}{' '}
-                · {l('source: its career board', 'källa: dess karriärsida')}
-              </p>
-            </li>
-          ))}
+                <button
+                  type="button"
+                  className="btn-quiet"
+                  onClick={() => onEmployer(id)}
+                >
+                  {o.name}
+                </button>
+                <p className="ja-muted">
+                  {p.municipality
+                    ? `${p.municipality}, ${p.county}`
+                    : l(
+                        `Place not stated (${p.location ?? '–'})`,
+                        `Ort ej angiven (${p.location ?? '–'})`,
+                      )}{' '}
+                  ·{' '}
+                  {l(
+                    `first seen ${p.first_seen}`,
+                    `först sedd ${p.first_seen}`,
+                  )}{' '}
+                  · {l('source: its career board', 'källa: dess karriärsida')}
+                </p>
+              </li>
+            )
+          })}
         </ul>
       )}
       <h3>

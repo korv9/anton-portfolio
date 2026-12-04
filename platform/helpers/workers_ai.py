@@ -1,19 +1,18 @@
 """Embed a corpus with Cloudflare Workers AI (@cf/baai/bge-m3) over REST, within the free daily quota.
 
-    python platform/helpers/workers_ai.py embed --input corpus.parquet --out warehouse/cluster_lab/<run> \
+    python platform/helpers/workers_ai.py embed --input corpus.parquet --out warehouse/features/workers_ai/<run> \
         [--id-column id] [--text-column text] [--max-tokens-per-run 2000000] [--limit 200] \
-        [--agent debate] [--wait-for-reset] [--dry-run]
+        [--agent embed] [--wait-for-reset] [--dry-run]
 
 The input is a parquet or jsonl file with one row per text ({id, text} by default). Vectors are cached
-per text hash (digest of the text, as Cluster Lab's io.digest) in
-warehouse/cluster_lab/cache/text_vectors/workers-ai-bge-m3/vectors.sqlite, so an interrupted run resumes
-where it stopped and a text is never paid for twice. Tokens are counted with the model's own tokenizer
-before anything is sent. A run stops at --max-tokens-per-run or when the UTC day's ledger reaches
-DAILY_CAP neurons; with --wait-for-reset it then sleeps until 00:05 UTC and continues with a fresh
-token cap for the new day.
+per text hash in warehouse/features/workers_ai/cache/text_vectors/workers-ai-bge-m3/vectors.sqlite,
+so an interrupted run resumes where it stopped and a text is never paid for twice. Tokens are
+counted with the model's own tokenizer before anything is sent. A run stops at --max-tokens-per-run
+or when the UTC day's ledger reaches DAILY_CAP neurons; with --wait-for-reset it then sleeps until
+00:05 UTC and continues with a fresh token cap for the new day.
 
 Every run appends {utc, agent, model, tokens_in, tokens_out, neurons_est} to
-warehouse/cluster_lab/workers_ai_ledger.jsonl, with the neurons Cloudflare reports per call. When every
+warehouse/features/workers_ai/workers_ai_ledger.jsonl, with the neurons Cloudflare reports per call. When every
 text has a vector, <out>/vectors.npy (float32, input order), ids.json and manifest.json are written;
 otherwise the manifest says how many are missing and the exit code is 3.
 
@@ -51,8 +50,8 @@ DAILY_CAP = 9500
 BATCH = 100
 # One call may hold at most 60,000 tokens, counted as the batch size times its longest text.
 BATCH_TOKENS = 40_000
-CACHE = ROOT / "warehouse/cluster_lab/cache"
-LEDGER = ROOT / "warehouse/cluster_lab/workers_ai_ledger.jsonl"
+CACHE = ROOT / "warehouse/features/workers_ai/cache"
+LEDGER = ROOT / "warehouse/features/workers_ai/workers_ai_ledger.jsonl"
 
 
 def text_hash(text: str) -> str:
@@ -236,7 +235,7 @@ def embed(args) -> int:
                 "input": str(args.input), "texts": len(ids), "unique_texts": len(unique),
                 "missing": len(unique) - len(found), "tokens_counted": need,
                 "tokens_this_run": sent_tokens, "neurons_this_run": round(sent_neurons, 4),
-                "neurons_per_token": NEURONS_PER_TOKEN, "cache": "warehouse/cluster_lab/cache/text_vectors/workers-ai-bge-m3"}
+                "neurons_per_token": NEURONS_PER_TOKEN, "cache": "warehouse/features/workers_ai/cache/text_vectors/workers-ai-bge-m3"}
     if len(found) == len(unique) and not args.dry_run:
         np.save(args.out / "vectors.npy", np.stack([found[h] for h in hashes]))
         (args.out / "ids.json").write_text(json.dumps(ids), encoding="utf-8")

@@ -1,0 +1,46 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "required": ["schema_version", "generated_at", "method", "sources", "ted_coverage", "unnamed", "organisations"],
+  "additionalProperties": false,
+  "properties": {
+    "schema_version": {"const": 1},
+    "generated_at": {"type": "string", "minLength": 10},
+    "method": {"type": "string", "minLength": 1},
+    "sources": {
+      "type": "object",
+      "required": ["ads", "elsewhere", "career_board", "ted"]
+    },
+    "ted_coverage": {
+      "type": "object",
+      "required": ["notices", "eforms"],
+      "properties": {
+        "notices": {"type": "integer", "minimum": 0},
+        "eforms": {"type": "integer", "minimum": 0}
+      }
+    },
+    "unnamed": {"type": "integer", "minimum": 0},
+    "organisations": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "object",
+        "required": ["name", "sector", "open"],
+        "properties": {
+          "name": {"type": ["string", "null"]},
+          "name_source": {"type": ["string", "null"]},
+          "legal_name": {"type": ["string", "null"]},
+          "aliases": {"type": "array", "items": {"type": "string"}},
+          "sector": {"type": ["string", "null"]},
+          "intermediary": {"type": ["boolean", "null"]},
+          "registered_date": {"type": ["string", "null"]},
+          "insolvency_warning": {"type": "boolean"},
+          "business_description": {"type": ["string", "null"]},
+          "hq_city": {"type": ["string", "null"]},
+          "open": {"type": "object"},
+          "awards": {"type": "array"},
+          "skills": {"type": "object"}
+        }
+      }
+    }
+  }
+}

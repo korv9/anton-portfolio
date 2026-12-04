@@ -5,7 +5,12 @@
  */
 import type { FitClass, Row } from './model.ts'
 
-export type StackFit = { class: FitClass; have: string[]; missing: string[] }
+export type StackFit = {
+  class: FitClass
+  have: string[]
+  missing: string[]
+  score?: number
+}
 
 export const stackOf = (value: string) =>
   value
@@ -23,7 +28,11 @@ export function stackFit(row: Row, stack: string[]): StackFit | undefined {
   const mine = new Set(stack)
   const have = asked.filter((f) => mine.has(f))
   const missing = asked.filter((f) => !mine.has(f))
-  const share = have.length / asked.length
+  const required = new Set(row.required ?? row.facts?.required ?? [])
+  const weight = (f: string) => (required.size > 0 && required.has(f) ? 2 : 1)
+  const totalWeight = asked.reduce((sum, f) => sum + weight(f), 0)
+  const haveWeight = have.reduce((sum, f) => sum + weight(f), 0)
+  const share = haveWeight / totalWeight
   const fit: FitClass =
     have.length >= 2 && share >= 0.75
       ? 'strong'
@@ -32,7 +41,7 @@ export function stackFit(row: Row, stack: string[]): StackFit | undefined {
         : have.length > 0
           ? 'stretch'
           : 'outside'
-  return { class: fit, have, missing }
+  return { class: fit, have, missing, score: haveWeight }
 }
 
 export const good = (fit?: StackFit) =>

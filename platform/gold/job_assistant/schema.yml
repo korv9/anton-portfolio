@@ -37,6 +37,9 @@ models:
       - name: working_hours
         data_type: VARCHAR
         description: 'Attribute: working hours label.'
+      - name: workplace_model
+        data_type: VARCHAR
+        description: 'Attribute: workplace model label when JobSearch provides it.'
       - name: published
         data_type: TIMESTAMP
         description: 'Attribute: publication time, Stockholm local time.'
@@ -123,7 +126,7 @@ models:
         description: 'Attribute: the ad version of the text.'
 
   - name: mart_job_assistant_runs_daily
-    description: Hourly runs per UTC day, the record of scheduled operation.
+    description: Scheduled runs per UTC day, the record of scheduled operation.
     config:
       contract: {enforced: true}
     columns:
@@ -277,3 +280,34 @@ models:
           - relationships:
               arguments: {to: ref('dim_organisation'), field: organisation_number}
               config: {where: "lot_status = 'selec-w'"}
+  - name: mart_organisation_current
+    description: >-
+      One row per legal entity in dim_organisation with current open counts per watched source
+      (Platsbanken, JobAd Links, career boards) and TED award summary.
+    columns:
+      - name: organisation_number
+        data_tests:
+          - unique
+          - not_null
+          - relationships:
+              arguments: {to: ref('dim_organisation'), field: organisation_number}
+      - name: sector
+        data_tests:
+          - accepted_values:
+              arguments: {values: [public, company, cooperative, nonprofit, partnership, foreign, other]}
+  - name: mart_org_skills
+    description: >-
+      One row per legal entity and technology skill observed across Platsbanken, JobAd Links,
+      and career-board postings.
+    data_tests:
+      - unique_combination:
+          arguments:
+            columns: [organisation_number, skill]
+    columns:
+      - name: organisation_number
+        data_tests:
+          - not_null
+          - relationships:
+              arguments: {to: ref('dim_organisation'), field: organisation_number}
+      - name: skill
+        data_tests: [not_null]

@@ -173,6 +173,21 @@
 .ja-filters select {
   min-width: 12rem;
 }
+.ja-filters label.ja-filter-check {
+  display: inline-flex;
+  flex-direction: row;
+  align-items: center;
+  gap: var(--sp-2);
+  min-height: 40px;
+  margin-block: 0;
+  color: var(--color-ink);
+  font-size: var(--small);
+  cursor: pointer;
+}
+.ja-filters label.ja-filter-check input {
+  min-height: auto;
+  margin: 0;
+}
 
 .ja-empty {
   padding: var(--sp-5) 0;

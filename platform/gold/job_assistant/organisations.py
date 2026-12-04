@@ -41,13 +41,13 @@ import json
 import os
 import re
 import sys
-from datetime import date, datetime, timezone
+from datetime import datetime, timezone
 from pathlib import Path
 
-import duckdb
-
 from bronze.job_assistant.ads import write_atomic  # noqa: E402
+from gold.job_assistant.export_texts import iso, rows  # noqa: E402
 from gold.job_assistant.places import matcher, performed  # noqa: E402
+from helpers.core import db as warehouse_db  # noqa: E402
 from helpers.job_roles import contract_roles, role  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[3]
@@ -58,16 +58,6 @@ SKILLS = 12  # the technologies its ads named most, at most
 POSITIONS = 20  # open career-board positions per organisation, at most
 NOTICE = "https://ted.europa.eu/en/notice/-/detail/{}"
 NUMBER = re.compile(r"[2-9][0-9][2-9][0-9]{7}")
-
-
-def iso(value) -> str | None:
-    return value.isoformat() if isinstance(value, (date, datetime)) else value
-
-
-def rows(db, sql: str) -> list[dict]:
-    cursor = db.execute(sql)
-    names = [c[0] for c in cursor.description]
-    return [dict(zip(names, r)) for r in cursor.fetchall()]
 
 
 def career_positions(db) -> dict[str, list]:
@@ -133,7 +123,7 @@ def build(db, now: datetime) -> dict:
         if not r["name"]:  # known only by number (no ad, board, register or TED name): not findable by name
             unnamed += 1
             continue
-        out[number] = {
+        entry = {
             "name": r["name"], "name_source": r["name_source"], "legal_name": r["legal_name"],
             "aliases": list(r["aliases"] or []),
             "sector": r["sector"], "intermediary": bool(r["intermediary"]),
@@ -143,6 +133,15 @@ def build(db, now: datetime) -> dict:
             "awards": awards.get(number, []),
             "skills": {"asked": asked.get(number, [])[:SKILLS], "open": open_skills.get(number, {})},
             "positions": positions.get(number, [])[:POSITIONS]}
+        if r.get("registered_date"):
+            entry["registered_date"] = iso(r["registered_date"])
+        if r.get("insolvency_warning"):
+            entry["insolvency_warning"] = True
+        if r.get("business_description"):
+            entry["business_description"] = r["business_description"]
+        if r.get("hq_city"):
+            entry["hq_city"] = r["hq_city"]
+        out[number] = entry
     (day,) = db.execute("select max(career_board_day) from gold.mart_organisation_current").fetchone()
     (links,) = db.execute("select max(links_day) from gold.mart_organisation_current").fetchone()
     (ted,) = db.execute("select max(published_date) from gold.fct_org_ted_awards").fetchone()
@@ -185,7 +184,7 @@ def main() -> None:
         found = problems(json.loads((folder / "organisations.json").read_text(encoding="utf-8")), employers)
         print("\n".join(found) or "job-assistant organisations: valid")
         sys.exit(1 if found else 0)
-    with duckdb.connect(str(DATABASE), read_only=True) as db:
+    with warehouse_db.connect(DATABASE) as db:
         data = build(db, datetime.now(timezone.utc))
     if found := problems(data, employers):
         sys.exit("\n".join(found))

@@ -6,6 +6,7 @@ import {
   recordsNote,
   rows,
   type Ad,
+  type AdFeatures,
   type Delivered,
   type Facts,
   type Feature,
@@ -15,15 +16,23 @@ import {
   DEFAULT_QUERY,
   daysBetween,
   facetCounts,
+  freshnessAt,
   isFiltered,
+  isStale,
   listCounts,
   parseQuery,
+  parseTimestamp,
   queryParams,
   search,
   splitLead,
   syncAge,
 } from '../../src/job-assistant/query.ts'
-import { merge } from '../../src/job-assistant/mine.ts'
+import { stackFit } from '../../src/job-assistant/stack.ts'
+import {
+  createSyncQueue,
+  merge,
+  type SyncStore,
+} from '../../src/job-assistant/mine.ts'
 import { inProfile, placeOf } from '../../src/job-assistant/scope.ts'
 import { CORE, coreShares } from '../../src/job-assistant/shares.ts'
 import { similar } from '../../src/job-assistant/similar.ts'
@@ -211,7 +220,7 @@ test('the query round-trips through the address and drops defaults and junk', ()
   assert.equal(isFiltered(q({ level: 'junior' })), true)
 })
 
-test('the owner store wins over the device, and older statuses read as a mark', () => {
+test('the owner store wins over the device, pending local edits are preserved, and older statuses read as a mark', () => {
   const merged = merge(
     { a: 'saved', b: 'applied', c: 'closed' },
     {
@@ -220,13 +229,88 @@ test('the owner store wins over the device, and older statuses read as a mark', 
       d: { status: 'interesting', note: '' },
       e: { status: 'rejected', note: '' },
     },
+    {
+      b: 'saved',
+      d: null,
+    },
   )
   assert.deepEqual(merged, {
     a: 'applied',
+    b: 'saved',
     c: 'closed',
-    d: 'saved',
     e: 'closed',
   })
+})
+
+test('sync queue serializes writes per ad ID and retains failed writes until retried', async () => {
+  const map: Record<string, 'saved' | 'applied' | 'closed' | null> = {}
+  const store: SyncStore = {
+    read: () => ({ ...map }),
+    set: (id, m) => {
+      map[id] = m ?? null
+    },
+    clear: (id) => {
+      delete map[id]
+    },
+  }
+  const sent: { id: string; mark: string | undefined }[] = []
+  const unsyncedLog: boolean[] = []
+  let activeFor1 = 0
+  let maxConcurrentFor1 = 0
+  let releaseFirst!: () => void
+  let fail1 = false
+
+  const queue = createSyncQueue(
+    async (id, mark) => {
+      sent.push({ id, mark })
+      if (id === '1') {
+        activeFor1++
+        maxConcurrentFor1 = Math.max(maxConcurrentFor1, activeFor1)
+        try {
+          if (sent.length === 1) {
+            await new Promise<void>((r) => {
+              releaseFirst = r
+            })
+          }
+          if (fail1) throw new Error('offline')
+        } finally {
+          activeFor1--
+        }
+      }
+    },
+    ({ unsynced }) => unsyncedLog.push(unsynced),
+    store,
+  )
+
+  const first = queue.enqueue('1', 'saved')
+  const second = queue.enqueue('1', 'applied')
+  const third = queue.enqueue('1', 'closed')
+  releaseFirst()
+  await Promise.all([first, second, third])
+
+  assert.equal(maxConcurrentFor1, 1, 'writes per ad ID never overlap')
+  assert.deepEqual(sent, [
+    { id: '1', mark: 'saved' },
+    { id: '1', mark: 'closed' },
+  ])
+  assert.deepEqual(map, {})
+  assert.equal(unsyncedLog.at(-1), false)
+
+  // If ad 1 fails, a subsequent success on ad 2 does not clear unsynced until ad 1 flushes.
+  fail1 = true
+  await queue.enqueue('1', 'applied')
+  assert.equal(unsyncedLog.at(-1), true)
+  assert.equal(map['1'], 'applied')
+
+  await queue.enqueue('2', 'saved')
+  assert.equal(unsyncedLog.at(-1), true)
+  assert.equal(map['1'], 'applied')
+  assert.equal(map['2'], undefined)
+
+  fail1 = false
+  await queue.flushAll()
+  assert.equal(unsyncedLog.at(-1), false)
+  assert.deepEqual(map, {})
 })
 
 test('the lead is the first lines, never past a blank line', () => {
@@ -375,21 +459,23 @@ test('core technologies: real shares of current Platsbanken ads, at most eight, 
   ]
   const row = (id: string, features: string[], extra: Partial<Ad> = {}) =>
     ({ ad: ad(id, extra), features }) as Row
-  const rows = [
+  const rowsList = [
     row('1', ['Python', 'SQL', 'agile', 'Tool A', 'Tool B', 'Tool C']),
     row('2', ['Python', 'Tool D', 'Tool E', 'Tool F', 'Tool G', 'Tool H']),
+    { ad: ad('5'), features: [] } as Row, // current Platsbanken ad with 0 matched skills
+    { ad: ad('6') } as Row, // current Platsbanken ad omitted from features.ads because 0 matched
     row('3', ['Python'], { removed_at: '2026-10-01T00:00:00' }), // not current
     row('4', ['Python'], { duplicate_of: '1' }), // a copy
     { ad: ad('links-9'), features: ['Python'], external: [] } as unknown as Row, // other boards only
   ]
-  const got = coreShares(rows, catalogue, 'data_engineer')
-  assert.equal(got.total, 2)
+  const got = coreShares(rowsList, catalogue, 'data_engineer')
+  assert.equal(got.total, 4)
   assert.equal(got.shares.length, CORE)
   assert.deepEqual(got.shares[0], {
     name: 'Python',
     kind: 'language',
     ads: 2,
-    share: 1,
+    share: 0.5,
   })
   assert.equal(
     got.shares.some((s) => s.name === 'agile'),
@@ -403,4 +489,122 @@ test('core technologies: real shares of current Platsbanken ads, at most eight, 
     [0, 0],
   )
   assert.deepEqual(coreShares([], catalogue, ''), { total: 0, shares: [] })
+  assert.deepEqual(coreShares(rowsList, [], 'data_engineer'), {
+    total: 0,
+    shares: [],
+  })
+})
+
+test('freshness uses status.fetched_until over ads.generated_at and interprets naive Stockholm timestamps', () => {
+  const now = new Date('2026-11-02T23:30:00Z')
+  const staleData = {
+    ads: {
+      generated_at: '2026-11-02T23:25:00+00:00',
+      counts: { current: 1, removed: 0, duplicates: 0 },
+      ads: [],
+    },
+    status: {
+      // 14:03 Stockholm CET == 13:03 UTC -> 10.45h old -> stale (> 8h), even though ads.generated_at is 5m old.
+      fetched_until: '2026-11-02T14:03:00',
+      runs: [],
+    },
+  }
+  assert.equal(freshnessAt(staleData), '2026-11-02T14:03:00')
+  assert.equal(
+    parseTimestamp('2026-11-02T14:03:00'),
+    Date.parse('2026-11-02T13:03:00Z'),
+  )
+  assert.equal(isStale(staleData, now), true)
+
+  // Falls back to ads.generated_at when status lacks fetched_until.
+  const fallback = {
+    ...staleData,
+    status: { fetched_until: null, runs: [] },
+  }
+  assert.equal(freshnessAt(fallback), '2026-11-02T23:25:00+00:00')
+  assert.equal(isStale(fallback, now), false)
+})
+
+test('required skills weight higher in stackFit while staying backwards compatible', () => {
+  const mkRow = (id: string, features: string[], required?: string[]): Row => ({
+    ad: ad(id),
+    features,
+    ...(required ? { required } : {}),
+  })
+  // Without required: identical unweighted shares (2 of 3 = 0.667 -> possible).
+  const legacy = mkRow('1', ['Python', 'SQL', 'Docker'])
+  assert.equal(stackFit(legacy, ['Python', 'SQL'])?.class, 'possible')
+
+  // With required=['Python', 'SQL']: matching both required (4/5 = 0.8) upgrades to strong,
+  // while matching 1 required + 1 preferred (3/5 = 0.6) stays possible.
+  const structured = mkRow('2', ['Python', 'SQL', 'Docker'], ['Python', 'SQL'])
+  assert.equal(stackFit(structured, ['Python', 'SQL'])?.class, 'strong')
+  assert.equal(stackFit(structured, ['Python', 'Docker'])?.class, 'possible')
+})
+
+test('work_mode, clearance and language facts parse cleanly and filter in query.ts', () => {
+  const d = {
+    ads: {
+      ads: [
+        ad('1', { workplace_model: 'Hybridarbete' }),
+        ad('2'),
+        ad('3', { workplace_model: 'Arbete på plats' }),
+      ],
+    },
+    features: {
+      features: [{ name: 'Python' }, { name: 'SQL' }, { name: 'Docker' }],
+      ads: { '1': [0, 1, 2], '2': [0, 1], '3': [0] },
+      facts: {
+        '1': {
+          role: 'data_engineering',
+          required: ['Python', 'SQL'],
+          preferred: ['Docker'],
+          languages: ['sv', 'en'],
+          clearance: true,
+        } satisfies AdFeatures,
+        '2': {
+          role: 'data_engineering',
+          remote: true,
+        },
+      },
+      intermediaries: [],
+    },
+  } as unknown as Delivered
+
+  const list = rows(d, {})
+  const r1 = list.find((r) => r.ad.id === '1')!
+  const r2 = list.find((r) => r.ad.id === '2')!
+  const r3 = list.find((r) => r.ad.id === '3')!
+
+  assert.equal(r1.work_mode, 'hybrid')
+  assert.deepEqual(r1.required, ['Python', 'SQL'])
+  assert.deepEqual(r1.preferred, ['Docker'])
+  assert.deepEqual(r1.languages, ['sv', 'en'])
+  assert.equal(r1.clearance, true)
+  // Legacy remote: true maps to work_mode 'remote', and workplace_model maps to 'onsite'.
+  assert.equal(r2.work_mode, 'remote')
+  assert.equal(r3.work_mode, 'onsite')
+
+  assert.deepEqual(ids(search(list, q({ work: 'hybrid' }))), ['1'])
+  assert.deepEqual(ids(search(list, q({ work: 'remote' }))), ['2'])
+  assert.deepEqual(ids(search(list, q({ work: 'onsite' }))), ['3'])
+  assert.deepEqual(ids(search(list, q({ no_clearance: '1' }))), ['2', '3'])
+
+  const counts = facetCounts(list, DEFAULT_QUERY)
+  assert.equal(counts.work.get('hybrid'), 1)
+  assert.equal(counts.work.get('remote'), 1)
+  assert.equal(counts.work.get('onsite'), 1)
+  assert.equal(counts.no_clearance.get('1'), 2)
+
+  const roundTrip = parseQuery(
+    new URLSearchParams('work=hybrid&no_clearance=1'),
+    list,
+  )
+  assert.equal(roundTrip.work, 'hybrid')
+  assert.equal(roundTrip.no_clearance, '1')
+  assert.equal(isFiltered(roundTrip), true)
+  assert.equal(
+    queryParams(new URLSearchParams(), roundTrip).toString(),
+    'work=hybrid&no_clearance=1',
+  )
 })

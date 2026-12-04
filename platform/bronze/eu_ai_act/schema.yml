@@ -34,12 +34,3 @@ models:
         data_tests: [unique, not_null]
       - name: source_hash
         data_tests: [not_null]
-  - name: stg_ai_act_guidance_pages
-    description: Every stored version of each Commission guidance page.
-    columns:
-      - name: path
-        data_tests: [unique, not_null]
-      - name: guidance_id
-        data_tests: [not_null]
-      - name: source_url
-        data_tests: [not_null]

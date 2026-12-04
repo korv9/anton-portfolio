@@ -183,9 +183,91 @@ def public_text(ad):
     return text, origin, count
 
 
+# A sentence that expresses clearance/citizenship, required Swedish/English, or hybrid/remote/onsite work.
+CLEARANCE = (r'\b(?:säkerhetspröv\w*|säkerhetsklass\w*|säkerhetsskyddslagen|security\s+clearance'
+             r'|(?:svenskt?\s+|swedish\s+)(?:medborgarskap|citizenship)'
+             r'|(?:krav\s+på|kräver|krävs|require[sd]?)\s+(?:visst\s+)?(?:medborgarskap|citizenship)'
+             r'|(?:medborgarskap|citizenship)\s+(?:är\s+ett\s+krav|krävs|required))\b')
+_CLEARANCE_NEG = r'\b(?:ingen|inget|inte|ej|utan|oavsett|regardless\s+of|irrespective\s+of)\b[^.\n]{0,30}(?:säkerhetspröv|säkerhetsklass|medborgarskap|security\s+clearance|citizenship)'
+_LANG_QUAL = (r'(?:flytande|fluent|proficien\w*|mycket goda?\s+(?:kunskaper\s+i)?|goda?\s+kunskaper\s+i|behärskar'
+              r'|talar och skriver|obehindrat|krävs|krav\s+(?:på)?|required'
+              r'|(?:i\s+(?:både\s+)?|både\s+i?\s*)tal\s+och\s+skrift|skriftligt\s+och\s+muntligt'
+              r'|written\s+and\s+spoken|speaking\s+and\s+writing|in\s+speech\s+and\s+writing)')
+_LANG_CODE = (('sv', r'\b(?:svenska|swedish)\b(?!\s+(?:or\s+eu\s+)?(?:driver\'?s?\s+licen|körkort|medborgarskap|citizenship|marknad|företag|myndighet|kron))'),
+              ('en', r'\b(?:engelska|english)\b'))
+_WORKPLACE_MAP = {'distansarbete': 'remote', 'hybridarbete': 'hybrid', 'arbete på plats': 'onsite'}
+_HYBRID_WORK = (r'\b(?:hybridarbete|hybrid-?modell|hybridarbetsplats|hybridupplägg|hybridkontor)\b'
+                r'|\bhybrid\b(?!-?\s*(?:cloud|moln|it\b|infra\w*|miljö\w*|network\w*|nätverk\w*|architect\w*|arkitektur\w*|platform\w*|plattform\w*|system\w*|data\b))'
+                r'|(?:delvis|partly|partially)\s+(?:på\s+distans|hemifrån|remote)'
+                r'|(?:\d+(?:\s*[-–]\s*\d+)?|en|två|tre|fyra|one|two|three|four)\s+(?:dagar?\s+(?:i\s+veckan|per\s+vecka)|days?\s+(?:a|per)\s+week)\s+(?:på\s+(?:kontor\w*|plats|distans)|hemifrån|remote|on[- ]?site|in[- ]?office)'
+                r'|distans(?:arbete)?\s*[:–-]\s*(?:upp\s+till\s+)?[1-9]\d?\s*%')
+_REMOTE_WORK = (r'helt (?:på distans|hemifrån|remote)|(?<![–-])\b100\s*%\s*(?:på\s+)?(?:distans|remote)(?!\s*:\s*[1-9]\d?\s*%)'
+                r'|full(?:y)?[- ]remote|remote[- ](?:first|only)|\b(?:utförs|sker|görs|arbetar du|jobbar du)\s+(?:helt\s+)?på distans'
+                r'|distansanställning|\bis an? (?:\w+ )?remote (?:position|role|job)\b|work from anywhere')
+_NOT_REMOTE = r'delvis|hybrid|dagar? i veckan|days? (?:a|per) week|ibland|partly|partial|\b(?:not|inte|ej|ingen|no)\b'
+_ONSITE_WORK = (r'\barbete\s+på\s+plats\b|\barbetet\s+(?:utförs|sker|görs)\s+(?:huvudsakligen\s+)?på\s+plats\b'
+                r'|(?:endast|uteslutande|helt|100\s*%)\s+på\s+(?:plats|kontor\w*)|(?:100\s*%\s*|fully\s+|strictly\s+)on[- ]?site\b'
+                r'|(?:ingen|inte|ej)\s+(?:möjlighet\s+till\s+)?distans|no\s+remote\s+(?:work|option)|remote\s+work\s+is\s+not\b')
+
+
+_SENTENCE_SPLIT = re.compile(r'(?<=[!?])\s+|(?<=\.)\s+(?=[A-ZÅÄÖ])')
+
+
+def _sentences(text):
+    for line in (text or '').splitlines():
+        if line.strip():
+            yield from _SENTENCE_SPLIT.split(line)
+
+
+def requires_clearance(text):
+    """True when the ad states a security clearance or citizenship requirement (and does not negate it)."""
+    for s in _sentences(text):
+        if re.search(NEGATED, s, re.I) or re.search(_CLEARANCE_NEG, s, re.I):
+            continue
+        m = re.search(CLEARANCE, s, re.I)
+        if not m:
+            continue
+        if (m.group().casefold().startswith('säkerhetsklass')
+                and re.search(r'\berfarenhet\s+(?:av|från|inom)\s+säkerhetsklass', s, re.I)
+                and not re.search(r'\b(?:krävs|krav|placerad|tjänst\w*|befattning\w*|säkerhetspröv)', s, re.I)):
+            continue
+        return True
+    return False
+
+
+def required_languages(text):
+    """Spoken/written language codes ('sv', 'en') explicitly required by the ad."""
+    found = set()
+    for s in _sentences(text):
+        if re.search(NEGATED, s, re.I):
+            continue
+        if re.search(r'\b(?:svenska|swedish)\s+(?:eller|or)\s+(?:engelska|english)\b|\b(?:engelska|english)\s+(?:eller|or)\s+(?:svenska|swedish)\b', s, re.I):
+            continue
+        for code, lang in _LANG_CODE:
+            if (re.search(rf'(?:{_LANG_QUAL}[^.\n]{{0,40}}{lang}|{lang}[^.\n]{{0,40}}{_LANG_QUAL})', s, re.I)
+                    and not re.search(rf'(?:{PREFERRED})[^.\n]{{0,40}}{lang}|{lang}[^.\n]{{0,30}}(?:är\s+)?(?:{PREFERRED})', s, re.I)):
+                found.add(code)
+    return [c for c in ('sv', 'en') if c in found]
+
+
+def work_mode(text, workplace=None):
+    """Normalized work mode ('remote', 'hybrid', 'onsite') from JobTech workplace_model or ad text."""
+    mapped = _WORKPLACE_MAP.get((workplace or '').strip().casefold())
+    if mapped:
+        return mapped
+    sents = list(_sentences(text))
+    if any(re.search(_HYBRID_WORK, s, re.I) for s in sents):
+        return 'hybrid'
+    if any(re.search(_REMOTE_WORK, s, re.I) and not re.search(_NOT_REMOTE, s, re.I) for s in sents):
+        return 'remote'
+    if any(re.search(_ONSITE_WORK, s, re.I) for s in sents):
+        return 'onsite'
+    return None
+
+
 def requirements(text, ad, skills=None):
     """skills: the vocabulary to read, {label: (kind, pattern)}; SKILLS unless a caller has a wider one."""
-    skills = skills or SKILLS
+    skills = SKILLS if skills is None else skills
     result, seen = [], set()
     heading = None
     for line_number, line in enumerate(text.splitlines(), 1):
@@ -198,7 +280,7 @@ def requirements(text, ad, skills=None):
         if short_heading and (line.rstrip().endswith(':') or re.fullmatch(r'\s*(?:krav|skallkrav|kvalifikationer|qualifications|requirements|must.have|meriterande|preferred)\s*', line, re.I)):
             heading = ('preferred' if re.search(PREFERRED, line, re.I) else
                        'required' if re.search(REQUIRED_HEADING, line, re.I) else None)
-        for sentence in re.split(r'(?<=[!?])\s+|(?<=\.)\s+(?=[A-ZÅÄÖ])', line):
+        for sentence in _SENTENCE_SPLIT.split(line):
             level = ('ambiguous' if re.search(NEGATED, sentence, re.I) else
                      # Under a "Meriterande:" heading, "du har ..." is still a merit.
                      'preferred' if heading == 'preferred' or re.search(PREFERRED, sentence, re.I) else
@@ -224,12 +306,15 @@ def requirements(text, ad, skills=None):
                                    'source_field': 'description', 'line': line_number, 'quote': sentence})
                     seen.add(key)
     for key, strength in (('must_have', 'required'), ('nice_to_have', 'preferred')):
-        for skill in (ad.get(key) or {}).get('skills') or []:
-            if isinstance(skill, dict) and skill.get('label'):
+        raw = ad.get(key)
+        items = raw.get('skills') if isinstance(raw, dict) else raw if isinstance(raw, list) else []
+        for skill in items or []:
+            skill_label = skill.get('label') if isinstance(skill, dict) else skill if isinstance(skill, str) else None
+            if skill_label:
                 normalized = next((name for name, (_, pattern) in skills.items()
-                    if skill_match(pattern, skill['label'])), skill['label'])
+                    if skill_match(pattern, skill_label)), skill_label)
                 result.append({'label': normalized, 'category': 'structured_skill', 'strength': strength,
-                               'source_field': key + '.skills', 'line': None, 'quote': skill['label']})
+                               'source_field': key + '.skills', 'line': None, 'quote': skill_label})
     return {'version': VERSION, 'requirements': result,
             'limitations': 'Sentence rules and official structured tags; unqualified mentions remain ambiguous. No LLM or suitability score.'}
 

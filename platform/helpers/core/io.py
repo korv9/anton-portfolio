@@ -1,14 +1,15 @@
 """Reading, writing and hashing files the way every export and validator expects.
 
-The site's JSON is compact and, for most exports, ends in a newline; the welfare, parliament,
-taxes and sfs exports write it without one (newline=False), as they always have.
+The site's JSON is compact and, by default, ends in a newline; exporters can pass newline=False
+to omit it.
 """
+import gzip
 import hashlib
 import json
 import os
 import time
 from pathlib import Path
-from typing import Any
+from typing import Any, Iterable
 
 
 def read_json(path) -> Any:
@@ -71,6 +72,27 @@ def write_bytes_retrying(path, payload: bytes, attempts: int = 5) -> Path:
             if attempt == attempts - 1:
                 raise
             time.sleep(0.2 * (attempt + 1))
+    return path
+
+
+def write_jsonl_gz(path, rows: Iterable[Any], *, sort_keys: bool = True,
+                   ensure_ascii: bool = False, allow_nan: bool = False,
+                   atomic: bool = True) -> Path:
+    """Write rows as deterministic UTF-8 LF JSONL compressed with gzip (mtime=0).
+
+    atomic=True writes to a sibling temp file and replaces the target so an interrupted run
+    never leaves a truncated archive on disk.
+    """
+    lines = "".join(
+        dumps(row, ensure_ascii=ensure_ascii, allow_nan=allow_nan, sort_keys=sort_keys)
+        for row in rows
+    ).encode("utf-8")
+    compressed = gzip.compress(lines, mtime=0)
+    if atomic:
+        return write_bytes_retrying(path, compressed)
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(compressed)
     return path
 
 

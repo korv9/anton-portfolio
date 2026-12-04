@@ -270,6 +270,8 @@ def run(http=None, max_boards: int = 400, day: str | None = None, max_probes: in
     ok = sum(1 for b in boards if b["status"] == "ok")
     if boards and not ok:
         raise RuntimeError(f"no career board answered ({len(boards)} tried)")
+    if len(boards) >= 10 and ok * 2 < len(boards):
+        raise RuntimeError(f"partial ATS outage: only {ok} of {len(boards)} career boards answered")
     write_rows(folder / "boards" / f"{day}.jsonl.gz", boards)
     write_rows(folder / "positions" / f"{day}.jsonl.gz", positions)
     return {"day": day, "boards": len(boards), "failed": len(boards) - ok, "cut": max(0, len(order) - max_boards),

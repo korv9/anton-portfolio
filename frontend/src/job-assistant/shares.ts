@@ -30,11 +30,7 @@ export type Share = { name: string; kind: string; ads: number; share: number }
 export const base = (rows: Row[]) =>
   rows.filter(
     (r) =>
-      !r.external &&
-      r.features !== undefined &&
-      !r.ad.removed_at &&
-      !r.ad.expired &&
-      !r.ad.duplicate_of,
+      !r.external && !r.ad.removed_at && !r.ad.expired && !r.ad.duplicate_of,
   )
 
 export function coreShares(
@@ -42,11 +38,12 @@ export function coreShares(
   catalogue: Feature[],
   profile: Profile | '',
 ): { total: number; shares: Share[] } {
+  if (!catalogue.length) return { total: 0, shares: [] }
   const ads = base(scoped)
   const kind = new Map(catalogue.map((f) => [f.name, f.kind]))
   const count = new Map<string, number>()
   for (const r of ads)
-    for (const f of new Set(r.features))
+    for (const f of new Set(r.features ?? []))
       if (KINDS.has(kind.get(f) ?? '')) count.set(f, (count.get(f) ?? 0) + 1)
   const share = (name: string): Share => ({
     name,

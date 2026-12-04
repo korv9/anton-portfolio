@@ -1,8 +1,8 @@
 /*
  * The start page (home/HomePage.tsx), ivory on charcoal, across the whole screen with no sidebar:
  *   identity: the AE signature, the name and the role, centred, over the moving map;
- *   profile: About with the contact links, then experience above education beside cluster maps;
- *   the way on to the projects hub, beside the job-ads map.
+ *   profile: About with the contact links, then experience above education beside platform and projects;
+ *   the way on to the projects hub.
  */
 .home {
   position: relative;
@@ -510,15 +510,12 @@
     animation: none;
   }
 }
-/* ---------- The way into the project pages, beside the job-ads map ---------- */
+/* ---------- The way into the project pages ---------- */
 .home-cta {
   position: relative;
   display: grid;
-  grid-template-columns: minmax(0, 0.7fr) minmax(0, 1.3fr);
-  align-items: center;
-  margin-inline-end: calc(-1 * var(--gutter));
+  justify-items: start;
   padding-block: var(--sp-6) var(--sp-7);
-  overflow: hidden;
 }
 .home-cta-link {
   position: relative;
@@ -544,42 +541,8 @@
   outline: 2px solid var(--focus);
   outline-offset: 6px;
 }
-.home-jobs-map {
-  position: relative;
-  height: 1200px;
-  margin: 0;
-}
-.home-jobs-map canvas {
-  position: absolute;
-  left: 50%;
-  top: 50%;
-  width: 1600px;
-  height: 1600px;
-  translate: -58% -50%;
-  mask-image: radial-gradient(ellipse closest-side, #000 80%, transparent 100%);
-}
-.home-jobs-map figcaption {
-  position: absolute;
-  right: var(--gutter);
-  bottom: 0;
-  color: var(--muted);
-  font-family: var(--font-mono);
-  font-size: 11px;
-  letter-spacing: 0.1em;
-}
 
 @media (max-width: 760px) {
-  .home-cta {
-    grid-template-columns: minmax(0, 1fr);
-  }
-  .home-jobs-map {
-    height: 120vw;
-  }
-  .home-jobs-map canvas {
-    width: 160vw;
-    height: 160vw;
-    translate: -50% -50%;
-  }
   .home-mark {
     width: 260px;
   }

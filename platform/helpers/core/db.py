@@ -10,7 +10,13 @@ if TYPE_CHECKING:
     import duckdb
 
 
-def warehouse(path: Path | None = None, *, read_only: bool = True) -> "duckdb.DuckDBPyConnection":
+def warehouse(
+    path: Path | None = None,
+    *,
+    read_only: bool = True,
+    memory_limit: str | None = "1GB",
+    timezone: str | None = "UTC",
+) -> "duckdb.DuckDBPyConnection":
     """Open the DuckDB warehouse, read-only unless asked. For a script that holds it to the end.
 
     Read-only is the default because exports and checks only read, and DuckDB allows any
@@ -18,13 +24,24 @@ def warehouse(path: Path | None = None, *, read_only: bool = True) -> "duckdb.Du
     """
     import duckdb  # deferred: importing helpers.core must not need the warehouse driver
 
-    return duckdb.connect(str(path or config.DATABASE), read_only=read_only)
+    connection = duckdb.connect(str(path or config.DATABASE), read_only=read_only)
+    if memory_limit:
+        connection.execute(f"set memory_limit = '{memory_limit}'")
+    if timezone:
+        connection.execute(f"set TimeZone = '{timezone}'")
+    return connection
 
 
 @contextmanager
-def connect(path: Path | None = None, *, read_only: bool = True) -> Iterator["duckdb.DuckDBPyConnection"]:
+def connect(
+    path: Path | None = None,
+    *,
+    read_only: bool = True,
+    memory_limit: str | None = "1GB",
+    timezone: str | None = "UTC",
+) -> Iterator["duckdb.DuckDBPyConnection"]:
     """As warehouse(), closed on exit."""
-    connection = warehouse(path, read_only=read_only)
+    connection = warehouse(path, read_only=read_only, memory_limit=memory_limit, timezone=timezone)
     try:
         yield connection
     finally:

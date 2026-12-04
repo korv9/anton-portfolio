@@ -16,7 +16,7 @@ with ads as (
 store as (
     select a.*, s.skill
     from ads as a
-    join {{ ref('stg_job_assistant_ads') }} as t using (ad_id)
+    join {{ ref('int_job_assistant_ads') }} as t using (ad_id)
     cross join {{ ref('technology_patterns') }} as s
     where a.source = 'store' and regexp_matches(lower(concat_ws(' ', t.headline, t.description)), s.pattern)
 ),

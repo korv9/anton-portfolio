@@ -1,0 +1,30 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "required": ["schema_version", "generated_at", "method", "months", "hiring", "varsel", "employers"],
+  "additionalProperties": false,
+  "properties": {
+    "schema_version": {"const": 1},
+    "generated_at": {"type": "string", "minLength": 10},
+    "method": {"type": "string", "minLength": 1},
+    "months": {"type": "array", "items": {"type": "string", "minLength": 7}},
+    "hiring": {"type": "object"},
+    "varsel": {"type": "object"},
+    "employers": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "object",
+        "required": ["name", "ads", "open"],
+        "properties": {
+          "name": {"type": "string"},
+          "ads": {"type": "integer", "minimum": 0},
+          "open": {"type": "integer", "minimum": 0},
+          "intermediary": {"type": ["boolean", "null"]},
+          "sector": {"type": ["string", "null"]},
+          "sni": {"type": ["string", "null"]},
+          "section": {"type": ["string", "null"]}
+        }
+      }
+    }
+  }
+}

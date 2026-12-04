@@ -17,9 +17,9 @@ what it may import: a layer imports the layers below it and `helpers/`, never on
 | Folder | What it holds |
 |---|---|
 | `orchestration/` | `pipeline.yml` (the subjects) and `pipeline.py` (the one command that runs them), freshness and ingest status ([pipeline.md](../docs/platform/pipeline.md)) |
-| `bronze/` | Fetching and staging. `jobtech/`: JobTech's archives, stream and search. `job_assistant/`: the ad store (`ads.py`), JobAd Links, the year of archive ads, the SCB register, annual reports, varsel and Bolagsverket. `sfs/`, `eu_ai_act/`: the laws behind Allegora. Each with its `sources.yml` and `stg_*` models |
-| `silver/` | Conformed and enriched. `int_*` models (dbt Python models for the laws' paragraphs), and for the job search the feature catalogue and employer facts (`features.py`), name removal (`names.py`) and the employer's kind and industry (`industry.py`) |
-| `gold/` | What readers get. The marts, and the exports that write the delivered files from them: `job_assistant/export.py`, `jobs/`, `market/`, `eu_ai_act/`. `allegora/`: the law corpora, the search index and service, the evals |
+| `bronze/` | Fetching and staging. `jobtech/`: JobTech's archives, stream and search. `job_assistant/`: the ad store (`ads.py`), JobAd Links (`links.py`), the year of archive ads (`history.py`), career boards (`ats.py`, `ats_discover.py`), JSearch (`jsearch.py`), TED contract awards (`ted.py`, `ted_results.py`), the SCB register (`register.py`), annual reports (`annual_reports.py`), varsel (`varsel.py`) and Bolagsverket (`companies.py`). `sfs/`, `eu_ai_act/`: the laws behind Allegora (SFS from Riksdagen, AI Act Official Journal `32024R1689` from Cellar). Each with its `sources.yml` and `stg_*` models |
+| `silver/` | Conformed and enriched. `int_*` models (including `eu_ai_act/` and `sfs/` paragraph parsers for Allegora), and for the job search `features.py`, `names.py`, `industry.py`, `skill_candidates.py` and employer/link silver models |
+| `gold/` | What readers get. The marts, and the exports that write the delivered files from them: `job_assistant/` (`export.py`, `export_texts.py`, `signals.py`, `organisations.py`, `places.py`), `jobs/` (`export_job_history.py`, `rising_terms.py`, `export_employer_top.py`), `market/` (`export_market.py`), and `allegora/` (the law corpora, the search index and service, the evals) |
 | `helpers/` | Shared code, installed as the `helpers` package: `core/` (paths, JSON, the warehouse), `storage/` (raw store, R2, warehouse backup), `publish/` (releases, restore, retention, catalogue), `validation/` (raw contracts, payload checks, the dq gate, delivery freshness), plus the Workers AI client, EU legal-act parsing, SFS chunking, the job-ad vocabulary, roles and redaction |
 | `schemas/` | The contracts of the delivered files (`delivery/*.json`, JSON Schema) and where the other contracts live ([schemas/README.md](schemas/README.md)) |
 | `configs/` | Delivery group specs, the Allegora law selection and eval questions ([configs/README.md](configs/README.md)) |
@@ -45,11 +45,11 @@ The warehouse lives in `warehouse/` and is gitignored: `raw/` for bronze,
 
 | Subject | Sources | Models | Documentation |
 |---|---|---|---|
-| Job search (`job_assistant`) | JobTech JobSearch and JobStream, JobAd Links, JobTech's archives | `*/job_assistant` | [docs/products/jobs/job-assistant.md](../docs/products/jobs/job-assistant.md) |
+| Job search (`job_assistant`) | JobTech JobSearch, JobStream, JobAd Links and archives, SCB register, Bolagsverket annual reports, varsel, ATS career boards, TED awards, JSearch | `*/job_assistant` | [docs/products/jobs/job-assistant.md](../docs/products/jobs/job-assistant.md) |
 | Job market (`market`) | JobTech, every archive from 2020 and the daily stream | `*/market` | [docs/products/jobs/job-market.md](../docs/products/jobs/job-market.md) |
-| IT job report (`jobs_analysis`) | JobTech's archives | `*/jobs` | `bronze/jobtech/` |
+| IT job report (`jobs_analysis`) | JobTech's archives | `*/jobs` | [docs/products/jobs/job-assistant.md#market-view](../docs/products/jobs/job-assistant.md#market-view) |
 | Statute book (`sfs`) | Riksdagen's SFS | `*/sfs` | [docs/products/allegora/workers-ai.md](../docs/products/allegora/workers-ai.md) |
-| EU AI Act (`ai_act`) | EU Publications Office (Cellar / EUR-Lex), European Commission | `*/eu_ai_act`, `seeds/eu_ai_act` | [docs/products/ai-act/ai-act.md](../docs/products/ai-act/ai-act.md) |
+| EU AI Act (`ai_act`) | EU Publications Office (Cellar, OJ `32024R1689` for Allegora) | `bronze/eu_ai_act`, `silver/eu_ai_act` | [docs/products/ai-act/ai-act.md](../docs/products/ai-act/ai-act.md) |
 
 ## Adding a source
 
@@ -62,8 +62,8 @@ The shape is the same for any source:
    one row per source record, typed and nothing else.
 3. **Silver.** Conform it under `silver/<subject>/`: normalise identifiers, apply crosswalks.
 4. **Gold.** The marts a reader actually wants, under `gold/<subject>/` with their export.
-5. **Deliver.** Classify each mart: needed for first paint → JSON; filtered interactively →
-   Parquet; long free text read one document at a time → shard. Give the files to a group in
+5. **Deliver.** Export marts as JSON (keeping large texts or verification maps in separate or
+   sharded files instead of first-paint JSON). Give the files to a group in
    `configs/delivery/`, its contract to `schemas/delivery/`, and add the subject to
    `orchestration/pipeline.yml`.
 6. **Test.** Schema tests in dbt. Reserve a Python check for the things dbt cannot express:

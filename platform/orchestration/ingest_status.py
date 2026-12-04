@@ -4,7 +4,7 @@ platform/orchestration/pipeline.py calls record() after a subject's ingest steps
 failed. The file holds one entry per subject: when it ran, the outcome and its error, the
 GitHub run, and per raw source what the fetch log (raw/<source>/_manifest.jsonl) says, with the
 fetches, changes and failed requests of this run. The sources are the first segment of the
-subject's `raw` paths in pipeline.yml, plus its `sources` key for logs kept outside R2 (news).
+subject's `raw` paths in pipeline.yml.
 
 The file is written to frontend/public/data/status/ (git-ignored, read by the dev server) and,
 in GitHub Actions with R2 credentials, merged into the uncached copy in object storage, outside

@@ -4,7 +4,7 @@ import Signature from '../home/Signature'
 import LanguageToggle from './LanguageToggle'
 import './header.css'
 
-/** The header on every page but the start page and SWEDEN's. */
+/** The header on project pages on narrow viewports (hidden at >= 1024 px where ProjectRail takes over). */
 export default function SiteHeader() {
   const header = useRef<HTMLElement>(null)
   useEffect(() => {

@@ -2,10 +2,9 @@
 
 STOP: function words, Swedish and English. Swedish: the pronouns, determiners, prepositions,
 conjunctions, adverbs, auxiliaries and the commonest verbs, written out here (no Swedish list is
-installed). English: scikit-learn's ENGLISH_STOP_WORDS, as platform/nlp/symbolic and ml/atlas use
-it, without the words an IT ad uses as content (system, computer, full, front, back), plus the
-contraction parts the tokenizer leaves (you'll -> you, ll). The AI Act analysis keeps its own
-shorter lists in platform/gold/jobs/log_odds.py, so its pre-registered output does not change.
+installed). English: scikit-learn's ENGLISH_STOP_WORDS without the words an IT ad uses as content
+(system, computer, full, front, back), plus the contraction parts the tokenizer leaves
+(you'll -> you, ll), combined with the STOP_SV and STOP_EN lists in platform/gold/jobs/log_odds.py.
 
 BOILERPLATE: words of the ad and the application process, not of the job.
 """

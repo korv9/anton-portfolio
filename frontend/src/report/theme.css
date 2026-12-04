@@ -1,5 +1,4 @@
-/* The politics product: themes on a single editorial template; the themes are listed in the
-   site sidebar (site/Sidebar.tsx). */
+/* Editorial frame layout and loading state used by ReportShell and App. */
 
 .politik {
   display: grid;
@@ -14,44 +13,10 @@
   padding: 2.5rem clamp(1rem, 4vw, 4rem) 6rem;
 }
 
-/* ---------- Theme template ---------- */
-
-.theme {
-  max-width: 920px;
-}
 .theme-loading {
   padding: 3rem 0;
   color: var(--muted);
 }
-@keyframes politik-card-in {
-  from {
-    opacity: 0;
-    transform: translateY(10px);
-  }
-}
-
-/* ---------- Bars ---------- */
-
-/* ---------- Seats ---------- */
-@keyframes seat-grow {
-  from {
-    opacity: 0;
-    transform: scaleX(0.15);
-  }
-}
-.politik .chart-legend {
-  display: none;
-}
-.term {
-  position: relative;
-  border-bottom: 1px dotted var(--ink);
-  cursor: help;
-}
-.term dfn {
-  font-style: normal;
-}
-
-/* ---------- Small screens: the sidebar becomes a horizontal menu ---------- */
 
 @media (max-width: 960px) {
   .politik {
@@ -59,35 +24,10 @@
   }
 
   .politik-main {
-    /* The product menu is sticky in the flow (main clips rather than hides overflow), so the
-       first heading already starts below it. */
     padding-top: 1.5rem;
   }
 }
 
-/* ---------- The party bar: one slicer for the whole product ---------- */
-
 .politik-body {
   min-width: 0;
-}
-
-/* ---------- The "More" pages as dashboards: everything in view on a desktop ----------
-   A compact heading with the key figures beside it, the chart on the left and what it means
-   on the right; Sources and Explore become a grid of cards. */
-@media (min-width: 1181px) {
-  .politik-main:has(> .theme) {
-    padding: 1.25rem 1.5rem 2rem;
-  }
-  .politik .theme {
-    max-width: none;
-    display: grid;
-    grid-template-columns: minmax(0, 2.1fr) minmax(0, 1fr);
-    gap: 0.9rem;
-    align-items: start;
-  }
-  /* Sources and Explore: their sections as cards, three to a row. */
-  .politik .theme:has(> .sources-block),
-  .politik .theme:has(> .explore-group) {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-  }
 }

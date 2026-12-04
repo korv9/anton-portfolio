@@ -1,10 +1,17 @@
 -- Silver: the company facts fetched per organisation number, one row each: SCB's register (legal
--- form, active, main SNI code and section), the latest digital annual report (turnover, result,
--- employees) and the employer kind industry.py published. Absent where not fetched.
+-- form, active, main SNI code and section), Bolagsverket's API (founding date, insolvency warning,
+-- business description, HQ city), the latest digital annual report (turnover, result, employees)
+-- and the employer kind industry.py published. Absent where not fetched.
 with register as (
     select {{ organisation_number('organisation_number_raw') }} as organisation_number,
            legal_name, trade_name, legal_form, active, sni_code, sni_text, section_code, section_text
     from {{ ref('stg_company_register') }}
+),
+api as (
+    select {{ organisation_number('organisation_number_raw') }} as organisation_number,
+           legal_name, registered_date, legal_form, active, insolvency_warning,
+           deregistered_reason, business_description, hq_city, sni_code, sni_text
+    from {{ ref('stg_company_api') }}
 ),
 report as (
     select {{ organisation_number('organisation_number_raw') }} as organisation_number,
@@ -20,12 +27,34 @@ kind as (
 ),
 keys as (
     select organisation_number from register
+    union select organisation_number from api
     union select organisation_number from report
     union select organisation_number from kind
 )
-select *
+select
+    keys.organisation_number,
+    coalesce(api.legal_name, register.legal_name) as legal_name,
+    register.trade_name,
+    coalesce(api.legal_form, register.legal_form) as legal_form,
+    coalesce(api.active, register.active) as active,
+    api.registered_date,
+    coalesce(api.insolvency_warning, false) as insolvency_warning,
+    api.deregistered_reason,
+    api.business_description,
+    api.hq_city,
+    coalesce(api.sni_code, register.sni_code) as sni_code,
+    coalesce(api.sni_text, register.sni_text) as sni_text,
+    register.section_code,
+    register.section_text,
+    report.report_year_end,
+    report.revenue,
+    report.profit,
+    report.employees,
+    kind.kind,
+    kind.intermediary
 from keys
 left join register using (organisation_number)
+left join api using (organisation_number)
 left join report using (organisation_number)
 left join kind using (organisation_number)
-where organisation_number is not null
+where keys.organisation_number is not null

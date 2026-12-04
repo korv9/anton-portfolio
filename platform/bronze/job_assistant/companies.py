@@ -35,6 +35,8 @@ import zipfile
 from datetime import date, datetime, timedelta, timezone
 
 from bronze.job_assistant.ads import store_dir, write_atomic  # noqa: E402
+from helpers.core.config import load_env  # noqa: E402
+from helpers.storage import ingest_run, rawstore  # noqa: E402
 
 HOSTS = {"prod": ("https://portal.api.bolagsverket.se/oauth2/token", "https://gw.api.bolagsverket.se/vardefulla-datamangder/v1"),
          "test": ("https://portal-accept2.api.bolagsverket.se/oauth2/token",
@@ -98,9 +100,8 @@ def archive_figures(archive: bytes) -> dict[str, dict]:
 
 class Client:
     def __init__(self, env: str, http=None):
-        import requests
         self.token_url, self.base = HOSTS[env]
-        self.http = http or requests.Session()
+        self.http = http or rawstore.session()
         self.calls, self.token, self.expires = 0, None, 0.0
 
     def auth(self) -> dict:
@@ -133,17 +134,55 @@ def check(org: dict) -> None:
         raise ValueError("/organisationer answered without an organisationer list")
 
 
+def parse_organisation(org: dict, url: str) -> dict:
+    """Project one Bolagsverket /organisationer record into our clean Bronze schema."""
+    sni = [
+        {"code": s.get("kod"), "text": s.get("klartext")}
+        for s in ((org.get("naringsgrenOrganisation") or {}).get("sni") or [])
+        if s.get("kod")
+    ]
+    form = org.get("organisationsform") or org.get("juridiskForm") or {}
+    active = (org.get("verksamOrganisation") or {}).get("kod")
+    names_raw = (org.get("organisationsnamn") or {}).get("organisationsnamnLista") or []
+    legal_name = next(
+        (n.get("namn") for n in names_raw if (n.get("organisationsnamntyp") or {}).get("kod") == "FORETAGSNAMN"),
+        None,
+    )
+    trade_names = sorted({
+        n["namn"].strip()
+        for n in names_raw
+        if n.get("namn") and n.get("namn") != legal_name
+    })
+    dereg = org.get("avregistreradOrganisation") or {}
+    dereg_reason = org.get("avregistreringsorsak") or {}
+    insolvency = org.get("pagaendeAvvecklingsEllerOmstruktureringsforfarande")
+    has_insolvency = bool(insolvency) and not (isinstance(insolvency, dict) and insolvency.get("fel"))
+    desc = (org.get("verksamhetsbeskrivning") or {}).get("beskrivning")
+    hq_city = ((org.get("postadressOrganisation") or {}).get("postadress") or {}).get("postort")
+    return {
+        "url": url,
+        "fetched_at": now(),
+        "legal_name": legal_name,
+        "trade_names": trade_names,
+        "registered_date": (org.get("organisationsdatum") or {}).get("registreringsdatum"),
+        "sni": sni,
+        "form": form.get("klartext"),
+        "form_code": form.get("kod"),
+        "active": None if active is None else str(active).upper() == "JA",
+        "deregistered_date": dereg.get("avregistreringsdatum") if isinstance(dereg, dict) else None,
+        "deregistered_reason": dereg_reason.get("klartext") if isinstance(dereg_reason, dict) else None,
+        "insolvency_warning": has_insolvency or bool(dereg),
+        "business_description": " ".join(desc.split())[:600] if isinstance(desc, str) and desc.strip() else None,
+        "hq_city": hq_city.strip() if isinstance(hq_city, str) and hq_city.strip() else None,
+    }
+
+
 def organisation(client: Client, number: str) -> dict:
     url = f"{client.base}/organisationer"
     body = client.call("POST", "/organisationer", {"identitetsbeteckning": number}).json()
     check(body)
     org = (body["organisationer"] or [{}])[0]
-    sni = [{"code": s.get("kod"), "text": s.get("klartext")}
-           for s in ((org.get("naringsgrenOrganisation") or {}).get("sni") or []) if s.get("kod")]
-    form = org.get("organisationsform") or org.get("juridiskForm") or {}
-    active = (org.get("verksamOrganisation") or {}).get("kod")
-    return {"url": url, "fetched_at": now(), "sni": sni, "form": form.get("klartext"),
-            "active": None if active is None else str(active).upper() == "JA"}
+    return parse_organisation(org, url)
 
 
 def reports(client: Client, number: str, known: dict) -> dict:
@@ -175,16 +214,44 @@ def years(company: dict) -> list[dict]:
     return [{"year_end": end, **rows[end]} for end in sorted(rows)]
 
 
+def smoke(env: str, number: str) -> None:
+    """Fetch one organisation and its document list to verify credentials and response schema."""
+    client = Client(env)
+    org_raw = client.call("POST", "/organisationer", {"identitetsbeteckning": number}).json()
+    check(org_raw)
+    org_entry = (org_raw.get("organisationer") or [{}])[0]
+    parsed = parse_organisation(org_entry, f"{client.base}/organisationer")
+    docs_status, docs = None, []
+    try:
+        docs_raw = client.call("POST", "/dokumentlista", {"identitetsbeteckning": number}).json()
+        docs = docs_raw.get("dokument") if isinstance(docs_raw.get("dokument"), list) else []
+        docs_status = "ok"
+    except Exception as error:
+        docs_status = f"{type(error).__name__}: {str(error)[:120]}"
+    summary = {
+        "env": env,
+        "parsed": parsed,
+        "dokument_status": docs_status,
+        "dokument_count": len(docs),
+    }
+    print(json.dumps(summary, indent=2, ensure_ascii=False))
+
+
 def main() -> None:
+    load_env()
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--env", choices=sorted(HOSTS), default="prod")
+    ap.add_argument("--smoke", help="fetch one 10-digit organisation number and print its schema without saving")
     args = ap.parse_args()
     if not (os.environ.get("BOLAGSVERKET_CLIENT_ID") and os.environ.get("BOLAGSVERKET_CLIENT_SECRET")):
         print("companies: no Bolagsverket credentials, nothing fetched")
         return
+    if args.smoke:
+        smoke(args.env, re.sub(r"[^0-9]", "", args.smoke))
+        return
     from bronze.job_assistant import history
     path = store_dir() / "companies.json"
-    cache = json.loads(path.read_text(encoding="utf-8"))["companies"] if path.exists() else {}
+    cache = ingest_run.read_status(path).get("companies") or {}
     numbers = sorted(history.employers(str(date.today() - timedelta(days=365))), key=lambda n: n in cache)
     client, stale = Client(args.env), str(datetime.now(timezone.utc) - timedelta(days=REFRESH_DAYS))
     done = 0

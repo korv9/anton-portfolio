@@ -31,8 +31,9 @@ sys.path.insert(0, str(ROOT))
 from helpers.storage import rawstore  # noqa: E402
 from helpers.legal import cellar  # noqa: E402
 
-from bronze.eu_ai_act.sources import CELEX, CONSOLIDATED_PREFIX, LANGUAGES  # noqa: E402
-
+CELEX = "32024R1689"
+LANGUAGES = ("en", "sv")
+CONSOLIDATED_PREFIX = "02024R1689-"
 SOURCE = "eu_ai_act"
 PAUSE = 2.0
 

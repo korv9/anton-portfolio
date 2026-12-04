@@ -14,7 +14,7 @@
  * prompt and quote check), with env.AI.run sent to the Workers AI REST endpoint and env.ASSETS
  * reading frontend/public/data. The search is the browser's (frontend/src/lawqa/search.ts):
  * PCA from pca.json, int8 kNN, top 8. The answer model is swapped by the shim, so the Worker code
- * is unchanged. Every call appends one line to warehouse/cluster_lab/workers_ai_ledger.jsonl;
+ * is unchanged. Every call appends one line to warehouse/features/workers_ai/workers_ai_ledger.jsonl;
  * results go to warehouse/features/workers_ai/eval/<model>.jsonl. Keys come from .env and are
  * never printed. SFS meta.json lives in R2 and is fetched from the public delivery base.
  */
@@ -32,7 +32,7 @@ import { knn, project, type Pca } from '../../../frontend/src/lawqa/search.ts'
 
 const ROOT = join(import.meta.dirname, '..', '..', '..')
 const DATA = join(ROOT, 'frontend', 'public', 'data')
-const LEDGER = join(ROOT, 'warehouse', 'cluster_lab', 'workers_ai_ledger.jsonl')
+const LEDGER = join(ROOT, 'warehouse', 'features', 'workers_ai', 'workers_ai_ledger.jsonl')
 const OUT = join(ROOT, 'warehouse', 'features', 'workers_ai', 'eval')
 const K = 8
 // Neurons per token, from developers.cloudflare.com/workers-ai/platform/pricing (2026-10-15).

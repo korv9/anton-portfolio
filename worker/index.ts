@@ -7,8 +7,8 @@
  * 'sfs-all', every Swedish law and ordinance in force: there the Worker asks Allegora's search
  * service on Cloud Run (platform/gold/allegora/search_service.py) for the passages, so they
  * need no check. With ANTHROPIC_API_KEY the answers come from Claude (claude.ts) instead of Gemma.
- * /api/jobs/* is the job assistant's owner records (worker/jobs.ts): public reads, token-protected
- * writes and CV files.
+ * /api/jobs/* is the job assistant's owner records (worker/jobs.ts): token-protected reads and
+ * writes.
  */
 import { ask, search, warm } from './ask.ts'
 import { claude } from './claude.ts'

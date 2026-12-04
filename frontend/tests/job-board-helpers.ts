@@ -35,7 +35,10 @@ export async function board(
 ) {
   // The committed delivery reads job-assistant/ from R2; these fixtures stand in for it locally.
   await page.route('**/data/delivery.json', async (route) => {
-    const { live: _, ...local } = await (await route.fetch()).json()
+    const response = await route.fetch()
+    if (!response.headers()['content-type']?.includes('application/json'))
+      return route.fulfill({ status: 404 })
+    const { live: _, ...local } = await response.json()
     return route.fulfill({ json: local })
   })
   const market: Record<string, unknown> = jobMarketFixture()

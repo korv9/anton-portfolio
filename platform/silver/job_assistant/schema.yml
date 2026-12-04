@@ -1,6 +1,24 @@
 version: 2
 
 models:
+  - name: int_job_assistant_ads
+    description: >-
+      Every JobTech Data/IT ad the job assistant has seen, with canonical Stockholm-time expiry
+      and open status. Materialised once for downstream Gold marts.
+    columns:
+      - name: ad_id
+        data_tests: [unique, not_null]
+      - name: expired
+        data_tests: [not_null]
+      - name: is_open
+        data_tests: [not_null]
+  - name: int_job_assistant_runs
+    description: Scheduled ads.py ingestion runs with UTC run day and normalised change counts.
+    columns:
+      - name: run_day
+        data_tests: [not_null]
+      - name: started
+        data_tests: [not_null]
   - name: int_job_links_ads
     description: >-
       One row per JobAd Links ad over every stored snapshot day, with its latest content, the days
@@ -30,3 +48,77 @@ models:
       - name: source
         data_tests:
           - accepted_values: {arguments: {values: [store, archive]}}
+      - name: is_open
+        data_tests: [not_null]
+  - name: int_ad_skills
+    description: >-
+      One row per Data/IT ad and technology skill named across Platsbanken, JobAd Links, and
+      employer career boards, matched against the shared technology_patterns seed.
+    columns:
+      - name: ad_id
+        data_tests: [not_null]
+      - name: board
+        data_tests:
+          - not_null
+          - accepted_values: {arguments: {values: [platsbanken, elsewhere, career_board]}}
+      - name: skill
+        data_tests: [not_null]
+  - name: int_org_companies
+    description: >-
+      One row per legal organisation number joining SCB register facts, latest Bolagsverket
+      digital annual report, and published employer kind from industry.py.
+    columns:
+      - name: organisation_number
+        data_tests: [unique, not_null]
+  - name: int_org_year_ads
+    description: Archived Data/IT ad counts per legal organisation number and publication year.
+    data_tests:
+      - unique_combination:
+          arguments:
+            columns: [organisation_number, year]
+    columns:
+      - name: organisation_number
+        data_tests: [not_null]
+      - name: year
+        data_tests: [not_null]
+  - name: int_org_career_board_days
+    description: Daily crawl status per watched ATS career board, keyed to legal organisation number.
+    data_tests:
+      - unique_combination:
+          arguments:
+            columns: [day, board]
+    columns:
+      - name: status
+        data_tests:
+          - accepted_values: {arguments: {values: [ok, failed]}}
+  - name: int_org_career_positions
+    description: Open positions scraped from watched ATS career boards per day and legal organisation.
+    columns:
+      - name: day
+        data_tests: [not_null]
+      - name: url
+        data_tests: [not_null]
+  - name: int_org_ted_awards
+    description: >-
+      One row per TED public IT award notice and winning Swedish legal entity, preferring eForms
+      results over search metadata.
+    data_tests:
+      - unique_combination:
+          arguments:
+            columns: [publication_number, organisation_number]
+    columns:
+      - name: result_source
+        data_tests:
+          - accepted_values: {arguments: {values: [eforms, search]}}
+  - name: int_ted_award_lines
+    description: One row per TED notice, lot result, winning tender, and tendering organisation from eForms XML.
+    columns:
+      - name: publication_number
+        data_tests: [not_null]
+  - name: int_ted_notice_skills
+    description: Technology skills extracted from TED procurement notice titles and lot titles.
+    columns:
+      - name: publication_number
+        data_tests: [not_null]
+      - name: skill
+        data_tests: [not_null]

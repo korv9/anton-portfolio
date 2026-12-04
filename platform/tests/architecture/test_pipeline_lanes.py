@@ -1,4 +1,4 @@
-"""The weekly build's parallel ingest lanes (platform/pipeline_lanes.py): no two lanes write the
+"""The weekly build's parallel ingest lanes (platform/orchestration/pipeline_lanes.py): no two lanes write the
 same raw source, a lane stores what it fetched whatever happened, and a lane that failed or
 left no outcome leaves its subjects on their stored raw files in the build."""
 import argparse
@@ -41,14 +41,11 @@ def test_no_raw_source_is_written_from_two_lanes():
                 f"{source} is written from lanes {owner[source]} and {lane}"
 
 
-def test_every_weekly_subject_that_fetches_has_a_lane_or_needs_the_build():
-    # quality reads the built warehouse.
-    in_build = {"quality"}
+def test_every_weekly_subject_that_fetches_has_a_lane():
     for name, subject in SUBJECTS.items():
         fetches = any("ingest" in step for step in subject["steps"])
-        if fetches and not subject.get("manual") and name not in in_build:
+        if fetches and not subject.get("manual"):
             assert subject.get("lane"), f"{name} ingests in the build job; give it a lane"
-    assert not any(SUBJECTS[n].get("lane") for n in in_build if n in SUBJECTS)
 
 
 def test_a_lane_without_an_outcome_or_with_an_error_fails_its_subjects(tmp_path):

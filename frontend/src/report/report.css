@@ -1,9 +1,5 @@
-/*
- * The politics report (Report.tsx): three tabs across the page, the tab's question,
- * the main chart large, two charts side by side under it, and the ways further in.
- */
+/* Spacing and layout for the report container used by Allegora. */
 
-/* The report starts right under the site header. */
 .project-shell #main .politik-long .report {
   margin-top: 0;
 }
@@ -11,85 +7,9 @@
   padding-top: var(--sp-5);
 }
 
-/* ---------- A tab: the question, the parties to follow, then the charts ---------- */
 .report-tab {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   gap: var(--sp-6);
   padding-block: var(--sp-5);
-}
-/* A section of a tab (budget, taxes) names itself quietly and keeps its own filters. */
-.project-shell #main .politik-long .report .board {
-  gap: var(--sp-7);
-}
-
-.project-shell
-  #main
-  .politik-long
-  .report
-  :is(.feature-head h2, .theme-chart-title, .report-section > h2) {
-  color: var(--ink-2);
-  font-size: var(--body-large);
-  font-weight: 650;
-}
-.project-shell #main .politik-long .report .feature-pick button {
-  font-size: var(--body);
-  font-weight: 500;
-}
-.project-shell
-  #main
-  .politik-long
-  .report
-  .feature-pick
-  button[aria-pressed='true'] {
-  color: var(--ink);
-  font-weight: var(--weight-heading);
-}
-
-/* Lines that are not parties are named above the chart. */
-.report .multi-chart .chart-legend {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--sp-2) var(--sp-5);
-  margin: 0 0 var(--sp-4);
-  padding: 0;
-  list-style: none;
-  color: var(--ink-2);
-  font-size: var(--small);
-}
-.report .multi-chart .chart-legend li {
-  display: flex;
-  align-items: center;
-  gap: var(--sp-2);
-}
-.report .multi-chart .legend-swatch {
-  width: 0.9rem;
-  height: 3px;
-}
-
-/* A map the reader works in takes the full width: its words above, the map below. */
-.project-shell
-  #main
-  .politik-long
-  .report
-  :is(#atlasen, #kartan, #konstellationen) {
-  grid-template-columns: minmax(0, 1fr);
-  grid-template-rows: none;
-}
-.project-shell
-  #main
-  .politik-long
-  .report
-  :is(#atlasen, #kartan, #konstellationen)
-  .feature-head {
-  max-width: 62ch;
-}
-.project-shell
-  #main
-  .politik-long
-  .report
-  :is(#atlasen, #kartan, #konstellationen)
-  :is(.feature-body, .feature-foot) {
-  grid-column: 1;
-  grid-row: auto;
 }

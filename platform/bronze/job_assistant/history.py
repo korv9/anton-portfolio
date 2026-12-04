@@ -13,7 +13,7 @@ published in the window are stored as public rows (ads.project: contact details 
     raw/job_assistant/history/<archive>.jsonl.gz
 
 with the archive's size and Last-Modified in the manifest line, so an archive is read again only
-when JobTech replaces it. Each row carries its `features` (skills.py) and `role` (match.py), tagged
+when JobTech replaces it. Each row carries its `features` (helpers.job_skills) and `role` (helpers.job_roles), tagged
 once here: the stored rows are tagged again, without a download, when the vocabulary changes
 (`vocabulary` in the manifest line). Archives carry no removal date, so these rows are never open ads.
 The same reading counts every Data/IT ad per employer (organisation number) and publication year,

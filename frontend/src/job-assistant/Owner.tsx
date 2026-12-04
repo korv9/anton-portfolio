@@ -10,13 +10,20 @@ type Props = {
   owner: boolean
   available: boolean
   problem?: Records['problem']
+  defaultOpen?: boolean
   onOwner: (o: boolean) => void
 }
 
-export default function Owner({ owner, available, problem, onOwner }: Props) {
+export default function Owner({
+  owner,
+  available,
+  problem,
+  defaultOpen,
+  onOwner,
+}: Props) {
   const [token, setToken] = useState('')
   return (
-    <details className="ja-owner">
+    <details className="ja-owner" open={defaultOpen || undefined}>
       <summary>{l('Owner tools', 'Ägarens verktyg')}</summary>
       {owner && !available && problem && (
         <p className="ja-muted" role="status">

@@ -20,7 +20,7 @@ concurrency:
   cancel-in-progress: false
 
 env:
-  WRANGLER: npx --yes wrangler@4.151.0
+  WRANGLER: npx --yes wrangler@4.162.0
   DATABASE: job-assistant
   WRANGLER_SEND_METRICS: 'false'
 

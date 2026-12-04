@@ -3,7 +3,13 @@
  * filters over the joined rows, the count per tab and option, and the day arithmetic behind
  * "12 days left". Pure, so the unit tests run it without a browser.
  */
-import { CLASSES, type Row } from './model.ts'
+import {
+  CLASSES,
+  type Delivered,
+  type Row,
+  type WorkMode,
+  workModeOf,
+} from './model.ts'
 import { stackFit, stackOf } from './stack.ts'
 import {
   ALL_SWEDEN,
@@ -19,7 +25,8 @@ export const LISTS = ['all', 'saved', 'applied', 'closed'] as const
 export type List = (typeof LISTS)[number]
 export const LEVELS = ['junior', 'not_senior'] as const
 export const HIRES = ['direct', 'intermediary'] as const
-export const WORKS = ['remote'] as const
+export const WORKS = ['remote', 'hybrid', 'onsite'] as const
+export const CLEARANCES = ['1'] as const
 /** Days back the watch views look (new positions and contracts); none is 90. `days`, as the
  * market view's slicers already use `period`. */
 export const PERIODS = ['30', '90', '365'] as const
@@ -44,8 +51,10 @@ export type Query = {
    * `q` still searches the text.
    */
   org: string
-  /** remote: full remote work (features.json facts.remote). */
+  /** Work arrangement: remote, hybrid or onsite (features.json facts.work_mode / facts.remote). */
   work: string
+  /** '1' to exclude ads requiring security clearance or citizenship. */
+  no_clearance: string
   /** Days back the watch views look: 30, 90 or 365. */
   days: string
 }
@@ -57,6 +66,7 @@ export const FACETS = [
   'role',
   'level',
   'work',
+  'no_clearance',
 ] as const
 export type Facet = (typeof FACETS)[number]
 
@@ -71,6 +81,7 @@ export const DEFAULT_QUERY: Query = {
   stack: '',
   org: '',
   work: '',
+  no_clearance: '',
   days: '',
 }
 const KEYS = Object.keys(DEFAULT_QUERY) as (keyof Query)[]
@@ -81,6 +92,7 @@ const CLOSED: Partial<Record<keyof Query, readonly string[]>> = {
   level: LEVELS,
   hire: HIRES,
   work: WORKS,
+  no_clearance: CLEARANCES,
   days: PERIODS,
 }
 
@@ -159,13 +171,20 @@ function inList(r: Row, list: List) {
   return list === 'all' || r.mine === list
 }
 
+const rowWorkMode = (r: Row): WorkMode | undefined =>
+  r.work_mode ?? workModeOf(r.facts, r.ad.workplace_model)
+
+const rowClearance = (r: Row): boolean =>
+  Boolean(r.clearance ?? r.facts?.clearance)
+
 /** Whether a row passes one filter of the query. */
 function passes(r: Row, f: Facet, q: Query): boolean {
   // The place has a default (Stockholms län), so an empty place is a place too.
   if (f === 'place') return rowInPlace(r, q.place)
   const v = q[f]
   if (!v) return true
-  if (f === 'work') return Boolean(r.facts?.remote)
+  if (f === 'work') return rowWorkMode(r) === v
+  if (f === 'no_clearance') return !rowClearance(r)
   if (f === 'role') return inProfile(r.facts?.role, v)
   if (f === 'skill')
     return stackOf(v).every((s) => Boolean(r.features?.includes(s)))
@@ -203,7 +222,9 @@ const wordsOf = (q: Query) =>
 // then the nearest deadline (none last).
 function fit(r: Row, stack: string[]) {
   const own = stack.length ? stackFit(r, stack) : null
-  return own ? CLASSES.indexOf(own.class) * 100 - own.have.length : 999
+  return own
+    ? CLASSES.indexOf(own.class) * 100 - (own.score ?? own.have.length)
+    : 999
 }
 const byFit = (stack: string[]) => (a: Row, b: Row) =>
   fit(a, stack) - fit(b, stack) ||
@@ -268,7 +289,10 @@ export function facetCounts(all: Row[], q: Query) {
       } else if (f === 'role') {
         for (const k of PROFILE_KEYS) if (inProfile(r.facts?.role, k)) add(k)
       } else if (f === 'work') {
-        if (r.facts?.remote) add('remote')
+        const mode = rowWorkMode(r)
+        if (mode) add(mode)
+      } else if (f === 'no_clearance') {
+        if (!rowClearance(r)) add('1')
       } else if (f === 'skill') {
         for (const s of r.features ?? []) add(s)
       } else if (f === 'hire') {
@@ -288,9 +312,62 @@ export function facetCounts(all: Row[], q: Query) {
  */
 export const STALE_HOURS = 8
 
-export function syncAge(generatedAt: string | undefined, now: Date) {
-  const t = Date.parse(generatedAt ?? '')
+const STOCKHOLM_FMT = new Intl.DateTimeFormat('en-CA', {
+  timeZone: 'Europe/Stockholm',
+  year: 'numeric',
+  month: '2-digit',
+  day: '2-digit',
+  hour: '2-digit',
+  minute: '2-digit',
+  second: '2-digit',
+  hour12: false,
+})
+
+function stockholmWallMs(ms: number): number {
+  const parts = STOCKHOLM_FMT.formatToParts(new Date(ms))
+  const get = (t: string) => Number(parts.find((p) => p.type === t)?.value ?? 0)
+  return Date.UTC(
+    get('year'),
+    get('month') - 1,
+    get('day'),
+    get('hour') % 24,
+    get('minute'),
+    get('second'),
+  )
+}
+
+/** Parses an ISO timestamp, treating offset-free timestamps (like state.fetched_until) as Europe/Stockholm. */
+export function parseTimestamp(iso: string | null | undefined): number {
+  const s = (iso ?? '').trim()
+  if (!s) return NaN
+  if (/(?:Z|[+-]\d{2}:?\d{2})$/i.test(s) || !s.includes('T'))
+    return Date.parse(s)
+  const guess = Date.parse(s + 'Z')
+  if (Number.isNaN(guess)) return NaN
+  const first = guess - (stockholmWallMs(guess) - guess)
+  return first - (stockholmWallMs(first) - guess)
+}
+
+export function syncAge(
+  timestamp: string | null | undefined,
+  now: Date,
+): number | null {
+  const t = parseTimestamp(timestamp)
   return Number.isNaN(t) ? null : (now.getTime() - t) / 3_600_000
+}
+
+/** Last fetched data timestamp (status.fetched_until), falling back to ads.generated_at if unavailable. */
+export function freshnessAt(data: Pick<Delivered, 'ads' | 'status'>): string {
+  return data.status?.fetched_until || data.ads.generated_at
+}
+
+export function isStale(
+  data: Pick<Delivered, 'ads' | 'status'>,
+  now: Date,
+  staleHours = STALE_HOURS,
+): boolean {
+  const hours = syncAge(freshnessAt(data), now)
+  return hours != null && hours > staleHours
 }
 
 /**

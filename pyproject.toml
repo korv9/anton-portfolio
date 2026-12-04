@@ -36,3 +36,6 @@ layers = [
     "helpers.validation",
     "helpers.core",
 ]
+
+[tool.pytest.ini_options]
+testpaths = ["platform/tests"]

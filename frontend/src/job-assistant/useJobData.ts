@@ -1,8 +1,9 @@
 /**
  * The board's data: the released files, the owner store's statuses, the reader's marks (this
- * device, with the owner store on top when it answers), and a retry.
+ * device, with the owner store on top when it answers while preserving unsynced local edits), and
+ * a retry.
  */
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import {
   loadDelivered,
   loadRecords,
@@ -13,7 +14,13 @@ import {
   type Mine,
   type Records,
 } from './data'
-import { merge, readLocal, writeLocal } from './mine'
+import {
+  createSyncQueue,
+  merge,
+  readLocal,
+  readPending,
+  writeLocal,
+} from './mine'
 
 /** `owner` reloads the owner store's statuses, which only the token reads. */
 export function useJobData(owner: boolean) {
@@ -28,28 +35,70 @@ export function useJobData(owner: boolean) {
   const [failed, setFailed] = useState('')
   const [attempt, setAttempt] = useState(0)
 
+  const ownerRef = useRef(owner)
+  ownerRef.current = owner
+  const recordsRef = useRef(records)
+  recordsRef.current = records
+
+  const queueRef = useRef<ReturnType<typeof createSyncQueue> | null>(null)
+  if (!queueRef.current) {
+    queueRef.current = createSyncQueue(
+      async (id, value) => {
+        const body = {
+          status: value ? TO_STORE[value] : 'new',
+          note: recordsRef.current.reviews[id]?.note ?? '',
+        }
+        await write(`reviews/${id}`, 'PUT', JSON.stringify(body))
+        const nextReviews = { ...recordsRef.current.reviews, [id]: body }
+        recordsRef.current = { ...recordsRef.current, reviews: nextReviews }
+        setRecords((r) => ({
+          ...r,
+          reviews: { ...r.reviews, [id]: body },
+        }))
+      },
+      ({ unsynced: u }) => setUnsynced(u),
+    )
+  }
+
   useEffect(() => {
+    let live = true
     setFailed('')
-    loadDelivered().then(setData, (e) => setFailed(String(e?.message ?? e)))
+    loadDelivered().then(
+      (d) => live && setData(d),
+      (e) => live && setFailed(String(e?.message ?? e)),
+    )
+    return () => {
+      live = false
+    }
   }, [attempt])
+
   useEffect(() => {
+    let live = true
     loadRecords().then((r) => {
+      if (!live) return
+      recordsRef.current = r
       setRecords(r)
-      if (!r.available) return
-      // The owner store wins; the device keeps a copy so the marks show offline too.
-      const merged = merge(readLocal(), r.reviews)
-      for (const id of new Set([
-        ...Object.keys(readLocal()),
-        ...Object.keys(merged),
-      ]))
+      if (!r.available) {
+        if (!owner) queueRef.current?.resetFailures()
+        return
+      }
+      // The owner store wins for synced items; unsynced local edits in pending are kept and flushed.
+      const local = readLocal()
+      const pending = readPending()
+      const merged = merge(local, r.reviews, pending)
+      for (const id of new Set([...Object.keys(local), ...Object.keys(merged)]))
         writeLocal(id, merged[id])
       setMine(merged)
+      void queueRef.current?.flushAll()
     })
+    return () => {
+      live = false
+    }
   }, [attempt, owner])
 
   const retry = useCallback(() => setAttempt((n) => n + 1), [])
 
-  /** Sets or clears a mark on this device, and in the owner store when it answers. */
+  /** Sets or clears a mark on this device, and in the owner store sequentially per ad ID. */
   function mark(id: string, value: Mine | undefined) {
     writeLocal(id, value)
     setMine((m) => {
@@ -58,19 +107,11 @@ export function useJobData(owner: boolean) {
       else delete next[id]
       return next
     })
-    if (!records.available) return
-    // The stored note is kept as it is; the board no longer edits notes.
-    const body = {
-      status: value ? TO_STORE[value] : 'new',
-      note: records.reviews[id]?.note ?? '',
+    if (recordsRef.current.available) {
+      void queueRef.current?.enqueue(id, value)
+    } else if (ownerRef.current) {
+      queueRef.current?.record(id, value)
     }
-    write(`reviews/${id}`, 'PUT', JSON.stringify(body)).then(
-      () => {
-        setUnsynced(false)
-        setRecords((r) => ({ ...r, reviews: { ...r.reviews, [id]: body } }))
-      },
-      () => setUnsynced(true),
-    )
   }
 
   return { data, records, mine, mark, unsynced, failed, retry }

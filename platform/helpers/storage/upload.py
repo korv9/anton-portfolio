@@ -171,9 +171,9 @@ def main() -> None:
         stale = [entry for entry in stale if entry not in absent]
 
     if arguments.verify_only:
-        # Files built elsewhere (the welfare refresh writes its Parquet and uploads it itself)
-        # are catalogued but never in this checkout; report them, and fail only on files this
-        # checkout holds. Before an offload every file must be verified.
+        # Files built elsewhere (offloaded remote files) are catalogued but not in this
+        # checkout; report them, and fail only on files this checkout holds. Before an offload
+        # every file must be verified.
         if absent and not arguments.offload:
             print(f"NOT CHECKED: {len(absent)} catalogued files are not in this checkout "
                   "and are published by the job that builds them:")

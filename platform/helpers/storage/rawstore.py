@@ -35,6 +35,7 @@ from requests.adapters import HTTPAdapter
 from urllib3.util.retry import Retry
 
 from helpers.core.config import WAREHOUSE
+from helpers.core.io import write_bytes_retrying
 from helpers.validation import raw_contract
 from helpers.validation import rawstore_validate as checks
 from helpers.validation.rawstore_validate import json_document  # noqa: F401 - callers import it here
@@ -164,9 +165,8 @@ def store(source: str, relative: str, payload: bytes, *, url: str, method: str =
         changed = True
     previous = latest_record(source, logical_path or relative) or {}
     if changed:
-        temporary = path.with_name(path.name + ".tmp")
-        temporary.write_bytes(gzip.compress(payload, mtime=0) if path.suffix == ".gz" else payload)
-        os.replace(temporary, path)
+        data = gzip.compress(payload, mtime=0) if path.suffix == ".gz" else payload
+        write_bytes_retrying(path, data)
     now = datetime.now(timezone.utc).isoformat(timespec="seconds")
     record = {
         "path": relative,

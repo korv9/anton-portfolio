@@ -100,8 +100,8 @@ change through Terraform, not the dashboard.
      (Settings → Secrets and variables → Actions → Variables);
    - the site build reads `https://data.antonernstsson.com/manifests/current.json`
      (`PRODUCTION_MANIFEST` in `frontend/src/dataSource.ts`).
-5. **Scheduled refreshes.** `refresh-job-assistant.yml` every hour at :07 and `refresh-jobs.yml`
-   daily at 04:23 (UTC). Each publishes a validated R2 group (job-assistant, jobs). They run in the
+5. **Scheduled refreshes.** `refresh-job-assistant.yml` every two hours at :07 (`7 */2 * * *`)
+   and `refresh-jobs.yml` daily at 04:23 (UTC). Each publishes a validated R2 group (job-assistant, jobs). They run in the
    `anton-portfolio` environment, whose secrets hold the R2 credentials, and can also be run by
    hand from the Actions tab. Every other subject runs by hand with *Run subjects*
    (`run-subject.yml`); *Build, store and publish the warehouse* is the full rebuild, by hand only.
@@ -128,15 +128,13 @@ Free plan: 20,000 files and 25 MiB per file in a Worker's static assets; request
 are free and unlimited. Requests that run the script (`/api/*` and addresses that match no file)
 count against the Free plan's 100,000 requests a day and 10 ms CPU each; Workers AI has 10,000
 neurons a day. The Worker's `[ai]` binding (`AI`) needs no secret or setup step: Workers Builds
-deploys it with the Worker, and the neurons count against the account. The `[[ratelimits]]` binding
-(`RATE_LIMITER`, 20 requests a minute per IP and location) passes `npx wrangler deploy --dry-run`;
-whether the Free plan accepts it shows on the first preview deploy. If it is rejected, remove the
-block: the neuron allocation is the hard limit either way.
+deploys it with the Worker, and the neurons count against the account. The `[[ratelimits]]` binding (`RATE_LIMITER`, 20 requests a minute per IP and location) is
+configured in `wrangler.toml`; the daily neuron allocation remains the hard limit.
 
 `npx wrangler dev` needs a remote session for the AI binding. Wrangler reads
 `CLOUDFLARE_API_TOKEN` from `.env`, and that token needs the Workers Scripts permission for a
 remote session; without it, run `npx wrangler login` and start dev without the token in the
-environment. Until that is done, live calls go through the Node shim in
+environment. Without a remote dev session, live calls go through the Node shim in
 `platform/gold/allegora/eval_answer.ts`, which runs the Worker's code against the Workers AI
 REST API ([workers-ai.md](../products/allegora/workers-ai.md)).
 
