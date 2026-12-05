@@ -114,3 +114,46 @@ def test_bolagsverket_parse_organisation_verified_schema() -> None:
     assert parsed["sni"] == [{"code": "62010", "text": "Dataprogrammering"}]
 
 
+def test_stg_company_api_duckdb_precedence() -> None:
+    import duckdb
+
+    with duckdb.connect(":memory:") as db:
+        rows = db.execute("""
+            with file as (
+                select cast('{"companies": {"5567037485": {"legal_name": "Example AB", "registered_date": "2010-01-01"}}}' as json) -> 'companies' as companies
+            ),
+            entries as (
+                select e.key as number, e.value as company
+                from (
+                    select unnest(map_entries(cast(companies as map(varchar, json)))) as e
+                    from file
+                    where companies is not null
+                )
+            )
+            select number, company ->> 'legal_name', try_cast(company ->> 'registered_date' as date)
+            from entries
+        """).fetchall()
+    assert len(rows) == 1
+    assert rows[0][0] == "5567037485"
+    assert rows[0][1] == "Example AB"
+
+
+def test_team_building_signal_and_cpv_contract_roles() -> None:
+    from helpers.job_content import team_building_signal
+    from helpers.job_roles import contract_roles
+
+    # Real team-building / expansion signals are captured with exact quote.
+    assert team_building_signal("Du kommer att bygga upp ett nytt datateam i Stockholm under våren.") is not None
+    assert team_building_signal("You will build out a team of data engineers and scale our data platform.") is not None
+    # Generic career-growth boilerplate is rejected.
+    assert team_building_signal("Hos oss får du växa tillsammans med ett fantastiskt team.") is None
+    assert team_building_signal("We help you grow with a team of friendly colleagues.") is None
+
+    # CPV sub-codes supplement vague procurement titles.
+    roles = contract_roles("Ramavtal IT-tjänster 2026", cpv_codes=["72310000", "72212482"])
+    names = [r[0] for r in roles]
+    assert "data_engineer" in names
+    assert "bi_developer" in names
+
+
+

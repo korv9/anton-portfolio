@@ -265,6 +265,27 @@ def work_mode(text, workplace=None):
     return None
 
 
+_TEAM_SIGNAL = (
+    r'\b(?:bygga\s+upp|skala\s+upp|starta\s+upp|etablera|forma|utöka)\s+'
+    r'(?:ett\s+nytt\s+|ett\s+växande\s+|vårt\s+|en\s+ny\s+)?'
+    r'(?:[\w-]+\s+){0,3}?(?:data-?team|bi-?team|utvecklingsteam|team|avdelning|dataplattform)\b'
+    r'|\b(?:rekrytera|anställa)\s+(?:[\w-]+\s+){0,3}?(?:utvecklare|data\s+engineers?|analytiker|ingenjörer|teamet|ett\s+team)\b'
+    r'|\b(?:build\s+out|build\s+up|scale\s+up|establish|hire\s+and\s+grow|grow\s+and\s+lead)\s+'
+    r'(?:a\s+new\s+|our\s+|the\s+)?(?:[\w-]+\s+){0,3}?(?:team|engineering\s+org|data\s+platform)\b'
+)
+_TEAM_NOISE = r'\b(?:tillsammans\s+med|grow\s+with|build\s+alignment|build\s+frameworks|utvecklingsstandard)\b'
+
+
+def team_building_signal(text):
+    """Return the supporting sentence when an ad signals team-building or hiring expansion, else None."""
+    for s in _sentences(text):
+        if len(s) < 20 or re.search(_TEAM_NOISE, s, re.I) or re.search(NEGATED, s, re.I):
+            continue
+        if re.search(_TEAM_SIGNAL, s, re.I):
+            return ' '.join(s.split())[:220]
+    return None
+
+
 def requirements(text, ad, skills=None):
     """skills: the vocabulary to read, {label: (kind, pattern)}; SKILLS unless a caller has a wider one."""
     skills = SKILLS if skills is None else skills

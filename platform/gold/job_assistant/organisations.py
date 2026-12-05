@@ -101,6 +101,13 @@ def build(db, now: datetime) -> dict:
             # framework: a framework agreement (calls under it are not observed); signed: a contract
             # whose signing the notice dates; award: an award decision without either.
             "kind": "framework" if r["is_framework_agreement"] else "signed" if r["contract_signed_date"] else "award",
+            "intensity": (
+                "framework"
+                if r["is_framework_agreement"]
+                else "high"
+                if r.get("winners_on_notice") == 1
+                else "medium"
+            ),
             "lot_titles": [{"id": x["lot_id"], "title": x["title"]} for x in (r["lots"] or [])],
             "skills": [{"skill": x["skill"], "matched": x["matched"]} for x in (r["notice_skills"] or [])],
             "url": NOTICE.format(r["publication_number"]), "first_observed": iso(r["first_observed"]),

@@ -47,7 +47,8 @@
           "clearance": {"type": "boolean"},
           "languages": {"type": "array", "items": {"enum": ["sv", "en"]}},
           "required": {"type": "array", "items": {"type": "string"}},
-          "preferred": {"type": "array", "items": {"type": "string"}}
+          "preferred": {"type": "array", "items": {"type": "string"}},
+          "team_signal": {"type": "string", "minLength": 1}
         }
       }
     },

@@ -180,6 +180,9 @@ export default function AwardsFeed({
                     l('Untitled procurement', 'Upphandling utan titel')}
                 </strong>
                 {a.kind && ` · ${l(...KIND[a.kind])}`}
+                {(a.intensity === 'high' ||
+                  (a.kind !== 'framework' && a.winners === 1)) &&
+                  ` · ${l('Single winner (high staffing signal)', 'Ensam vinnare (stark rekryteringssignal)')}`}
               </p>
               <p>
                 {l('Buyer', 'Köpare')}: {a.buyer ?? '–'} ·{' '}

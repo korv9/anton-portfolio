@@ -1,24 +1,27 @@
 -- Bronze staging: Bolagsverket API company records (companies.py), one row per fetched legal entity.
 -- Uses raw_or_empty so warehouse builds succeed when companies.json has not been fetched yet.
-with raw as (
-    select *
+with file as (
+    select json -> 'companies' as companies
     from {{ raw_or_empty('job_assistant_companies', 'companies_api', 'job_assistant/companies.json') }}
 ),
 entries as (
-    select unnest(map_entries(from_json(json -> 'companies', 'MAP(VARCHAR, JSON)'))) as entry
-    from raw
-    where json -> 'companies' is not null
+    select e.key as number, e.value as company
+    from (
+        select unnest(map_entries(cast(companies as map(varchar, json)))) as e
+        from file
+        where companies is not null
+    )
 )
 select
-    entry.key as organisation_number_raw,
-    entry.value ->> 'legal_name' as legal_name,
-    try_cast(entry.value ->> 'registered_date' as date) as registered_date,
-    entry.value ->> 'form' as legal_form,
-    try_cast(entry.value ->> 'active' as boolean) as active,
-    coalesce(try_cast(entry.value ->> 'insolvency_warning' as boolean), false) as insolvency_warning,
-    entry.value ->> 'deregistered_reason' as deregistered_reason,
-    entry.value ->> 'business_description' as business_description,
-    entry.value ->> 'hq_city' as hq_city,
-    entry.value -> 'sni' -> 0 ->> 'code' as sni_code,
-    entry.value -> 'sni' -> 0 ->> 'text' as sni_text
+    number as organisation_number_raw,
+    company ->> 'legal_name' as legal_name,
+    try_cast(company ->> 'registered_date' as date) as registered_date,
+    company ->> 'form' as legal_form,
+    try_cast(company ->> 'active' as boolean) as active,
+    coalesce(try_cast(company ->> 'insolvency_warning' as boolean), false) as insolvency_warning,
+    company ->> 'deregistered_reason' as deregistered_reason,
+    company ->> 'business_description' as business_description,
+    company ->> 'hq_city' as hq_city,
+    company -> 'sni' -> 0 ->> 'code' as sni_code,
+    company -> 'sni' -> 0 ->> 'text' as sni_text
 from entries
