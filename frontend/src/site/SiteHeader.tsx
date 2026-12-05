@@ -1,11 +1,45 @@
 import { useEffect, useRef } from 'react'
 import { l } from '../i18n'
+import { setHashParams, type Route } from '../router'
 import Signature from '../home/Signature'
 import LanguageToggle from './LanguageToggle'
 import './header.css'
 
-/** The header on project pages on narrow viewports (hidden at >= 1024 px where ProjectRail takes over). */
-export default function SiteHeader() {
+type JobsTab = 'overview' | '' | 'employers' | 'upcoming' | 'market' | 'profile'
+
+const JOBS_VIEWS: [JobsTab, [string, string]][] = [
+  ['overview', ['Overview', 'Översikt']],
+  ['', ['Ads', 'Annonser']],
+  ['employers', ['Employers', 'Arbetsgivare']],
+  ['upcoming', ['Upcoming', 'Kommande']],
+  ['market', ['Market', 'Marknad']],
+  ['profile', ['Profile', 'Profil']],
+]
+
+function activeJobsTab(params: URLSearchParams): JobsTab {
+  const tabParam = params.get('tab')
+  const hasDirectAdsIntent =
+    params.has('ad') ||
+    params.has('q') ||
+    params.has('role') ||
+    params.has('place') ||
+    params.has('skill') ||
+    params.has('list') ||
+    params.has('work') ||
+    params.has('level') ||
+    params.has('hire') ||
+    params.has('org')
+  if (tabParam === 'overview') return 'overview'
+  if (tabParam === 'employers') return 'employers'
+  if (tabParam === 'upcoming') return 'upcoming'
+  if (tabParam === 'market') return 'market'
+  if (tabParam === 'profile' || tabParam === 'about') return 'profile'
+  if (tabParam === 'ads' || hasDirectAdsIntent) return ''
+  return 'overview'
+}
+
+/** Sypher-style standalone header: brand on left, centered view tabs on #jobs, site links on right. */
+export default function SiteHeader({ route }: { route: Route }) {
   const header = useRef<HTMLElement>(null)
   useEffect(() => {
     const element = header.current
@@ -23,22 +57,79 @@ export default function SiteHeader() {
       document.documentElement.style.removeProperty('--header-h')
     }
   }, [])
+
+  const product =
+    route.page === 'jobs'
+      ? l('Job search', 'Jobbsök')
+      : route.page === 'lawqa'
+        ? 'Allegora'
+        : l('Projects', 'Projekt')
+
+  const currentTab = route.page === 'jobs' ? activeJobsTab(route.params) : null
+
+  const goJobsTab = (t: JobsTab) => {
+    const p = new URLSearchParams(route.params)
+    if (t === '') p.set('tab', 'ads')
+    else p.set('tab', t)
+    p.delete('ad')
+    if (t !== 'employers') p.delete('org')
+    if (t !== 'upcoming') p.delete('days')
+    if (t !== 'profile') p.delete('owner')
+    setHashParams(route.path, p, true)
+  }
+
   return (
     <header ref={header} className="site-header">
-      <a
-        className="site-identity"
-        href="#start"
-        aria-label={l('Anton Ernstsson, home', 'Anton Ernstsson, start')}
-      >
-        <Signature className="site-signature" gradientId="site-signature-ink" />
-      </a>
+      <div className="site-brand">
+        <a
+          className="site-identity"
+          href="#start"
+          aria-label={l('Anton Ernstsson, home', 'Anton Ernstsson, start')}
+        >
+          <Signature
+            className="site-signature"
+            gradientId="site-signature-ink"
+          />
+        </a>
+        {route.page === 'jobs' ? (
+          <h1 className="site-product">{product}</h1>
+        ) : (
+          <span className="site-product">{product}</span>
+        )}
+      </div>
+
+      {route.page === 'jobs' && (
+        <nav className="site-tabs" aria-label={l('Views', 'Vyer')}>
+          {JOBS_VIEWS.map(([t, label]) => (
+            <button
+              key={t || 'ads'}
+              type="button"
+              className="site-tab"
+              aria-pressed={currentTab === t}
+              onClick={() => goJobsTab(t)}
+            >
+              {l(...label)}
+            </button>
+          ))}
+        </nav>
+      )}
+
       <nav
         className="site-navigation"
         aria-label={l('Main navigation', 'Huvudnavigation')}
       >
-        <a href="#om-mig">{l('About', 'Om mig')}</a>
+        {route.page !== 'jobs' && (
+          <a href="#jobs">{l('Job search', 'Jobbsök')}</a>
+        )}
+        <a
+          href="#fraga-lagen"
+          aria-current={route.page === 'lawqa' ? 'page' : undefined}
+        >
+          Allegora
+        </a>
+        <a href="#om-mig">{l('About me', 'Om mig')}</a>
         <a href="https://github.com/korv9" target="_blank" rel="noreferrer">
-          GitHub
+          GitHub ↗
         </a>
         <LanguageToggle />
       </nav>

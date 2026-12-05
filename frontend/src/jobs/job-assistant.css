@@ -14,28 +14,34 @@
   color: var(--muted);
   font-family: var(--font-meta);
   font-size: var(--caption);
-  letter-spacing: 0.12em;
-  text-transform: uppercase;
 }
 .ja ::selection {
   background: var(--color-panel);
   color: var(--color-ink);
 }
 
-.ja-top {
+.ja-subbar {
   display: flex;
   flex-wrap: wrap;
-  align-items: flex-end;
+  align-items: center;
   justify-content: space-between;
-  gap: var(--sp-3) var(--sp-5);
-  padding-block: var(--sp-5) var(--sp-3);
+  gap: var(--sp-2) var(--sp-4);
+  padding-block: var(--sp-3) var(--sp-2);
 }
-/* From 1024 px the site's tools (About, GitHub, Svenska) are fixed at the top right
-   (site/project-rail.css), so the row starts just below them. */
-@media (min-width: 1024px) {
-  .ja-top {
-    padding-top: 5.5rem;
-  }
+.ja-subbar-left,
+.ja-subbar-right {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-3) var(--sp-4);
+}
+.ja-updated {
+  font-size: var(--caption);
+  color: var(--muted);
+}
+.ja-updated strong {
+  color: var(--ink);
+  font-weight: 500;
 }
 .project-shell #main .ja .page-head-title {
   padding-block: 0;
@@ -79,10 +85,9 @@
 
 .ja-notes {
   margin: var(--sp-3) 0 0;
-  padding: var(--sp-2) var(--sp-3);
-  border: 1px solid var(--color-border-control);
+  padding: var(--sp-3) var(--sp-4);
   border-radius: var(--radius);
-  background: var(--color-surface);
+  background: var(--sheet);
   font-size: var(--type-label);
 }
 .ja-notes p {
@@ -96,82 +101,121 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: var(--sp-3);
-  padding-block: var(--sp-2);
-  border-bottom: 1px solid var(--line);
+  gap: var(--sp-4);
+  padding-block: var(--sp-1) var(--sp-3);
 }
 .ja-lists nav {
   display: flex;
   flex-wrap: wrap;
-  gap: var(--sp-2);
+  gap: var(--sp-1) var(--sp-5);
 }
 .ja-tab {
   display: inline-flex;
   align-items: center;
   gap: 0.4em;
-  min-height: 40px;
-  padding: 0.35rem 0.9rem;
-  border: 1px solid var(--line-strong);
-  border-radius: var(--radius);
+  min-height: 36px;
+  padding: 0.25rem 0;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  border-radius: 0;
   background: transparent;
-  color: var(--color-ink);
+  color: var(--muted);
   font: inherit;
   font-size: var(--small);
+  font-weight: 500;
   cursor: pointer;
+  transition:
+    color var(--dur) var(--ease),
+    border-color var(--dur) var(--ease);
 }
 .ja-tab:hover {
-  border-color: var(--ink);
+  color: var(--ink);
 }
-.ja button[aria-pressed='true'] {
-  border-color: var(--ink);
-  background: var(--ink);
-  color: var(--on-accent);
+.ja button.ja-tab[aria-pressed='true'] {
+  background: transparent;
+  color: var(--ink);
+  font-weight: 700;
+  border-bottom-color: var(--ink);
+}
+.ja-filter-toggle {
+  margin-inline-start: auto;
+  padding-inline: 0.2rem;
+}
+.ja-filter-toggle[aria-expanded='true'] {
+  background: transparent;
+  color: var(--accent);
+  font-weight: 700;
+  border-bottom-color: var(--accent);
 }
 .ja-count {
   font-variant-numeric: tabular-nums;
   opacity: 0.8;
 }
 
-.ja-filters {
-  margin-inline-start: auto;
+/* Workspace: full-width board by default; slides open a matte filter sidebar when Filters is active. */
+.ja-workspace {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: clamp(var(--sp-4), 2.2vw, var(--sp-5));
+  align-items: start;
+}
+.ja-workspace.is-filtering {
+  grid-template-columns: minmax(0, 1fr) 280px;
+}
+.ja-sidebar {
+  position: sticky;
+  top: calc(var(--header-h, 4.5rem) + var(--sp-3));
+  max-height: calc(100dvh - var(--header-h, 4.5rem) - var(--sp-5));
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-color: var(--color-border-control) transparent;
+  scrollbar-width: thin;
+  display: grid;
+  align-content: start;
+  gap: var(--sp-5);
+  padding: var(--sp-5);
+  border-radius: 6px;
+  background: var(--sheet);
+  animation: ja-sidebar-in 180ms var(--ease) both;
+}
+@keyframes ja-sidebar-in {
+  from {
+    opacity: 0;
+    transform: translateX(10px);
+  }
+}
+.ja-main {
+  min-width: 0;
+}
+.ja-filter-stack {
+  display: grid;
+  gap: var(--sp-3);
 }
 .ja-techs {
-  flex-basis: 100%;
-  order: 1;
   min-width: 0;
   margin: 0;
   padding: 0;
   border: 0;
 }
+.ja-techs legend {
+  margin-bottom: var(--sp-2);
+}
 .ja-techs li:has([aria-pressed='true']) {
   background: var(--ink);
-  color: var(--on-accent);
+  color: var(--color-ink-inverse);
 }
-.ja-filters summary {
-  display: inline-flex;
-  align-items: center;
-  min-height: 40px;
-  cursor: pointer;
-}
-.ja-filters[open] {
-  flex-basis: 100%;
-}
-.ja-filters > div {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: end;
-  gap: var(--sp-3);
-  padding-top: var(--sp-2);
-}
-.ja-filters label,
+.ja-filter-stack label,
 .ja-owner label {
   display: grid;
   gap: var(--sp-1);
   color: var(--color-ink-secondary);
   font-size: var(--type-caption);
 }
-.ja-filters select {
-  min-width: 12rem;
+.ja-filter-stack select,
+.ja-scope select {
+  width: 100%;
+  min-width: 0;
+  background: var(--color-canvas);
 }
 .ja-filters label.ja-filter-check {
   display: inline-flex;
@@ -202,9 +246,20 @@
     min-height: 44px;
   }
 }
+@media (max-width: 1024px) {
+  .ja-workspace.is-filtering {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .ja-sidebar {
+    order: -1;
+    position: static;
+    max-height: none;
+    overflow: visible;
+  }
+}
 @media (max-width: 760px) {
   .ja-top {
-    padding-top: var(--sp-3);
+    padding-top: var(--sp-2);
   }
   .ja-bar,
   .ja-search-wrap {
@@ -214,78 +269,83 @@
   .ja-search-wrap {
     max-width: 20rem;
   }
-  .ja-filters {
-    margin-inline-start: 0;
-  }
-  .ja-filters select {
-    min-width: 0;
-    width: 100%;
-  }
-  .ja-filters label {
-    flex: 1 1 100%;
-  }
 }
 
-/* The entry: Role and Place side by side, the choice said below; stacked on a phone. */
+/* Role and Place stacked cleanly inside the left sidebar. */
 .ja-scope {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: end;
+  display: grid;
   gap: var(--sp-3);
-  padding-block: var(--sp-2);
 }
 .ja-scope label,
 .ja-watch-bar label {
   display: grid;
   gap: var(--sp-1);
-  min-inline-size: min(100%, 16rem);
+  min-inline-size: 0;
 }
 .ja-scope-now {
-  flex-basis: 100%;
   margin: 0;
   color: var(--muted);
   font-size: var(--type-caption);
+  line-height: 1.45;
 }
 
-/* Core technologies: a share bar per technology, the count behind it. */
+/* Core technologies: compact vertical share list inside the left sidebar. */
 .ja-core {
-  padding-block: var(--sp-2);
-  border-bottom: 1px solid var(--line);
+  display: grid;
+  gap: var(--sp-2);
+}
+.ja-core > .ja-label {
+  font-weight: 600;
+  color: var(--ink);
+}
+.ja-core > .ja-muted {
+  margin: 0;
+  line-height: 1.4;
 }
 .ja-core-list {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(min(100%, 15rem), 1fr));
-  gap: var(--sp-1) var(--sp-3);
-  margin: var(--sp-2) 0 0;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 2px;
+  margin: 0;
   padding: 0;
   list-style: none;
 }
 .ja-core-list button {
   display: grid;
-  grid-template-columns: 1fr 5rem auto;
+  grid-template-columns: minmax(0, 1fr) 3rem auto;
   align-items: center;
   gap: var(--sp-2);
   inline-size: 100%;
-  min-block-size: 40px;
-  padding: 0;
+  min-block-size: 32px;
+  padding: 2px 6px;
   border: 0;
+  border-radius: var(--radius);
   background: none;
   color: inherit;
   font: inherit;
+  font-size: var(--caption);
   text-align: start;
   cursor: pointer;
+  transition: background-color var(--dur) var(--ease);
+}
+.ja-core-list button:hover {
+  background: var(--color-surface);
 }
 .ja-core-list button[aria-pressed='true'] {
-  font-weight: 700;
+  background: var(--color-accent-tint);
+  color: var(--accent);
+  font-weight: 600;
 }
 .ja-core-bar {
-  block-size: 0.4rem;
+  block-size: 0.32rem;
+  border-radius: 2px;
   background: var(--color-panel);
+  overflow: hidden;
 }
 .ja-core-bar > span {
   display: block;
   block-size: 100%;
-  background: var(--ink);
+  background: var(--accent);
 }
 
 /* Watch employers: the view and period, then lists of positions, signals and contracts. */
@@ -302,8 +362,10 @@
   list-style: none;
 }
 .ja-watch-list > li {
-  padding-block: var(--sp-2);
-  border-bottom: 1px solid var(--line);
+  padding: var(--sp-3) var(--sp-4);
+  border-radius: var(--radius);
+  background: var(--sheet);
+  margin-bottom: var(--sp-2);
 }
 .ja-item-named {
   grid-column: 1 / -1;

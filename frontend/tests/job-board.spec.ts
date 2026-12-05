@@ -6,16 +6,25 @@ import { board, shots, tab } from './job-board-helpers'
 const now = (page: import('@playwright/test').Page) =>
   page.locator('.ja-scope-now')
 
+const openFilters = async (page: import('@playwright/test').Page) => {
+  const btn = page.locator('.ja-filter-toggle')
+  if ((await btn.getAttribute('aria-expanded')) !== 'true') await btn.click()
+}
+
 test('role and place: Stockholms län by default, the whole country, a county, a municipality, old links', async ({
   page,
 }) => {
   await page.setViewportSize({ width: 1440, height: 900 })
   await board(page)
+  // Default landing view is Overview; clicking Ads enters the daily desk.
+  await expect(page.locator('.ja-overview')).toBeVisible()
+  await tab(page, 'Ads').click()
+  await openFilters(page)
   // 16 of the 30 ads are in Stockholm or Solna; every role; the list of every ad first.
   await expect(now(page)).toContainText(
     'Every role · Stockholms län (default) · 16 current ads',
   )
-  await expect(tab(page, 'All')).toHaveAttribute('aria-pressed', 'true')
+  await expect(tab(page, 'Ads')).toHaveAttribute('aria-pressed', 'true')
   await expect(page.getByRole('button', { name: /^Good fit/ })).toHaveCount(0)
   // Core technologies: real shares of the 16 ads, the base said and small.
   const core = page.locator('.ja-core')
@@ -28,6 +37,7 @@ test('role and place: Stockholms län by default, the whole country, a county, a
   await expect(page).toHaveURL(/place=sverige/)
   await expect(now(page)).toContainText('All of Sweden · 30 current ads')
   await page.reload()
+  await openFilters(page)
   await expect(now(page)).toContainText('All of Sweden · 30 current ads')
   // Another county, then a municipality of it.
   await page.getByLabel('Place').selectOption('Västra Götalands län')
@@ -39,14 +49,15 @@ test('role and place: Stockholms län by default, the whole country, a county, a
   // A role narrows the ads; role and place stay when the view changes.
   await page.getByLabel('Role').selectOption('data_engineer')
   await expect(page).toHaveURL(/role=data_engineer/)
-  await page.getByRole('button', { name: 'Watch employers' }).click()
+  await page.getByRole('button', { name: 'Upcoming' }).click()
   await expect(now(page)).toContainText('Data Engineer · Göteborg')
-  await page.getByRole('button', { name: /^All / }).click()
+  await tab(page, 'Ads').click()
   await expect(now(page)).toContainText('Data Engineer · Göteborg')
   // An old link: a role category, a municipality and the removed good-fit list.
   await page.goto('/#jobs?role=data_engineering&place=Solna&list=good')
+  await openFilters(page)
   await expect(now(page)).toContainText('Data Engineer · Solna')
-  await expect(tab(page, 'All')).toHaveAttribute('aria-pressed', 'true')
+  await expect(tab(page, 'Ads')).toHaveAttribute('aria-pressed', 'true')
   if (shots) await page.screenshot({ path: `${shots}/desk-desktop.png` })
 })
 
@@ -54,18 +65,16 @@ test('the stack sorts, required technologies filter, and an ad says which chosen
   page,
 }) => {
   await board(page, '#jobs?place=sverige')
+  await openFilters(page)
   // A core technology adds to My stack: the sort, not a filter.
   await page.locator('.ja-core').getByRole('button', { name: /^dbt/ }).click()
   await expect(page).toHaveURL(/stack=dbt/)
-  await expect(tab(page, 'All')).toContainText('30')
-  // A required technology, under Filters, leaves the ads that name it.
-  await page.getByText('Filters', { exact: true }).click()
+  await expect(page.locator('#ja-list-head')).toContainText('30')
+  // A required technology, inside Filters, leaves the ads that name it.
   await page.locator('.ja-techs').getByRole('button', { name: /^SQL/ }).click()
   await expect(page).toHaveURL(/skill=SQL/)
-  await expect(tab(page, 'All')).toContainText('15')
-  await expect(
-    page.locator('a.ja-item').first().locator('.ja-item-named'),
-  ).toHaveText(/dbt · SQL/)
+  await expect(page.locator('#ja-list-head')).toContainText('15')
+  await expect(page.locator('.ja-facts-stack')).toContainText('SQL')
   await page.getByLabel('Work form').selectOption('remote')
   await expect(page).toHaveURL(/work=remote/)
 
@@ -91,9 +100,10 @@ test('saved jobs are found again whatever the role and place', async ({
     localStorage.setItem('job-assistant-status:1000', 'applied'),
   )
   await board(page, '#jobs?place=Solna&role=bi_developer')
+  await page.getByRole('button', { name: /^Profile/ }).click()
   await page.getByRole('button', { name: /^Applied / }).click()
-  await expect(page.locator('a.ja-item')).toHaveCount(1)
-  await expect(page.locator('a.ja-item')).toContainText('Data Engineer 1')
+  await expect(page.locator('.ja-card-row')).toHaveCount(1)
+  await expect(page.locator('.ja-card-row')).toContainText('Data Engineer 1')
 })
 
 test('upcoming jobs: verified career-board positions and model signals, placed by their own place', async ({
@@ -112,6 +122,7 @@ test('upcoming jobs: verified career-board positions and model signals, placed b
   await expect(section).toContainText('Testbolag A AB · model: 72 %')
   await expect(section).not.toContainText('Tyst Bolag AB')
   // The whole country: the remote position too, its place said to be unknown.
+  await openFilters(page)
   await page.getByLabel('Place').selectOption('sverige')
   await expect(section).toContainText('Place not stated (Remote)')
   // A role: the BI employer's signal, no Data Engineer position.
@@ -153,10 +164,12 @@ test('new contracts: where performed, a nationwide one marked, unknown place lef
   await expect(items.nth(2)).toContainText('Place of performance not stated')
   await expect(items.nth(2)).toContainText('lots and winners not verified')
   // A role keeps the contracts its text reads as needing it.
+  await openFilters(page)
   await page.getByLabel('Role').selectOption('data_engineer')
   await expect(items).toHaveCount(2)
-  // An award-only supplier opens by its organisation number.
+  // An award-only supplier opens its dedicated Employers dossier.
   await items.first().getByRole('button', { name: 'Tyst Bolag AB' }).click()
+  await expect(page).toHaveURL(/tab=employers/)
   await expect(page).toHaveURL(/org=5560000002/)
-  await expect(page.locator('.ja-company')).toContainText('Tyst Bolag AB')
+  await expect(page.locator('.ja-dossier')).toContainText('Tyst Bolag AB')
 })

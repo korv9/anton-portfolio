@@ -193,11 +193,15 @@ function passes(r: Row, f: Facet, q: Query): boolean {
   // most two years, so an ad that names no years does not pass.
   const s = r.facts
   if (!s) return false
+  const minY = s.years_min ?? s.years
   if (v === 'early_career')
-    return !s.senior && (Boolean(s.junior) || (s.years != null && s.years <= 3))
+    return (
+      s.experience_level === 'junior' ||
+      (!s.senior && (Boolean(s.junior) || (minY != null && minY <= 2)))
+    )
   return v === 'junior'
     ? Boolean(s.junior)
-    : !s.senior && s.years != null && s.years <= 2
+    : !s.senior && minY != null && minY <= 2
 }
 
 /** Free text over the title, employer, occupation and the skills the ad names. */

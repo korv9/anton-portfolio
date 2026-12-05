@@ -3,7 +3,7 @@
  * No rules: space and a faint tint carry the structure.
  */
 .lq {
-  --lq-tint: color-mix(in srgb, var(--ink) 4%, transparent);
+  --lq-tint: var(--sheet);
 }
 .lq-examples {
   display: flex;
@@ -160,8 +160,6 @@
   margin: 0 0 var(--sp-3);
   font-size: var(--small);
   font-weight: 600;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
   color: var(--muted);
 }
 .lq-allegory p {
@@ -262,9 +260,8 @@
 }
 .lq-panel {
   position: sticky;
-  /* Below the fixed rail tools, which end 88px down (project-rail.css). */
-  top: 6.5rem;
-  max-height: calc(100vh - 6.5rem - var(--sp-4));
+  top: calc(var(--header-h, 4.5rem) + var(--sp-4));
+  max-height: calc(100vh - var(--header-h, 4.5rem) - var(--sp-6));
   overflow-y: auto;
   padding: var(--sp-4) var(--sp-5);
   border-radius: var(--radius);

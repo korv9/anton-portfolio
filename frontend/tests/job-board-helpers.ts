@@ -87,9 +87,13 @@ export async function board(
     return route.fulfill({ status: 404, json: { error: 'not found' } })
   })
   await page.goto('/' + hash)
-  if (!hash.includes('tab=') && !o.fail?.ads)
-    await expect(page.locator('a.ja-item').first()).toBeVisible()
+  if (!o.fail?.ads) {
+    if (hash === '#jobs')
+      await expect(page.locator('.ja-overview')).toBeVisible()
+    else if (!hash.includes('tab='))
+      await expect(page.locator('a.ja-item').first()).toBeVisible()
+  }
 }
-/** The count on a list tab, e.g. tab(page, 'Saved'). */
+/** A view or list tab button, e.g. tab(page, 'Ads'). */
 export const tab = (page: Page, name: string) =>
-  page.getByRole('button', { name: new RegExp(`^${name} `) })
+  page.getByRole('button', { name: new RegExp(`^${name}(\\s|$)`) })

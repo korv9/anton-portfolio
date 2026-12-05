@@ -18,9 +18,9 @@ export default function Signature({
     >
       <defs>
         <linearGradient id={gradientId} x1="0" y1="0" x2="1" y2="1">
-          <stop offset="0" stopColor="#ebe6da" />
-          <stop offset=".55" stopColor="#c6c1b6" />
-          <stop offset="1" stopColor="#9c978d" />
+          <stop offset="0" stopColor="#121714" />
+          <stop offset=".6" stopColor="#26312a" />
+          <stop offset="1" stopColor="#3c4a41" />
         </linearGradient>
       </defs>
       <path fill={`url(#${gradientId})`} fillRule="evenodd" d={PATH} />

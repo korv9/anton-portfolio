@@ -141,36 +141,35 @@
 .home-title {
   margin: 0 0 var(--sp-5);
   font-size: var(--display-l);
-  font-weight: 750;
+  font-weight: 700;
   letter-spacing: -0.045em;
   line-height: 1;
   text-align: center;
-  text-transform: uppercase;
+  color: var(--ink);
 }
-/* All the page's text but the muted lines takes the signature's ink. */
 .home-name,
 .home-title,
 .home-cta-link,
 .home-job-org,
 .home-job-org-small,
-.home-job-part,
+.home-job-part {
+  color: var(--ink);
+}
 .home-job-text,
 .home-about-text {
-  background: linear-gradient(
-    to bottom right,
-    #ebe6da 0%,
-    #c6c1b6 55%,
-    #9c978d 100%
-  );
-  -webkit-background-clip: text;
-  background-clip: text;
-  -webkit-text-fill-color: transparent;
+  color: var(--home-body);
 }
-/* The contact links in plain white, so they stand out from the toned text around them. */
+/* Contact links in crisp ink, shifting to Field Emerald on hover. */
 .home-contact :is(a, .cv-trigger:not(.language-toggle)) {
-  color: #fff;
-  -webkit-text-fill-color: #fff;
-  text-decoration-color: rgba(255, 255, 255, 0.6);
+  color: var(--ink);
+  text-decoration-color: var(--line-strong);
+  transition:
+    color var(--dur) var(--ease),
+    text-decoration-color var(--dur) var(--ease);
+}
+.home-contact :is(a, .cv-trigger:not(.language-toggle)):hover {
+  color: var(--accent);
+  text-decoration-color: var(--accent);
 }
 .home-contact .home-links .language-toggle {
   color: var(--muted);
@@ -207,7 +206,7 @@
   width: 100%;
   height: auto;
   overflow: visible;
-  filter: drop-shadow(0 10px 14px rgb(0 0 0 / 0.55));
+  filter: drop-shadow(0 6px 12px rgb(18 23 20 / 0.08));
   animation: home-signature-wipe 1.3s cubic-bezier(0.6, 0, 0.3, 1) 0.5s both;
 }
 /* The name sits 8 px into the signature; a glow of the page keeps it clear of the points. */
@@ -235,9 +234,9 @@
   margin-left: -310px;
   background: radial-gradient(
     closest-side,
-    rgb(36 36 34 / 0.94) 0%,
-    rgb(36 36 34 / 0.69) 55%,
-    rgb(36 36 34 / 0) 100%
+    rgb(247 248 249 / 0.94) 0%,
+    rgb(247 248 249 / 0.72) 55%,
+    rgb(247 248 249 / 0) 100%
   );
 }
 .home-name {
@@ -535,7 +534,8 @@
   transition: text-decoration-color var(--dur) var(--ease);
 }
 .home-cta-link:hover {
-  text-decoration-color: var(--ink);
+  color: var(--accent);
+  text-decoration-color: var(--accent);
 }
 .home-cta-link:focus-visible {
   outline: 2px solid var(--focus);

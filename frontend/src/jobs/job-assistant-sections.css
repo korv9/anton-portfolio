@@ -99,3 +99,508 @@
   margin-block: var(--sp-3);
   font-size: var(--type-label);
 }
+
+/* Sypher-inspired Overview landing board: interactive Daily Pulse + right-hand Open Ads table. */
+.ja-overview,
+.ja-profile {
+  display: grid;
+  gap: var(--sp-5);
+  padding-top: var(--sp-2);
+}
+.ja-ov-split {
+  grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr);
+  align-items: start;
+}
+@media (max-width: 1120px) {
+  .ja-ov-split {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+.ja-pulse-card {
+  gap: var(--sp-5);
+}
+.ja-pulse-sub {
+  margin: 4px 0 0;
+  font-size: var(--small);
+  color: var(--muted);
+}
+.ja-pulse-total {
+  display: grid;
+  justify-items: end;
+  flex-shrink: 0;
+}
+.ja-pulse-big {
+  font-family: var(--font);
+  font-size: clamp(1.75rem, 2.5vw, 2.25rem);
+  font-weight: 700;
+  letter-spacing: -0.04em;
+  line-height: 1;
+  color: var(--ink);
+}
+.ja-pulse-slicers {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-3);
+}
+.ja-pulse-select {
+  min-height: 36px !important;
+  padding: 0.3rem 0.75rem;
+  font-size: var(--small);
+  background: var(--color-canvas);
+}
+
+/* Interactive 30-day vertical bar chart. */
+.ja-day-chart {
+  display: grid;
+  grid-template-columns: repeat(30, minmax(0, 1fr));
+  gap: 3px;
+  align-items: end;
+  padding-top: var(--sp-2);
+}
+.ja-day-bar {
+  display: grid;
+  grid-template-rows: 132px auto;
+  justify-items: center;
+  gap: 6px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+}
+.ja-day-bar-track {
+  display: flex;
+  align-items: end;
+  width: 100%;
+  height: 100%;
+}
+.ja-day-bar-fill {
+  display: block;
+  width: 100%;
+  border-radius: 3px 3px 1px 1px;
+  background: var(--data-green);
+  opacity: 0.72;
+  transition:
+    opacity var(--dur) var(--ease),
+    background-color var(--dur) var(--ease),
+    transform var(--dur) var(--ease);
+}
+.ja-day-bar.is-empty .ja-day-bar-fill {
+  background: var(--color-panel);
+  opacity: 0.9;
+}
+.ja-day-bar:hover .ja-day-bar-fill {
+  opacity: 1;
+}
+.ja-day-bar.is-selected .ja-day-bar-fill {
+  background: var(--ink);
+  opacity: 1;
+}
+.ja-day-bar-lbl {
+  font-family: var(--font);
+  font-size: 11px;
+  color: var(--muted);
+}
+.ja-day-bar.is-selected .ja-day-bar-lbl {
+  color: var(--ink);
+  font-weight: 700;
+}
+.ja-day-bar:nth-child(odd) .ja-day-bar-lbl {
+  opacity: 0;
+}
+.ja-day-bar.is-selected .ja-day-bar-lbl,
+.ja-day-bar:hover .ja-day-bar-lbl {
+  opacity: 1;
+}
+.ja-day-drill {
+  display: grid;
+  gap: var(--sp-3);
+  padding-top: var(--sp-2);
+}
+.ja-day-drill h3 {
+  margin: 0;
+  font-size: var(--body-large);
+  font-weight: 700;
+  letter-spacing: -0.02em;
+}
+.ja-seg-bar {
+  display: flex;
+  gap: 3px;
+  block-size: 6px;
+  width: 100%;
+  margin-top: 4px;
+}
+.ja-seg-bar > span {
+  display: block;
+  block-size: 100%;
+  border-radius: 3px;
+  min-inline-size: 4px;
+}
+.ja-seg-tall {
+  block-size: 8px;
+}
+.ja-seg-header {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--sp-3);
+}
+.ja-seg-header > div {
+  display: grid;
+  gap: 2px;
+}
+.ja-seg-num {
+  font-family: var(--font);
+  font-size: 1.55rem;
+  font-weight: 700;
+  color: var(--ink);
+}
+
+/* Right-hand compact Open Ads table card (larger, clearer typography). */
+.ja-ov-table-card {
+  gap: var(--sp-4);
+}
+.ja-ov-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-2) var(--sp-3);
+}
+.ja-ov-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-1) var(--sp-4);
+}
+.ja-ov-pills .ja-tab {
+  min-height: 34px;
+  font-size: var(--small);
+}
+.ja-ov-search {
+  min-height: 36px !important;
+  padding: 0.3rem 0.75rem;
+  width: min(100%, 13rem);
+  font-size: var(--small);
+  background: var(--color-canvas);
+}
+.ja-ov-table-wrap {
+  overflow-x: auto;
+}
+.ja-ov-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: var(--small);
+}
+.ja-ov-table th {
+  padding: 0.55rem 0.6rem 0.55rem 0;
+  text-align: start;
+  font-weight: 600;
+  color: var(--muted);
+  border-bottom: 1px solid var(--line);
+}
+.ja-ov-table td {
+  padding: 0.7rem 0.6rem 0.7rem 0;
+  border-bottom: 1px solid var(--line);
+  vertical-align: middle;
+}
+.ja-ov-table tbody tr {
+  cursor: pointer;
+  transition: background-color var(--dur) var(--ease);
+}
+.ja-ov-table tbody tr:hover {
+  background: var(--color-canvas);
+}
+.ja-ov-table tbody tr:last-child td {
+  border-bottom: 0;
+}
+.ja-ov-table .num {
+  text-align: end;
+  white-space: nowrap;
+}
+.ja-ov-link {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--ink);
+  font: inherit;
+  font-size: var(--body);
+  font-weight: 600;
+  text-align: start;
+  cursor: pointer;
+}
+.ja-ov-pager {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: var(--small);
+}
+.ja-ov-pager-btns {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-3);
+}
+.ja-overview-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--sp-5);
+}
+@media (max-width: 960px) {
+  .ja-overview-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+.ja-card {
+  display: grid;
+  align-content: start;
+  gap: var(--sp-3);
+  padding: clamp(var(--sp-5), 2.5vw, var(--sp-6));
+  border-radius: 8px;
+  background: var(--sheet);
+}
+.ja-card-head h2 {
+  margin: 0;
+  font-size: var(--h2);
+  font-weight: 700;
+  letter-spacing: -0.03em;
+}
+.ja-card-row-main strong {
+  font-size: var(--body);
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ja-card-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--sp-3);
+}
+.ja-card-head h2 {
+  margin: 0;
+  font-size: var(--h3);
+  font-weight: 700;
+  letter-spacing: -0.02em;
+}
+.ja-card-list {
+  display: grid;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.ja-card-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--sp-3);
+  width: 100%;
+  padding: 0.6rem 0.7rem;
+  border: 0;
+  border-radius: var(--radius);
+  background: transparent;
+  color: inherit;
+  text-align: start;
+  text-decoration: none;
+  cursor: pointer;
+  transition: background-color var(--dur) var(--ease);
+}
+.ja-card-row:hover {
+  background: var(--color-canvas);
+}
+.ja-card-row-main {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+.ja-card-row-main strong {
+  font-size: var(--small);
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ja-card-row-meta {
+  flex-shrink: 0;
+  font-family: var(--font);
+  font-size: var(--caption);
+  color: var(--muted);
+}
+.ja-accent-num {
+  color: var(--accent);
+  font-weight: 600;
+}
+.ja-skill-bars {
+  display: grid;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.ja-skill-bars button {
+  display: grid;
+  grid-template-columns: minmax(6rem, 1fr) 7rem 3.5rem;
+  align-items: center;
+  gap: var(--sp-3);
+  width: 100%;
+  min-height: 34px;
+  padding: 4px 8px;
+  border: 0;
+  border-radius: var(--radius);
+  background: transparent;
+  font: inherit;
+  font-size: var(--small);
+  text-align: start;
+  cursor: pointer;
+  transition: background-color var(--dur) var(--ease);
+}
+.ja-skill-bars button:hover {
+  background: var(--color-canvas);
+}
+.ja-skill-bars .ja-count {
+  text-align: end;
+  font-family: var(--font-mono);
+  font-size: var(--caption);
+}
+
+/* Employers directory + tabbed Company Dossier. */
+.ja-emp-controls {
+  display: grid;
+  gap: var(--sp-2);
+  padding: 0 var(--sp-2) var(--sp-3);
+}
+.ja-emp-controls input {
+  width: 100%;
+  padding: 0.45rem 0.75rem;
+  border: 0;
+  background: var(--color-surface);
+}
+.ja-emp-modes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.ja-emp-modes .ja-tab {
+  min-height: 32px;
+  padding: 0.2rem 0.65rem;
+  font-size: var(--caption);
+}
+.ja-item-btn {
+  width: 100%;
+  border: 0;
+  background: transparent;
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+.ja-dossier {
+  display: grid;
+  align-content: start;
+  gap: var(--sp-6);
+  padding: clamp(var(--sp-5), 3.5vw, var(--sp-7));
+  border-radius: 6px;
+  background: var(--sheet);
+}
+.ja-dossier-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--sp-4);
+}
+.ja-dossier-head h2 {
+  margin: 0;
+  font-size: clamp(1.7rem, 2.8vw, 2.35rem);
+  font-weight: 700;
+  letter-spacing: -0.04em;
+  line-height: 1.08;
+}
+.ja-dossier-head p {
+  margin: var(--sp-2) 0 0;
+  font-size: var(--body);
+}
+.ja-back-inline {
+  margin-bottom: var(--sp-2);
+}
+.ja-dossier-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-1) var(--sp-5);
+}
+.ja-dossier-body {
+  display: grid;
+  gap: var(--sp-6);
+}
+.ja-dossier-stats {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(10.5rem, 1fr));
+  gap: var(--sp-4) var(--sp-6);
+}
+.ja-stat-val {
+  font-family: var(--font);
+  font-size: clamp(1.4rem, 2.2vw, 1.85rem);
+  font-weight: 700;
+  letter-spacing: -0.03em;
+  line-height: 1.1;
+  color: var(--ink);
+}
+.ja-stat-label {
+  margin-top: 4px;
+  font-size: var(--small);
+  color: var(--muted);
+  line-height: 1.35;
+}
+.ja-dossier-facts dd {
+  font-size: var(--body);
+  line-height: 1.5;
+}
+.ja-dossier-open-ads {
+  display: grid;
+  gap: var(--sp-3);
+}
+.ja-dossier-open-ads h3 {
+  margin: 0;
+  font-size: var(--h3);
+  font-weight: 700;
+  letter-spacing: -0.02em;
+}
+.ja-inline-techs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-2) var(--sp-4);
+  margin: var(--sp-2) 0 0;
+  padding: 0;
+  list-style: none;
+}
+.ja-inline-techs button {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--ink);
+  font-family: var(--font);
+  font-size: var(--small);
+  cursor: pointer;
+  transition: color var(--dur) var(--ease);
+}
+.ja-inline-techs button:hover {
+  color: var(--accent);
+}
+.ja-employer-banner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-3);
+  margin-top: var(--sp-6);
+  padding: var(--sp-4) var(--sp-5);
+  border-radius: 6px;
+  background: var(--color-canvas);
+}
+.ja-employer-banner p {
+  margin: 2px 0 0;
+}
+.ja-status-fold > summary {
+  cursor: pointer;
+  font-weight: 600;
+  color: var(--ink);
+}

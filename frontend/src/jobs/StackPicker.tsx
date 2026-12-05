@@ -15,6 +15,7 @@ type Props = {
   stack: string[]
   rows: Row[]
   onStack: (stack: string[]) => void
+  defaultOpen?: boolean
 }
 
 export default function StackPicker({
@@ -22,10 +23,10 @@ export default function StackPicker({
   stack,
   rows,
   onStack,
+  defaultOpen = false,
 }: Props) {
   const [text, setText] = useState('')
-  // Closed at first, so role, place and the first results come first (on a phone too).
-  const [open] = useState(false)
+  const [open] = useState(defaultOpen)
   const picked = new Set(stack)
   const add = (name: string) => {
     if (!picked.has(name)) onStack([...stack, name])

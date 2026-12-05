@@ -3,7 +3,6 @@ import { currentLocale, l, type Locale } from './i18n'
 import { useRoute } from './router'
 import { pageTitle } from './site/Header'
 import SiteHeader from './site/SiteHeader'
-import ProjectRail from './site/ProjectRail'
 import { CvViewerProvider } from './site/CvViewer'
 import HomePage from './home/HomePage'
 import DebateBackdrop from './home/DebateBackdrop'
@@ -74,11 +73,9 @@ export default function App() {
         >
           {l('Skip to content', 'Hoppa till innehåll')}
         </a>
-        {/* The start page has no header: it opens on the name alone. Project pages sit beside
-            the index; the header stays for phones and is hidden on wide screens
-            (project-rail.css). */}
-        {page !== 'home' && <ProjectRail route={route} />}
-        {page !== 'home' && <SiteHeader />}
+        {/* The start page has no header: it opens on the name alone. Project pages share one
+            quiet top bar with Job search, Allegora, About, GitHub, and language toggle. */}
+        {page !== 'home' && <SiteHeader route={route} />}
         <main
           id="main"
           tabIndex={-1}

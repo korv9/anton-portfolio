@@ -3,39 +3,50 @@
 .ja-desk {
   container: desk / inline-size;
   display: grid;
-  grid-template-columns: minmax(16rem, 22.5rem) minmax(0, 1fr);
+  grid-template-columns: minmax(16rem, 22rem) minmax(0, 1fr);
+  gap: clamp(var(--sp-4), 2vw, var(--sp-5));
   align-items: start;
+}
+/* Anchor the ad list flush to the left edge of the screen on desktop. */
+@media (min-width: 761px) {
+  .ja-desk {
+    margin-inline-start: calc(var(--gutter) * -1);
+  }
+  .ja-list-pane {
+    padding-inline-start: var(--sp-2);
+  }
 }
 .ja-list-pane,
 .ja-detail {
   position: sticky;
-  top: calc(var(--header-h, 5.5rem) + var(--sp-3));
-  max-height: calc(100dvh - var(--header-h, 5.5rem) - var(--sp-5));
+  top: calc(var(--header-h, 4.5rem) + var(--sp-3));
+  max-height: calc(100dvh - var(--header-h, 4.5rem) - var(--sp-5));
   overflow: auto;
   overscroll-behavior: contain;
   scrollbar-color: var(--color-border-control) transparent;
   scrollbar-width: thin;
 }
 .ja-list-pane {
-  border-right: 1px solid var(--line);
+  padding-inline-end: var(--sp-1);
 }
 
 .ja-list-head {
   position: sticky;
   top: 0;
   z-index: 1;
-  margin: 0;
-  padding: var(--sp-3) var(--sp-4) var(--sp-2) var(--sp-3);
-  border-bottom: 1px solid var(--line);
+  margin: 0 0 var(--sp-2);
+  padding: var(--sp-2) var(--sp-3);
   background: var(--color-canvas);
   font-size: var(--small);
-  font-weight: var(--weight-heading);
+  font-weight: 600;
 }
 .ja-list-head .ja-count {
   color: var(--color-ink-secondary);
   font-weight: normal;
 }
 .ja-items {
+  display: grid;
+  gap: 4px;
   margin: 0;
   padding: 0;
   list-style: none;
@@ -44,8 +55,8 @@
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
   gap: var(--sp-1) var(--sp-3);
-  padding: var(--sp-3) var(--sp-4) var(--sp-3) 0;
-  border-bottom: 1px solid var(--line);
+  padding: 0.9rem var(--sp-4);
+  border-radius: var(--radius);
   color: var(--color-ink);
   text-decoration: none;
 }
@@ -53,27 +64,40 @@
   background: var(--color-surface);
 }
 .ja-item[aria-current='true'] {
-  background: var(--color-surface);
-  box-shadow: inset 2px 0 0 var(--ink);
+  background: var(--sheet);
+}
+.ja-item[aria-current='true'] .ja-item-days {
+  color: var(--accent);
+  font-weight: 600;
 }
 .ja-item:focus-visible {
   outline-offset: -2px;
 }
 .ja-item-title {
   overflow: hidden;
-  padding-inline-start: var(--sp-3);
-  font-weight: var(--weight-ui);
+  font-weight: 600;
+  letter-spacing: -0.015em;
   line-height: 1.3;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.ja-item-sub {
+.ja-item-meta {
+  grid-column: 1;
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+.ja-item-line {
   overflow: hidden;
-  padding-inline-start: var(--sp-3);
-  color: var(--color-ink-secondary);
-  font-size: var(--small);
+  color: var(--muted);
+  font-size: var(--caption);
+  line-height: 1.35;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+.ja-item-line:first-child {
+  color: var(--color-ink-secondary);
+  font-size: var(--small);
 }
 .ja-item-days {
   grid-row: span 2;
@@ -93,12 +117,14 @@
   margin: var(--sp-3) var(--sp-3) 0;
 }
 
-/* One column by default: the quick facts sit under the title, before the tags and the ad. */
+/* Calm matte reading sheet — zero borders, pure surface contrast. */
 .ja-detail {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   align-content: start;
-  padding: var(--sp-4) 0 var(--sp-5) clamp(var(--sp-4), 3vw, var(--sp-6));
+  padding: clamp(var(--sp-5), 3vw, var(--sp-6));
+  border-radius: 6px;
+  background: var(--sheet);
 }
 #main .ja .ja-detail h2 {
   margin: 0;
@@ -108,10 +134,54 @@
   line-height: 1.1;
   overflow-wrap: anywhere;
 }
-.ja-employer {
+.ja-employer-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--sp-1) var(--sp-4);
   margin: var(--sp-2) 0 0;
+}
+.ja-employer {
+  margin: 0;
   color: var(--color-ink-secondary);
-  font-size: var(--body-large);
+  font-size: var(--body);
+}
+.ja-employer strong {
+  color: var(--ink);
+  font-weight: 600;
+}
+.ja-view-employer {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--accent);
+  font: inherit;
+  font-size: var(--caption);
+  font-weight: 600;
+  cursor: pointer;
+  transition: opacity var(--dur) var(--ease);
+}
+.ja-view-employer:hover {
+  opacity: 0.78;
+}
+.ja-employer-link {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--ink);
+  font: inherit;
+  font-weight: 600;
+  text-decoration: underline;
+  text-decoration-color: var(--line-strong);
+  text-underline-offset: 0.2em;
+  cursor: pointer;
+  transition:
+    color var(--dur) var(--ease),
+    text-decoration-color var(--dur) var(--ease);
+}
+.ja-employer-link:hover {
+  color: var(--accent);
+  text-decoration-color: var(--accent);
 }
 .ja-meta-badges {
   display: flex;
@@ -124,12 +194,12 @@
 .ja-badge {
   display: inline-flex;
   align-items: center;
-  padding: 0.2rem 0.55rem;
-  border: 1px solid var(--color-border);
+  padding: 0.25rem 0.65rem;
   border-radius: var(--radius);
   background: var(--color-surface);
   color: var(--color-ink-secondary);
   font-size: var(--caption);
+  font-weight: 500;
   line-height: 1.3;
 }
 .ja-detail h3 {
@@ -151,8 +221,14 @@
   list-style: none;
 }
 .ja-tags li {
-  padding: 0.3rem 0.65rem;
+  padding: 0.3rem 0.7rem;
   border-radius: var(--radius);
+  background: var(--color-surface);
+  font-family: var(--font);
+  font-size: var(--caption);
+  transition: background-color var(--dur) var(--ease);
+}
+.ja-tags li:hover {
   background: var(--color-panel);
 }
 .ja-tags button {
@@ -161,25 +237,23 @@
   background: none;
   color: inherit;
   font: inherit;
-  text-decoration: underline;
-  text-decoration-color: var(--line-strong);
-  text-underline-offset: 0.2em;
   cursor: pointer;
 }
-.ja-tags button:hover {
-  text-decoration-color: currentColor;
-}
 .ja-tags li[data-have] {
-  font-weight: 700;
+  background: var(--color-accent-tint);
+  color: var(--accent);
+  font-weight: 600;
 }
 .ja-tags li[data-have]::after {
   content: ' ✓';
 }
 .ja-stack {
-  margin: var(--sp-3) 0;
+  margin: 0;
 }
 .ja-stack > summary {
   cursor: pointer;
+  font-weight: 600;
+  color: var(--ink);
 }
 .ja-stack-search {
   display: grid;
@@ -196,57 +270,106 @@
 }
 .ja-company {
   margin-top: var(--sp-6);
-  padding-top: var(--sp-4);
-  border-top: 1px solid var(--line);
+  padding: var(--sp-5);
+  border-radius: 6px;
+  background: var(--color-canvas);
+  display: grid;
+  gap: var(--sp-4);
+}
+.ja-company-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--sp-3);
+}
+.ja-company-head h3 {
+  margin: 0;
+  font-size: var(--h3);
+}
+.ja-company-head p {
+  margin: var(--sp-1) 0 0;
+}
+.ja-company-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-2);
+}
+.ja-company-btn {
+  min-height: 34px;
+  padding: 0.3rem 0.75rem;
+  font-size: var(--caption);
 }
 .ja-company-facts {
   display: grid;
-  gap: var(--sp-2);
-  margin: var(--sp-3) 0;
-}
-.ja-company-facts dd {
+  grid-template-columns: repeat(auto-fit, minmax(11rem, 1fr));
+  gap: var(--sp-3) var(--sp-5);
   margin: 0;
 }
+.ja-company-facts > div {
+  min-width: 0;
+}
+.ja-fact-wide {
+  grid-column: 1 / -1;
+}
+.ja-company-facts dd {
+  margin: 2px 0 0;
+  font-size: var(--small);
+  line-height: 1.4;
+}
+.ja-fact-num {
+  font-family: var(--font);
+  font-weight: 500;
+}
+.ja-company-charts {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr));
+  gap: var(--sp-4) var(--sp-5);
+  align-items: end;
+}
 .ja-months {
-  margin: var(--sp-3) 0;
+  margin: 0;
 }
 .ja-months > div {
   display: flex;
   align-items: end;
   gap: 2px;
-  block-size: 3rem;
+  block-size: 2.2rem;
 }
 .ja-months span {
   flex: 1;
-  min-block-size: 1px;
+  min-block-size: 2px;
+  border-radius: 1px 1px 0 0;
   background: var(--color-chart-neutral);
 }
 .ja-company-years {
   display: grid;
   gap: var(--sp-3);
-  margin: var(--sp-4) 0;
+  margin: 0;
 }
 .ja-years {
   margin: 0;
 }
 .ja-years ol {
   display: grid;
-  gap: 2px;
+  gap: 3px;
   margin: var(--sp-1) 0 0;
   padding: 0;
   list-style: none;
 }
 .ja-years li {
   display: grid;
-  grid-template-columns: 3rem minmax(0, 1fr) 7rem;
+  grid-template-columns: 2.6rem minmax(0, 1fr) 6rem;
   align-items: center;
   gap: var(--sp-2);
-  font-size: var(--small);
+  font-family: var(--font);
+  font-size: var(--caption);
 }
 .ja-years-bar {
-  block-size: 0.6rem;
-  min-inline-size: 1px;
-  background: var(--color-chart-neutral);
+  block-size: 0.45rem;
+  min-inline-size: 2px;
+  border-radius: 2px;
+  background: var(--accent);
 }
 .ja-years li[data-partial] .ja-years-bar {
   opacity: 0.5;
@@ -259,12 +382,12 @@
   font-variant-numeric: tabular-nums;
 }
 .ja-tags[data-strength='required'] li {
-  background: var(--color-panel);
-  border: 1px solid var(--color-border-control);
+  background: var(--color-accent-tint);
+  color: var(--accent);
+  font-weight: 500;
 }
 .ja-tags[data-strength='preferred'] li {
   background: var(--color-surface);
-  border: 1px solid var(--line);
 }
 .ja-tags[data-strength='ambiguous'] li {
   background: var(--color-surface);
@@ -305,7 +428,8 @@
   margin-top: var(--sp-4);
   align-self: start;
   padding: var(--sp-4);
-  background: var(--color-surface);
+  border-radius: var(--radius);
+  background: var(--color-canvas);
 }
 /* --muted is too faint on the surface for small labels; the secondary ink keeps AA contrast. */
 .ja-facts .ja-label {
@@ -320,7 +444,18 @@
   overflow-wrap: anywhere;
   hyphens: auto;
   margin: var(--sp-1) 0 0;
-  font-size: var(--body-large);
+  font-size: var(--small);
+}
+.ja-facts-stack {
+  grid-column: 1 / -1;
+}
+.ja-facts-tags {
+  margin-top: var(--sp-2);
+  gap: 6px;
+}
+.ja-facts-tags li {
+  padding: 0.2rem 0.55rem;
+  background: var(--sheet);
 }
 .ja-actions {
   display: grid;
@@ -397,7 +532,8 @@
   .ja-facts {
     order: 4;
   }
-  .ja:has(.ja-desk[data-open='true']) .ja-lists {
+  .ja:has(.ja-desk[data-open='true']) .ja-lists,
+  .ja:has(.ja-desk[data-open='true']) .ja-sidebar {
     display: none;
   }
   /* No ad is open on a phone until one is tapped, so the first is not marked. */
