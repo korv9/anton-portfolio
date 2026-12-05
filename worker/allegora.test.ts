@@ -6,7 +6,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import worker, { type Env } from './index.ts'
-import { followUp } from './ask.ts'
+import { followUp } from './allegora.ts'
 import { LIMIT_MS } from './claude.ts'
 
 const LAW = {

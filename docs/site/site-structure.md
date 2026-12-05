@@ -8,8 +8,8 @@ The site has four pages (`frontend/src/router.ts`):
 |---|---|---|
 | `#start` (and its sections `#om-mig`, `#kontakt`, `#erfarenhet`, `#utbildning`) | Start page: identity, About, experience and education, the way on to the projects | `frontend/src/home/` |
 | `#projects` | Projects: Job search and Allegora | `frontend/src/projects/ProjectsHub.tsx` |
-| `#jobs` | Job search | `frontend/src/job-assistant/` |
-| `#fraga-lagen` | Allegora | `frontend/src/lawqa/` |
+| `#jobs` | Job search | `frontend/src/jobs/` |
+| `#fraga-lagen` | Allegora | `frontend/src/allegora/` |
 
 Any other address, old ones included, leads to `#start` (`#lagboken` leads to `#fraga-lagen`).
 The project names and one-line descriptions are in `frontend/src/projects/projectRegistry.ts`

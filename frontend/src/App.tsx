@@ -13,8 +13,8 @@ import './site/editorial.css'
 
 // The projects load on navigation, so the start page ships none of them.
 const ProjectsHub = lazy(() => import('./projects/ProjectsHub'))
-const AskTheLaw = lazy(() => import('./lawqa/AskTheLaw'))
-const JobAssistantPage = lazy(() => import('./job-assistant/JobAssistantPage'))
+const AskTheLaw = lazy(() => import('./allegora/AskTheLaw'))
+const JobAssistantPage = lazy(() => import('./jobs/JobAssistantPage'))
 
 export default function App() {
   const route = useRoute()

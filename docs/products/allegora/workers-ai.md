@@ -28,7 +28,7 @@ corpora runs client-side against compressed vectors built offline.
 ## The Worker
 
 `worker/index.ts` handles four POST routes: `/api/embed` and `/api/answer` via Workers AI (or Claude
-when `ANTHROPIC_API_KEY` is set), plus `/api/ask` and `/api/warm` (`worker/ask.ts`) for Allegora's
+when `ANTHROPIC_API_KEY` is set), plus `/api/ask` and `/api/warm` (`worker/allegora.ts`) for Allegora's
 streamed whole-SFS search via Cloud Run and Claude ([allegora-gcp.md](allegora-gcp.md)).
 
 - `/api/embed` accepts up to 500 characters and returns an embedding from `@cf/baai/bge-m3`.
@@ -138,7 +138,7 @@ included only when the local vector retrieved the exact same eight passages as W
 `ai-act-en` has no precomputed examples and prompts visitors to ask in their own words.
 
 Because the example on when the AI Act applies cited recital 179 instead of article 113,
-`frontend/src/lawqa/AskTheLaw.tsx` filters out examples whose quotes come solely from recitals
+`frontend/src/allegora/AskTheLaw.tsx` filters out examples whose quotes come solely from recitals
 (`rct_`).
 
 The page opens on the first example using only `examples.json`. The corpus (`pca.json`,

@@ -21,8 +21,24 @@
           "open": {"type": "integer", "minimum": 0},
           "intermediary": {"type": ["boolean", "null"]},
           "sector": {"type": ["string", "null"]},
-          "sni": {"type": ["string", "null"]},
-          "section": {"type": ["string", "null"]}
+          "sni": {
+            "type": ["array", "null"],
+            "items": {
+              "type": "object",
+              "required": ["code"],
+              "properties": {
+                "code": {"type": "string"},
+                "text": {"type": ["string", "null"]}
+              }
+            }
+          },
+          "section": {
+            "type": ["object", "null"],
+            "properties": {
+              "code": {"type": "string"},
+              "text": {"type": ["string", "null"]}
+            }
+          }
         }
       }
     }

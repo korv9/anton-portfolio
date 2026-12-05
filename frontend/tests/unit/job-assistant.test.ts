@@ -11,7 +11,7 @@ import {
   type Facts,
   type Feature,
   type Row,
-} from '../../src/job-assistant/model.ts'
+} from '../../src/jobs/model.ts'
 import {
   DEFAULT_QUERY,
   daysBetween,
@@ -26,17 +26,13 @@ import {
   search,
   splitLead,
   syncAge,
-} from '../../src/job-assistant/query.ts'
-import { stackFit } from '../../src/job-assistant/stack.ts'
-import {
-  createSyncQueue,
-  merge,
-  type SyncStore,
-} from '../../src/job-assistant/mine.ts'
-import { inProfile, placeOf } from '../../src/job-assistant/scope.ts'
-import { CORE, coreShares } from '../../src/job-assistant/shares.ts'
-import { similar } from '../../src/job-assistant/similar.ts'
-import { deadlines } from '../../src/job-assistant/ics.ts'
+} from '../../src/jobs/query.ts'
+import { stackFit } from '../../src/jobs/stack.ts'
+import { createSyncQueue, merge, type SyncStore } from '../../src/jobs/mine.ts'
+import { inProfile, placeOf } from '../../src/jobs/scope.ts'
+import { CORE, coreShares } from '../../src/jobs/shares.ts'
+import { similar } from '../../src/jobs/similar.ts'
+import { deadlines } from '../../src/jobs/ics.ts'
 import { parseHash } from '../../src/router.ts'
 
 const ad = (id: string, extra: Partial<Ad> = {}): Ad => ({

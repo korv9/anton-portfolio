@@ -140,6 +140,13 @@ export default function WatchJobs({
                 {s.name}
               </button>{' '}
               · {l(`model: ${s.percent} %`, `modell: ${s.percent} %`)}
+              {s.fresh_signal &&
+                ` · ${l('Fresh external signal', 'Färsk extern signal')}`}
+              {s.reasons && s.reasons.length > 0 && (
+                <p className="ja-muted">
+                  {l('Why now', 'Varför nu')}: {s.reasons.join(' · ')}
+                </p>
+              )}
               <p className="ja-muted">
                 {l('Its ads were in', 'Dess annonser gällde')}{' '}
                 {places

@@ -64,6 +64,7 @@ const NAMES: Record<
     label: ['Seniority', 'Senioritet'],
     any: ['Any level', 'Alla nivåer'],
     options: {
+      early_career: ['Early career (0–3 yrs)', 'Tidigt i karriären (0–3 år)'],
       junior: ['Says junior', 'Nämner junior'],
       not_senior: ['Not senior', 'Inte senior'],
     },
