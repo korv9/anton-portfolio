@@ -158,6 +158,28 @@ def gate(X, y, at, os_) -> dict:
     return found
 
 
+def explain(number: str, today: date, s: dict) -> tuple[list[str], bool]:
+    """Factual trigger explanations ('Why now?') and whether a fresh external signal exists."""
+    reasons: list[str] = []
+    ted_60 = between(s["ted"].get(number, []), today - timedelta(60), today)
+    ted_180 = between(s["ted"].get(number, []), today - timedelta(180), today)
+    ats_open = s["boards"].get(number) or 0
+    elsewhere_90 = between(s.get("elsewhere", {}).get(number, []), today - timedelta(LOOKBACK), today)
+    ads_30 = between(s["days"].get(number, []), today - timedelta(30), today)
+    if ted_60:
+        reasons.append(f"{ted_60} TED IT award{'s' if ted_60 != 1 else ''} in last 60d")
+    elif ted_180:
+        reasons.append(f"{ted_180} TED IT award{'s' if ted_180 != 1 else ''} in last 180d")
+    if ats_open:
+        reasons.append(f"{ats_open} open on career board")
+    if elsewhere_90:
+        reasons.append(f"{elsewhere_90} external board ad{'s' if elsewhere_90 != 1 else ''} (90d)")
+    if ads_30 and len(reasons) < 3:
+        reasons.append(f"{ads_30} Platsbanken ad{'s' if ads_30 != 1 else ''} in last 30d")
+    fresh = bool(ted_180 or ats_open or elsewhere_90)
+    return reasons[:3], fresh
+
+
 def build(today: date, known: dict, s: dict) -> dict:
     """known: employers.json's employers (names and open ads); only they are scored."""
     numbers = sorted(set(s["days"]) | set(s["ted"]) | set(s["years"]) | set(known))
@@ -173,8 +195,19 @@ def build(today: date, known: dict, s: dict) -> dict:
     if not scored:
         return out
     for n, p in zip(scored, model.predict_proba(np.array([describe(n, today, s) for n in scored]))[:, 1]):
-        out["employers"][n] = {"name": s["names"].get(n, known[n]["name"]), "percent": min(99, max(1, int(round(p * 100)))),
-                               "open": known[n].get("open", 0), "ats_open": s["boards"].get(n)}
+        reasons, fresh = explain(n, today, s)
+        open_count = known[n].get("open", 0)
+        entry = {
+            "name": s["names"].get(n, known[n]["name"]),
+            "percent": min(99, max(1, int(round(p * 100)))),
+            "open": open_count,
+            "ats_open": s["boards"].get(n),
+        }
+        if reasons:
+            entry["reasons"] = reasons
+        if fresh and open_count == 0:
+            entry["fresh_signal"] = True
+        out["employers"][n] = entry
     return out
 
 

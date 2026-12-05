@@ -12,7 +12,7 @@
  *
  * The question is embedded and answered by worker/index.ts itself (its fetch handler, system
  * prompt and quote check), with env.AI.run sent to the Workers AI REST endpoint and env.ASSETS
- * reading frontend/public/data. The search is the browser's (frontend/src/lawqa/search.ts):
+ * reading frontend/public/data. The search is the browser's (frontend/src/allegora/search.ts):
  * PCA from pca.json, int8 kNN, top 8. The answer model is swapped by the shim, so the Worker code
  * is unchanged. Every call appends one line to warehouse/features/workers_ai/workers_ai_ledger.jsonl;
  * results go to warehouse/features/workers_ai/eval/<model>.jsonl. Keys come from .env and are
@@ -28,7 +28,7 @@ import worker, {
   EMBED_MODEL,
   type Env,
 } from '../../../worker/index.ts'
-import { knn, project, type Pca } from '../../../frontend/src/lawqa/search.ts'
+import { knn, project, type Pca } from '../../../frontend/src/allegora/search.ts'
 
 const ROOT = join(import.meta.dirname, '..', '..', '..')
 const DATA = join(ROOT, 'frontend', 'public', 'data')

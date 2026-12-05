@@ -96,6 +96,10 @@ subjects:
       - ingest: python platform/bronze/job_assistant/ted_results.py
         ok_exit: [3]
         optional: true
+      # Private-sector customer deal and expansion signals from consultancy RSS pressrooms (press.py).
+      - ingest: python platform/bronze/job_assistant/press.py
+        ok_exit: [3]
+        optional: true
       # The year before the store, from JobTech's archives; an archive is read again only when
       # JobTech replaces it (history.py).
       - ingest: python platform/bronze/job_assistant/history.py

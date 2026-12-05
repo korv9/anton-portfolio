@@ -156,4 +156,50 @@ def test_team_building_signal_and_cpv_contract_roles() -> None:
     assert "bi_developer" in names
 
 
+def test_signals_explain_and_press_feed_parsing() -> None:
+    from datetime import date
+    from bronze.job_assistant import press
+    from gold.job_assistant import signals
+
+    s = {
+        "days": {"5560360793": ["2026-11-25"]},
+        "ted": {"5560360793": ["2026-11-20"]},
+        "boards": {"5560360793": 2},
+        "elsewhere": {"5560360793": ["2026-11-18"]},
+    }
+    reasons, fresh = signals.explain("5560360793", date(2026, 12, 5), s)
+    assert fresh is True
+    assert any("TED IT award" in r for r in reasons)
+    assert any("career board" in r for r in reasons)
+
+    rss = b"""<?xml version="1.0" encoding="UTF-8"?>
+    <rss version="2.0"><channel>
+      <item>
+        <title>Knowit har tecknat avtal om ny dataplattform med nordisk bank</title>
+        <description>Knowit har valts som leverantor for att bygga en ny dataplattform i Azure och Databricks med Power BI.</description>
+        <link>https://news.cision.com/se/knowit/r/example</link>
+        <pubDate>Thu, 04 Dec 2026 08:00:00 GMT</pubDate>
+      </item>
+      <item>
+        <title>Inbjudan till Q3 presentation</title>
+        <description>Vali presenterar kvartalsrapport.</description>
+        <link>https://news.cision.com/se/knowit/r/q3</link>
+        <pubDate>Wed, 03 Dec 2026 08:00:00 GMT</pubDate>
+      </item>
+    </channel></rss>"""
+    events = press.parse_feed(rss, "5563910354", "Knowit AB", "https://news.cision.com/se/knowit/rss")
+    assert len(events) == 1
+    assert events[0]["kind"] == "new_deal"
+    assert events[0]["published"] == "2026-12-04"
+    assert "Databricks" in events[0]["skills"]
+    assert any(r[0] == "data_engineer" for r in events[0]["roles"])
+
+    # Deduplication merges sources when the same press release appears in a second feed.
+    dup = [{**events[0], "sources": ["https://mirror.example/rss"]}]
+    merged = press.merge_events(events, dup)
+    assert len(merged) == 1
+    assert len(merged[0]["sources"]) == 2
+
+
+
 

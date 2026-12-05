@@ -27,7 +27,7 @@ hiring signals.
   matching removed, similar ads, calendar deadlines, role profiles with Stockholm default scope,
   SCB register, Bolagsverket annual reports, industry varsel, TED awards, ATS career boards,
   hiring signals and `organisations.json`, running on 2-hourly GitHub Actions (`7 */2 * * *`).
-- Code and data: `platform/{bronze,silver,gold}/job_assistant/`, `frontend/src/job-assistant/`,
+- Code and data: `platform/{bronze,silver,gold}/job_assistant/`, `frontend/src/jobs/`,
   `worker/jobs.ts`, `docs/products/jobs/job-assistant.md`.
 - Next: optional Bolagsverket API credentials (`BOLAGSVERKET_CLIENT_ID` /
   `BOLAGSVERKET_CLIENT_SECRET`) for `companies.py` live lookups only; SCB's company register and
@@ -40,6 +40,6 @@ the nearest paragraphs of every law and ordinance in force; a Cloudflare Worker 
 answer and marks each quote once it is checked.
 
 - Status: live.
-- Code and data: `worker/ask.ts`, `worker/quotes.ts`, `frontend/src/lawqa/`,
+- Code and data: `worker/allegora.ts`, `worker/quotes.ts`, `frontend/src/allegora/`,
   `platform/gold/allegora/`, `docs/products/allegora/allegora-gcp.md`.
 - Next: not recorded.

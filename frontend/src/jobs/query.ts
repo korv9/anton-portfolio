@@ -23,7 +23,7 @@ import {
 /** The list tabs: every ad in the role and place, and the reader's three marks. */
 export const LISTS = ['all', 'saved', 'applied', 'closed'] as const
 export type List = (typeof LISTS)[number]
-export const LEVELS = ['junior', 'not_senior'] as const
+export const LEVELS = ['early_career', 'junior', 'not_senior'] as const
 export const HIRES = ['direct', 'intermediary'] as const
 export const WORKS = ['remote', 'hybrid', 'onsite'] as const
 export const CLEARANCES = ['1'] as const
@@ -193,6 +193,8 @@ function passes(r: Row, f: Facet, q: Query): boolean {
   // most two years, so an ad that names no years does not pass.
   const s = r.facts
   if (!s) return false
+  if (v === 'early_career')
+    return !s.senior && (Boolean(s.junior) || (s.years != null && s.years <= 3))
   return v === 'junior'
     ? Boolean(s.junior)
     : !s.senior && s.years != null && s.years <= 2

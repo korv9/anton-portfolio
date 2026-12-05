@@ -195,6 +195,10 @@ export type Signals = {
       open: number
       /** Open Data/IT positions on its career board; null when it has none that answered. */
       ats_open: number | null
+      /** Factual triggers behind the score ('Why now?'). */
+      reasons?: string[]
+      /** True when a fresh external trigger exists while Platsbanken shows 0 open ads. */
+      fresh_signal?: boolean
     }
   >
 }

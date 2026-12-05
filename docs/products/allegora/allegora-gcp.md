@@ -8,7 +8,7 @@ and fable generation run in the Cloudflare Worker using Claude Sonnet 5.5 with t
 
 ## Request flow
 
-1. The browser sends the question to `POST /api/ask` (`worker/ask.ts`), passing the previous two
+1. The browser sends the question to `POST /api/ask` (`worker/allegora.ts`), passing the previous two
    verified turns' questions as `history` on follow-ups, never their answers. No corpus is
    downloaded to the browser.
 2. The Worker deducts one question from the daily quota and sends the search query to the Cloud Run

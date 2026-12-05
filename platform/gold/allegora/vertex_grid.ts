@@ -13,7 +13,7 @@
 import { createHash } from 'node:crypto'
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { project, type Pca } from '../../../frontend/src/lawqa/search.ts'
+import { project, type Pca } from '../../../frontend/src/allegora/search.ts'
 import { EMBED_MODEL } from '../../../worker/index.ts'
 import {
   LAWS,

@@ -10,7 +10,7 @@
  * /api/jobs/* is the job assistant's owner records (worker/jobs.ts): token-protected reads and
  * writes.
  */
-import { ask, search, warm } from './ask.ts'
+import { ask, search, warm } from './allegora.ts'
 import { claude } from './claude.ts'
 import { jobs, readJson, reply, type JobsEnv } from './jobs.ts'
 import { take, type Kv } from './quota.ts'

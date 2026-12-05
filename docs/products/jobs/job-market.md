@@ -1,7 +1,7 @@
 # The job market
 
 This pipeline counts every job ad published on Arbetsförmedlingen since 2020, in all
-occupations. Its figures are shown on `#jobs?tab=market` (`frontend/src/job-assistant/Market.tsx`),
+occupations. Its figures are shown on `#jobs?tab=market` (`frontend/src/jobs/Market.tsx`),
 which reads `jobs/market.json` and `jobs/market-weekly.json`. The IT report on
 software and data roles, which reads whole ads, is built from `platform/bronze/jobtech/`.
 
