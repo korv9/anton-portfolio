@@ -22,7 +22,7 @@
           "share": {"type": "number", "minimum": 0, "maximum": 1},
           "share_before": {"type": ["number", "null"]},
           "share_recent": {"type": ["number", "null"]},
-          "roles": {"type": "object"}
+          "roles": {"type": "array"}
         }
       }
     },
