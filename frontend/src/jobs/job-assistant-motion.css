@@ -3,26 +3,34 @@
    on first paint: every entrance waits for .ja[data-moved], set on the first open, list change,
    filter or mark. Reduced motion turns it all off (and tokens.css shortens any left over). */
 .ja {
-  --ja-ease: cubic-bezier(0.16, 1, 0.3, 1);
-  --ja-settle: 220ms;
+  --ja-ease: cubic-bezier(0.2, 0, 0, 1);
+  --ja-settle: 160ms;
 }
 
-/* Feedback: the selected row's background, tabs and mark buttons ease between states. */
+/* Tactile hardware feedback: row selection, tabs, chips and mark buttons ease crisply. */
 .ja-item {
-  transition: background-color 150ms var(--ja-ease);
+  transition:
+    background-color 140ms var(--ja-ease),
+    transform 100ms var(--ja-ease);
+}
+.ja-item:active {
+  transform: scale(0.995);
 }
 .ja-tab,
 .ja-actions .btn-quiet {
   transition:
-    background-color 150ms var(--ja-ease),
-    color 150ms var(--ja-ease),
-    border-color 150ms var(--ja-ease);
+    background-color 140ms var(--ja-ease),
+    color 140ms var(--ja-ease),
+    transform 100ms var(--ja-ease);
+}
+.ja-tab:active {
+  transform: scale(0.98);
 }
 
 @keyframes ja-settle {
   from {
     opacity: 0;
-    transform: translateY(8px);
+    transform: translateY(4px);
   }
 }
 @keyframes ja-fade {

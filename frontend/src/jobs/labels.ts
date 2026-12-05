@@ -1,6 +1,6 @@
 /** Display names for the job assistant's marks, numbers and dates. */
 import { currentLocale, l } from '../i18n'
-import { type Mine } from './data'
+import { type Facts, type Mine } from './data'
 import { parseTimestamp } from './query'
 
 const MARK: Record<Mine, [string, string]> = {
@@ -54,6 +54,25 @@ export function clock(iso: string, today: string) {
     minute: '2-digit',
   })
 }
+/** Short experience summary from extracted ad facts, e.g. "1–3 yrs", "2+ yrs", "Junior (0–2 yrs)", "Senior". */
+export function expLabel(facts?: Facts): string {
+  if (
+    facts?.years_min != null &&
+    facts?.years_max != null &&
+    facts.years_min !== facts.years_max
+  )
+    return l(
+      `${facts.years_min}–${facts.years_max} yrs`,
+      `${facts.years_min}–${facts.years_max} år`,
+    )
+  if (facts?.years != null && facts.years > 0)
+    return l(`${facts.years}+ yrs`, `${facts.years}+ år`)
+  if (facts?.experience_level === 'junior' || facts?.junior)
+    return l('Junior (0–2 yrs)', 'Junior (0–2 år)')
+  if (facts?.experience_level === 'senior' || facts?.senior) return 'Senior'
+  return l('Experience not mentioned', 'Erfarenhet ej nämnd')
+}
+
 /** The days left to apply, or that the deadline has passed. */
 export function left(days: number | null) {
   if (days == null) return ''

@@ -35,6 +35,11 @@ type Props = {
   onEmployer: (number: string) => void
 }
 
+const prettyRole = (r: string) => {
+  if (ROLE_NAMES[r]) return l(...ROLE_NAMES[r])
+  return r.replace(/_/g, ' ').replace(/\b\w/g, (ch) => ch.toUpperCase())
+}
+
 export default function Company({ number, onSkill, onEmployer }: Props) {
   const file = loaded(
     useJson<Employers>(number ? 'job-assistant/employers.json' : null),
@@ -51,19 +56,47 @@ export default function Company({ number, onSkill, onEmployer }: Props) {
   if (!number || (!e && !o)) return null
   const name = o?.name ?? e!.name
   const sector = o?.sector ?? e!.sector
+  const openCount = e?.open ?? o?.open?.ads ?? 0
+  const awardCount = o?.awards?.length ?? 0
   return (
     <section className="ja-company" aria-labelledby="ja-company-title">
-      <h3 id="ja-company-title">
-        {l('About the employer', 'Om arbetsgivaren')}
-      </h3>
-      <p>
-        <strong>{name}</strong> · {l(...SECTORS[sector])}
-        {(o?.intermediary ?? e?.intermediary) &&
-          ` · ${l('consultancy or staffing firm', 'konsult- eller bemanningsbolag')}`}
-        {o?.registered_date &&
-          ` · ${l(`founded ${o.registered_date.slice(0, 4)}`, `grundat ${o.registered_date.slice(0, 4)}`)}`}
-        {o?.hq_city && ` · ${o.hq_city}`}
-      </p>
+      <div className="ja-company-head">
+        <div>
+          <h3 id="ja-company-title">
+            <button
+              type="button"
+              className="ja-employer-link"
+              onClick={() => onEmployer(number)}
+            >
+              {name}
+            </button>
+          </h3>
+          <p className="ja-muted">
+            {l(...SECTORS[sector])}
+            {(o?.intermediary ?? e?.intermediary) &&
+              ` · ${l('Consultancy / staffing', 'Konsult / bemanning')}`}
+            {o?.registered_date &&
+              ` · ${l(`Founded ${o.registered_date.slice(0, 4)}`, `Grundat ${o.registered_date.slice(0, 4)}`)}`}
+            {o?.hq_city && ` · ${o.hq_city}`}
+          </p>
+        </div>
+        <div className="ja-company-actions">
+          <button
+            type="button"
+            className="btn-quiet ja-company-btn"
+            onClick={() => onEmployer(number)}
+          >
+            {openCount > 0
+              ? l(`All ads (${openCount})`, `Alla annonser (${openCount})`)
+              : l('All ads', 'Alla annonser')}
+          </button>
+          {awardCount > 0 && (
+            <a className="btn-quiet ja-company-btn" href="#ja-company-awards">
+              {l(`Contracts (${awardCount})`, `Kontrakt (${awardCount})`)}
+            </a>
+          )}
+        </div>
+      </div>
       {o?.insolvency_warning && (
         <p className="ja-stale" role="status">
           {l(
@@ -77,28 +110,27 @@ export default function Company({ number, onSkill, onEmployer }: Props) {
           {l('Registered name', 'Registrerat namn')}: {o.legal_name} ({number})
         </p>
       )}
-      <dl className="ja-company-facts">
-        {o?.business_description && (
-          <div>
-            <dt className="ja-label">
-              {l('Registered business', 'Verksamhetsbeskrivning')}
-            </dt>
-            <dd lang="sv">{o.business_description}</dd>
-          </div>
-        )}
-        {o && orgs && <OpenBySource org={o} sources={orgs.sources} />}
-        {o && <Awards awards={o.awards} />}
-      </dl>
+      {(o?.business_description || (o && orgs) || awardCount > 0) && (
+        <dl className="ja-company-facts">
+          {o?.business_description && (
+            <div className="ja-fact-wide">
+              <dt className="ja-label">
+                {l('Registered business', 'Verksamhetsbeskrivning')}
+              </dt>
+              <dd lang="sv">{o.business_description}</dd>
+            </div>
+          )}
+          {o && orgs && <OpenBySource org={o} sources={orgs.sources} />}
+          {o && awardCount > 0 && (
+            <div id="ja-company-awards" className="ja-fact-wide">
+              <Awards awards={o.awards} />
+            </div>
+          )}
+        </dl>
+      )}
       {file && e && (
         <AdFacts file={file} e={e} coming={coming} onSkill={onSkill} />
       )}
-      <button
-        type="button"
-        className="btn-text"
-        onClick={() => onEmployer(number)}
-      >
-        {l(`All ads from ${name}`, `Alla annonser från ${name}`)}
-      </button>
     </section>
   )
 }
@@ -121,38 +153,32 @@ function AdFacts({
     <>
       <dl className="ja-company-facts">
         {e.sni && e.sni.length > 0 && (
-          <div>
-            <dt className="ja-label">{l('Industry (SNI)', 'Bransch (SNI)')}</dt>
+          <div className="ja-fact-wide">
+            <dt className="ja-label">{l('Industry', 'Bransch')}</dt>
             <dd lang="sv">
-              {[e.section?.text, ...e.sni.map((s) => s.text ?? s.code)]
-                .filter(Boolean)
+              {[...new Set(e.sni.map((s) => s.text ?? s.code).filter(Boolean))]
+                .slice(0, 2)
                 .join(' · ')}
             </dd>
           </div>
         )}
         <div>
           <dt className="ja-label">{l('Data/IT ads', 'Data/IT-annonser')}</dt>
-          <dd>
-            {l(
-              `${e.ads} since ${e.first}, ${e.open} open`,
-              `${e.ads} sedan ${e.first}, ${e.open} öppna`,
-            )}
+          <dd className="ja-fact-num">
+            {l(`${e.ads} (${e.open} open)`, `${e.ads} (${e.open} öppna)`)}
           </dd>
         </div>
         {coming && (
           <div>
             <dt className="ja-label">
-              {l(
-                'Model: chance of a new Data/IT ad on Platsbanken within 60 days',
-                'Modell: chans för ny Data/IT-annons på Platsbanken inom 60 dagar',
-              )}
+              {l('60-day hiring chance', '60-dagars anställningschans')}
             </dt>
-            <dd>
+            <dd className="ja-fact-num">
               {coming.percent} %
               {(coming.ats_open ?? 0) > 0 &&
                 l(
-                  `, ${coming.ats_open} open on its career page`,
-                  `, ${coming.ats_open} öppna på karriärsidan`,
+                  ` · ${coming.ats_open} on career page`,
+                  ` · ${coming.ats_open} på karriärsida`,
                 )}
             </dd>
           </div>
@@ -162,11 +188,8 @@ function AdFacts({
             <dt className="ja-label">
               {l('Ads stay up', 'Annonser ligger ute')}
             </dt>
-            <dd>
-              {l(
-                `${e.median_days_up} days (median)`,
-                `${e.median_days_up} dagar (median)`,
-              )}
+            <dd className="ja-fact-num">
+              {l(`${e.median_days_up} days`, `${e.median_days_up} dagar`)}
             </dd>
           </div>
         )}
@@ -174,42 +197,48 @@ function AdFacts({
           <div>
             <dt className="ja-label">{l('Roles', 'Roller')}</dt>
             <dd>
-              {e.roles
-                .map(([r, n]) => `${l(...(ROLE_NAMES[r] ?? [r, r]))} ${n}`)
-                .join(' · ')}
+              {e.roles.map(([r, n]) => `${prettyRole(r)} ${n}`).join(' · ')}
             </dd>
           </div>
         )}
         {e.municipalities.length > 0 && (
           <div>
             <dt className="ja-label">{l('Places', 'Orter')}</dt>
-            <dd>{e.municipalities.map(([m, n]) => `${m} ${n}`).join(' · ')}</dd>
+            <dd>
+              {e.municipalities
+                .slice(0, 4)
+                .map(([m, n]) => `${m} ${n}`)
+                .join(' · ')}
+            </dd>
           </div>
         )}
       </dl>
-      <figure className="ja-months">
-        <div aria-hidden="true">
-          {e.months.map((n, i) => (
-            <span
-              key={file.months[i]}
-              style={{ blockSize: `${(n / top) * 100}%` }}
-              title={`${file.months[i]}: ${n}`}
-            />
-          ))}
-        </div>
-        <figcaption className="ja-label">
-          {l(
-            `New ads per month, ${file.months[0]} to ${last}`,
-            `Nya annonser per månad, ${file.months[0]} till ${last}`,
-          )}
-          <span className="visually-hidden">
-            {': ' + e.months.map((n, i) => `${file.months[i]} ${n}`).join(', ')}
-          </span>
-        </figcaption>
-      </figure>
-      {e.hiring && file.hiring && (
-        <HiringYears hiring={e.hiring} partial={file.hiring.partial} />
-      )}
+      <div className="ja-company-charts">
+        <figure className="ja-months">
+          <div aria-hidden="true">
+            {e.months.map((n, i) => (
+              <span
+                key={file.months[i]}
+                style={{ blockSize: `${(n / top) * 100}%` }}
+                title={`${file.months[i]}: ${n}`}
+              />
+            ))}
+          </div>
+          <figcaption className="ja-label">
+            {l(
+              `New ads/month (${file.months[0]}–${last})`,
+              `Nya annonser/mån (${file.months[0]}–${last})`,
+            )}
+            <span className="visually-hidden">
+              {': ' +
+                e.months.map((n, i) => `${file.months[i]} ${n}`).join(', ')}
+            </span>
+          </figcaption>
+        </figure>
+        {e.hiring && file.hiring && (
+          <HiringYears hiring={e.hiring} partial={file.hiring.partial} />
+        )}
+      </div>
       {e.section && file.varsel?.sections[e.section.code] && (
         <IndustryVarsel
           name={e.section.text}

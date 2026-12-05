@@ -48,10 +48,17 @@ GENERIC_DEV = r"systemutvecklare|mjukvaruutvecklare|\butvecklare\b|software (?:e
 # "arkitekt"/"architect" is a senior title; "Arkitektur"/"Architecture" in a title is not.
 SENIOR = r"\b(?:senior\w*|lead|principal|staff|sr|chef|head of|erfarn?\w*|\w*arkitekt(?!ur)\w*|\w*architect(?!ure)\w*)\b"
 JUNIOR = r"\b(?:junior|graduate|trainee|jr|nyexad\w*|nyexaminerad\w*|entry.level|blivande)\b"
-NUMBERS = {"ett": 1, "one": 1, "två": 2, "two": 2, "tre": 3, "three": 3, "fyra": 4, "four": 4, "fem": 5,
+NUMBERS = {"noll": 0, "zero": 0, "ett": 1, "one": 1, "två": 2, "two": 2, "tre": 3, "three": 3, "fyra": 4, "four": 4, "fem": 5,
            "five": 5, "sex": 6, "six": 6, "sju": 7, "seven": 7, "åtta": 8, "eight": 8, "nio": 9, "nine": 9,
            "tio": 10, "ten": 10}
 _N = r"(\d{1,2}|" + "|".join(NUMBERS) + r")"
+# Explicit ranges: "1-3 års erfarenhet", "0–2 years of experience", "1 till 3 år", "2 to 4 yrs".
+YEARS_RANGE = (
+    r"\b" + _N + r"\s*(?:[-–—]|\btill\b|\bto\b)\s*" + _N
+    + r"\s*(?:års?|years?'?|yrs)\s+(?:[\w/+#&-]+\s+){0,6}?(?:\w*erfarenhet\w*|experience|arbete)\b"
+    + r"|\b(?:minst|minimum|at least|cirka|ca|omkring|around)?\s*" + _N
+    + r"\s*(?:[-–—]|\btill\b|\bto\b)\s*" + _N + r"\s*(?:års?|years?'?|yrs)\b"
+)
 # "4+ years of professional team-based software development experience", "Minst 4 års arbete",
 # "minst fem år": a number, then up to six words before the experience word, or "minst/at least".
 YEARS = (r"\(?" + _N + r"\s*\+?\s*\)?\s*(?:års?|years?'?|yrs)\s+(?:[\w/+#&-]+\s+){0,6}?(?:\w*erfarenhet\w*|experience|arbete)\b"
@@ -137,15 +144,50 @@ def contract_roles(text: str, cpv_codes: list[str] | None = None) -> list[list[s
     return out
 
 
+def _parse_num(token: str) -> int:
+    return int(token) if token.isdigit() else NUMBERS[token.casefold()]
+
+
+def years_range(text: str) -> tuple[int | None, int | None]:
+    """(years_min, years_max) asked by the ad; preserves explicit ranges like '1-3 år'."""
+    text = text or ""
+    ranges = []
+    for m in re.finditer(YEARS_RANGE, text, re.I):
+        if re.search(COMPANY_LEAD, text[max(0, m.start() - 30):m.start()], re.I):
+            continue
+        nums = [_parse_num(g) for g in m.groups() if g]
+        if len(nums) == 2 and nums[0] <= nums[1] <= 15:
+            ranges.append((nums[0], nums[1]))
+    if ranges:
+        return min(lo for lo, _ in ranges), max(hi for _, hi in ranges)
+    found = years_asked(text)
+    if not found:
+        return None, None
+    return min(found), max(found)
+
+
 def years_asked(text: str) -> list[int]:
     """Years of experience the ad asks for; "several years" counts as three. Over 15 is not an ask."""
     text = text or ""
-    found = [int(n) if n.isdigit() else NUMBERS[n.casefold()]
+    found = [_parse_num(n)
              for m in re.finditer(YEARS, text, re.I) for n in m.groups()
              if n and not re.search(COMPANY_LEAD, text[max(0, m.start() - 30):m.start()], re.I)]
     # ponytail: "i över 20 år" is a company's age, not an ask; a cap of 15 years drops most of those.
     found = [n for n in found if n <= 15]
     return found + [3] * bool(re.search(SEVERAL, text or "", re.I))
+
+
+def classify_experience(junior: bool, senior: bool, years_min: int | None, years_max: int | None) -> str | None:
+    """Pre-classified seniority bucket: junior (0-2 yrs), mid (3-4 yrs), or senior (5+ yrs / senior title)."""
+    if senior or (years_min is not None and years_min >= 5):
+        return "senior"
+    if (years_min is not None and years_min <= 2) or junior:
+        return "junior"
+    if years_min is not None and years_min >= 3:
+        return "mid"
+    if years_max is not None:
+        return "junior" if years_max <= 2 else ("senior" if years_max >= 5 else "mid")
+    return None
 
 
 def remote_quote(text: str) -> str | None:
@@ -161,12 +203,22 @@ def facts(headline: str, text: str, workplace: str | None = None) -> dict:
     wording in the text; Hybridarbete is not remote. The role is the title's only: the board's role
     profiles list an ad by what it is called, not by a role its body mentions. False and empty ones,
     and the role "other", are left out to keep features.json small."""
-    years = years_asked(text)
+    y_min, y_max = years_range(text)
     remote = workplace == "Distansarbete" or (workplace != "Arbete på plats" and remote_quote(text) is not None)
     name, from_title = role(headline, text)
-    out = {"role": name if from_title else None, "remote": remote,
-           "junior": bool(re.search(JUNIOR, f"{headline}\n{text}", re.I)),
-           "senior": bool(re.search(SENIOR, headline or "", re.I)), "years": max(years, default=None)}
+    is_junior = bool(re.search(JUNIOR, f"{headline}\n{text}", re.I))
+    is_senior = bool(re.search(SENIOR, headline or "", re.I))
+    level = classify_experience(is_junior, is_senior, y_min, y_max)
+    out = {
+        "role": name if from_title else None,
+        "remote": remote,
+        "junior": is_junior,
+        "senior": is_senior,
+        "years": y_max,
+        "years_min": y_min if (y_min is not None and y_min != y_max) else None,
+        "years_max": y_max if (y_min is not None and y_min != y_max) else None,
+        "experience_level": level,
+    }
     return {k: v for k, v in out.items() if v not in (None, False, "other")}
 
 
@@ -178,8 +230,11 @@ if __name__ == "__main__":
     assert contract_roles("Ramavtal för BI och beslutsstöd, Power BI") == [["bi_developer", "BI"]]
     assert contract_roles("Drift av servrar") == []
     assert facts("Senior Data Engineer", "Minst 5 års erfarenhet. Arbetet sker helt på distans.") == {
-        "role": "data_engineering", "remote": True, "senior": True, "years": 5}
-    assert facts("Junior BI-utvecklare", "Hybrid, två dagar i veckan på distans.") == {"role": "bi", "junior": True}
+        "role": "data_engineering", "remote": True, "senior": True, "years": 5, "experience_level": "senior"}
+    assert facts("Junior BI-utvecklare", "Hybrid, två dagar i veckan på distans.") == {
+        "role": "bi", "junior": True, "experience_level": "junior"}
+    assert facts("Data Engineer", "Vi söker dig med 1-3 års erfarenhet av Python.") == {
+        "role": "data_engineering", "years": 3, "years_min": 1, "years_max": 3, "experience_level": "junior"}
     assert years_asked("Vi har 12 års erfarenhet av konsulting.") == []
     assert facts("Projektledare", "") == {}
     assert facts("IT-projektledare", "Du leder en Data Engineer och en BI-utvecklare.") == {}

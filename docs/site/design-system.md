@@ -1,9 +1,10 @@
-# Portfolio design system v2
+# Portfolio design system v3
 
-One theme on every page ("One look"): ivory on charcoal, with `body` at `rgb(36, 36, 34)`,
-Helvetica Neue display type, the signature gradient on page titles and no rules between
-sections. The interface provides structure; charts, networks
-and source material provide meaning. Nothing follows `prefers-color-scheme`.
+One theme on every page ("One look"): crisp deep ink (`#111315`) on a cool light canvas
+(`#F7F8F9`, `rgb(247, 248, 249)`), pure white matte panels (`#FFFFFF`), neutral chrome with a
+vibrant data-only color spectrum (`#16A34A` green, `#84CC16` lime, `#EAB308` amber, `#E11D48`
+rose), self-hosted `Space Grotesk` + `IBM Plex Mono`, and no rules or eyebrows between sections.
+Nothing follows `prefers-color-scheme`.
 
 ## Precedence
 
@@ -31,28 +32,19 @@ a second `:root` block replaces it on every page, so the table gives the values 
 
 | Role                             | Token                    | Value     | Existing aliases                  |
 | -------------------------------- | ------------------------ | --------- | --------------------------------- |
-| Canvas                           | `--color-canvas`         | `#242422` | `--page`, `--paper`, `--side`     |
-| Secondary surface                | `--color-surface`        | `#30302D` | `--paper-strong`, `--wash`, `--note-bg` |
-| Panel and selected field         | `--color-panel`          | `#40403C` | `--surface`, `--select`           |
-| Separator                        | `--color-border`         | `#77756E` | `--note-line`                     |
-| Control edge                     | `--color-border-control` | `#96938C` |                                   |
-| Main text                        | `--color-ink`            | `#F1EFE7` | `--ink`, `--accent`, `--focus`    |
-| Secondary text                   | `--color-ink-secondary`  | `#C2BEB4` |                                   |
-| Inverse text                     | `--color-ink-inverse`    | `#242422` | `--on-accent`                     |
-| Neutral data                     | `--color-chart-neutral`  | `#E2DFD6` | `--series-1`                      |
-| Inactive data                    | `--color-chart-muted`    | `#96938C` |                                   |
-| Focal accent                     | `--color-accent-focal`   | `#EBE6DA` | `--focal`                         |
-| Error                            | `--color-error`          | `#E5937C` | `--negative`                      |
+| Canvas                           | `--color-canvas`         | `#F7F8F9` | `--page`, `--paper`, `--side`     |
+| Recessed surface                 | `--color-surface`        | `#EEF0F3` | `--wash`, `--wash-cool`           |
+| Panel / Reading sheet            | `--color-sheet`          | `#FFFFFF` | `--sheet`, `--paper-strong`, `--note-bg` |
+| Selected field                   | `--color-panel`          | `#E4E7EC` | `--surface`, `--select`           |
+| Main text                        | `--color-ink`            | `#111315` | `--ink`, `--ink-identity`         |
+| Secondary text                   | `--color-ink-secondary`  | `#374151` | `--ink-2`, `--home-body`          |
+| Muted metadata                   | `--muted`                | `#64748B` | `--subtle`, `--color-chart-muted` |
+| Inverse text                     | `--color-ink-inverse`    | `#FFFFFF` | `--on-accent`                     |
+| Data spectrum                    | `--data-green / lime / amber / rose` | `#16A34A / #84CC16 / #EAB308 / #E11D48` | `--series-1..5` |
+| Error                            | `--color-error`          | `#E11D48` | `--negative`                      |
 
-A few aliases have their own value: `--muted` and `--subtle` are `#9B968C`, `--ink-2` and `--info`
-are `#D7D2C6`, `--stone` is `#77756E`, `--line` is ivory at 16% and `--line-strong` ivory at 42%.
-Inactive data and separator colors are not body-text colors. Native control borders use the
-stronger edge. The focal accent has no hue; it stands out by weight and a rule.
-
-Helvetica uses the system stack `"Helvetica Neue", Helvetica, Arial, sans-serif`.
-There are no downloaded Helvetica files or Manrope font requests. Arial is the fallback
-where Helvetica is unavailable. Body is regular, controls and chart titles medium, headings
-selectively semibold. Metadata also uses Helvetica. Code uses the system monospace stack.
+`Space Grotesk` (400, 500, 600, 700) and `IBM Plex Mono` (400, 500) are self-hosted via
+`@fontsource` and bundled by Vite so `font-src 'self'` remains strict with zero external requests.
 Charts, tables and metrics use tabular figures.
 
 | Type role                   | Token                            |

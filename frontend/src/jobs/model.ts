@@ -131,6 +131,12 @@ export type Facts = {
   senior?: boolean
   /** The most years of experience the ad asks for. */
   years?: number
+  /** Lower bound when the ad states an explicit range like "1-3 years". */
+  years_min?: number
+  /** Upper bound when the ad states an explicit range like "1-3 years". */
+  years_max?: number
+  /** Pre-classified seniority bucket from Silver: junior (0-2 yrs), mid (3-4 yrs), senior (5+ yrs). */
+  experience_level?: 'junior' | 'mid' | 'senior'
   /** Canonical skills found in required/must-have context. */
   required?: string[]
   /** Canonical skills found in meriterande/nice-to-have context. */

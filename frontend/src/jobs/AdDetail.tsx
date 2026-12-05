@@ -7,8 +7,7 @@
 import { l } from '../i18n'
 import { https, workModeOf, type Mine, type Row, type WorkMode } from './data'
 import AdText from './AdText'
-import Company from './Company'
-import { day, left } from './labels'
+import { day, expLabel, left } from './labels'
 import { daysBetween } from './query'
 import { stackFit } from './stack'
 
@@ -31,6 +30,8 @@ type Props = {
   /** Searches the board for the employer's name. */
   /** Filters the board on the employer's organisation number. */
   onEmployer: (number: string) => void
+  /** Skill name -> kind (cloud, platform, language, database, framework, practice). */
+  featureKinds?: Map<string, string>
 }
 
 const FIT_WORD: Record<string, [string, string]> = {
@@ -62,11 +63,13 @@ export default function AdDetail({
   onBack,
   onSkill,
   onEmployer,
+  featureKinds,
 }: Props) {
   const { ad, mine } = row
   const source = https(ad.source_url)
   const apply = https(ad.application_url) ?? source
   const place = [ad.municipality, ad.region].filter(Boolean).join(', ')
+  const exp = expLabel(row.facts)
   const days = daysBetween(today, ad.application_deadline)
   const skills = row.features ?? []
   const reqSkills = row.required ?? row.facts?.required ?? []
@@ -81,6 +84,10 @@ export default function AdDetail({
   const clearance = Boolean(row.clearance ?? row.facts?.clearance)
   const own = stackFit(row, stack)
   const inStack = new Set(stack)
+  const platforms = skills.filter((s) => {
+    const kind = featureKinds?.get(s)
+    return kind === 'cloud' || kind === 'platform'
+  })
   const renderSkills = (
     list: string[],
     strength: 'required' | 'preferred' | 'ambiguous',
@@ -111,10 +118,22 @@ export default function AdDetail({
       </button>
       <div className="ja-detail-main">
         <h2 id="ja-detail-title">{ad.headline}</h2>
-        <p className="ja-employer">
-          {ad.employer}
-          {place && ` · ${place}`}
-        </p>
+        <div className="ja-employer-row">
+          <p className="ja-employer">
+            <strong>{ad.employer}</strong>
+            {place && ` · ${place}`}
+            {exp && ` · ${exp}`}
+          </p>
+          {ad.organisation_number && (
+            <button
+              type="button"
+              className="ja-view-employer"
+              onClick={() => onEmployer(ad.organisation_number!)}
+            >
+              {l('View employer →', 'Visa arbetsgivare →')}
+            </button>
+          )}
+        </div>
         {(workMode || languages.length > 0 || clearance) && (
           <ul
             className="ja-meta-badges"
@@ -222,11 +241,6 @@ export default function AdDetail({
             </ul>
           </section>
         )}
-        <Company
-          number={ad.organisation_number}
-          onSkill={onSkill}
-          onEmployer={onEmployer}
-        />
       </div>
 
       <aside className="ja-facts" aria-label={l('Quick facts', 'Snabbfakta')}>
@@ -252,6 +266,41 @@ export default function AdDetail({
             <dt className="ja-label">{l('Published', 'Publicerad')}</dt>
             <dd>{day(ad.published)}</dd>
           </div>
+          {exp && (
+            <div>
+              <dt className="ja-label">{l('Experience', 'Erfarenhet')}</dt>
+              <dd>{exp}</dd>
+            </div>
+          )}
+          {platforms.length > 0 && (
+            <div>
+              <dt className="ja-label">
+                {l('Platform & cloud', 'Plattform & moln')}
+              </dt>
+              <dd>{platforms.join(' · ')}</dd>
+            </div>
+          )}
+          {skills.length > 0 && (
+            <div className="ja-facts-stack">
+              <dt className="ja-label">
+                {l('Full stack', 'Fullständig stack')}
+              </dt>
+              <dd>
+                <ul className="ja-tags ja-facts-tags">
+                  {skills.map((skill) => (
+                    <li
+                      key={skill}
+                      data-have={(own && inStack.has(skill)) || undefined}
+                    >
+                      <button type="button" onClick={() => onSkill(skill)}>
+                        {skill}
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              </dd>
+            </div>
+          )}
           {own && (
             <div>
               <dt className="ja-label">{l('Fit', 'Passform')}</dt>

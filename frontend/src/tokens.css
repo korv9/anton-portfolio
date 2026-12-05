@@ -1,62 +1,68 @@
-/* Portfolio v2. All visual tokens live here. */
+/* Portfolio v3 — Raw Aluminum & Field Emerald. All visual tokens live here. */
 :root {
   color-scheme: light;
 
-  /* Helvetica for interface, metadata and figures; system monospace for code. */
-  --font: 'Helvetica Neue', Helvetica, Arial, sans-serif;
+  /* Space Grotesk for interface and display; IBM Plex Mono for tabular figures and code. */
+  --font: 'Space Grotesk', -apple-system, BlinkMacSystemFont, sans-serif;
   --font-meta: var(--font);
-  --font-identity: 'Helvetica Neue', Helvetica, Arial, sans-serif;
-  /* Intro text: a muted aubergine near-black, in the family of --cv-ground and --cv-powder, about 12.8:1 on --cv-ivory. */
-  --ink-identity: #2f2836;
+  --font-identity: var(--font);
   --font-mono:
-    ui-monospace, 'SFMono-Regular', Menlo, Consolas, 'Liberation Mono',
-    monospace;
+    'IBM Plex Mono', ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace;
   --weight-body: 400;
   --weight-ui: 500;
-  --weight-heading: 600;
+  --weight-heading: 700;
 
   /* Type scale: display, project title, section title, subheading, body, small, caption. */
   --display-xl: clamp(3.2rem, 8vw, 7rem);
   --display-l: clamp(2.6rem, 5.5vw, 5rem);
-  --h1: clamp(1.75rem, 2.6vw, 2.5rem);
-  --h2: clamp(1.3rem, 2vw, 1.75rem);
+  --h1: clamp(1.9rem, 2.8vw, 2.75rem);
+  --h2: clamp(1.35rem, 2.1vw, 1.85rem);
   --h3: clamp(1.0625rem, 1.4vw, 1.25rem);
   --dashboard-title: clamp(1.6rem, 2.2vw, 2rem);
   --dashboard-section: clamp(1.125rem, 1.7vw, 1.4rem);
-  --dashboard-gutter: clamp(16px, 1.6vw, 28px);
-  --body-large: 1.125rem;
+  --dashboard-gutter: clamp(16px, 1.8vw, 32px);
+  --body-large: 1.0625rem;
   --body: 1rem;
   --small: 0.9rem;
-  --caption: 0.78rem;
-  --measure: 68ch;
-  /* The older role names, mapped onto the same scale. */
+  --caption: 0.8rem;
+  --measure: 66ch;
+
+  /* Compatibility role names mapped onto the same scale. */
   --fs-display: var(--h1);
   --fs-page-title: var(--h1);
   --fs-section-title: var(--h2);
   --fs-card-title: 1.0625rem;
   --fs-body: 1rem;
   --fs-meta: 0.875rem;
-  --fs-label: 0.78rem;
-  --fs-xs: 0.78rem;
+  --fs-label: 0.8rem;
+  --fs-xs: 0.8rem;
   --fs-sm: 0.875rem;
   --fs-md: 1rem;
   --fs-lg: 1.25rem;
   --fs-xl: clamp(1.75rem, 3vw, 2.25rem);
 
-  /* Interface: canvas, navigation, analysis, separators, type. */
-  --color-canvas: #f1efe7;
-  --color-surface: #e2dfd6;
-  --color-panel: #cecbc2;
-  --color-border: #a9a69d;
-  --color-border-control: #858279;
-  --color-ink: #363636;
-  --color-ink-secondary: #57554e;
-  --color-ink-inverse: #f1efe7;
-  --color-chart-neutral: #484848;
-  --color-chart-muted: #96938c;
-  --color-error: #8f3424;
-  /* The projects hub's one focal accent: 6.05:1 on canvas, 5.23:1 on surface. */
-  --color-accent-focal: #9b3a1a;
+  /* Crisp analytical light palette (Sypher-inspired): neutral chrome, vibrant data-only spectrum. */
+  --color-canvas: #f7f8f9;
+  --color-surface: #eef0f3;
+  --color-sheet: #ffffff;
+  --color-panel: #e4e7ec;
+  --color-border: rgba(17, 19, 21, 0.08);
+  --color-border-control: rgba(17, 19, 21, 0.2);
+  --color-ink: #111315;
+  --color-ink-secondary: #374151;
+  --color-ink-inverse: #ffffff;
+  --color-chart-neutral: #111315;
+  --color-chart-muted: #64748b;
+  --color-error: #e11d48;
+  /* Vibrant data-only spectrum. */
+  --data-green: #16a34a;
+  --data-lime: #84cc16;
+  --data-amber: #eab308;
+  --data-rose: #e11d48;
+  /* Primary signal accent: Signal Green for data/matches, crisp ink for neutral chrome. */
+  --color-accent-focal: #15803d;
+  --color-accent-hover: #166534;
+  --color-accent-tint: rgba(22, 163, 74, 0.11);
 
   --type-display: var(--display-l);
   --type-page-title: var(--h1);
@@ -69,39 +75,43 @@
   --type-metadata: var(--caption);
   --type-code: 0.875rem;
 
+  /* Semantic aliases. */
   --page: var(--color-canvas);
-  --paper: var(--color-surface);
-  --paper-strong: var(--color-canvas);
+  --paper: var(--color-canvas);
+  --paper-strong: var(--color-sheet);
+  --sheet: var(--color-sheet);
   --wash: var(--color-surface);
   --surface: var(--color-panel);
   --ink: var(--color-ink);
-  --ink-2: var(--color-chart-neutral);
-  --muted: var(--color-ink-secondary);
-  --ink-faded: var(--muted);
-  --subtle: var(--color-chart-muted);
-  --stone: var(--color-chart-muted);
+  --ink-2: var(--color-ink-secondary);
+  --ink-identity: var(--color-ink);
+  --home-body: var(--color-ink-secondary);
+  --muted: #64748b;
+  --ink-faded: color-mix(in srgb, var(--ink) 70%, var(--page));
+  --subtle: #64748b;
+  --stone: #94a3b8;
   --line: var(--color-border);
   --line-strong: var(--color-border-control);
   --focus: var(--color-ink);
-  --accent: var(--color-ink);
-  --accent-2: var(--color-chart-neutral);
+  --accent: var(--color-accent-focal);
+  --accent-2: var(--color-accent-hover);
   --focal: var(--color-accent-focal);
   --on-accent: var(--color-ink-inverse);
   --select: var(--color-panel);
   --wash-cool: var(--color-surface);
-  --side: var(--color-surface);
-  --info: var(--color-chart-neutral);
-  --negative: var(--color-chart-neutral);
-  --note-bg: var(--color-surface);
+  --side: var(--color-canvas);
+  --info: var(--color-ink-secondary);
+  --negative: var(--color-error);
+  --note-bg: var(--color-sheet);
   --note-line: var(--color-border-control);
-  --teal: var(--color-ink);
-  --orange: var(--color-ink-secondary);
-  --series-1: var(--color-chart-neutral);
-  --series-2: #776454;
-  --series-3: #706c83;
-  --series-4: #4c716b;
-  --series-5: #8a684c;
-  --scrim: rgba(54, 54, 54, 0.28);
+  --teal: var(--data-green);
+  --orange: var(--data-amber);
+  --series-1: #16a34a;
+  --series-2: #e11d48;
+  --series-3: #111315;
+  --series-4: #eab308;
+  --series-5: #84cc16;
+  --scrim: rgba(17, 19, 21, 0.3);
 
   /* Space and shape. */
   --sp-1: 0.25rem;
@@ -111,37 +121,34 @@
   --sp-5: 1.5rem;
   --sp-6: 2.5rem;
   --sp-7: 4rem;
-  /* Between the major screens of a page. */
-  --sp-section: clamp(2rem, 4vw, 4rem);
+  --sp-section: clamp(2.5rem, 4.5vw, 4.5rem);
   --gutter: clamp(16px, 3vw, 44px);
-  /* Pages and dashboards fill the screen; only running prose keeps a reading measure. */
   --content-width: none;
   --layout-wide: none;
   --layout-content: none;
   --layout-reading: var(--measure);
-  --radius: 2px;
+  --radius: 4px;
   --card-pad: var(--sp-5);
   --card-gap: var(--sp-5);
   --dk-gap: var(--sp-5);
 
-  /* Motion: short, and none at all when the reader asks for less. */
-  --ease: cubic-bezier(0.2, 0.7, 0.2, 1);
-  --dur: 160ms;
+  /* Motion: tactile, crisp, and off when the reader asks for less. */
+  --ease: cubic-bezier(0.2, 0, 0, 1);
+  --dur: 140ms;
 
-  /* Categorical cluster palette. Kept separate from interface colors. */
-  --cv-ground: #71697a;
-  --cv-ivory: #f4f0e6;
-  --cv-butter: #e5d9a7;
-  --cv-pistachio: #ced2b5;
-  --cv-oat: #ded5c5;
-  --cv-powder: #d8bfc3;
-  --cv-apricot: #d9b397;
-  --cv-olive: #555b45;
-  /* Deeper versions of the site's pastel colours for the homepage points. */
-  --cluster-apricot: color-mix(in srgb, var(--cv-apricot) 80%, var(--ink));
-  --cluster-powder: color-mix(in srgb, var(--cv-powder) 78%, var(--ink));
-  --cluster-butter: color-mix(in srgb, var(--cv-butter) 78%, var(--ink));
-  --cluster-pistachio: color-mix(in srgb, var(--cv-pistachio) 72%, var(--ink));
+  /* Categorical cluster palette for the homepage debate backdrop (tuned for light aluminum). */
+  --cv-ground: #5c6860;
+  --cv-ivory: #dfe4df;
+  --cv-butter: #8f8454;
+  --cv-pistachio: #4c705d;
+  --cv-oat: #756e62;
+  --cv-powder: #84636b;
+  --cv-apricot: #94664a;
+  --cv-olive: #3d4a41;
+  --cluster-apricot: color-mix(in srgb, var(--cv-apricot) 75%, var(--ink));
+  --cluster-powder: color-mix(in srgb, var(--cv-powder) 75%, var(--ink));
+  --cluster-butter: color-mix(in srgb, var(--cv-butter) 75%, var(--ink));
+  --cluster-pistachio: color-mix(in srgb, var(--cv-pistachio) 78%, var(--ink));
   --cluster-noise: var(--cv-olive);
 
   color: var(--ink);
@@ -151,69 +158,13 @@
   font-variant-numeric: tabular-nums;
 }
 
-/*
- * Ivory on charcoal (the "Intro sketches" canvas) on every page. It replaces the light palette
- * above, the interface colours (--color-*) included, so components that read them follow.
- */
-:root {
-  color-scheme: dark;
-  --color-canvas: #242422;
-  --color-surface: #30302d;
-  --color-panel: #40403c;
-  --color-border: #77756e;
-  --color-border-control: #96938c;
-  --color-ink: #f1efe7;
-  --color-ink-secondary: #c2beb4;
-  --color-ink-inverse: #242422;
-  --color-chart-neutral: #e2dfd6;
-  --color-chart-muted: #96938c;
-  /* The focal accent turns ivory: no colour, only weight and a rule. */
-  --color-accent-focal: #ebe6da;
-  --color-error: #e5937c;
-  --page: #242422;
-  --paper: #242422;
-  --paper-strong: #30302d;
-  --wash: #30302d;
-  --surface: #40403c;
-  --ink: #f1efe7;
-  --ink-2: #d7d2c6;
-  --ink-identity: #f1efe7;
-  --home-body: #d7d2c6;
-  --muted: #9b968c;
-  --ink-faded: color-mix(in srgb, var(--ink) 70%, var(--page));
-  --subtle: #9b968c;
-  --stone: #77756e;
-  --line: rgba(241, 239, 231, 0.16);
-  --line-strong: rgba(241, 239, 231, 0.42);
-  --focus: var(--ink);
-  --accent: var(--ink);
-  --accent-2: var(--ink-2);
-  --focal: var(--color-accent-focal);
-  --on-accent: var(--page);
-  --select: #40403c;
-  --wash-cool: #30302d;
-  --side: var(--page);
-  --info: var(--ink-2);
-  --negative: var(--color-error);
-  --note-bg: #30302d;
-  --note-line: #77756e;
-  --teal: var(--ink);
-  --orange: var(--muted);
-  --series-1: var(--color-chart-neutral);
-  --series-2: #c6a58a;
-  --series-3: #b4aac9;
-  --series-4: #9dc3b9;
-  --series-5: #d1ba8c;
-  --scrim: rgba(0, 0, 0, 0.5);
-}
-
 /* The start page's own type scale. */
 :root:has(.home-shell) {
   --h1: clamp(2.2rem, 4.4vw, 3.6rem);
   --h2: clamp(1.7rem, 3.2vw, 2.6rem);
   --h3: clamp(1.25rem, 1.8vw, 1.6rem);
-  --weight-body: 470;
-  --weight-ui: 560;
+  --weight-body: 400;
+  --weight-ui: 500;
   --weight-heading: 700;
   --sp-section: clamp(4rem, 9vw, 8rem);
 }
@@ -258,8 +209,6 @@ h2,
 h3 {
   text-wrap: balance;
 }
-/* Figures line up in columns (tabular, set on :root); a large standalone number reads better
-   with the font's own widths. */
 h1,
 h2 {
   font-variant-numeric: proportional-nums;
@@ -268,22 +217,27 @@ input,
 select,
 textarea {
   max-width: 100%;
-  background: var(--paper-strong);
+  background: var(--sheet);
   border: 1px solid var(--line-strong);
   border-radius: var(--radius);
+  transition:
+    border-color var(--dur) var(--ease),
+    background-color var(--dur) var(--ease);
+}
+input:focus,
+select:focus,
+textarea:focus {
+  border-color: var(--accent);
 }
 img {
   color-scheme: light;
 }
 
 /*
- * Buttons and filters. Three kinds of button and one chip, each with the same states:
- *   .btn          primary: ink on the page, inverted (one per view, the main action)
- *   .btn-quiet    secondary: an outline
- *   .btn-text     a text action, underlined
- *   chips         a filter or toggle in a group, pressed when chosen (aria-pressed)
- * Hover darkens the edge, a pressed chip is filled with ink, a disabled control is faded and
- * says so to the pointer, and every one shows the focus outline above.
+ * Tactile hardware controls:
+ *   .btn          primary: Field Emerald with crisp white ink (one per view)
+ *   .btn-quiet    secondary: matte aluminum surface key, no harsh border
+ *   .btn-text     quiet text action
  */
 .btn,
 .btn-quiet,
@@ -293,56 +247,59 @@ img {
   justify-content: center;
   gap: 0.45rem;
   min-height: 40px;
-  padding: 0.35rem 1rem;
-  border: 1px solid var(--ink);
+  padding: 0.45rem 1.15rem;
+  border: 0;
   border-radius: var(--radius);
   background: var(--accent);
   color: var(--on-accent);
   font: inherit;
-  font-weight: var(--weight-ui);
+  font-weight: 600;
   text-decoration: none;
   cursor: pointer;
   transition:
-    background var(--dur) var(--ease),
+    background-color var(--dur) var(--ease),
     color var(--dur) var(--ease),
-    border-color var(--dur) var(--ease);
+    transform 100ms var(--ease);
 }
 .btn:hover {
   background: var(--accent-2);
 }
 .btn-quiet {
-  border-color: var(--line-strong);
-  background: transparent;
+  background: var(--color-surface);
   color: var(--ink);
+  font-weight: var(--weight-ui);
 }
 .btn-quiet:hover {
-  border-color: var(--ink);
+  background: var(--color-panel);
 }
 .btn-text {
   min-height: 32px;
   padding-inline: 0;
-  border-color: transparent;
   background: transparent;
-  color: var(--ink);
-  text-decoration: underline;
-  text-underline-offset: 0.2em;
-  text-decoration-color: var(--line-strong);
+  color: var(--muted);
+  font-weight: var(--weight-ui);
 }
 .btn-text:hover {
-  text-decoration-color: currentColor;
+  color: var(--ink);
+}
+.feature-pick button {
+  transition:
+    background-color var(--dur) var(--ease),
+    color var(--dur) var(--ease),
+    transform 100ms var(--ease);
 }
 .feature-pick button:hover {
-  border-color: var(--ink);
+  background: var(--color-panel);
 }
 .feature-pick button[aria-pressed='true'] {
   border-color: var(--ink);
   background: var(--ink);
-  color: var(--on-accent);
+  color: var(--color-ink-inverse);
 }
 .feature-pick button:active,
 .btn:active,
 .btn-quiet:active {
-  transform: translateY(1px);
+  transform: scale(0.98);
 }
 :is(button, .btn, .btn-quiet, .btn-text):disabled,
 :is(button, .btn, .btn-quiet, .btn-text)[aria-disabled='true'] {

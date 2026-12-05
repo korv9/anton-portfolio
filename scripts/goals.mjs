@@ -50,8 +50,8 @@ for (const view of VIEWS) {
       text: document.body.innerText,
       overflow: document.documentElement.scrollWidth > innerWidth + 1,
     }))
-    if (state.background !== 'rgb(36, 36, 34)')
-      problems.push(`not charcoal (${state.background})`)
+    if (state.background !== 'rgb(247, 248, 249)')
+      problems.push(`not light canvas (${state.background})`)
     for (const pattern of NOT_DONE) {
       const hit = state.text.match(pattern)
       if (hit) problems.push(`says "${hit[0]}"`)

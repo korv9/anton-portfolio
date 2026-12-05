@@ -4,7 +4,7 @@
 import type { CSSProperties, RefObject } from 'react'
 import { l } from '../i18n'
 import type { Row } from './model'
-import { markLabel } from './labels'
+import { expLabel, markLabel } from './labels'
 import { daysBetween } from './query'
 
 type Props = {
@@ -79,17 +79,16 @@ type ItemProps = {
 }
 
 function Item({
-  row: { ad, mine, features },
+  row: { ad, mine, facts },
   day,
   href,
   current,
   onOpen,
-  chosen,
 }: ItemProps) {
-  const named = chosen.filter((s) => features?.includes(s))
   const days = daysBetween(day, ad.application_deadline)
   const place =
     ad.municipality ?? ad.region ?? l('place not stated', 'ort ej angiven')
+  const exp = expLabel(facts)
   return (
     <a
       className="ja-item"
@@ -118,25 +117,21 @@ function Item({
           <span aria-hidden="true">–</span>
         )}
       </span>
-      <span className="ja-item-sub">
-        {ad.employer} · {place}
-        {mine && (
-          <>
-            {' · '}
-            <span className="ja-mark" data-mark={mine}>
-              {markLabel(mine)}
-            </span>
-          </>
+      <span className="ja-item-meta">
+        <span className="ja-item-line">{ad.employer}</span>
+        <span className="ja-item-line">{place}</span>
+        {(exp || mine) && (
+          <span className="ja-item-line">
+            {exp}
+            {exp && mine ? ' · ' : ''}
+            {mine && (
+              <span className="ja-mark" data-mark={mine}>
+                {markLabel(mine)}
+              </span>
+            )}
+          </span>
         )}
       </span>
-      {named.length > 0 && (
-        <span className="ja-item-named">
-          <span className="visually-hidden">
-            {l('Names your chosen: ', 'Nämner dina valda: ')}
-          </span>
-          {named.join(' · ')}
-        </span>
-      )}
     </a>
   )
 }

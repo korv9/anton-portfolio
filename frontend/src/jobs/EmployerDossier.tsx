@@ -1,0 +1,478 @@
+/**
+ * Dedicated tabbed Company Dossier for the Employers view: Overview, Open ads, Contracts, and
+ * Financials. Clean typographic tabs, plain-English hiring outlook, and scannable facts.
+ */
+import { useState } from 'react'
+import { l } from '../i18n'
+import CompanyYears, { HiringYears, IndustryVarsel } from './CompanyYears'
+import type { Row } from './data'
+import { day } from './labels'
+import {
+  ROLE_NAMES,
+  type Employer,
+  type Employers,
+  type Organisation,
+  type Organisations,
+  type Signals,
+} from './model'
+import { Awards } from './OrgSources'
+
+const SECTORS: Record<string, [string, string]> = {
+  public: ['Public sector', 'Offentlig sektor'],
+  company: ['Limited company', 'Aktiebolag'],
+  cooperative: ['Cooperative', 'Ekonomisk förening'],
+  nonprofit: ['Non-profit or foundation', 'Ideell förening eller stiftelse'],
+  partnership: ['Partnership', 'Handelsbolag eller enkelt bolag'],
+  foreign: ['Foreign company', 'Utländskt företag'],
+  other: ['Other legal form', 'Annan juridisk form'],
+}
+
+const prettyRole = (r: string) =>
+  ROLE_NAMES[r]
+    ? l(...ROLE_NAMES[r])
+    : r.replace(/_/g, ' ').replace(/\b\w/g, (ch) => ch.toUpperCase())
+
+type DossierTab = 'overview' | 'ads' | 'contracts' | 'financials'
+
+type Props = {
+  orgNumber: string
+  org?: Organisation
+  emp?: Employer
+  employersFile?: Employers
+  orgsFile?: Organisations
+  signal?: Signals['employers'][string]
+  openAds: Row[]
+  onOpenAd: (id: string) => void
+  onSkill: (name: string) => void
+  onBack?: () => void
+}
+
+export default function EmployerDossier({
+  orgNumber,
+  org,
+  emp,
+  employersFile,
+  signal,
+  openAds,
+  onOpenAd,
+  onSkill,
+  onBack,
+}: Props) {
+  const [sub, setSub] = useState<DossierTab>('overview')
+  const name = org?.name ?? emp?.name ?? orgNumber
+  const sector = org?.sector ?? emp?.sector ?? 'other'
+  const isConsultancy = Boolean(org?.intermediary ?? emp?.intermediary)
+  const awards = org?.awards ?? []
+  const positions = org?.positions ?? []
+  const pbOpen = org?.open?.ads ?? emp?.open ?? openAds.length
+  const elsewhereOpen = org?.open?.elsewhere ?? 0
+  const hasFinancials = Boolean(
+    (emp?.years && emp.years.length > 0) ||
+    (emp?.section && employersFile?.varsel?.sections[emp.section.code]),
+  )
+  const topMonth = emp ? Math.max(...emp.months, 1) : 1
+  const lastMonth = employersFile?.months.at(-1)
+
+  const openSummary = [
+    pbOpen > 0
+      ? l(`${pbOpen} on Platsbanken`, `${pbOpen} på Platsbanken`)
+      : null,
+    positions.length > 0
+      ? l(
+          `${positions.length} on career page`,
+          `${positions.length} på karriärsida`,
+        )
+      : null,
+    elsewhereOpen > 0
+      ? l(
+          `${elsewhereOpen} on other boards`,
+          `${elsewhereOpen} på andra sajter`,
+        )
+      : null,
+  ]
+    .filter(Boolean)
+    .join(' · ')
+
+  return (
+    <article className="ja-dossier" aria-labelledby="ja-dossier-title">
+      <div className="ja-dossier-head">
+        <div>
+          {onBack && (
+            <button
+              type="button"
+              className="btn-text ja-back-inline"
+              onClick={onBack}
+            >
+              ← {l('Back', 'Tillbaka')}
+            </button>
+          )}
+          <h2 id="ja-dossier-title">{name}</h2>
+          <p className="ja-muted">
+            {isConsultancy
+              ? l('Consultancy / staffing', 'Konsult / bemanning')
+              : l('Direct employer', 'Direkt arbetsgivare')}
+            {` · ${l(...SECTORS[sector])}`}
+            {org?.registered_date &&
+              ` · ${l(`Founded ${org.registered_date.slice(0, 4)}`, `Grundat ${org.registered_date.slice(0, 4)}`)}`}
+            {org?.hq_city && ` · ${org.hq_city}`}
+            {` · ${orgNumber}`}
+          </p>
+        </div>
+      </div>
+
+      {org?.insolvency_warning && (
+        <p className="ja-stale" role="status">
+          {l(
+            'Bolagsverket reports deregistration or ongoing insolvency/restructuring.',
+            'Bolagsverket anger avregistrering eller pågående avveckling/omstrukturering.',
+          )}
+        </p>
+      )}
+
+      <nav
+        className="ja-dossier-tabs"
+        aria-label={l('Employer sections', 'Företagsflikar')}
+      >
+        <button
+          type="button"
+          className="ja-tab"
+          aria-pressed={sub === 'overview'}
+          onClick={() => setSub('overview')}
+        >
+          {l('Overview', 'Översikt')}
+        </button>
+        <button
+          type="button"
+          className="ja-tab"
+          aria-pressed={sub === 'ads'}
+          onClick={() => setSub('ads')}
+        >
+          {l('Open ads', 'Öppna annonser')}{' '}
+          <span className="ja-count">{openAds.length + positions.length}</span>
+        </button>
+        <button
+          type="button"
+          className="ja-tab"
+          aria-pressed={sub === 'contracts'}
+          onClick={() => setSub('contracts')}
+        >
+          {l('Contracts', 'Kontrakt')}{' '}
+          <span className="ja-count">{awards.length}</span>
+        </button>
+        {hasFinancials && (
+          <button
+            type="button"
+            className="ja-tab"
+            aria-pressed={sub === 'financials'}
+            onClick={() => setSub('financials')}
+          >
+            {l('Financials', 'Ekonomi')}
+          </button>
+        )}
+      </nav>
+
+      {sub === 'overview' && (
+        <div className="ja-dossier-body">
+          <div className="ja-dossier-stats">
+            <div>
+              <div className="ja-stat-val">
+                {openAds.length + positions.length}
+              </div>
+              <div className="ja-stat-label">
+                {openSummary || l('Open right now', 'Öppna just nu')}
+              </div>
+            </div>
+            {emp && (
+              <div>
+                <div className="ja-stat-val">{emp.ads.toLocaleString()}</div>
+                <div className="ja-stat-label">
+                  {l(
+                    'Data/IT ads past 12 months',
+                    'Data/IT-annonser senaste 12 mån',
+                  )}
+                </div>
+              </div>
+            )}
+            {emp?.median_days_up != null && (
+              <div>
+                <div className="ja-stat-val">{emp.median_days_up}d</div>
+                <div className="ja-stat-label">
+                  {l('Median ad duration', 'Median tid annons ligger ute')}
+                </div>
+              </div>
+            )}
+            {signal && (
+              <div>
+                <div className="ja-stat-val ja-accent-num">
+                  {signal.percent}%
+                </div>
+                <div className="ja-stat-label">
+                  {l(
+                    'Chance of a new ad in 60 days',
+                    'Chans för ny annons inom 60 dagar',
+                  )}
+                </div>
+              </div>
+            )}
+          </div>
+
+          <dl className="ja-company-facts ja-dossier-facts">
+            {emp?.sni && emp.sni.length > 0 && (
+              <div className="ja-fact-wide">
+                <dt className="ja-label">{l('Industry', 'Bransch')}</dt>
+                <dd lang="sv">
+                  {[
+                    ...new Set(
+                      emp.sni.map((s) => s.text ?? s.code).filter(Boolean),
+                    ),
+                  ]
+                    .slice(0, 2)
+                    .join(' · ')}
+                </dd>
+              </div>
+            )}
+            {org?.business_description && (
+              <div className="ja-fact-wide">
+                <dt className="ja-label">
+                  {l('Registered business', 'Verksamhetsbeskrivning')}
+                </dt>
+                <dd lang="sv">{org.business_description}</dd>
+              </div>
+            )}
+            {emp && emp.roles.length > 0 && (
+              <div>
+                <dt className="ja-label">
+                  {l('Main roles', 'Vanligaste roller')}
+                </dt>
+                <dd>
+                  {emp.roles
+                    .slice(0, 4)
+                    .map(([r, n]) => `${prettyRole(r)} (${n})`)
+                    .join(' · ')}
+                </dd>
+              </div>
+            )}
+            {emp && emp.municipalities.length > 0 && (
+              <div>
+                <dt className="ja-label">
+                  {l('Main cities', 'Vanligaste orter')}
+                </dt>
+                <dd>
+                  {emp.municipalities
+                    .slice(0, 4)
+                    .map(([m, n]) => `${m} (${n})`)
+                    .join(' · ')}
+                </dd>
+              </div>
+            )}
+          </dl>
+
+          {emp && employersFile && (
+            <div className="ja-company-charts">
+              <figure className="ja-months">
+                <div aria-hidden="true">
+                  {emp.months.map((n, i) => (
+                    <span
+                      key={employersFile.months[i]}
+                      style={{ blockSize: `${(n / topMonth) * 100}%` }}
+                      title={`${employersFile.months[i]}: ${n}`}
+                    />
+                  ))}
+                </div>
+                <figcaption className="ja-label">
+                  {l(
+                    `New ads/month (${employersFile.months[0]}–${lastMonth})`,
+                    `Nya annonser/mån (${employersFile.months[0]}–${lastMonth})`,
+                  )}
+                </figcaption>
+              </figure>
+              {emp.hiring && employersFile.hiring && (
+                <HiringYears
+                  hiring={emp.hiring}
+                  partial={employersFile.hiring.partial}
+                />
+              )}
+            </div>
+          )}
+
+          {emp && emp.features.length > 0 && (
+            <div>
+              <p className="ja-label">
+                {l('Core stack in its ads', 'Vanligaste tekniker i annonserna')}
+              </p>
+              <ul className="ja-inline-techs">
+                {emp.features.map(([tech, n]) => (
+                  <li key={tech}>
+                    <button type="button" onClick={() => onSkill(tech)}>
+                      {tech} <span className="ja-count">({n})</span>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+
+          {(openAds.length > 0 || positions.length > 0) && (
+            <section
+              className="ja-dossier-open-ads"
+              aria-labelledby="ja-dossier-open-title"
+            >
+              <div className="ja-card-head">
+                <h3 id="ja-dossier-open-title">
+                  {l('Open ads', 'Öppna annonser')}{' '}
+                  <span className="ja-count">
+                    {openAds.length + positions.length}
+                  </span>
+                </h3>
+                {openAds.length + positions.length > 8 && (
+                  <button
+                    type="button"
+                    className="btn-text"
+                    onClick={() => setSub('ads')}
+                  >
+                    {l(
+                      `See all ${openAds.length + positions.length} →`,
+                      `Se alla ${openAds.length + positions.length} →`,
+                    )}
+                  </button>
+                )}
+              </div>
+              <ul className="ja-card-list">
+                {openAds.slice(0, 8).map((r) => (
+                  <li key={r.ad.id}>
+                    <button
+                      type="button"
+                      className="ja-card-row"
+                      onClick={() => onOpenAd(r.ad.id)}
+                    >
+                      <span className="ja-card-row-main">
+                        <strong>{r.ad.headline}</strong>
+                        <span className="ja-muted">
+                          {r.ad.municipality ?? l('Sweden', 'Sverige')}
+                        </span>
+                      </span>
+                      <span className="ja-card-row-meta">
+                        {day(r.ad.application_deadline)}
+                      </span>
+                    </button>
+                  </li>
+                ))}
+                {openAds.length < 8 &&
+                  positions.slice(0, 8 - openAds.length).map((p) => (
+                    <li key={p.url}>
+                      <a
+                        className="ja-card-row"
+                        href={p.url}
+                        target="_blank"
+                        rel="noreferrer"
+                      >
+                        <span className="ja-card-row-main">
+                          <strong>{p.title}</strong>
+                          <span className="ja-muted">
+                            {p.location ?? l('Career board', 'Karriärsida')} ↗
+                          </span>
+                        </span>
+                        <span className="ja-card-row-meta">
+                          {l('Career board', 'Karriärsida')}
+                        </span>
+                      </a>
+                    </li>
+                  ))}
+              </ul>
+            </section>
+          )}
+        </div>
+      )}
+
+      {sub === 'ads' && (
+        <div className="ja-dossier-body">
+          {openAds.length === 0 && positions.length === 0 ? (
+            <p className="ja-muted">
+              {l(
+                'No open Data/IT ads right now.',
+                'Inga öppna Data/IT-annonser just nu.',
+              )}
+            </p>
+          ) : (
+            <ul className="ja-card-list">
+              {openAds.map((r) => (
+                <li key={r.ad.id}>
+                  <button
+                    type="button"
+                    className="ja-card-row"
+                    onClick={() => onOpenAd(r.ad.id)}
+                  >
+                    <span className="ja-card-row-main">
+                      <strong>{r.ad.headline}</strong>
+                      <span className="ja-muted">
+                        {r.ad.municipality ?? l('Sweden', 'Sverige')}
+                      </span>
+                    </span>
+                    <span className="ja-card-row-meta">
+                      {day(r.ad.application_deadline)}
+                    </span>
+                  </button>
+                </li>
+              ))}
+              {positions.map((p) => (
+                <li key={p.url}>
+                  <a
+                    className="ja-card-row"
+                    href={p.url}
+                    target="_blank"
+                    rel="noreferrer"
+                  >
+                    <span className="ja-card-row-main">
+                      <strong>{p.title}</strong>
+                      <span className="ja-muted">
+                        {p.location ?? l('Career board', 'Karriärsida')} ↗
+                      </span>
+                    </span>
+                    <span className="ja-card-row-meta">
+                      {l('Career board', 'Karriärsida')}
+                    </span>
+                  </a>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      )}
+
+      {sub === 'contracts' && (
+        <div className="ja-dossier-body">
+          {awards.length === 0 ? (
+            <p className="ja-muted">
+              {l(
+                'No public TED contracts recorded for this organisation.',
+                'Inga offentliga TED-kontrakt registrerade för den här organisationen.',
+              )}
+            </p>
+          ) : (
+            <dl className="ja-company-facts">
+              <div className="ja-fact-wide">
+                <Awards awards={awards} />
+              </div>
+            </dl>
+          )}
+        </div>
+      )}
+
+      {sub === 'financials' && (
+        <div className="ja-dossier-body">
+          {emp?.years && emp.years.length > 0 && (
+            <CompanyYears years={emp.years} />
+          )}
+          {emp?.section &&
+            employersFile?.varsel?.sections[emp.section.code] && (
+              <IndustryVarsel
+                name={emp.section.text}
+                months={employersFile.varsel.months}
+                counts={employersFile.varsel.sections[emp.section.code].months}
+              />
+            )}
+        </div>
+      )}
+    </article>
+  )
+}
