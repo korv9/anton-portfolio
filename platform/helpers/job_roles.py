@@ -99,14 +99,41 @@ def role(headline: str, text: str, python: str | None = None) -> tuple[str, bool
     return "other", False
 
 
-def contract_roles(text: str) -> list[list[str]]:
-    """[[profile, the words found], ...] for each role profile a procurement's title and descriptions
-    name, in CONTRACT_PATTERNS order: a reading of what the contract needs, not a vacancy."""
-    out = []
+CPV_ROLE_PREFIXES = (
+    ("data_engineer", ("7231", "7232", "7230")),
+    ("bi_developer", ("7221248", "4848")),
+    ("frontend_developer", ("72413", "72415", "7242")),
+    ("systems_developer", ("72262", "72212", "7223", "7224")),
+)
+
+
+def cpv_roles(cpv_codes: list[str] | None) -> list[list[str]]:
+    """[[profile, 'CPV <code>'], ...] inferred from 8-digit TED CPV sub-codes."""
+    if not cpv_codes:
+        return []
+    out, seen = [], set()
+    for code in cpv_codes:
+        digits = re.sub(r"[^0-9]", "", str(code or ""))
+        for name, prefixes in CPV_ROLE_PREFIXES:
+            if name not in seen and any(digits.startswith(p) for p in prefixes):
+                seen.add(name)
+                out.append([name, f"CPV {digits}"])
+    return out
+
+
+def contract_roles(text: str, cpv_codes: list[str] | None = None) -> list[list[str]]:
+    """[[profile, the words or CPV code found], ...] for each role profile a procurement's title,
+    descriptions, or CPV sub-codes name: a reading of what the contract needs, not a vacancy."""
+    out, seen = [], set()
     for name, pattern in CONTRACT_PATTERNS:
         m = re.search(pattern, text or "", re.I)
         if m:
+            seen.add(name)
             out.append([name, m.group()])
+    for name, evidence in cpv_roles(cpv_codes):
+        if name not in seen:
+            seen.add(name)
+            out.append([name, evidence])
     return out
 
 

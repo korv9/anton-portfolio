@@ -11,6 +11,7 @@ import AwardsFeed from './AwardsFeed'
 import type { Employers, Organisations, Signals } from './model'
 import { PERIODS, type Query } from './query'
 import { stackOf } from './stack'
+import TeamSignals from './TeamSignals'
 import WatchJobs from './WatchJobs'
 
 type Props = {
@@ -19,10 +20,11 @@ type Props = {
   counties: Map<string, string>
   onEmployer: (number: string) => void
 }
-type View = 'jobs' | 'contracts'
+type View = 'jobs' | 'contracts' | 'team'
 const VIEWS: [View, [string, string]][] = [
   ['jobs', ['Upcoming jobs', 'Kommande jobb']],
   ['contracts', ['New contracts', 'Nya kontrakt']],
+  ['team', ['Team building', 'Bygger team']],
 ]
 
 export default function Upcoming({
@@ -106,7 +108,7 @@ export default function Upcoming({
           since={since}
           onEmployer={onEmployer}
         />
-      ) : (
+      ) : view === 'contracts' ? (
         <AwardsFeed
           orgs={orgs}
           stack={stackOf(query.stack)}
@@ -115,6 +117,8 @@ export default function Upcoming({
           since={since}
           onEmployer={onEmployer}
         />
+      ) : (
+        <TeamSignals since={since} onEmployer={onEmployer} />
       )}
     </section>
   )

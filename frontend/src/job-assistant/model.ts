@@ -141,6 +141,8 @@ export type Facts = {
   clearance?: boolean
   /** Normalized work arrangement derived from workplace_model or description. */
   work_mode?: WorkMode
+  /** Exact sentence from the ad signalling team-building or hiring expansion. */
+  team_signal?: string
 }
 export type AdFeatures = Facts
 /** employers.json (features.py): what one legal entity's own Data/IT ads say about it. */
@@ -220,6 +222,8 @@ export type Award = {
   title?: string | null
   /** framework: a framework agreement; signed: a signed contract; award: an award decision. */
   kind?: 'framework' | 'signed' | 'award'
+  /** Staffing intensity: high = single-winner non-framework, medium = multi-winner, framework = ramavtal. */
+  intensity?: 'high' | 'medium' | 'framework'
   /** The lots it won; a title where the eForms notice gives one. */
   lot_titles?: { id: string; title: string | null }[]
   /** Technologies the procurement documents name, with the words found (the job search's vocabulary). */
