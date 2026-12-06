@@ -152,9 +152,7 @@ export const PROJECTS: ProjectEntry[] = [
 ]
 
 /** The projects on the projects page and in the rail, in order (site/ProjectRail.tsx). */
-export const PROJECT_GROUPS = [
-  { label: 'Projects', ids: ['jobs', 'ask-the-law'] },
-]
+export const PROJECT_GROUPS = [{ label: 'Projects', ids: ['jobs'] }]
 
 /** The project a route belongs to, if any. */
 export function projectForRoute(

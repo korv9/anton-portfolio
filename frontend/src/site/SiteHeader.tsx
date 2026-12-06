@@ -134,12 +134,6 @@ export default function SiteHeader({ route }: { route: Route }) {
         {route.page !== 'jobs' && (
           <a href="#jobs">{l('Job search', 'Jobbsök')}</a>
         )}
-        <a
-          href="#fraga-lagen"
-          aria-current={route.page === 'lawqa' ? 'page' : undefined}
-        >
-          Allegora
-        </a>
         <a href="#om-mig">{l('About me', 'Om mig')}</a>
         <a href="https://github.com/korv9" target="_blank" rel="noreferrer">
           GitHub ↗
