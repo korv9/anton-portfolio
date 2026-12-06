@@ -64,8 +64,8 @@ export const inProfile = (role: string | undefined, profile: string) =>
     PROFILES[profile as Profile]?.roles as readonly string[] | undefined
   )?.includes(role ?? '') === true
 
-export const DEFAULT_PLACE = 'Stockholms län'
 export const ALL_SWEDEN = 'sverige'
+export const DEFAULT_PLACE = ALL_SWEDEN
 export const isCounty = (place: string) => place.endsWith(' län')
 
 /** The place a query names, with DEFAULT_PLACE for none. */

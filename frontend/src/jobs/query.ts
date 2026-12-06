@@ -105,6 +105,8 @@ export type Query = {
   match: string
   /** Return-path hint when opened from Overview ('overview'). */
   from: string
+  /** Ad sort order: '' (default fit/deadline), 'deadline' (end date), 'published' (upload date). */
+  sort: string
 }
 /** The filters that narrow a list. */
 export const FACETS = [
@@ -142,6 +144,7 @@ export const DEFAULT_QUERY: Query = {
   pub: '',
   match: '',
   from: '',
+  sort: '',
 }
 const KEYS = Object.keys(DEFAULT_QUERY) as (keyof Query)[]
 /** Old technology keys and the ones that replaced them (Fabric became Microsoft Fabric on 2026-12-03). */
@@ -162,6 +165,7 @@ const CLOSED: Partial<Record<keyof Query, readonly string[]>> = {
   pub: PUB_WINDOWS,
   match: MATCH_FLAGS,
   from: FROM_SOURCES,
+  sort: ['deadline', 'published'] as const,
 }
 
 /**
@@ -325,11 +329,16 @@ function fit(r: Row, stack: string[]) {
     ? CLASSES.indexOf(own.class) * 100 - (own.score ?? own.have.length)
     : 999
 }
-const byFit = (stack: string[]) => (a: Row, b: Row) =>
-  fit(a, stack) - fit(b, stack) ||
+const byDeadline = (a: Row, b: Row) =>
   (a.ad.application_deadline ?? '9999').localeCompare(
     b.ad.application_deadline ?? '9999',
   )
+
+const byPublished = (a: Row, b: Row) =>
+  (b.ad.published ?? '').localeCompare(a.ad.published ?? '')
+
+const byFit = (stack: string[]) => (a: Row, b: Row) =>
+  fit(a, stack) - fit(b, stack) || byDeadline(a, b)
 
 /** The rows that pass the text and the filters, in any list. */
 function filtered(all: Row[], q: Query, except?: Facet) {
@@ -363,6 +372,8 @@ export function search(all: Row[], q: Query, todayDay = today()): Row[] {
   if (q.pub) {
     out = out.filter((r) => inPublishedWindow(r.ad.published, q.pub, todayDay))
   }
+  if (q.sort === 'published') return out.sort(byPublished)
+  if (q.sort === 'deadline') return out.sort(byDeadline)
   if (q.match === '1') {
     out = stack.length ? out.filter((r) => Boolean(isStackMatch(r, stack))) : []
     return out.sort(compareMatches(stack))
@@ -385,13 +396,14 @@ export function listCounts(all: Row[], q: Query) {
  * filter kept: the count shown next to an option is the number of ads choosing it gives.
  */
 export function facetCounts(all: Row[], q: Query) {
+  const base = q.list === 'all' ? openUniqueVacancies(all) : all
   const out = {} as Record<Facet, Map<string, number>>
   for (const f of FACETS) {
     const counts = new Map<string, number>()
     const add = (k: string) => counts.set(k, (counts.get(k) ?? 0) + 1)
     // In "match all" mode, each skill count narrows against already-chosen skills; in "match any" mode, show full candidate counts.
     const exceptFacet = f === 'skill' && q.skill_mode !== 'any' ? undefined : f
-    for (const r of filtered(all, q, exceptFacet)) {
+    for (const r of filtered(base, q, exceptFacet)) {
       if (!inList(r, q.list)) continue
       if (f === 'place') {
         add(ALL_SWEDEN)

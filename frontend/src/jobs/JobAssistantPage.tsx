@@ -555,17 +555,19 @@ export default function JobAssistantPage({ route }: { route: Route }) {
                       )}
                     </button>
                   )}
-                <GroupBar
-                  query={query}
-                  onQuery={setQuery}
-                  options={groupOptions}
-                  totalFiltered={filteredRows.length}
-                  totalShown={shown.length}
-                  counts={counts}
-                  filtersOpen={filtersOpen}
-                  filterCount={activeFilterCount(query)}
-                  onToggleFilters={() => setFiltersOpen((v) => !v)}
-                />
+                {isMap && (
+                  <GroupBar
+                    query={query}
+                    onQuery={setQuery}
+                    options={groupOptions}
+                    totalFiltered={filteredRows.length}
+                    totalShown={shown.length}
+                    counts={counts}
+                    filtersOpen={filtersOpen}
+                    filterCount={activeFilterCount(query)}
+                    onToggleFilters={() => setFiltersOpen((v) => !v)}
+                  />
+                )}
                 {isMap ? (
                   adId && opened ? (
                     <div className="jm-detail-overlay">
@@ -689,7 +691,7 @@ export default function JobAssistantPage({ route }: { route: Route }) {
               </>
             )}
           </div>
-          {filtersOpen && (
+          {filtersOpen && !isMap && (
             <aside
               id="ja-filter-panel"
               className="ja-sidebar"

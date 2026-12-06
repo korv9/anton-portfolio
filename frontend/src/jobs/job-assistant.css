@@ -6,19 +6,19 @@
 .site-shell[data-js-theme='dark'],
 .js-theme[data-js-theme='dark'] {
   color-scheme: dark;
-  --js-bg: #101214;
-  --js-surface: #191d20;
-  --js-surface-hover: #23292d;
-  --js-text: #f4f2ed;
-  --js-text-secondary: #c0c7ca;
-  --js-text-muted: #9ba6ab;
-  --js-divider: #343b3f;
-  --js-control-border: #647179;
-  --js-accent: #83e6bc;
-  --js-accent-hover: #a1efcf;
-  --js-on-accent: #10241b;
-  --js-selected-bg: #19372c;
-  --js-focus: #f4f2ed;
+  --js-bg: #1a1512;
+  --js-surface: #231d19;
+  --js-surface-hover: #2d2520;
+  --js-text: #f5f2ed;
+  --js-text-secondary: #cbc3ba;
+  --js-text-muted: #9e948a;
+  --js-divider: #382f29;
+  --js-control-border: #5c5048;
+  --js-accent: #8dd6b8;
+  --js-accent-hover: #a7e4ca;
+  --js-on-accent: #14241c;
+  --js-selected-bg: #22352c;
+  --js-focus: #f5f2ed;
 
   --color-canvas: var(--js-bg);
   --color-surface: var(--js-surface);

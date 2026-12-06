@@ -46,7 +46,7 @@ export default function ScopeBar({
   counties,
   total,
 }: Props) {
-  const county = countyOf(query.place, counties) ?? DEFAULT_PLACE
+  const county = countyOf(query.place, counties) ?? 'Stockholms län'
   const countyList = [...places]
     .filter(([p]) => isCounty(p))
     .sort((a, b) => a[0].localeCompare(b[0], 'sv'))

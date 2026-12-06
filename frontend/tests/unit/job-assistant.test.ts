@@ -443,11 +443,11 @@ test('saved ads and old links survive the organisation and vocabulary changes', 
   assert.equal(parseQuery(p('q=Exempel AB')).q, 'Exempel AB')
 })
 
-test('role and place are the entry: Stockholms län by default, the whole country by choice', () => {
+test('role and place are the entry: All of Sweden by default, county or municipality by choice', () => {
   const all = board()
   const p = (s: string) => parseQuery(new URLSearchParams(s), all)
-  // No place chosen is Stockholms län; the address leaves the default out.
-  assert.equal(placeOf(p('').place), 'Stockholms län')
+  // No place chosen is All of Sweden (sverige); the address leaves the default out.
+  assert.equal(placeOf(p('').place), 'sverige')
   assert.equal(queryParams(new URLSearchParams(), p('')).toString(), '')
   // An explicit whole country stays in the address, so a reload keeps it.
   assert.equal(
