@@ -62,7 +62,7 @@ for (const route of ROUTES) {
       }
     })
     const expectedInk =
-      route === '#jobs' ? 'rgb(244, 242, 237)' : 'rgb(17, 19, 21)'
+      route === '#jobs' ? 'rgb(245, 242, 237)' : 'rgb(17, 19, 21)'
     expect(look.color, 'h1 uses expected theme ink').toBe(expectedInk)
     expect(look.font, 'h1 uses Space Grotesk').toMatch(/^"?Space Grotesk"?/)
     expect(look.rules, 'no rules between sections').toEqual([])

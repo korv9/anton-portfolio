@@ -713,3 +713,223 @@
   font-weight: 600;
   color: var(--ink);
 }
+
+/* ==========================================================================
+   Warm Espresso Editorial System — Ads, Employers, Upcoming & Market
+   Matches Overview & Map (#1a1512 ground, borderless airy typography, #8dd6b8)
+   ========================================================================== */
+
+[data-js-theme='dark'] .ja-backdrop {
+  display: none;
+}
+
+/* --- Ads desk & detail --- */
+[data-js-theme='dark'] .ja-detail {
+  background: transparent;
+  border: 0;
+  border-left: 1px solid rgba(245, 242, 237, 0.08);
+  border-radius: 0;
+  box-shadow: none;
+  padding: 10px 8px 44px 32px;
+}
+
+[data-js-theme='dark'] #main .ja .ja-detail h2,
+[data-js-theme='dark'] .ja-detail h2 {
+  font-size: clamp(1.65rem, 2.6vw, 2.3rem);
+  font-weight: 500;
+  letter-spacing: -0.025em;
+  line-height: 1.15;
+  color: #f5f2ed;
+}
+
+[data-js-theme='dark'] .ja-detail-rail,
+[data-js-theme='dark'] .ja-detail aside {
+  background: transparent;
+  border: 0;
+  border-left: 1px solid rgba(245, 242, 237, 0.08);
+  border-radius: 0;
+  padding: 4px 0 4px 24px;
+}
+
+[data-js-theme='dark'] .ja-item {
+  border-radius: 6px;
+  border-color: rgba(245, 242, 237, 0.06);
+}
+
+[data-js-theme='dark'] .ja-item[aria-current='true'] {
+  background: rgba(245, 242, 237, 0.05);
+}
+
+/* --- Employers desk & dossier --- */
+[data-js-theme='dark'] .ja-emp-controls input {
+  background: transparent;
+  border: 0;
+  border-bottom: 1px solid rgba(245, 242, 237, 0.2);
+  border-radius: 0;
+  padding: 8px 0;
+  color: #f5f2ed;
+}
+
+[data-js-theme='dark'] .ja-emp-controls input:focus {
+  outline: none;
+  border-bottom-color: #8dd6b8;
+}
+
+[data-js-theme='dark'] .ja-dossier {
+  background: transparent;
+  border: 0;
+  border-left: 1px solid rgba(245, 242, 237, 0.08);
+  border-radius: 0;
+  box-shadow: none;
+  padding: 8px 8px 44px 32px;
+}
+
+[data-js-theme='dark'] .ja-dossier-head h2 {
+  font-size: clamp(1.8rem, 2.8vw, 2.45rem);
+  font-weight: 500;
+  letter-spacing: -0.028em;
+  color: #f5f2ed;
+}
+
+[data-js-theme='dark'] .ja-dossier-tabs {
+  border-bottom-color: rgba(245, 242, 237, 0.1);
+}
+
+[data-js-theme='dark'] .ja-dossier-tabs button[aria-selected='true'],
+[data-js-theme='dark'] .ja-dossier-tabs button[aria-pressed='true'],
+[data-js-theme='dark'] .ja-dossier-tabs .is-active {
+  color: #f5f2ed;
+  border-bottom-color: #8dd6b8;
+}
+
+/* --- Upcoming jobs, New contracts & Team building --- */
+[data-js-theme='dark'] .ja-upcoming .ja-view button[aria-pressed='true'],
+[data-js-theme='dark'] .ja-upcoming .ja-view button[aria-selected='true'],
+[data-js-theme='dark'] .ja-upcoming .ja-view .is-active {
+  color: #f5f2ed;
+  border-bottom-color: #8dd6b8;
+}
+
+[data-js-theme='dark'] .ja-watch-cards,
+[data-js-theme='dark'] .ja-awards-feed,
+[data-js-theme='dark'] .ja-upcoming .ja-card {
+  background: transparent;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+  padding: 8px 0 32px;
+}
+
+[data-js-theme='dark'] .ja-watch-row,
+[data-js-theme='dark'] .ja-award-row {
+  border-bottom-color: rgba(245, 242, 237, 0.08);
+  padding-inline: 0;
+}
+
+[data-js-theme='dark'] .ja-watch-row a,
+[data-js-theme='dark'] .ja-watch-row button,
+[data-js-theme='dark'] .ja-award-row a,
+[data-js-theme='dark'] .ja-award-row button {
+  text-decoration: none;
+  color: #f5f2ed;
+  transition: color 0.16s ease;
+}
+
+[data-js-theme='dark'] .ja-watch-row a:hover,
+[data-js-theme='dark'] .ja-watch-row button:hover,
+[data-js-theme='dark'] .ja-award-row a:hover,
+[data-js-theme='dark'] .ja-award-row button:hover {
+  color: #8dd6b8;
+}
+
+[data-js-theme='dark'] .ja-upcoming select {
+  background: transparent;
+  border: 0;
+  border-bottom: 1px solid rgba(245, 242, 237, 0.22);
+  border-radius: 0;
+  color: #f5f2ed;
+}
+
+[data-js-theme='dark'] .ja-upcoming select option {
+  background: #231d19;
+  color: #f5f2ed;
+}
+
+/* --- Market KPIs & charts --- */
+[data-js-theme='dark'] .ja-market-kpis {
+  gap: 28px;
+}
+
+[data-js-theme='dark'] .ja-market-kpi,
+[data-js-theme='dark'] .ja-market .dk-kpi {
+  background: transparent;
+  border: 0;
+  border-top: 1px solid rgba(245, 242, 237, 0.12);
+  border-radius: 0;
+  box-shadow: none;
+  padding: 18px 0 8px;
+}
+
+[data-js-theme='dark'] .ja-market .dk-kpi dd {
+  font-size: clamp(2rem, 3.2vw, 2.75rem);
+  font-weight: 500;
+  color: #f5f2ed;
+}
+
+[data-js-theme='dark'] .ja-market-delta {
+  color: #8dd6b8;
+}
+
+[data-js-theme='dark'] .ja-market-card {
+  background: transparent;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+  padding: 0;
+}
+
+[data-js-theme='dark'] .ja-market-tabs {
+  border-bottom: 1px solid rgba(245, 242, 237, 0.1);
+  padding-bottom: 0;
+}
+
+[data-js-theme='dark'] .ja-market-tabs button[aria-selected='true'],
+[data-js-theme='dark'] .ja-market-tabs button[aria-pressed='true'] {
+  color: #f5f2ed;
+  border-bottom-color: #8dd6b8;
+}
+
+[data-js-theme='dark'] .ja-market .feature {
+  background: transparent;
+  border: 0;
+  border-radius: 0;
+  padding: 20px 0 12px;
+}
+
+[data-js-theme='dark'] .ja-market .feature-controls button {
+  background: transparent;
+  border-color: rgba(245, 242, 237, 0.16);
+  color: #a89f95;
+}
+
+[data-js-theme='dark']
+  .ja-market
+  .feature-controls
+  button[aria-pressed='true'] {
+  background: #2d2520;
+  border-color: #8dd6b8;
+  color: #8dd6b8;
+}
+
+[data-js-theme='dark'] .ja-market .dk-slicer select {
+  background: transparent;
+  border: 0;
+  border-bottom: 1px solid rgba(245, 242, 237, 0.22);
+  border-radius: 0;
+  color: #f5f2ed;
+}
+
+[data-js-theme='dark'] .ja-market .dk-slicer select option {
+  background: #231d19;
+  color: #f5f2ed;
+}

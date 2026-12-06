@@ -139,43 +139,43 @@
 
 /* Scoped dark theme for Job Search header */
 .site-shell[data-js-theme='dark'] .site-header {
-  background: #101214;
-  color: #f4f2ed;
+  background: #1a1512;
+  color: #f5f2ed;
 }
 .site-shell[data-js-theme='dark'] .site-identity,
 .site-shell[data-js-theme='dark'] .site-product {
-  color: #f4f2ed;
+  color: #f5f2ed;
 }
 .site-shell[data-js-theme='dark'] .site-signature {
   filter: brightness(0) invert(0.95);
 }
 .site-shell[data-js-theme='dark'] .site-tab {
-  color: #9ba6ab;
+  color: #9e948a;
 }
 .site-shell[data-js-theme='dark'] .site-tab:hover {
-  color: #f4f2ed;
+  color: #f5f2ed;
 }
 .site-shell[data-js-theme='dark'] .site-tab[aria-pressed='true'] {
-  color: #f4f2ed;
-  border-bottom-color: #83e6bc;
+  color: #f5f2ed;
+  border-bottom-color: #8dd6b8;
 }
 .site-shell[data-js-theme='dark'] .site-navigation > a,
 .site-shell[data-js-theme='dark'] .site-navigation > .cv-trigger,
 .site-shell[data-js-theme='dark'] .site-navigation .language-toggle {
-  color: #c0c7ca;
+  color: #cbc3ba;
 }
 .site-shell[data-js-theme='dark'] .site-navigation > a:hover,
 .site-shell[data-js-theme='dark'] .site-navigation > .cv-trigger:hover,
 .site-shell[data-js-theme='dark'] .site-navigation .language-toggle:hover {
-  color: #f4f2ed;
+  color: #f5f2ed;
 }
 .site-shell[data-js-theme='dark'] .site-theme-toggle {
-  border-color: #647179;
-  color: #f4f2ed;
+  border-color: #5c5048;
+  color: #f5f2ed;
 }
 .site-shell[data-js-theme='dark'] .site-theme-toggle:hover {
-  background: #23292d;
-  border-color: #83e6bc;
+  background: #2d2520;
+  border-color: #8dd6b8;
 }
 .site-shell[data-js-theme='dark'] .site-theme-toggle:focus-visible,
 .site-shell[data-js-theme='dark'] .site-tab:focus-visible,

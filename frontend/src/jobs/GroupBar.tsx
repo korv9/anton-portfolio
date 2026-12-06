@@ -1,27 +1,31 @@
 /**
- * Separate grouping and view controls for the Jobs Ads view: List / Map switch, Group by,
- * optional Subgroup, Sort groups, and a searchable multi-select "Show groups" popover.
- * Keeps filtering (Filters sidebar) and grouping (this bar) cleanly separated.
+ * Airy, borderless editorial left-rail controls for the Jobs Map view — matching Overview's
+ * clean typographic aesthetic (GROUP BY / FILTER BY) floating directly over #1a1512.
  */
-import { useEffect, useRef, useState } from 'react'
+import { useMemo, useState } from 'react'
 import { l } from '../i18n'
 import {
   GROUP_DIMS,
   GROUP_DIM_LABELS,
   resolveGroupDim,
-  resolveGroupSort,
   resolveSubgroupDim,
-  selectedGroupsOf,
   type GroupDim,
   type GroupOption,
-  type GroupSort,
 } from './grouping'
+import { num } from './labels'
 import { LEVELS, WORKS, type Facet, type Query } from './query'
-import { ALL_SWEDEN, DEFAULT_PLACE } from './scope'
+import {
+  ALL_SWEDEN,
+  DEFAULT_PLACE,
+  PROFILE_KEYS,
+  PROFILES,
+  type Profile,
+} from './scope'
+import { stackOf } from './stack'
 
 const LEVEL_SHORT: Record<string, [string, string]> = {
-  early_career: ['Junior (0–2 yrs)', 'Junior (0–2 år)'],
-  up_to_3: ['0–3 years', '0–3 år'],
+  early_career: ['Junior (0–2)', 'Junior (0–2 år)'],
+  up_to_3: ['0–3 yrs', '0–3 år'],
   junior: ['Says junior', 'Nämner junior'],
   not_senior: ['Not senior', 'Inte senior'],
 }
@@ -31,6 +35,14 @@ const WORK_SHORT: Record<string, [string, string]> = {
   hybrid: ['Hybrid', 'Hybrid'],
   onsite: ['On-site', 'På plats'],
 }
+
+const DIM_ORDER: GroupDim[] = [
+  'role',
+  'seniority',
+  'industry',
+  'employer',
+  'employer_type',
+]
 
 type Props = {
   query: Query
@@ -47,49 +59,35 @@ type Props = {
 export default function GroupBar({
   query,
   onQuery,
-  options,
   totalFiltered,
   totalShown,
   counts,
-  filtersOpen,
-  filterCount = 0,
-  onToggleFilters,
 }: Props) {
-  const [open, setOpen] = useState(false)
-  const [search, setSearch] = useState('')
-  const popRef = useRef<HTMLDivElement>(null)
-  const btnRef = useRef<HTMLButtonElement>(null)
+  const [collapsed, setCollapsed] = useState(false)
+  const [showAllSkills, setShowAllSkills] = useState(false)
 
-  const isMap = query.view === 'map'
   const dim = resolveGroupDim(query.group)
   const sub = resolveSubgroupDim(query.sub, dim)
-  const sort = resolveGroupSort(query.gsort)
-  const selected = selectedGroupsOf(query.groups)
-  const selectedSet = new Set(selected)
+  const activeSkills = useMemo(() => stackOf(query.skill), [query.skill])
+  const activeSkillSet = useMemo(() => new Set(activeSkills), [activeSkills])
 
-  useEffect(() => {
-    if (!open) return
-    const onPointer = (e: MouseEvent) => {
-      if (!popRef.current?.contains(e.target as Node)) setOpen(false)
-    }
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        setOpen(false)
-        btnRef.current?.focus()
-      }
-    }
-    document.addEventListener('mousedown', onPointer)
-    document.addEventListener('keydown', onKey)
-    return () => {
-      document.removeEventListener('mousedown', onPointer)
-      document.removeEventListener('keydown', onKey)
-    }
-  }, [open])
+  const allSkills = useMemo(() => {
+    if (!counts?.skill) return []
+    return [...counts.skill.entries()]
+      .filter(([, n]) => n > 0)
+      .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
+      .map(([k]) => k)
+  }, [counts])
 
-  const setView = (view: '' | 'map') => {
-    if ((query.view || '') === view) return
-    onQuery({ ...query, view, ...(view === '' ? { focus: '' } : {}) }, true)
-  }
+  const visibleSkills = showAllSkills ? allSkills : allSkills.slice(0, 18)
+
+  const topPlaces = useMemo(() => {
+    if (!counts?.place) return []
+    return [...counts.place.entries()]
+      .filter(([k, n]) => n > 0 && k !== ALL_SWEDEN && k !== DEFAULT_PLACE)
+      .sort((a, b) => b[1] - a[1])
+      .slice(0, 14)
+  }, [counts])
 
   const setGroup = (next: GroupDim) => {
     const nextSub =
@@ -101,319 +99,358 @@ export default function GroupBar({
         sub: nextSub,
         groups: '',
         focus: '',
+        sort: '',
+        gsort: '',
       },
       true,
     )
   }
 
-  const setSubgroup = (next: string) => {
+  const toggleSkill = (skill: string) => {
+    const next = activeSkillSet.has(skill)
+      ? activeSkills.filter((s) => s !== skill)
+      : [...activeSkills, skill]
+    onQuery({ ...query, skill: next.join(',') }, true)
+  }
+
+  const hasFilters = Boolean(
+    query.role ||
+    (query.place && query.place !== ALL_SWEDEN) ||
+    query.level ||
+    query.work ||
+    query.skill ||
+    query.no_clearance ||
+    query.org ||
+    query.q,
+  )
+
+  const resetFilters = () => {
     onQuery(
       {
         ...query,
-        sub: next === 'seniority' && dim !== 'seniority' ? '' : next,
+        role: '',
+        place: '',
+        level: '',
+        work: '',
+        skill: '',
+        no_clearance: '',
+        org: '',
+        q: '',
+        groups: '',
+        focus: '',
+        sort: '',
+        gsort: '',
       },
       true,
     )
   }
 
-  const setSort = (next: GroupSort) => {
-    onQuery({ ...query, gsort: next === 'size' ? '' : next }, true)
-  }
-
-  const toggleGroupKey = (key: string) => {
-    const next = selectedSet.has(key)
-      ? selected.filter((k) => k !== key)
-      : [...selected, key]
-    onQuery(
-      {
-        ...query,
-        groups: next.join(','),
-        focus:
-          query.focus && next.length && !next.includes(query.focus)
-            ? ''
-            : query.focus,
-      },
-      true,
+  if (collapsed) {
+    return (
+      <div className="jm-editorial-collapsed">
+        <button
+          type="button"
+          className="jm-ed-link"
+          onClick={() => setCollapsed(false)}
+        >
+          {l('Controls →', 'Kontroller →')}
+        </button>
+      </div>
     )
   }
-
-  const clearGroups = () => onQuery({ ...query, groups: '', focus: '' }, true)
-
-  const qLower = search.trim().toLocaleLowerCase('sv')
-  const visibleOptions = qLower
-    ? options.filter((o) => o.label.toLocaleLowerCase('sv').includes(qLower))
-    : options
-  const labelByKey = new Map(options.map((o) => [o.key, o.label]))
 
   return (
-    <div
-      className="jm-controls"
-      role="region"
-      aria-label={l('View and grouping', 'Vy och gruppering')}
+    <aside
+      className="jm-editorial-rail"
+      aria-label={l('Map grouping and filters', 'Gruppering och filter')}
     >
-      <div className="jm-controls-row">
+      <div className="jm-ed-section">
+        <div className="jm-ed-head-row">
+          <h2 className="jm-ed-heading">{l('GROUP BY', 'GRUPPERA')}</h2>
+          <button
+            type="button"
+            className="jm-ed-collapse"
+            onClick={() => setCollapsed(true)}
+            aria-label={l('Hide controls', 'Dölj kontroller')}
+          >
+            {l('Hide', 'Dölj')}
+          </button>
+        </div>
         <div
-          className="ja-seg jm-view-switch"
+          className="jm-ed-list"
           role="group"
-          aria-label={l('Result view', 'Resultatvy')}
+          aria-label={l('Group by', 'Gruppera efter')}
+        >
+          {DIM_ORDER.filter((d) => GROUP_DIMS.includes(d)).map((d) => {
+            const active = dim === d
+            return (
+              <button
+                key={d}
+                type="button"
+                aria-pressed={active}
+                className={active ? 'jm-ed-item is-active' : 'jm-ed-item'}
+                onClick={() => setGroup(d)}
+              >
+                {l(...GROUP_DIM_LABELS[d])}
+              </button>
+            )
+          })}
+        </div>
+      </div>
+
+      <div className="jm-ed-section">
+        <h2 className="jm-ed-heading">{l('SORT BY', 'SORTERA')}</h2>
+        <div
+          className="jm-ed-inline"
+          role="group"
+          aria-label={l('Sort by', 'Sortera efter')}
         >
           <button
             type="button"
-            className="ja-seg-btn"
-            aria-pressed={!isMap}
-            onClick={() => setView('')}
+            aria-pressed={!query.sort && !query.gsort}
+            className={
+              !query.sort && !query.gsort
+                ? 'jm-ed-word is-active'
+                : 'jm-ed-word'
+            }
+            onClick={() => onQuery({ ...query, sort: '', gsort: '' }, true)}
           >
-            {l('List', 'Lista')}
+            {l('Size', 'Storlek')}
           </button>
           <button
             type="button"
-            className="ja-seg-btn"
-            aria-pressed={isMap}
-            onClick={() => setView('map')}
+            aria-pressed={query.sort === 'deadline'}
+            className={
+              query.sort === 'deadline' ? 'jm-ed-word is-active' : 'jm-ed-word'
+            }
+            onClick={() =>
+              onQuery(
+                { ...query, sort: query.sort === 'deadline' ? '' : 'deadline' },
+                true,
+              )
+            }
           >
-            {l('Map', 'Karta')}
+            {l('End date', 'Slutdatum')}
+          </button>
+          <button
+            type="button"
+            aria-pressed={query.sort === 'published'}
+            className={
+              query.sort === 'published' ? 'jm-ed-word is-active' : 'jm-ed-word'
+            }
+            onClick={() =>
+              onQuery(
+                {
+                  ...query,
+                  sort: query.sort === 'published' ? '' : 'published',
+                },
+                true,
+              )
+            }
+          >
+            {l('Upload date', 'Publicerad')}
+          </button>
+          <button
+            type="button"
+            aria-pressed={query.gsort === 'name'}
+            className={
+              query.gsort === 'name' ? 'jm-ed-word is-active' : 'jm-ed-word'
+            }
+            onClick={() =>
+              onQuery(
+                { ...query, gsort: query.gsort === 'name' ? '' : 'name' },
+                true,
+              )
+            }
+          >
+            {l('A–Z', 'A–Ö')}
           </button>
         </div>
+      </div>
 
-        <label className="jm-field">
-          <span className="ja-label">{l('Group by', 'Gruppera efter')}</span>
+      <div className="jm-ed-section">
+        <h2 className="jm-ed-heading">{l('FILTER BY', 'FILTRERA')}</h2>
+
+        <div className="jm-ed-group">
+          <span className="jm-ed-label">{l('Role', 'Roll')}</span>
           <select
-            aria-label={l('Group by', 'Gruppera efter')}
-            value={dim}
-            onChange={(e) => setGroup(e.target.value as GroupDim)}
+            className="jm-ed-select"
+            aria-label={l('Filter by role', 'Filtrera efter roll')}
+            value={query.role}
+            onChange={(e) =>
+              onQuery({ ...query, role: e.target.value, focus: '' }, true)
+            }
           >
-            {GROUP_DIMS.map((d) => (
-              <option key={d} value={d}>
-                {l(...GROUP_DIM_LABELS[d])}
+            <option value="">{l('Every role', 'Alla roller')}</option>
+            {PROFILE_KEYS.map((k: Profile) => {
+              const n = counts?.role.get(k) ?? 0
+              return (
+                <option key={k} value={k}>
+                  {l(PROFILES[k].names[0], PROFILES[k].names[1])}
+                  {counts ? ` (${n})` : ''}
+                </option>
+              )
+            })}
+          </select>
+        </div>
+
+        <div className="jm-ed-group">
+          <span className="jm-ed-label">{l('Place', 'Plats')}</span>
+          <select
+            className="jm-ed-select"
+            aria-label={l('Filter by place', 'Filtrera efter plats')}
+            value={query.place === ALL_SWEDEN ? '' : query.place}
+            onChange={(e) =>
+              onQuery({ ...query, place: e.target.value, focus: '' }, true)
+            }
+          >
+            <option value="">{l('All of Sweden', 'Hela Sverige')}</option>
+            {topPlaces.map(([k, n]) => (
+              <option key={k} value={k}>
+                {k} ({n})
               </option>
             ))}
           </select>
-        </label>
-
-        {isMap && (
-          <>
-            <label className="jm-field">
-              <span className="ja-label">{l('Subgroup', 'Undergrupp')}</span>
-              <select
-                aria-label={l('Subgroup', 'Undergrupp')}
-                value={sub}
-                onChange={(e) => setSubgroup(e.target.value)}
-              >
-                <option value="none">{l('None', 'Ingen')}</option>
-                {GROUP_DIMS.filter((d) => d !== dim).map((d) => (
-                  <option key={d} value={d}>
-                    {l(...GROUP_DIM_LABELS[d])}
-                  </option>
-                ))}
-              </select>
-            </label>
-
-            <label className="jm-field">
-              <span className="ja-label">
-                {l('Sort groups', 'Sortera grupper')}
-              </span>
-              <select
-                aria-label={l('Sort groups', 'Sortera grupper')}
-                value={sort}
-                onChange={(e) => setSort(e.target.value as GroupSort)}
-              >
-                <option value="size">{l('Size', 'Storlek')}</option>
-                <option value="name">{l('Name', 'Namn')}</option>
-              </select>
-            </label>
-
-            {counts && (
-              <>
-                <select
-                  className="jm-inline-select"
-                  aria-label={l('Quick place filter', 'Snabbfilter plats')}
-                  value={query.place}
-                  onChange={(e) =>
-                    onQuery({ ...query, place: e.target.value }, true)
-                  }
-                >
-                  <option value="">{DEFAULT_PLACE}</option>
-                  <option value={ALL_SWEDEN}>
-                    {l('All of Sweden', 'Hela Sverige')}
-                  </option>
-                  {[...counts.place.entries()]
-                    .filter(
-                      ([k, n]) =>
-                        n > 0 && k !== ALL_SWEDEN && k !== DEFAULT_PLACE,
-                    )
-                    .sort((a, b) => b[1] - a[1])
-                    .slice(0, 14)
-                    .map(([k, n]) => (
-                      <option key={k} value={k}>
-                        {k} ({n})
-                      </option>
-                    ))}
-                </select>
-
-                <select
-                  className="jm-inline-select"
-                  aria-label={l(
-                    'Quick experience filter',
-                    'Snabbfilter erfarenhet',
-                  )}
-                  value={query.level}
-                  onChange={(e) =>
-                    onQuery({ ...query, level: e.target.value }, true)
-                  }
-                >
-                  <option value="">{l('Any level', 'Alla nivåer')}</option>
-                  {LEVELS.map((lv) => (
-                    <option key={lv} value={lv}>
-                      {l(...(LEVEL_SHORT[lv] ?? [lv, lv]))} (
-                      {counts.level.get(lv) ?? 0})
-                    </option>
-                  ))}
-                </select>
-
-                <select
-                  className="jm-inline-select"
-                  aria-label={l(
-                    'Quick work form filter',
-                    'Snabbfilter arbetsform',
-                  )}
-                  value={query.work}
-                  onChange={(e) =>
-                    onQuery({ ...query, work: e.target.value }, true)
-                  }
-                >
-                  <option value="">
-                    {l('Any work form', 'Alla arbetsformer')}
-                  </option>
-                  {WORKS.map((w) => (
-                    <option key={w} value={w}>
-                      {l(...(WORK_SHORT[w] ?? [w, w]))} (
-                      {counts.work.get(w) ?? 0})
-                    </option>
-                  ))}
-                </select>
-              </>
-            )}
-          </>
-        )}
-
-        <div className="jm-picker" ref={popRef}>
-          <button
-            ref={btnRef}
-            type="button"
-            className="btn-quiet jm-picker-btn"
-            aria-expanded={open}
-            aria-controls="jm-group-picker-panel"
-            onClick={() => setOpen((v) => !v)}
-          >
-            {l('Show groups', 'Visa grupper')}
-            {selected.length > 0 && (
-              <span className="ja-count"> ({selected.length})</span>
-            )}
-          </button>
-
-          {open && (
-            <div
-              id="jm-group-picker-panel"
-              className="jm-picker-panel"
-              role="dialog"
-              aria-label={l('Select groups to show', 'Välj grupper att visa')}
-            >
-              <div className="jm-picker-head">
-                <input
-                  type="search"
-                  className="jm-picker-search"
-                  value={search}
-                  onChange={(e) => setSearch(e.target.value)}
-                  placeholder={l('Search groups…', 'Sök grupper…')}
-                  aria-label={l('Search groups', 'Sök grupper')}
-                />
-                {selected.length > 0 && (
-                  <button
-                    type="button"
-                    className="btn-text"
-                    onClick={clearGroups}
-                  >
-                    {l('Clear', 'Rensa')}
-                  </button>
-                )}
-              </div>
-              {visibleOptions.length === 0 ? (
-                <p className="ja-muted jm-picker-empty">
-                  {l('No matching groups.', 'Inga matchande grupper.')}
-                </p>
-              ) : (
-                <ul className="jm-picker-list">
-                  {visibleOptions.map((o) => (
-                    <li key={o.key}>
-                      <label className="jm-picker-item">
-                        <input
-                          type="checkbox"
-                          checked={selectedSet.has(o.key)}
-                          onChange={() => toggleGroupKey(o.key)}
-                        />
-                        <span className="jm-picker-name">{o.label}</span>
-                        <span className="ja-count">{o.count}</span>
-                      </label>
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </div>
-          )}
         </div>
 
-        <span className="jm-summary" aria-live="polite">
-          {selected.length > 0
-            ? l(
-                `${totalShown} of ${totalFiltered} ads`,
-                `${totalShown} av ${totalFiltered} annonser`,
+        <div className="jm-ed-group">
+          <span className="jm-ed-label">{l('Seniority', 'Senioritet')}</span>
+          <div className="jm-ed-inline">
+            <button
+              type="button"
+              aria-pressed={!query.level}
+              className={!query.level ? 'jm-ed-word is-active' : 'jm-ed-word'}
+              onClick={() => onQuery({ ...query, level: '' }, true)}
+            >
+              {l('Any', 'Alla')}
+            </button>
+            {LEVELS.map((lv) => {
+              const active = query.level === lv
+              return (
+                <button
+                  key={lv}
+                  type="button"
+                  aria-pressed={active}
+                  className={active ? 'jm-ed-word is-active' : 'jm-ed-word'}
+                  onClick={() =>
+                    onQuery({ ...query, level: active ? '' : lv }, true)
+                  }
+                >
+                  {l(...LEVEL_SHORT[lv])}
+                </button>
               )
-            : l(`${totalShown} ads`, `${totalShown} annonser`)}
-        </span>
+            })}
+          </div>
+        </div>
 
-        {onToggleFilters && (
+        <div className="jm-ed-group">
+          <span className="jm-ed-label">{l('Work form', 'Arbetsform')}</span>
+          <div className="jm-ed-inline">
+            <button
+              type="button"
+              aria-pressed={!query.work}
+              className={!query.work ? 'jm-ed-word is-active' : 'jm-ed-word'}
+              onClick={() => onQuery({ ...query, work: '' }, true)}
+            >
+              {l('Any', 'Alla')}
+            </button>
+            {WORKS.map((w) => {
+              const active = query.work === w
+              return (
+                <button
+                  key={w}
+                  type="button"
+                  aria-pressed={active}
+                  className={active ? 'jm-ed-word is-active' : 'jm-ed-word'}
+                  onClick={() =>
+                    onQuery({ ...query, work: active ? '' : w }, true)
+                  }
+                >
+                  {l(...WORK_SHORT[w])}
+                </button>
+              )
+            })}
+          </div>
+        </div>
+
+        <div className="jm-ed-group">
           <button
             type="button"
-            className="ja-tab ja-filter-toggle jm-dock-filter-btn"
-            aria-expanded={Boolean(filtersOpen)}
-            aria-controls="ja-filter-panel"
-            onClick={onToggleFilters}
+            aria-pressed={query.no_clearance === '1'}
+            className={
+              query.no_clearance === '1' ? 'jm-ed-word is-active' : 'jm-ed-word'
+            }
+            onClick={() =>
+              onQuery(
+                {
+                  ...query,
+                  no_clearance: query.no_clearance === '1' ? '' : '1',
+                },
+                true,
+              )
+            }
           >
-            {l('Filters', 'Filter')}
-            {filterCount > 0 && (
-              <span className="ja-count">({filterCount})</span>
-            )}
+            {l('No security clearance', 'Utan säkerhetsprövning')}
           </button>
+        </div>
+
+        {allSkills.length > 0 && (
+          <div className="jm-ed-group">
+            <span className="jm-ed-label">{l('Technology', 'Teknik')}</span>
+            <div className="jm-ed-inline">
+              {visibleSkills.map((skill) => {
+                const active = activeSkillSet.has(skill)
+                return (
+                  <button
+                    key={skill}
+                    type="button"
+                    aria-pressed={active}
+                    className={active ? 'jm-ed-word is-active' : 'jm-ed-word'}
+                    onClick={() => toggleSkill(skill)}
+                  >
+                    {skill}
+                  </button>
+                )
+              })}
+            </div>
+            {allSkills.length > 18 && (
+              <button
+                type="button"
+                className="jm-ed-collapse"
+                onClick={() => setShowAllSkills((v) => !v)}
+              >
+                {showAllSkills
+                  ? l('Show fewer', 'Visa färre')
+                  : l(
+                      `Show all (${allSkills.length})`,
+                      `Visa alla (${allSkills.length})`,
+                    )}
+              </button>
+            )}
+          </div>
         )}
       </div>
 
-      {selected.length > 0 && (
-        <ul
-          className="jm-active-groups"
-          aria-label={l('Selected groups', 'Valda grupper')}
-        >
-          {selected.map((key) => (
-            <li key={key}>
-              <button
-                type="button"
-                className="jm-group-chip"
-                onClick={() => toggleGroupKey(key)}
-                aria-label={l(
-                  `Remove group ${labelByKey.get(key) ?? key}`,
-                  `Ta bort grupp ${labelByKey.get(key) ?? key}`,
-                )}
-              >
-                {labelByKey.get(key) ?? key} <span aria-hidden="true">×</span>
-              </button>
-            </li>
-          ))}
-          <li>
-            <button type="button" className="btn-text" onClick={clearGroups}>
-              {l('Show all groups', 'Visa alla grupper')}
+      <div className="jm-ed-footer">
+        <span className="jm-ed-count">
+          {num(totalShown === totalFiltered ? totalFiltered : totalShown)}{' '}
+          {l('ads', 'annonser')}
+        </span>
+        <div className="jm-ed-footer-links">
+          {hasFilters && (
+            <button type="button" className="jm-ed-link" onClick={resetFilters}>
+              {l('Reset', 'Nollställ')}
             </button>
-          </li>
-        </ul>
-      )}
-    </div>
+          )}
+          <button
+            type="button"
+            className="jm-ed-link"
+            onClick={() => onQuery({ ...query, view: '', focus: '' }, true)}
+          >
+            {l('List view →', 'Listvy →')}
+          </button>
+        </div>
+      </div>
+    </aside>
   )
 }

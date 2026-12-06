@@ -130,6 +130,7 @@ const EXTRA_ROLE_LABELS: Record<string, [string, string]> = {
   qa_test: ['QA & Testing', 'QA & Test'],
   embedded: ['Embedded & Hardware', 'Inbyggda system'],
   architecture: ['IT Architecture', 'IT-arkitektur'],
+  ux_design: ['UX & Design', 'UX & Design'],
   it_management: ['IT Project & Product', 'IT-projekt & produkt'],
   it_support: ['IT Support & Ops', 'IT-support & drift'],
 }
@@ -146,8 +147,15 @@ const ROLE_FALLBACK_RULES: [string, RegExp][] = [
     /machine.?learning|\bml.?(?:engineer|ops)|mlops|maskininlärning|deep.?learning|\bai\b|artificial intelligence|\bllm\b/i,
   ],
   ['bi_developer', /\bbi\b|business intelligence|power bi|rapportutvecklare/i],
-  ['data_analyst', /data.?anal|\w*analytiker\b/i],
+  [
+    'data_analyst',
+    /data.?anal|webbanalytiker|produktanalytiker|bi[- ]?analytiker/i,
+  ],
   ['frontend_developer', /front.?end|react|ux.?utvecklare|webbutvecklare/i],
+  [
+    'ux_design',
+    /\bux\b|\bui\b|ux[- ]?designer|interaction.?designer|interaktionsdesigner|product.?designer|tjänstedesigner|service.?designer/i,
+  ],
   [
     'security',
     /cyber.?security|it[- ]?säkerhet|informationssäkerhet|security.?engineer|soc[- ]?analyst|pentest|säkerhetsansvarig/i,
@@ -158,7 +166,7 @@ const ROLE_FALLBACK_RULES: [string, RegExp][] = [
   ],
   [
     'qa_test',
-    /\bqa\b|quality assurance|test.?engineer|testingenjör|testautomatiser|testledare|\btestare\b|hårdvarutestare/i,
+    /\bqa\b|quality assurance|test.?engineer|testingenjör|testautomatiser|testledare|testare\b|verifiering|verification.?engineer/i,
   ],
   ['embedded', /\bembedded\b|inbyggda system|firmware|\bfpga\b|\bplc\b/i],
   [
@@ -167,7 +175,7 @@ const ROLE_FALLBACK_RULES: [string, RegExp][] = [
   ],
   [
     'it_management',
-    /projektledare|project.?manager|product.?owner|produktägare|scrum.?master|agile.?coach|systemförvaltare|applikationsförvaltare|engineering.?manager|it[- ]?chef/i,
+    /projektledare|project.?manager|product.?owner|produktägare|scrum.?master|agile.?coach|systemförvaltare|applikationsförvaltare|engineering.?manager|it[- ]?chef|kravanalytiker|kravledare|systemanalytiker|systemutredare|affärskonsult|applikationskonsult|systemansvarig|it[- ]?strateg|it[- ]?samordnare|digitaliseringsledare|configuration.?manager|leveranskoordinator|business.?analyst/i,
   ],
   [
     'it_support',
@@ -175,7 +183,7 @@ const ROLE_FALLBACK_RULES: [string, RegExp][] = [
   ],
   [
     'systems_developer',
-    /full.?stack|back.?end|\w*utvecklare\b|software (?:engineer|developer)|\bdeveloper\b|\bprogrammerare\b|systemutveckling/i,
+    /full.?stack|back.?end|\w*utvecklare\b|software (?:engineer|developer)|\bdeveloper\b|\bprogrammerare\b|systemutveckling|systemingenjör|systemdesigner|systems.?engineer|systemspecialist|mjukvaruingenjör|integratör/i,
   ],
 ]
 

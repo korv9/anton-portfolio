@@ -13,7 +13,6 @@ import { useJsTheme } from './theme'
 
 const CARD_W = 340
 const CARD_H = 182
-const CARD_RADIUS = 8
 const HEAD_FONT = '800 88px "Space Grotesk", system-ui, sans-serif'
 const COUNT_FONT = '600 42px "IBM Plex Mono", monospace'
 const CARD_GAP = 28
@@ -46,6 +45,7 @@ type AnimState = {
   start: number
   duration: number
   from: Map<string, Pos>
+  exiting: CardBox[]
   fromCam: Cam
   toCam: Cam
   camUserMoved: boolean
@@ -59,46 +59,10 @@ const CARD_FILL: Record<ExpTone, { bg: string; border: string }> = {
 }
 
 const OVERVIEW_DARK_FILL: Record<ExpTone, { bg: string; border: string }> = {
-  junior: { bg: '#1b4738', border: '#3c7a62' },
-  mid: { bg: '#473620', border: '#7a5f38' },
-  senior: { bg: '#4a2632', border: '#7d4456' },
-  none: { bg: '#21272d', border: '#36404a' },
-}
-
-const MATCH_ACCENT_DARK = {
-  strong: '#83e6bc',
-  partial: '#e5b77a',
-  preferred: '#83bfff',
-  outside: '#343b3f',
-}
-
-const MATCH_ACCENT_LIGHT = {
-  strong: '#15803d',
-  partial: '#b45309',
-  preferred: '#0284c7',
-  outside: '#cbd5e1',
-}
-
-function drawRoundRect(
-  ctx: CanvasRenderingContext2D,
-  x: number,
-  y: number,
-  w: number,
-  h: number,
-  r: number,
-) {
-  const rad = Math.min(r, w / 2, h / 2)
-  ctx.beginPath()
-  ctx.moveTo(x + rad, y)
-  ctx.lineTo(x + w - rad, y)
-  ctx.quadraticCurveTo(x + w, y, x + w, y + rad)
-  ctx.lineTo(x + w, y + h - rad)
-  ctx.quadraticCurveTo(x + w, y + h, x + w - rad, y + h)
-  ctx.lineTo(x + rad, y + h)
-  ctx.quadraticCurveTo(x, y + h, x, y + h - rad)
-  ctx.lineTo(x, y + rad)
-  ctx.quadraticCurveTo(x, y, x + rad, y)
-  ctx.closePath()
+  junior: { bg: '#23352c', border: '#355042' },
+  mid: { bg: '#382c1f', border: '#544330' },
+  senior: { bg: '#3a2425', border: '#573739' },
+  none: { bg: '#26211d', border: '#3a322c' },
 }
 
 type CardBox = {
@@ -129,6 +93,7 @@ type GroupBox = {
 function layoutScene(
   groups: AdGroup[],
   chosenSet: Set<string>,
+  overviewMode = false,
 ): {
   groups: GroupBox[]
   width: number
@@ -136,13 +101,13 @@ function layoutScene(
 } {
   if (!groups.length) return { groups: [], width: 1200, height: 800 }
 
-  // 1. Measure each group's internal card layout (uniform cards up to 10 wide, width >= full heading width).
+  // 1. Measure each group's internal card layout.
   const measured = groups.map((g) => {
-    const headH = 118
-    const cols = Math.min(10, Math.max(1, Math.ceil(Math.sqrt(g.count * 1.65))))
+    const headH = overviewMode ? 0 : 118
+    const cols = Math.min(22, Math.max(1, Math.ceil(Math.sqrt(g.count * 1.4))))
     const cardsW = cols * (CARD_W + CARD_GAP) - CARD_GAP
-    const headW = measureHeadingWidth(g.label, num(g.count))
-    const maxW = Math.max(520, cardsW, headW)
+    const headW = overviewMode ? 0 : measureHeadingWidth(g.label, num(g.count))
+    const maxW = overviewMode ? cardsW : Math.max(520, cardsW, headW)
     const cards: CardBox[] = []
     const subHeads: { x: number; y: number; text: string }[] = []
     let curY = headH
@@ -214,29 +179,63 @@ function layoutScene(
     }
   })
 
-  // 2. Pack groups tightly side-by-side in clean horizontal rows.
+  // 2. Pack groups with a 2D skyline packer so shorter blocks tuck underneath
+  //    neighbors beside tall blocks, creating a balanced, slightly organic mosaic.
+  const gapX = COL_GAP
+  const gapY = overviewMode ? 240 : ROW_GAP
   const totalArea = measured.reduce(
-    (s, m) => s + (m.w + COL_GAP) * (m.h + ROW_GAP),
+    (s, m) => s + (m.w + gapX) * (m.h + gapY),
     0,
   )
   const widest = Math.max(...measured.map((m) => m.w))
-  const rowLimit = Math.max(widest, Math.sqrt(totalArea * 1.75))
+  const binW = Math.max(widest, Math.sqrt(totalArea * 2.35))
+
+  type SkySeg = { x: number; w: number; y: number }
+  let skyline: SkySeg[] = [{ x: 0, w: binW, y: 0 }]
 
   const pad = 120
-  let curX = pad
-  let curY = pad
-  let rowH = 0
   let maxRight = pad
+  let maxBottom = pad
   const out: GroupBox[] = []
 
-  for (const m of measured) {
-    if (curX > pad && curX + m.w > pad + rowLimit) {
-      curX = pad
-      curY += rowH + ROW_GAP
-      rowH = 0
+  const spanTopY = (cx: number, w: number): number => {
+    const end = cx + w
+    let top = 0
+    for (const seg of skyline) {
+      if (seg.x < end && seg.x + seg.w > cx) {
+        if (seg.y > top) top = seg.y
+      }
     }
-    const gx = Math.round(curX)
-    const gy = Math.round(curY)
+    return top
+  }
+
+  for (const m of measured) {
+    let bestX = 0
+    let bestY = Number.POSITIVE_INFINITY
+
+    for (const seg of skyline) {
+      const candidates = [seg.x]
+      const rightAligned = seg.x + seg.w - m.w
+      if (rightAligned >= 0 && rightAligned !== seg.x) {
+        candidates.push(rightAligned)
+      }
+      for (const cx of candidates) {
+        if (cx < 0 || cx + m.w > binW + 0.5) continue
+        const cy = spanTopY(cx, m.w)
+        if (cy < bestY - 0.5 || (Math.abs(cy - bestY) <= 0.5 && cx < bestX)) {
+          bestY = cy
+          bestX = cx
+        }
+      }
+    }
+
+    if (!Number.isFinite(bestY)) {
+      bestX = 0
+      bestY = spanTopY(0, m.w)
+    }
+
+    const gx = Math.round(pad + bestX)
+    const gy = Math.round(pad + bestY)
     out.push({
       key: m.key,
       label: m.label,
@@ -253,15 +252,51 @@ function layoutScene(
       })),
       cards: m.cards.map((c) => ({ ...c, x: gx + c.x, y: gy + c.y })),
     })
-    curX += m.w + COL_GAP
     maxRight = Math.max(maxRight, gx + m.w)
-    rowH = Math.max(rowH, m.h)
+    maxBottom = Math.max(maxBottom, gy + m.h)
+
+    // Update skyline across [bestX, bestX + m.w + gapX].
+    const occStart = bestX
+    const occEnd = Math.min(binW, bestX + m.w + gapX)
+    const newTop = bestY + m.h + gapY
+    const nextSky: SkySeg[] = []
+    for (const seg of skyline) {
+      const sEnd = seg.x + seg.w
+      if (sEnd <= occStart || seg.x >= occEnd) {
+        nextSky.push(seg)
+      } else {
+        if (seg.x < occStart) {
+          nextSky.push({ x: seg.x, w: occStart - seg.x, y: seg.y })
+        }
+        if (sEnd > occEnd) {
+          nextSky.push({ x: occEnd, w: sEnd - occEnd, y: seg.y })
+        }
+      }
+    }
+    if (occEnd > occStart) {
+      nextSky.push({ x: occStart, w: occEnd - occStart, y: newTop })
+    }
+    nextSky.sort((a, b) => a.x - b.x)
+    const merged: SkySeg[] = []
+    for (const seg of nextSky) {
+      const prev = merged[merged.length - 1]
+      if (
+        prev &&
+        Math.abs(prev.y - seg.y) < 1 &&
+        Math.abs(prev.x + prev.w - seg.x) < 1
+      ) {
+        prev.w += seg.w
+      } else {
+        merged.push(seg)
+      }
+    }
+    skyline = merged
   }
 
   return {
     groups: out,
     width: Math.round(maxRight + pad),
-    height: Math.round(curY + rowH + pad),
+    height: Math.round(maxBottom + pad),
   }
 }
 
@@ -372,6 +407,8 @@ export default function JobMapCanvas({
   const camRef = useRef<Cam>({ x: 0, y: 0, scale: 0.3 })
   const hoveredRef = useRef<string | null>(null)
   const prevPosRef = useRef<Map<string, Pos>>(new Map())
+  const prevCardsRef = useRef<CardBox[]>([])
+  const lastSizeRef = useRef<{ w: number; h: number }>({ w: 0, h: 0 })
   const animRef = useRef<AnimState | null>(null)
   const pushRef = useRef({
     val: 0,
@@ -391,8 +428,8 @@ export default function JobMapCanvas({
   } | null>(null)
 
   const scene = useMemo(
-    () => layoutScene(groups, chosenSet),
-    [groups, chosenSet],
+    () => layoutScene(groups, chosenSet, overviewMode),
+    [groups, chosenSet, overviewMode],
   )
 
   const draw = useCallback(() => {
@@ -418,7 +455,7 @@ export default function JobMapCanvas({
     let ease = 1
     if (anim) {
       const t = Math.min(1, (performance.now() - anim.start) / anim.duration)
-      ease = 1 - Math.pow(1 - t, 3)
+      ease = overviewMode ? 1 - Math.pow(1 - t, 4) : 1 - Math.pow(1 - t, 3)
       if (!anim.camUserMoved) {
         camRef.current = {
           scale:
@@ -467,10 +504,6 @@ export default function JobMapCanvas({
     const hoveredId = hoveredRef.current
     const isAnimating = Boolean(anim)
     const cardFill = isDark ? OVERVIEW_DARK_FILL : CARD_FILL
-    const matchAccent = isDark ? MATCH_ACCENT_DARK : MATCH_ACCENT_LIGHT
-    const neutralBg = isDark ? '#191d20' : '#ffffff'
-    const neutralHoverBg = isDark ? '#23292d' : '#f1f5f9'
-    const neutralBorder = isDark ? '#343b3f' : '#cbd5e1'
     const titleColor = isDark ? '#f4f2ed' : '#111315'
     const headColor = isDark ? '#f4f2ed' : '#111315'
     const countColor = isDark ? '#9ba6ab' : '#52606d'
@@ -489,9 +522,39 @@ export default function JobMapCanvas({
     if (isDark) {
       ctx.save()
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
-      ctx.fillStyle = '#101214'
+      ctx.fillStyle = '#1a1512'
       ctx.fillRect(0, 0, cw, ch)
       ctx.restore()
+    }
+
+    // Smoothly fade & shrink out cards removed by filtering
+    if (anim && anim.exiting.length > 0) {
+      const exitFade = Math.max(0, 1 - ease)
+      if (exitFade > 0.01) {
+        const shrink = 0.86 + 0.14 * exitFade
+        const baseExitAlpha = overviewMode ? 0.56 : 0.9
+        ctx.globalAlpha = baseExitAlpha * exitFade
+        for (const c of anim.exiting) {
+          if (
+            c.x + c.w < viewL ||
+            c.x > viewR ||
+            c.y + c.h < viewT ||
+            c.y > viewB
+          )
+            continue
+          const colors = cardFill[c.tone]
+          const w = c.w * shrink
+          const h = c.h * shrink
+          const x = c.x + (c.w - w) / 2
+          const y = c.y + (c.h - h) / 2
+          ctx.fillStyle = colors.bg
+          ctx.strokeStyle = colors.border
+          ctx.lineWidth = 1.5
+          ctx.fillRect(x, y, w, h)
+          ctx.strokeRect(x, y, w, h)
+        }
+        ctx.globalAlpha = 1
+      }
     }
 
     for (const g of scene.groups) {
@@ -514,34 +577,28 @@ export default function JobMapCanvas({
         Boolean(focusedGroupKey && focusedGroupKey !== g.key) ||
         Boolean(hasStack && evalMap && groupMatched === 0)
 
-      // Group heading: quiet on Section 1, brought into focus on Section 2 ("Each card is an open role")
-      if (groupVisible) {
+      // Group heading: hidden on Overview unless Step 2 highlights the lead group label; kept on Map tab
+      const showOverviewHead =
+        overviewMode && highlightGroupHead && g.key === scene.groups[0]?.key
+      if (groupVisible && (!overviewMode || showOverviewHead)) {
         const isFirstGroup = g.key === scene.groups[0]?.key
-        ctx.globalAlpha = isAnimating
-          ? ease
-          : overviewMode && highlightGroupHead && isFirstGroup
-            ? 1
-            : overviewMode && !highlightGroupHead && !hasStack
-              ? 0.55
-              : groupDimmed
-                ? 0.36
-                : 1
+        ctx.globalAlpha = isAnimating ? ease : groupDimmed ? 0.36 : 1
         const countLabel =
           hasStack && evalMap
             ? `${num(groupMatched)} / ${num(g.count)}`
             : num(g.count)
         let headPx = Math.max(
           isDesktop ? 64 : 28,
-          Math.round((isDesktop ? 15 : 18) / scale),
+          Math.round((isDesktop ? 13 : 16) / scale),
         )
-        if (overviewMode && !isDesktop) headPx = Math.min(headPx, 32)
+        if (overviewMode) headPx = Math.round((isDesktop ? 16 : 14) / scale)
         ctx.font = `700 ${headPx}px "Space Grotesk", "DM Sans", system-ui, sans-serif`
         const rawW = ctx.measureText(`${g.label} ${countLabel}`).width
         const maxHeadW = Math.max(g.w * 1.05, 520)
         if (rawW > maxHeadW && rawW > 0) {
           headPx = Math.max(30, Math.floor((headPx * maxHeadW) / rawW))
         }
-        const countPx = Math.round(headPx * 0.48)
+        const countPx = Math.round(headPx * 0.56)
         ctx.font = `700 ${headPx}px "Space Grotesk", "DM Sans", system-ui, sans-serif`
         ctx.fillStyle =
           overviewMode && highlightGroupHead && isFirstGroup
@@ -550,23 +607,23 @@ export default function JobMapCanvas({
               : '#15803d'
             : headColor
         ctx.textBaseline = 'alphabetic'
-        ctx.fillText(g.label, g.x, g.y + 84)
+        const headY = overviewMode ? g.y - Math.round(headPx * 0.35) : g.y + 84
+        ctx.fillText(g.label, g.x, headY)
         const titleW = ctx.measureText(g.label).width
         ctx.font = `600 ${countPx}px "IBM Plex Mono", monospace`
         ctx.fillStyle =
-          (hasStack && evalMap && groupMatched > 0) ||
-          (overviewMode && highlightGroupHead && isFirstGroup)
+          (hasStack && evalMap && groupMatched > 0) || showOverviewHead
             ? isDark
               ? '#83e6bc'
               : '#15803d'
             : countColor
         ctx.fillText(
           countLabel,
-          g.x + titleW + Math.round(headPx * 0.22),
-          g.y + 82,
+          g.x + titleW + Math.round(headPx * 0.28),
+          headY - 2,
         )
 
-        if (showDetails && g.subHeads.length) {
+        if (showDetails && g.subHeads.length && !overviewMode) {
           ctx.font = '700 26px "IBM Plex Mono", monospace'
           ctx.fillStyle = subColor
           for (const sh of g.subHeads) {
@@ -579,14 +636,12 @@ export default function JobMapCanvas({
 
       // Draw only cards inside the visible viewport (interpolated when regrouping & parted radially on popup)
       for (const c of g.cards) {
+        const prevPos = anim ? anim.from.get(c.row.ad.id) : undefined
         let cx = c.x
         let cy = c.y
-        if (anim) {
-          const prev = anim.from.get(c.row.ad.id)
-          if (prev) {
-            cx = prev.x + (c.x - prev.x) * ease
-            cy = prev.y + (c.y - prev.y) * ease
-          }
+        if (anim && prevPos) {
+          cx = prevPos.x + (c.x - prevPos.x) * ease
+          cy = prevPos.y + (c.y - prevPos.y) * ease
         }
         if (pushVal > 0.001) {
           const dx = cx + c.w / 2 - centerWX
@@ -617,98 +672,35 @@ export default function JobMapCanvas({
           if (ev?.eligible) visibleMatchCount++
         }
 
-        const baseAlpha =
-          focusedGroupKey && focusedGroupKey !== g.key
+        const baseAlpha = overviewMode
+          ? hasStack && evalMap
+            ? ev?.eligible
+              ? 0.72
+              : 0.14
+            : 0.56
+          : focusedGroupKey && focusedGroupKey !== g.key
             ? 0.2
             : hasStack && evalMap && !ev?.eligible
               ? 0.3
               : 1
+        const enterAlpha = anim && !prevPos ? ease : 1
         ctx.globalAlpha =
-          pushVal > 0.001 ? baseAlpha * (1 - 0.32 * pushVal) : baseAlpha
+          (pushVal > 0.001 ? baseAlpha * (1 - 0.32 * pushVal) : baseAlpha) *
+          enterAlpha
 
         if (overviewMode) {
-          // Real advertisement cards: neutral during intro; match border + strip + reason once stack is chosen
-          const accent =
-            hasStack && ev?.eligible ? matchAccent[ev.tier] : neutralBorder
-          ctx.fillStyle = isHover ? neutralHoverBg : neutralBg
-          ctx.strokeStyle = isHover ? hoverStroke : accent
-          ctx.lineWidth =
-            hasStack && ev?.eligible
-              ? Math.max(2.2, 2 / scale)
-              : isHover
-                ? Math.max(2, 1.5 / scale)
-                : Math.max(1.2, 1 / scale)
-          drawRoundRect(ctx, cx, cy, c.w, c.h, CARD_RADIUS)
-          ctx.fill()
-          ctx.stroke()
-
-          if (hasStack && ev?.eligible) {
-            ctx.fillStyle = accent
-            drawRoundRect(ctx, cx + 1, cy + 1, 6, c.h - 2, 3)
-            ctx.fill()
-          }
-
-          if (isSelected) {
-            const ringPad = Math.max(6, 4 / scale)
-            ctx.globalAlpha = 1
-            ctx.strokeStyle = hoverStroke
-            ctx.lineWidth = Math.max(2.6, 2 / scale)
-            drawRoundRect(
-              ctx,
-              cx - ringPad,
-              cy - ringPad,
-              c.w + ringPad * 2,
-              c.h + ringPad * 2,
-              CARD_RADIUS + 4,
-            )
-            ctx.stroke()
-          }
-
-          if (showDetails) {
-            const padL = hasStack && ev?.eligible ? 20 : 16
-            ctx.font =
-              '600 21px "Space Grotesk", "DM Sans", system-ui, sans-serif'
-            ctx.fillStyle = titleColor
-            drawWrapped2(
-              ctx,
-              c.row.ad.headline,
-              cx + padL,
-              cy + 34,
-              c.w - padL - 14,
-              26,
-            )
-          }
-          if (showMeta) {
-            const padL = hasStack && ev?.eligible ? 20 : 16
-            const innerW = c.w - padL - 14
-            ctx.fillStyle = orgColor
-            drawFitLine(
-              ctx,
-              c.orgPlace,
-              cx + padL,
-              cy + 94,
-              innerW,
-              500,
-              15,
-              12,
-              '"Space Grotesk", "DM Sans", system-ui, sans-serif',
-            )
-            if (c.techLine) {
-              ctx.font = '500 13.5px "IBM Plex Mono", monospace'
-              ctx.fillStyle = techColor
-              drawTruncated(ctx, c.techLine, cx + padL, cy + 122, innerW)
-            }
-            if (hasStack && ev?.eligible) {
-              ctx.font =
-                '600 13.5px "Space Grotesk", "DM Sans", system-ui, sans-serif'
-              ctx.fillStyle = matchAccent[ev.tier]
-              drawTruncated(ctx, ev.explanation, cx + padL, cy + 154, innerW)
-            } else {
-              ctx.font = '500 13px "IBM Plex Mono", monospace'
-              ctx.fillStyle = expColor
-              drawTruncated(ctx, c.exp, cx + padL, cy + 154, innerW)
-            }
-          }
+          // Zoomed-out seniority-colored overview mosaic: always preserves muted seniority colors.
+          const colors = cardFill[c.tone]
+          const enterScale = anim && !prevPos ? 0.86 + 0.14 * ease : 1
+          const w = c.w * enterScale
+          const h = c.h * enterScale
+          const x = cx + (c.w - w) / 2
+          const y = cy + (c.h - h) / 2
+          ctx.fillStyle = colors.bg
+          ctx.strokeStyle = colors.border
+          ctx.lineWidth = 1.5
+          ctx.fillRect(x, y, w, h)
+          ctx.strokeRect(x, y, w, h)
         } else {
           // Regular Map tab keeps seniority fills
           const colors = cardFill[c.tone]
@@ -787,40 +779,16 @@ export default function JobMapCanvas({
   drawRef.current = draw
 
   const computeOverviewCam = useCallback(
-    (cw: number, ch: number, focusKey: string | null): Cam => {
-      const isDesktop = cw >= 840
-      const target =
-        (focusKey ? scene.groups.find((g) => g.key === focusKey) : null) ??
-        scene.groups[0] ??
-        null
-      if (overviewMode && target) {
-        const scale = isDesktop
-          ? Math.max(0.74, Math.min(0.84, cw / 1780))
-          : Math.max(0.76, Math.min(0.86, (cw - 44) / CARD_W))
-        if (isDesktop) {
-          const targetLeft = focusKey ? 470 : 300
-          const targetTop = 82
-          return {
-            scale,
-            x: targetLeft - target.x * scale,
-            y: targetTop - target.y * scale,
-          }
-        }
-        const firstCard = target.cards[0]
-        const cardX = firstCard ? firstCard.x : target.x
-        const cardY = firstCard ? firstCard.y : target.y + target.headH
-        return {
-          scale,
-          x: (cw - CARD_W * scale) / 2 - cardX * scale,
-          y: 126 - cardY * scale,
-        }
-      }
-      const pad = 28
+    (cw: number, ch: number, _focusKey: string | null): Cam => {
+      const pad = overviewMode ? 18 : 28
       const fitAll = Math.min(
         (cw - pad * 2) / scene.width,
         (ch - pad * 2) / scene.height,
       )
-      const scale = Math.max(MIN_SCALE, Math.min(0.85, fitAll))
+      const scale = Math.max(
+        overviewMode ? 0.005 : MIN_SCALE,
+        Math.min(0.85, fitAll),
+      )
       return {
         scale,
         x: (cw - scene.width * scale) / 2,
@@ -870,6 +838,7 @@ export default function JobMapCanvas({
         start: performance.now(),
         duration: 320,
         from: prevPosRef.current,
+        exiting: [],
         fromCam: { ...camRef.current },
         toCam,
         camUserMoved: false,
@@ -891,8 +860,12 @@ export default function JobMapCanvas({
     const toCam = computeOverviewCam(cw, ch, focusKeyRef.current)
 
     const nextPos = new Map<string, Pos>()
+    const nextCards: CardBox[] = []
     for (const g of scene.groups) {
-      for (const c of g.cards) nextPos.set(c.row.ad.id, { x: c.x, y: c.y })
+      for (const c of g.cards) {
+        nextPos.set(c.row.ad.id, { x: c.x, y: c.y })
+        nextCards.push(c)
+      }
     }
 
     const prefersReduced =
@@ -900,10 +873,14 @@ export default function JobMapCanvas({
       matchMedia('(prefers-reduced-motion: reduce)').matches
 
     if (prevPosRef.current.size > 0 && !prefersReduced) {
+      const exiting = prevCardsRef.current.filter(
+        (c) => !nextPos.has(c.row.ad.id),
+      )
       animRef.current = {
         start: performance.now(),
-        duration: ANIM_MS,
+        duration: overviewMode ? 720 : ANIM_MS,
         from: prevPosRef.current,
+        exiting,
         fromCam: { ...camRef.current },
         toCam,
         camUserMoved: false,
@@ -913,12 +890,16 @@ export default function JobMapCanvas({
       camRef.current = toCam
     }
     prevPosRef.current = nextPos
+    prevCardsRef.current = nextCards
+    lastSizeRef.current = { w: cw, h: ch }
     drawRef.current()
-  }, [scene, computeOverviewCam])
+  }, [scene, computeOverviewCam, overviewMode])
 
-  // Intentional camera zoom when focusedGroupKey changes (never triggered by stack edits!)
+  const prevFocusRef = useRef(focusedGroupKey)
+  // Intentional camera zoom when focusedGroupKey actually changes (never clobbers scene regrouping!)
   useEffect(() => {
-    if (!overviewMode) return
+    if (!overviewMode || prevFocusRef.current === focusedGroupKey) return
+    prevFocusRef.current = focusedGroupKey
     const wrap = wrapRef.current
     if (!wrap) return
     const cw = wrap.clientWidth
@@ -937,8 +918,9 @@ export default function JobMapCanvas({
     } else {
       animRef.current = {
         start: performance.now(),
-        duration: 360,
+        duration: 420,
         from: prevPosRef.current,
+        exiting: [],
         fromCam: { ...camRef.current },
         toCam,
         camUserMoved: false,
@@ -991,7 +973,18 @@ export default function JobMapCanvas({
     fit()
     const wrap = wrapRef.current
     if (!wrap || typeof ResizeObserver === 'undefined') return
-    const ro = new ResizeObserver(scheduleDraw)
+    const ro = new ResizeObserver(() => {
+      const cw = wrap.clientWidth
+      const ch = wrap.clientHeight
+      if (
+        overviewMode &&
+        (cw !== lastSizeRef.current.w || ch !== lastSizeRef.current.h)
+      ) {
+        fit()
+      } else {
+        scheduleDraw()
+      }
+    })
     ro.observe(wrap)
     return () => {
       ro.disconnect()
@@ -1063,7 +1056,7 @@ export default function JobMapCanvas({
       ref={wrapRef}
       className="jm-stage"
       onPointerDown={(e) => {
-        if (e.button !== 0) return
+        if (overviewMode || e.button !== 0) return
         if (
           e.target instanceof Element &&
           (e.target.closest('.nm-panel') ||
@@ -1096,6 +1089,7 @@ export default function JobMapCanvas({
         }
       }}
       onPointerMove={(e) => {
+        if (overviewMode) return
         const d = dragRef.current
         if (d && d.id === e.pointerId) {
           const dx = e.clientX - d.sx
@@ -1129,6 +1123,7 @@ export default function JobMapCanvas({
         }
       }}
       onPointerUp={(e) => {
+        if (overviewMode) return
         const d = dragRef.current
         if (!d || d.id !== e.pointerId) return
         const wasMoved = d.moved

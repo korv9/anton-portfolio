@@ -11,7 +11,7 @@ const openFilters = async (page: import('@playwright/test').Page) => {
   if ((await btn.getAttribute('aria-expanded')) !== 'true') await btn.click()
 }
 
-test('role and place: Stockholms län by default, the whole country, a county, a municipality, old links', async ({
+test('role and place: All of Sweden by default, a county, a municipality, old links', async ({
   page,
 }) => {
   await page.setViewportSize({ width: 1440, height: 900 })
@@ -20,25 +20,25 @@ test('role and place: Stockholms län by default, the whole country, a county, a
   await expect(page.locator('.ja-overview')).toBeVisible()
   await tab(page, 'Ads').click()
   await openFilters(page)
-  // 16 Platsbanken ads + 1 verified ATS career-board position in Stockholm/Solna = 17.
+  // Default place is All of Sweden (30 Platsbanken + 2 verified ATS = 32).
   await expect(now(page)).toContainText(
-    'Every role · Stockholms län (default) · 17 current ads',
+    'Every role · All of Sweden (default) · 32 current ads',
   )
   await expect(tab(page, 'Ads')).toHaveAttribute('aria-pressed', 'true')
   await expect(page.getByRole('button', { name: /^Good fit/ })).toHaveCount(0)
-  // Core technologies: real shares of the 16 ads, the base said and small.
+
+  // Selecting Stockholms län narrows to 17 ads and survives a reload.
+  await page.getByLabel('Place').selectOption('Stockholms län')
+  await expect(page).toHaveURL(/place=Stockholms/)
+  await expect(now(page)).toContainText('Stockholms län · 17 current ads')
+  // Core technologies: real shares of the 16 Platsbanken ads in Stockholm.
   const core = page.locator('.ja-core')
   await expect(core).toContainText('dbt100 % · 16/16')
   await expect(core).toContainText('SQL50 % · 8/16')
   await expect(core).toContainText('Few ads')
-
-  // The whole country is an explicit choice that survives a reload.
-  await page.getByLabel('Place').selectOption('sverige')
-  await expect(page).toHaveURL(/place=sverige/)
-  await expect(now(page)).toContainText('All of Sweden · 32 current ads')
   await page.reload()
   await openFilters(page)
-  await expect(now(page)).toContainText('All of Sweden · 32 current ads')
+  await expect(now(page)).toContainText('Stockholms län · 17 current ads')
   // Another county, then a municipality of it.
   await page.getByLabel('Place').selectOption('Västra Götalands län')
   await expect(now(page)).toContainText('Västra Götalands län · 7 current ads')
@@ -109,7 +109,7 @@ test('saved jobs are found again whatever the role and place', async ({
 test('upcoming jobs: verified career-board positions and model signals, placed by their own place', async ({
   page,
 }) => {
-  await board(page, '#jobs?tab=upcoming')
+  await board(page, '#jobs?tab=upcoming&place=Stockholms%20l%C3%A4n')
   const section = page.locator('section[aria-labelledby="ja-upcoming-title"]')
   await expect(section).toContainText('Open on career boards (verified)')
   // Stockholms län: the Stockholm position, not the remote one (its location names no place).
@@ -136,7 +136,7 @@ test('upcoming jobs: verified career-board positions and model signals, placed b
 test('new contracts: where performed, a nationwide one marked, unknown place left out unless asked', async ({
   page,
 }) => {
-  await board(page, '#jobs?tab=upcoming')
+  await board(page, '#jobs?tab=upcoming&place=Stockholms%20l%C3%A4n')
   await page.getByRole('button', { name: 'New contracts' }).click()
   const items = page.locator('.ja-awards-feed > li')
   // Stockholms län: the nationwide contract and the one performed in the county, newest first.

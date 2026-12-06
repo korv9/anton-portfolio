@@ -384,12 +384,7 @@ export default function JobAssistantPage({ route }: { route: Route }) {
     : l('Saved on this device', 'Sparat på den här enheten')
 
   const showSubbar = Boolean(
-    data &&
-    (tab === 'upcoming' ||
-      (tab === '' &&
-        (query.from === 'overview' ||
-          query.list !== 'all' ||
-          Boolean(query.org)))),
+    data && (tab === 'upcoming' || (tab === '' && !isMap)),
   )
   const lockMap = isMap && !adId && !query.focus
 
@@ -430,7 +425,7 @@ export default function JobAssistantPage({ route }: { route: Route }) {
               }
             />
           </div>
-          {tab === 'upcoming' && (
+          {(tab === 'upcoming' || (tab === '' && !isMap)) && (
             <div className="ja-subbar-right">
               <button
                 type="button"
@@ -555,17 +550,19 @@ export default function JobAssistantPage({ route }: { route: Route }) {
                       )}
                     </button>
                   )}
-                <GroupBar
-                  query={query}
-                  onQuery={setQuery}
-                  options={groupOptions}
-                  totalFiltered={filteredRows.length}
-                  totalShown={shown.length}
-                  counts={counts}
-                  filtersOpen={filtersOpen}
-                  filterCount={activeFilterCount(query)}
-                  onToggleFilters={() => setFiltersOpen((v) => !v)}
-                />
+                {isMap && (
+                  <GroupBar
+                    query={query}
+                    onQuery={setQuery}
+                    options={groupOptions}
+                    totalFiltered={filteredRows.length}
+                    totalShown={shown.length}
+                    counts={counts}
+                    filtersOpen={filtersOpen}
+                    filterCount={activeFilterCount(query)}
+                    onToggleFilters={() => setFiltersOpen((v) => !v)}
+                  />
+                )}
                 {isMap ? (
                   adId && opened ? (
                     <div className="jm-detail-overlay">
@@ -689,7 +686,7 @@ export default function JobAssistantPage({ route }: { route: Route }) {
               </>
             )}
           </div>
-          {filtersOpen && (
+          {filtersOpen && !isMap && (
             <aside
               id="ja-filter-panel"
               className="ja-sidebar"

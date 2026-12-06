@@ -185,3 +185,38 @@ Near every main chart: the question, the measure and unit, the period and the co
 the title or the folded notes. Show the denominator for shares and keep per cent apart from percentage
 points. Missing values read "missing", never zero. A rise is not coloured as good.
 
+## Job Search: Warm Espresso Editorial System
+
+Job Search (`#jobs`) uses a scoped dark-by-default editorial system (`[data-js-theme='dark']` in `job-assistant.css`, `header.css`, `new-matches.css`, `job-map.css`) with an accessible light-mode toggle (`[data-js-theme='light']`).
+
+### Core principles
+- **Zero-box / airy typography first:** Never wrap Overview text or Map controls in heavy cards, bordered toolbars, or radial fade blobs. Let clean typography float directly over the `#1a1512` ground with generous breathing room.
+- **One continuous map canvas:** Overview and Map share the exact same underlying `openUniqueVacancies` + `buildGroups` + `JobMapCanvas` skyline layout, both defaulting to `All of Sweden`.
+- **Muted seniority mosaic:** Overview and dark Map cards always preserve their muted seniority tones (never repainted bright green on filter); filtering smoothly removes non-matching cards and regroups matching cards in place (`720ms` quartic ease-out + exiting fade/shrink).
+- **Single-lap quiet motion:** Overview chapters run one gentle auto-showcase lap when scrolled into view, return to the first item, and immediately yield to any user click. Respects `prefers-reduced-motion`.
+
+### Colour tokens (Dark default)
+| Role | Token / Value | Usage |
+|---|---|---|
+| Ground | `--js-bg: #1a1512` | Page, header, and `<canvas>` backdrop (zero seams) |
+| Surface | `--js-surface: #231d19` | Secondary panels, select menus, ad detail sheet |
+| Surface hover | `--js-surface-hover: #2d2520` | Active tabs, hover states |
+| Divider / control border | `--js-divider: #382f29`, `--js-control-border: #5c5048` | Hairline rules and subtle underlines |
+| Primary ink | `--js-text: #f5f2ed` | Display headlines, active lines |
+| Secondary ink | `--js-text-secondary: #cbc3ba` | Body copy, inactive links |
+| Muted ink | `--js-text-muted: #9e948a` | Inactive controls, mono labels, counts |
+| Active accent | `--js-accent: #8dd6b8` | Active grouping word, active filter, selected tab underline |
+
+### Muted seniority card fills (Dark)
+- **Junior:** fill `#23352c`, border `#355042`
+- **Mid:** fill `#382c1f`, border `#544330`
+- **Senior:** fill `#3a2425`, border `#573739`
+- **Not specified:** fill `#26211d`, border `#3a322c`
+- Overview renders cards at `0.56` alpha so editorial copy stays effortless to read without any scrim behind text.
+
+### Typography & Map left rail
+- **Display & UI:** `Space Grotesk` (`500`–`600` weight, tight tracking `-0.028em` to `-0.03em`).
+- **Meta & labels:** `IBM Plex Mono` (`0.7rem`–`0.8rem`, uppercase `0.06em` tracking).
+- **Map left rail (`.jm-editorial-rail`):** Borderless `248px` left column with `GROUP BY` and `FILTER BY` (Role, Place, Seniority, Work form, Security clearance, Technology with expandable full list), leaving the remaining viewport width dedicated to the interactive canvas.
+
+
