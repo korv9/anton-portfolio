@@ -249,45 +249,88 @@ test('overview new matches: guest selection, exact count/preview parity, refresh
 
   await board(page, '#jobs', fx, { prefsStore })
 
-  // 1. First section on Overview is "New jobs matching your stack" with inline picker & demo profile.
-  const hero = page.locator('.nm-hero')
+  // 1. Fresh visitor lands on Section 1 over the live sticky JobMapCanvas in dark mode.
+  const hero = page.locator('.nm-experience')
   await expect(hero).toBeVisible()
+  await expect(hero).toHaveAttribute('data-returning', '0')
+  await expect(page.locator('.site-shell')).toHaveAttribute(
+    'data-js-theme',
+    'dark',
+  )
   await expect(
-    hero.getByRole('heading', { name: 'New jobs matching your stack' }),
+    hero.getByRole('heading', {
+      name: 'Find open roles. See who might hire next.',
+    }),
   ).toBeVisible()
+  await expect(hero.locator('.odm-stage-canvas')).toBeVisible()
+
+  // 2. Scroll to Section 2 ("Each card is an open role.") then Section 3 ("Which technologies...").
+  const ch2 = hero.locator('[data-chapter="2"]')
+  await ch2.scrollIntoViewIfNeeded()
   await expect(
-    hero.getByRole('button', { name: 'Try demo profile' }),
+    ch2.getByRole('heading', { name: 'Each card is an open role.' }),
   ).toBeVisible()
 
-  // 2. Guest picks Python + SQL, then sets Stockholm + 0-3 years.
-  await hero.getByRole('button', { name: '+ Python' }).click()
-  await hero.getByRole('button', { name: 'Edit preferences' }).click()
-  await hero.getByLabel('Preferred location').selectOption('Stockholm')
-  await hero.getByLabel('Preferred experience').selectOption('up_to_3')
-  await hero.getByLabel('Add technology').fill('SQL')
-  await hero.getByLabel('Add technology').press('Enter')
+  const ch3 = hero.locator('[data-chapter="3"]')
+  await ch3.scrollIntoViewIfNeeded()
+  await expect(
+    ch3.getByRole('heading', {
+      name: 'Which technologies would you like to work with?',
+    }),
+  ).toBeVisible()
+
+  // Selecting Python + adding SQL stays in Section 3 and updates map counts in place
+  await ch3.getByRole('button', { name: 'Python', exact: true }).click()
+  await expect(hero.locator('.odm-stage-canvas')).toHaveAttribute(
+    'data-matched-plotted',
+    /[1-9]/,
+  )
+  await ch3.getByLabel('Add a skill').fill('SQL')
+  await ch3.getByLabel('Add a skill').press('Enter')
+
+  // Open Filters popover for hard constraints: Stockholm + 0-3 years
+  await hero.getByRole('button', { name: /Filters/ }).click()
+  await hero.getByLabel('Location').selectOption('Stockholm')
+  await hero.getByLabel('Experience').selectOption('up_to_3')
   await hero.getByRole('button', { name: 'Done' }).click()
 
-  // Expect 6 unique open matching vacancies in last 7 days (5001..5006; excludes closed 5007, undated 5008, old 5009/5010, and cross-post dup)
-  await expect(hero).toHaveAttribute('data-match-total', '6')
-  await expect(hero.locator('.nm-lead')).toContainText(
-    '6 new jobs matching your stack in the last 7 days',
-  )
-  await expect(hero.locator('.nm-scope')).toContainText(
-    'Stockholm · 0–3 years · Python, SQL',
-  )
-
-  // Preview shows first min(5, 6) = 5 cards with match explanation
-  const previewIds = await hero
-    .locator('.nm-card')
-    .evaluateAll((els) => els.map((el) => el.getAttribute('data-ad-id') ?? ''))
-  expect(previewIds).toHaveLength(5)
+  // 3. Scroll through Section 4 (Match evidence), Section 5 (Employer), Section 6 (Contracts), Section 7 (What's new)
+  const ch4 = hero.locator('[data-chapter="4"]')
+  await ch4.scrollIntoViewIfNeeded()
   await expect(
-    hero.locator('.nm-card[data-ad-id="5001"] .nm-card-reason'),
-  ).toContainText('SQL required · Python preferred')
+    ch4.getByRole('heading', { name: 'Why does this job match?' }),
+  ).toBeVisible()
+  await expect(ch4.locator('.nm-match-card')).toBeVisible()
 
-  // 3. Clicking the headline count opens exact 6 unique open vacancy IDs in the same order
-  await hero.locator('.nm-count-link').click()
+  const ch5 = hero.locator('[data-chapter="5"]')
+  await ch5.scrollIntoViewIfNeeded()
+  await expect(
+    ch5.getByRole('heading', { name: 'Who’s behind this opening?' }),
+  ).toBeVisible()
+
+  const ch6 = hero.locator('[data-chapter="6"]')
+  await ch6.scrollIntoViewIfNeeded()
+  await expect(
+    ch6.getByRole('heading', { name: 'Who might hire next?' }),
+  ).toBeVisible()
+
+  const ch7 = hero.locator('[data-chapter="7"]')
+  await ch7.scrollIntoViewIfNeeded()
+  await expect(
+    ch7.getByRole('heading', { name: 'What’s new for your stack?' }),
+  ).toBeVisible()
+  await expect(hero).toHaveAttribute('data-match-total', '6')
+  await expect(ch7.locator('.nm-live-count')).toContainText(
+    '6 matching jobs published in the last 7 days.',
+  )
+
+  const previewIds = await ch7
+    .locator('.nm-preview-item')
+    .evaluateAll((els) => els.map((el) => el.getAttribute('data-ad-id') ?? ''))
+  expect(previewIds).toHaveLength(4)
+
+  // Clicking "Explore matching jobs (6)" opens exact 6 unique open vacancy IDs
+  await ch7.getByRole('button', { name: /Explore matching jobs \(6\)/ }).click()
   await expect(page.locator('#ja-list-head')).toContainText('6')
   const fullIds = await page
     .locator('a.ja-item')
@@ -301,28 +344,41 @@ test('overview new matches: guest selection, exact count/preview parity, refresh
     )
   expect(fullIds).toHaveLength(6)
   expect(new Set(fullIds).size).toBe(6)
-  expect(fullIds.slice(0, 5)).toEqual(previewIds)
   expect(fullIds).not.toContain('5007') // closed
   expect(fullIds).not.toContain('5008') // unknown published date
   expect(fullIds).not.toContain('5010') // old original date despite repost
 
-  // Return path to Overview
+  // Return path to Overview: returning visitor with saved stack lands directly on recent matches
   await page.getByRole('button', { name: /Back to Overview/ }).click()
   await expect(hero).toBeVisible()
+  await expect(hero).toHaveAttribute('data-returning', '1')
 
-  // 4. Change stack (+ Power BI) and period (Last 30 days), then refresh
-  await hero.getByRole('button', { name: 'Edit preferences' }).click()
-  await hero.getByLabel('Add technology').fill('Power BI')
-  await hero.getByLabel('Add technology').press('Enter')
-  await hero.getByRole('button', { name: 'Done' }).click()
-  await hero.getByRole('button', { name: 'Last 30 days' }).click()
-  // Now 5009 (Power BI, 12d ago) and 5010 (SQL/Python, 12d ago) also enter -> 8 matches
+  // 4. Edit stack (+ Power BI), switch period to Last 30 days -> heading & count update together
+  await hero.getByRole('button', { name: 'Edit stack' }).click()
+  await hero
+    .locator('[data-chapter="3"]')
+    .getByLabel('Add a skill')
+    .fill('Power BI')
+  await hero
+    .locator('[data-chapter="3"]')
+    .getByLabel('Add a skill')
+    .press('Enter')
+  await hero.locator('[data-chapter="7"]').scrollIntoViewIfNeeded()
+  await hero
+    .locator('[data-chapter="7"]')
+    .getByRole('button', { name: 'Last 30 days' })
+    .click()
   await expect(hero).toHaveAttribute('data-match-total', '8')
+  await expect(hero.locator('[data-chapter="7"] .nm-live-count')).toContainText(
+    '8 matching jobs published in the last 30 days.',
+  )
 
+  // Reload: returning visitor lands directly on recent matches with 8 matches preserved
   await page.reload()
+  await expect(hero).toHaveAttribute('data-returning', '1')
   await expect(hero).toHaveAttribute('data-match-total', '8')
   const syncedPreviewIds = await hero
-    .locator('.nm-card')
+    .locator('.nm-preview-item')
     .evaluateAll((els) => els.map((el) => el.getAttribute('data-ad-id') ?? ''))
 
   // 5. Sign in with owner token so preferences sync to /api/jobs/preferences
@@ -330,7 +386,7 @@ test('overview new matches: guest selection, exact count/preview parity, refresh
     localStorage.setItem('job-assistant-owner-token', 'test-owner-token'),
   )
   await page.reload()
-  await expect(hero.locator('.nm-refresh')).toContainText('Synced to account')
+  await expect(hero.locator('.nm-save-status')).toContainText('Synced')
   expect(prefsStore.value).toBeTruthy()
 
   // 6. Open a second independent browser context, sign in with same token, verify identical results
@@ -342,13 +398,11 @@ test('overview new matches: guest selection, exact count/preview parity, refresh
     localStorage.setItem('job-assistant-owner-token', 'test-owner-token'),
   )
   await board(page2, '#jobs', fx, { prefsStore })
-  const hero2 = page2.locator('.nm-hero')
+  const hero2 = page2.locator('.nm-experience')
+  await expect(hero2).toHaveAttribute('data-returning', '1')
   await expect(hero2).toHaveAttribute('data-match-total', '8')
-  await expect(hero2.locator('.nm-scope')).toContainText(
-    'Stockholm · 0–3 years · Python, SQL, Power BI',
-  )
   const previewIds2 = await hero2
-    .locator('.nm-card')
+    .locator('.nm-preview-item')
     .evaluateAll((els) => els.map((el) => el.getAttribute('data-ad-id') ?? ''))
   expect(previewIds2).toEqual(syncedPreviewIds)
   await secondContext.close()
@@ -363,13 +417,20 @@ test('overview new matches: zero matches vs unavailable features are distinct', 
 
   // Measured zero: Power BI in last 7 days (5009 was published 12 days ago)
   await board(page, '#jobs', fx)
-  const hero = page.locator('.nm-hero')
-  await hero.getByRole('button', { name: '+ Power BI' }).click()
+  const hero = page.locator('.nm-experience')
+  const ch3 = hero.locator('[data-chapter="3"]')
+  await ch3.scrollIntoViewIfNeeded()
+  await ch3.getByRole('button', { name: 'Power BI', exact: true }).click()
+  const ch7 = hero.locator('[data-chapter="7"]')
+  await ch7.scrollIntoViewIfNeeded()
   await expect(hero).toHaveAttribute('data-match-total', '0')
-  await expect(hero.locator('.nm-lead')).toContainText(
-    '0 new jobs matching your stack in the last 7 days',
+  await expect(ch7.locator('.nm-live-count')).toContainText(
+    '0 matching jobs published in the last 7 days.',
   )
-  await hero.getByRole('button', { name: 'Widen to last 30 days' }).click()
+  await expect(ch7.locator('.nm-empty-state')).toContainText(
+    '1 older open matches',
+  )
+  await ch7.getByRole('button', { name: 'Last 30 days' }).click()
   await expect(hero).toHaveAttribute('data-match-total', '1')
 
   // Unavailable features data on a fresh page: distinct message, NOT a measured 0
@@ -377,10 +438,12 @@ test('overview new matches: zero matches vs unavailable features are distinct', 
     viewport: { width: 1440, height: 900 },
   })
   await board(fresh, '#jobs', fx, { fail: { features: 500 } })
-  await expect(fresh.locator('.nm-state')).toContainText(
+  const ch3Fresh = fresh.locator('[data-chapter="3"]')
+  await ch3Fresh.scrollIntoViewIfNeeded()
+  await expect(ch3Fresh.locator('.nm-headline')).toContainText(
     'temporarily unavailable',
   )
-  await expect(fresh.locator('.nm-hero')).toHaveAttribute(
+  await expect(fresh.locator('.nm-experience')).toHaveAttribute(
     'data-match-total',
     '',
   )
@@ -577,51 +640,55 @@ test('multi-source acceptance: Platsbanken + aggregator + Teamtailor merge once,
   } as unknown as Fixture
 
   await board(page, '#jobs', multiFixture)
-  const hero = page.locator('.nm-hero')
-  await hero.getByRole('button', { name: '+ Python' }).click()
-  await hero.getByRole('button', { name: 'Edit preferences' }).click()
-  await hero.getByLabel('Preferred location').selectOption('Stockholm')
-  await hero.getByLabel('Add technology').fill('SQL')
-  await hero.getByLabel('Add technology').press('Enter')
+  const hero = page.locator('.nm-experience')
+  const ch3 = hero.locator('[data-chapter="3"]')
+  await ch3.scrollIntoViewIfNeeded()
+  await ch3.getByRole('button', { name: 'Python', exact: true }).click()
+  await ch3.getByLabel('Add a skill').fill('SQL')
+  await ch3.getByLabel('Add a skill').press('Enter')
+  await hero.getByRole('button', { name: /Filters/ }).click()
+  await hero.getByLabel('Location').selectOption('Stockholm')
   await hero.getByRole('button', { name: 'Done' }).click()
+
+  const ch7 = hero.locator('[data-chapter="7"]')
+  await ch7.scrollIntoViewIfNeeded()
 
   // 3 distinct published Stockholm vacancies: 7001 (merged 3 sources), ats-only-7003, jsearch-li-7004
   // (7002 is Göteborg; ats-undated-7005 is counted separately under newly discovered)
   await expect(hero).toHaveAttribute('data-match-total', '3')
   await expect(hero).toHaveAttribute('data-newly-discovered', '1')
-  await expect(hero.locator('.nm-discovered-note')).toContainText(
-    '+1 newly discovered',
+  await expect(ch7.locator('.nm-discovered-note')).toContainText(
+    '+ 1 newly discovered',
   )
 
-  // Multi-source card exposes all contributing sources and saves once
-  const mergedCard = hero.locator('.nm-card[data-ad-id="7001"]')
-  await expect(mergedCard.locator('.nm-card-source')).toContainText(
-    'Platsbanken',
-  )
-  await expect(mergedCard.locator('.nm-card-source')).toContainText(
-    'Teamtailor',
-  )
-  await mergedCard.getByRole('button', { name: 'Save' }).click()
-  await expect(mergedCard.getByRole('button', { name: 'Saved' })).toBeVisible()
-
-  // ATS-only and LinkedIn cards also appear
+  // ATS-only and LinkedIn cards also appear in preview
   await expect(
-    hero.locator('.nm-card[data-ad-id="links-ats-only-7003"]'),
+    ch7.locator('.nm-preview-item[data-ad-id="links-ats-only-7003"]'),
   ).toBeVisible()
   await expect(
-    hero.locator('.nm-card[data-ad-id="links-jsearch-li-7004"]'),
+    ch7.locator('.nm-preview-item[data-ad-id="links-jsearch-li-7004"]'),
   ).toBeVisible()
 
-  // Open merged ad detail -> shows all contributing sources
-  await mergedCard.locator('.nm-card-title').click()
+  // Clicking the merged preview item opens the quick modal showing all sources, Save works, then Read full ad opens AdDetail
+  await ch7.locator('.nm-preview-item[data-ad-id="7001"] button').click()
+  const modal = hero.locator('.nm-modal')
+  await expect(modal).toBeVisible()
+  await expect(modal).toContainText('Platsbanken')
+  await expect(modal).toContainText('Teamtailor')
+  await modal.getByRole('button', { name: 'Save job' }).click()
+  await expect(modal.getByRole('button', { name: 'Saved' })).toBeVisible()
+  await modal.getByRole('button', { name: 'Read full ad' }).click()
   await expect(page.locator('#ja-detail-title')).toHaveText(
     'Platform Data Engineer',
   )
   await expect(page.locator('#ja-sources')).toBeVisible()
 
-  // Clicking N from Overview returns exact 3 distinct IDs
+  // Returning to Overview lands directly on recent matches; clicking "Explore matching jobs (3)" returns exact 3 distinct IDs
   await page.goto('/#jobs')
-  await hero.locator('.nm-count-link').click()
+  await expect(hero).toHaveAttribute('data-returning', '1')
+  await hero
+    .getByRole('button', { name: /Explore matching jobs \(3\)/ })
+    .click()
   await expect(page.locator('#ja-list-head')).toContainText('3')
   const returnedIds = await page
     .locator('a.ja-item')

@@ -466,7 +466,8 @@ export function parseFacts(
 
 function atsPlatformLabel(url: string): string {
   const u = url.toLowerCase()
-  if (u.includes('teamtailor.com')) return 'Teamtailor'
+  if (u.includes('teamtailor.com') || /\/jobs\/\d+-[\w-]+/.test(u))
+    return 'Teamtailor'
   if (u.includes('greenhouse.io')) return 'Greenhouse'
   if (u.includes('lever.co')) return 'Lever'
   if (u.includes('ashbyhq.com')) return 'Ashby'
@@ -474,6 +475,7 @@ function atsPlatformLabel(url: string): string {
   if (u.includes('recruitee.com')) return 'Recruitee'
   if (u.includes('workable.com')) return 'Workable'
   if (u.includes('personio.')) return 'Personio'
+  if (u.includes('varbi.com')) return 'Varbi'
   return 'Career site'
 }
 

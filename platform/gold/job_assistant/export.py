@@ -173,7 +173,19 @@ def _ats_listings(db, where) -> list[dict]:
         if not url.startswith("https://"):
             continue
         place = where(r.get("location"))
-        site = (str(r.get("board") or "ats").split("/", 1)[0]).capitalize()
+        raw_sys = str(r.get("board") or "ats").split("/", 1)[0].lower()
+        site = {
+            "teamtailor": "Teamtailor",
+            "teamtailor_custom": "Teamtailor",
+            "greenhouse": "Greenhouse",
+            "lever": "Lever",
+            "ashby": "Ashby",
+            "smartrecruiters": "SmartRecruiters",
+            "recruitee": "Recruitee",
+            "workable": "Workable",
+            "personio": "Personio",
+            "varbi": "Varbi",
+        }.get(raw_sys, raw_sys.capitalize())
         title = r.get("title") or ""
         out.append({
             "link_id": "ats-" + hashlib.sha256(url.encode("utf-8")).hexdigest()[:16],
@@ -217,6 +229,23 @@ def _jsearch_listings(where) -> list[dict]:
         said = "\n".join([title, brief or ""])
         place = where(j.get("city"))
         pub_site = j.get("publisher") or "JSearch"
+        # Prefer direct employer apply_options first, then publisher URL, then remaining links
+        apply_opts = sorted(
+            [o for o in (j.get("apply_options") or []) if isinstance(o, dict) and str(o.get("apply_link") or "").startswith("https://")],
+            key=lambda o: not bool(o.get("is_direct")),
+        )
+        link_objs: list[dict] = []
+        seen_u: set[str] = set()
+        for opt in apply_opts:
+            u = opt["apply_link"]
+            if u not in seen_u:
+                seen_u.add(u)
+                label = opt.get("publisher") or ("Direct" if opt.get("is_direct") else pub_site)
+                link_objs.append({"site": label, "url": u})
+        for u in links:
+            if u not in seen_u:
+                seen_u.add(u)
+                link_objs.append({"site": pub_site, "url": u})
         out.append({
             "link_id": f"jsearch-{j['id']}",
             "source_kind": "jsearch",
@@ -232,7 +261,7 @@ def _jsearch_listings(where) -> list[dict]:
             "brief": brief,
             "features": sorted({s for s, _ in find_skills(said)}),
             "facts": facts(title, brief or ""),
-            "links": [{"site": pub_site, "url": u} for u in links[:4]],
+            "links": link_objs[:4],
         })
     return out
 

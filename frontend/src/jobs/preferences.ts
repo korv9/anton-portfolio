@@ -2,7 +2,6 @@
  * Visitor preferences for "New jobs matching your stack" on Overview and across the Jobs board:
  * persisted in localStorage for guests and synced to /api/jobs/preferences for signed-in users.
  */
-import type { Feature } from './model.ts'
 import { stackOf } from './stack.ts'
 
 export const MATCH_WINDOWS = ['1', '7', '30'] as const
@@ -85,23 +84,5 @@ export function writeLocalPreferences(prefs: UserPreferences) {
     else localStorage.removeItem(STACK_KEY)
   } catch {
     /* Storage refused (private window). */
-  }
-}
-
-/** Public demo profile: Python, SQL, Power BI (or available catalogue skills), Stockholm, 0-3 years. */
-export function demoPreferences(catalogue: Feature[]): UserPreferences {
-  const names = new Set(catalogue.map((f) => f.name))
-  const preferred = ['Python', 'SQL', 'Power BI', 'Databricks', 'dbt']
-  const picked = preferred
-    .filter((s) => !names.size || names.has(s))
-    .slice(0, 3)
-  const fallback =
-    picked.length > 0 ? picked : catalogue.slice(0, 3).map((f) => f.name)
-  return {
-    ...DEFAULT_PREFERENCES,
-    stack: fallback.length ? fallback : ['Python', 'SQL'],
-    place: 'Stockholm',
-    level: 'up_to_3',
-    window: '7',
   }
 }

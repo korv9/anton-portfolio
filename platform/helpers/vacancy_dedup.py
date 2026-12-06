@@ -35,6 +35,8 @@ ATS_REQ_PATTERNS = (
     ("recruitee", re.compile(r"https?://([\w-]+)\.recruitee\.com/o/([\w-]+)", re.I)),
     ("workable", re.compile(r"https?://apply\.workable\.com/([\w-]+)/j/([A-Z0-9]+)", re.I)),
     ("personio", re.compile(r"https?://([\w-]+)\.jobs\.personio\.(?:de|com)/job/(\d+)", re.I)),
+    ("varbi", re.compile(r"https?://([\w-]+)\.varbi\.com/(?:se|en)/what:job/jobID:(\d+)", re.I)),
+    ("teamtailor_custom", re.compile(r"https?://([\w.-]+)/jobs/(\d+)-[\w-]+", re.I)),
 )
 
 
@@ -115,6 +117,7 @@ def deduplicate_listings(listings: list[dict], *, max_days_apart: int = 45) -> l
     intermediary (optional).
     """
     canonical: list[dict] = []
+    req_sets: list[set[tuple[str, str, str]]] = []
     by_req: dict[tuple[str, str, str], int] = {}
     by_url: dict[str, int] = {}
     by_key: dict[tuple[str, str], list[int]] = {}
@@ -150,6 +153,9 @@ def deduplicate_listings(listings: list[dict], *, max_days_apart: int = 45) -> l
         if match_idx is None and emp_id and title_key:
             for idx in by_key.get((emp_id, title_key), []):
                 cand = canonical[idx]
+                # Never merge two jobs that both carry distinct employer-scoped requisition IDs
+                if req and req_sets[idx] and req not in req_sets[idx]:
+                    continue
                 if not _location_compatible(cand, rec):
                     continue
                 gap = _days_apart(cand.get("published"), rec.get("published"))
@@ -180,9 +186,12 @@ def deduplicate_listings(listings: list[dict], *, max_days_apart: int = 45) -> l
                 "sources": [source_entry],
             }
             canonical.append(entry)
+            req_sets.append({req} if req else set())
         else:
             idx = match_idx
             entry = canonical[idx]
+            if req:
+                req_sets[idx].add(req)
             entry["merged_ids"].append(rec.get("id"))
             entry["sources"].append(source_entry)
             entry["published"] = _earliest(entry.get("published"), rec.get("published"))

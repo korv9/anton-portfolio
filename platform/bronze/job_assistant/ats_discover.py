@@ -33,6 +33,7 @@ LEGAL = re.compile(r"\b(ab|publ|aktiebolag|sverige|sweden|svenska|scandinavia|no
 PROBES = {
     "teamtailor": "https://{slug}.teamtailor.com/jobs.rss",
     "greenhouse": "https://boards-api.greenhouse.io/v1/boards/{slug}",
+    "recruitee": "https://{slug}.recruitee.com/api/offers/",
 }
 
 
@@ -58,6 +59,11 @@ def board_name(system: str, content: bytes) -> str | None:
     if system == "teamtailor":
         channel = ElementTree.fromstring(content).find("channel")
         return channel.findtext("title") if channel is not None else None
+    if system == "recruitee":
+        offers = json.loads(content).get("offers")
+        if isinstance(offers, list) and offers:
+            return offers[0].get("company_name")
+        return None
     return json.loads(content).get("name")
 
 

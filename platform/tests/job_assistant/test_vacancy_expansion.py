@@ -163,6 +163,79 @@ class TestJSearchAndDedup(unittest.TestCase):
         self.assertEqual(len(sthlm["sources"]), 3)
         self.assertEqual(sthlm["merged_ids"], ["pb-1", "links-1", "ats-1"])
 
+    def test_distinct_requisition_ids_same_title_and_city_stay_separate(self):
+        merged = deduplicate_listings([
+            {
+                "id": "ats-1", "source": "ats", "headline": "Senior Data Engineer",
+                "employer": "Acme AB", "organisation_number": "5560000001",
+                "municipality": "Stockholm", "region": "Stockholms län",
+                "published": "2026-12-01", "first_seen": "2026-12-01",
+                "url": "https://career.acme.se/jobs/8800001-senior-data-engineer",
+                "application_url": "https://career.acme.se/jobs/8800001-senior-data-engineer",
+            },
+            {
+                "id": "ats-2", "source": "ats", "headline": "Senior Data Engineer",
+                "employer": "Acme AB", "organisation_number": "5560000001",
+                "municipality": "Stockholm", "region": "Stockholms län",
+                "published": "2026-12-02", "first_seen": "2026-12-02",
+                "url": "https://career.acme.se/jobs/8800002-senior-data-engineer",
+                "application_url": "https://career.acme.se/jobs/8800002-senior-data-engineer",
+            },
+        ])
+        self.assertEqual(len(merged), 2)
+        self.assertEqual({m["id"] for m in merged}, {"ats-1", "ats-2"})
+
+    def test_custom_teamtailor_and_varbi_adapters(self):
+        self.assertEqual(
+            ats.boards_in("https://career.anyfin.com/jobs/8844446-data-scientist/applications/new?promotion=1"),
+            ("teamtailor_custom", "career.anyfin.com"),
+        )
+        self.assertIsNone(ats.boards_in("https://studentjob.se/jobs/12345-python-dev"))
+        self.assertEqual(
+            ats.boards_in("https://skatteverket.varbi.com/se/what:job/jobID:997806/type:job/where:125/apply:1"),
+            ("varbi", "skatteverket"),
+        )
+        sample_varbi_html = b"""
+        <table><tr>
+          <td><a href="https://skatteverket.varbi.com/se/what:job/jobID:996382/">Data Engineer</a></td>
+          <td><a href="https://skatteverket.varbi.com/se/what:job/jobID:996382/">Stockholm</a></td>
+          <td><a href="https://skatteverket.varbi.com/se/what:job/jobID:996382/">2026-12-31</a></td>
+        </tr></table>
+        """
+        parsed = ats.varbi(sample_varbi_html)
+        self.assertEqual(len(parsed), 1)
+        self.assertEqual(parsed[0]["title"], "Data Engineer")
+        self.assertEqual(parsed[0]["location"], "Stockholm")
+        self.assertEqual(parsed[0]["requisition_id"], "996382")
+        self.assertTrue(parsed[0]["sweden"])
+        self.assertTrue(parsed[0]["data_it"])
+
+    def test_links_adjacent_ssyk_recovers_data_it_and_excludes_non_it(self):
+        from bronze.job_assistant import links
+
+        it_row = {
+            "id": "lnk-1",
+            "ssyk_lvl4": "2120",
+            "originalJobPosting": {
+                "title": "Analytics Engineer (Python & dbt)",
+                "hiringOrganization": {"name": "Nordic Data AB"},
+            },
+            "sourceLinks": [{"displayName": "thehub.io", "link": "https://thehub.io/jobs/1"}],
+            "workplace_addresses": [{"municipality": "Stockholm", "region": "Stockholms län"}],
+        }
+        non_it_row = {
+            "id": "lnk-2",
+            "ssyk_lvl4": "2413",
+            "originalJobPosting": {
+                "title": "Redovisningsekonom",
+                "hiringOrganization": {"name": "Nordic Finance AB"},
+            },
+            "sourceLinks": [{"displayName": "thehub.io", "link": "https://thehub.io/jobs/2"}],
+            "workplace_addresses": [{"municipality": "Stockholm", "region": "Stockholms län"}],
+        }
+        self.assertIsNotNone(links.project(it_row))
+        self.assertIsNone(links.project(non_it_row))
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -77,6 +77,11 @@ const ATS_REQ_PATTERNS: [string, RegExp][] = [
   ['recruitee', /https?:\/\/([\w-]+)\.recruitee\.com\/o\/([\w-]+)/i],
   ['workable', /https?:\/\/apply\.workable\.com\/([\w-]+)\/j\/([A-Z0-9]+)/i],
   ['personio', /https?:\/\/([\w-]+)\.jobs\.personio\.(?:de|com)\/job\/(\d+)/i],
+  [
+    'varbi',
+    /https?:\/\/([\w-]+)\.varbi\.com\/(?:se|en)\/what:job\/jobID:(\d+)/i,
+  ],
+  ['teamtailor_custom', /https?:\/\/([\w.-]+)\/jobs\/(\d+)-[\w-]+/i],
 ]
 
 function stockholmWallMs(ms: number): number {
@@ -231,6 +236,7 @@ export function openUniqueVacancies(rows: Row[]): Row[] {
       r.mine !== 'closed',
   )
   const out: Row[] = []
+  const reqSets: Set<string>[] = []
   const byReq = new Map<string, number>()
   const byUrl = new Map<string, number>()
   const byKey = new Map<string, number[]>()
@@ -279,6 +285,8 @@ export function openUniqueVacancies(rows: Row[]): Row[] {
       }
       for (const idx of candidates) {
         const cand = out[idx]
+        // Never merge two vacancies that both carry distinct employer-scoped requisition IDs
+        if (req && reqSets[idx].size > 0 && !reqSets[idx].has(req)) continue
         if (!locationCompatible(cand, r)) continue
         const dA = stockholmDay(cand.ad.published)
         const dB = stockholmDay(r.ad.published)
@@ -306,6 +314,7 @@ export function openUniqueVacancies(rows: Row[]): Row[] {
         sources: rSources,
         merged_ids: r.merged_ids ?? [r.ad.id],
       })
+      reqSets.push(req ? new Set([req]) : new Set())
       if (req) byReq.set(req, idx)
       for (const cu of normUrls) byUrl.set(cu, idx)
       for (const ck of compositeKeys) {
@@ -366,7 +375,10 @@ export function openUniqueVacancies(rows: Row[]): Row[] {
         sources: combinedSources,
         merged_ids: combinedIds,
       }
-      if (req && !byReq.has(req)) byReq.set(req, matchIdx)
+      if (req) {
+        reqSets[matchIdx].add(req)
+        if (!byReq.has(req)) byReq.set(req, matchIdx)
+      }
       for (const cu of normUrls) if (!byUrl.has(cu)) byUrl.set(cu, matchIdx)
     }
   }

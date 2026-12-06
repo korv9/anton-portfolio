@@ -8,6 +8,7 @@ import HomePage from './home/HomePage'
 import DebateBackdrop from './home/DebateBackdrop'
 import ProjectStructure from './projects/ProjectStructure'
 import { PageBoundary } from './site/PageBoundary'
+import { useJsTheme } from './jobs/theme'
 import './site/editorial.css'
 
 // The projects load on navigation, so the start page ships none of them.
@@ -54,12 +55,14 @@ export default function App() {
   }, [route.path, route.page])
 
   const { page, path } = route
+  const [jsTheme] = useJsTheme()
   const workspace = page === 'lawqa' ? 'labs' : 'engineering'
   return (
     <CvViewerProvider>
       <div
         className={`site-shell${page === 'home' ? ' home-shell' : ' project-shell'}`}
         data-workspace={page === 'home' ? undefined : workspace}
+        data-js-theme={page === 'jobs' ? jsTheme : undefined}
       >
         {page === 'home' && <DebateBackdrop playIntro />}
         <a

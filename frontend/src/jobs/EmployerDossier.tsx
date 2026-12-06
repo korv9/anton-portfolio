@@ -2,9 +2,14 @@
  * Dedicated tabbed Company Dossier for the Employers view: Overview, Open ads, Contracts, and
  * Financials. Clean typographic tabs, plain-English hiring outlook, and scannable facts.
  */
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
 import { l } from '../i18n'
 import CompanyYears, { HiringYears, IndustryVarsel } from './CompanyYears'
+import {
+  buildEmployerTimelines,
+  evidenceLevelLabel,
+  intervalLabel,
+} from './contractLinks'
 import type { Row } from './data'
 import { day } from './labels'
 import {
@@ -59,6 +64,10 @@ export default function EmployerDossier({
   onBack,
 }: Props) {
   const [sub, setSub] = useState<DossierTab>('overview')
+  const timelines = useMemo(
+    () => (org ? buildEmployerTimelines(orgNumber, org, openAds) : []),
+    [orgNumber, org, openAds],
+  )
   const name = org?.name ?? emp?.name ?? orgNumber
   const sector = org?.sector ?? emp?.sector ?? 'other'
   const isConsultancy = Boolean(org?.intermediary ?? emp?.intermediary)
@@ -449,11 +458,105 @@ export default function EmployerDossier({
               )}
             </p>
           ) : (
-            <dl className="ja-company-facts">
-              <div className="ja-fact-wide">
-                <Awards awards={awards} />
-              </div>
-            </dl>
+            <>
+              <dl className="ja-company-facts">
+                <div className="ja-fact-wide">
+                  <Awards awards={awards} />
+                </div>
+              </dl>
+              {timelines.some(
+                (t) => t.beforeAds.length > 0 || t.afterAds.length > 0,
+              ) && (
+                <section
+                  className="ja-dossier-section"
+                  aria-label={l(
+                    'Observed job advertising before and after contracts',
+                    'Observerad jobbannonsering före och efter kontrakt',
+                  )}
+                >
+                  <h3>
+                    {l(
+                      'Job ads advertised before & after awards',
+                      'Jobbannonser publicerade före och efter tilldelning',
+                    )}
+                  </h3>
+                  <p className="ja-muted">
+                    {l(
+                      'Shows observed advertising timing around each award. “Advertised after award” records sequence only and does not confirm a specific contract hire.',
+                      'Visar observerad annonsering kring varje tilldelning. ”Annonserad efter tilldelning” anger endast tidsföljd och bekräftar inte rekrytering till just det uppdraget.',
+                    )}
+                  </p>
+                  {timelines
+                    .filter(
+                      (t) => t.beforeAds.length > 0 || t.afterAds.length > 0,
+                    )
+                    .slice(0, 6)
+                    .map((t) => (
+                      <div
+                        key={t.award.publication_number}
+                        className="nm-match-card"
+                      >
+                        <strong className="nm-job-title">
+                          {t.contractTitle}
+                        </strong>
+                        <p className="nm-job-meta">
+                          {t.award.buyer ??
+                            l('Public buyer', 'Offentlig köpare')}
+                          {t.referenceDate ? ` · ${day(t.referenceDate)}` : ''}
+                          {' · '}
+                          {t.contractKind === 'framework'
+                            ? l('Framework agreement', 'Ramavtal')
+                            : t.contractKind === 'call_off'
+                              ? l('Call-off', 'Avrop')
+                              : l('Award', 'Tilldelning')}
+                        </p>
+                        <ul className="ja-card-list">
+                          {t.beforeAds
+                            .slice(0, 3)
+                            .map(({ row, daysBefore }) => (
+                              <li key={`pre-${row.ad.id}`}>
+                                <button
+                                  type="button"
+                                  className="ja-card-row"
+                                  onClick={() => onOpenAd(row.ad.id)}
+                                >
+                                  <span className="ja-card-row-main">
+                                    <strong>{row.ad.headline}</strong>
+                                    <span className="ja-muted">
+                                      {l(
+                                        `Advertised ${daysBefore} days before award`,
+                                        `Annonserad ${daysBefore} dagar före tilldelning`,
+                                      )}
+                                    </span>
+                                  </span>
+                                </button>
+                              </li>
+                            ))}
+                          {t.afterAds.slice(0, 5).map(({ row, link }) => (
+                            <li key={`post-${row.ad.id}`}>
+                              <button
+                                type="button"
+                                className="ja-card-row"
+                                onClick={() => onOpenAd(row.ad.id)}
+                              >
+                                <span className="ja-card-row-main">
+                                  <strong>{row.ad.headline}</strong>
+                                  <span className="ja-muted">
+                                    {evidenceLevelLabel(link.level)}
+                                    {intervalLabel(link)
+                                      ? ` · ${intervalLabel(link)}`
+                                      : ''}
+                                  </span>
+                                </span>
+                              </button>
+                            </li>
+                          ))}
+                        </ul>
+                      </div>
+                    ))}
+                </section>
+              )}
+            </>
           )}
         </div>
       )}

@@ -1,38 +1,31 @@
 /**
- * The short About and the platform beside it. The current CV lives at public/cv/Anton_Ernstsson_CV_final.pdf. Projects live in
- * projects/projectRegistry.ts; experience and skills in home/orbitContent.ts.
+ * The short About and the featured Job Search section beside it. The current CV lives at
+ * public/cv/Anton_Ernstsson_CV_final.pdf. Experience and education live in home/orbitContent.ts.
  */
 type Bilingual = { sv: string; en: string }
 const t = (sv: string, en: string): Bilingual => ({ sv, en })
 
-/** About, three short paragraphs: who I am, why the site exists and what I am looking for. */
+/** About, in the first person: who I am, one concrete example, and the roles I am looking for. */
 export const ABOUT: Bilingual[] = [
   t(
-    'Hej, jag heter Anton, välkommen till min sida! Jag är junior utvecklare och bygger datapipelines, AI-funktioner och analysen ovanpå dem.',
-    "Hi, I'm Anton, welcome to my page! I'm a junior developer who builds data pipelines, AI features and the analytics on top of them.",
+    'Jag tycker om att ta en fråga, gräva i datan och bygga något som går att använda. I mitt examensarbete analyserade jag IT-supportärenden för att hitta problem som hela tiden kom tillbaka.',
+    'I like taking a question, digging through the data and building something people can use. For my degree project, I looked through IT support tickets to find problems that kept coming back.',
   ),
   t(
-    'Jag byggde sajten för att visa vem jag är och vad jag gör, och för att ha en egen produkt som faktiskt är i drift.',
-    'I built this site to show who I am and what I do, and to have a product of my own that is actually running.',
-  ),
-  t(
-    'Jag söker roller inom data, AI och mjukvaruutveckling. Om du tror att jag passar i en annan roll, hör gärna av dig.',
-    "I'm looking for roles in data, AI and software engineering. If you think I'd fit a role outside those, don't hesitate to get in touch.",
+    'Den här sidan är platsen där jag testar egna idéer. Jag söker nu en junior roll inom data engineering, mjukvaruutveckling eller tillämpad AI.',
+    'This site is where I try out ideas of my own. I’m currently looking for a junior role in data engineering, software development or applied AI.',
   ),
 ]
 
-/** Beside About: the platform the projects run on, and the way to them. */
-export const PLATFORM = {
-  title: t('Plattform och projekt', 'Platform and projects'),
+/** Featured project directly after About under Selected work: near-black preview into Job Search. */
+export const FEATURED_PROJECT = {
+  eyebrow: t('Utvalt arbete', 'Selected work'),
+  title: t('Jobbsök', 'Job Search'),
   paragraphs: [
     t(
-      'Jag byggde sajten för att visa mina projekt som levande demos som går att prova, i stället för att bara länka till repon på GitHub.',
-      'I built this site to show my projects as live demos you can try, instead of only linking to repositories on GitHub.',
-    ),
-    t(
-      'Allt körs på en egen dataplattform, byggd så att ett nytt projekt kan ansluta till samma pipeline utan att börja om. Jag lägger regelbundet till nya projekt och fortsätter att förbättra dem som redan finns.',
-      'Everything runs on one data platform of my own, built so a new project can join the same pipeline without starting over. I add new projects regularly and keep polishing the ones already here.',
+      'När jag började leta efter min nästa roll undrade jag ständigt vilka jobb som faktiskt använde verktygen jag kan, och vilka som hade dykt upp sedan sist. Jag byggde Jobbsök för att svara på båda frågorna på samma ställe.',
+      'When I started looking for my next role, I kept asking which jobs actually used the tools I knew, and which ones had appeared since I last looked. I built Job Search to answer both questions in one place.',
     ),
   ],
-  link: t('Se plattformen och projekten', 'See the platform and projects'),
+  cta: t('Utforska Jobbsök', 'Explore Job Search'),
 }
