@@ -384,12 +384,7 @@ export default function JobAssistantPage({ route }: { route: Route }) {
     : l('Saved on this device', 'Sparat på den här enheten')
 
   const showSubbar = Boolean(
-    data &&
-    (tab === 'upcoming' ||
-      (tab === '' &&
-        (query.from === 'overview' ||
-          query.list !== 'all' ||
-          Boolean(query.org)))),
+    data && (tab === 'upcoming' || (tab === '' && !isMap)),
   )
   const lockMap = isMap && !adId && !query.focus
 
