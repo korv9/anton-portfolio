@@ -1,15 +1,16 @@
 /**
- * Upcoming jobs in the role, place and period chosen, in two kinds kept apart:
- * - verified: Data/IT positions open on employers' own career boards (organisations.json positions),
- *   placed by the position's own location; one whose location names no municipality has no place
- *   and is shown only for the whole country;
- * - signals: the model's chance of a new Data/IT ad on Platsbanken within 60 days (signals.json),
- *   placed and given a role by the employer's own ads of the past year (employers.json: the
- *   municipalities they were for and the roles they were). A head office is never a place.
+ * Upcoming jobs in a clean 2-column white-card split:
+ *   Left card: Verified Data/IT positions open on employers' own career boards.
+ *   Right card: Model-scored employers likely to post a new Data/IT ad within 60 days.
  */
 import { l } from '../i18n'
 import { https } from './data'
-import type { Employers, Organisations, Signals } from './model'
+import {
+  ROLE_NAMES,
+  type Employers,
+  type Organisations,
+  type Signals,
+} from './model'
 import type { Query } from './query'
 import { ALL_SWEDEN, inPlace, inProfile, placeOf } from './scope'
 
@@ -24,6 +25,10 @@ type Props = {
 }
 
 const SHOWN = 100
+const prettyRole = (r: string) =>
+  ROLE_NAMES[r]
+    ? l(...ROLE_NAMES[r])
+    : r.replace(/_/g, ' ').replace(/\b\w/g, (ch) => ch.toUpperCase())
 
 export default function WatchJobs({
   query,
@@ -44,6 +49,7 @@ export default function WatchJobs({
       p.municipality ? inPlace(p.municipality, p.county, query.place) : whole,
     )
     .sort((a, b) => (b.p.first_seen ?? '').localeCompare(a.p.first_seen ?? ''))
+
   const scored = signals?.gate.passed ? Object.entries(signals.employers) : []
   const leads = scored
     .map(([id, s]) => {
@@ -59,107 +65,149 @@ export default function WatchJobs({
       (a, b) =>
         b.s.percent - a.s.percent || a.s.name.localeCompare(b.s.name, 'sv'),
     )
+
   return (
-    <>
-      <h3>
-        {l(
-          'Open on career boards (verified)',
-          'Öppna på karriärsidor (verifierade)',
+    <div className="ja-ov-split">
+      {/* Left white card: Verified career-board positions */}
+      <section className="ja-card" aria-labelledby="ja-boards-head">
+        <div className="ja-card-head">
+          <h3 id="ja-boards-head">
+            {l(
+              'Open on career boards (verified)',
+              'Öppna på karriärsidor (verifierade)',
+            )}{' '}
+            <span className="ja-count">{positions.length}</span>
+          </h3>
+        </div>
+        {positions.length === 0 ? (
+          <p className="ja-empty" role="status">
+            {l('No position matches.', 'Ingen tjänst matchar.')}
+          </p>
+        ) : (
+          <ul className="ja-watch-cards">
+            {positions.slice(0, SHOWN).map(({ id, o, p }) => {
+              const url = https(p.url)
+              return (
+                <li key={p.url} className="ja-watch-row">
+                  <div className="ja-watch-row-top">
+                    {url ? (
+                      <a
+                        className="ja-ov-link"
+                        href={url}
+                        rel="noreferrer"
+                        target="_blank"
+                      >
+                        {p.title} ↗
+                      </a>
+                    ) : (
+                      <strong>{p.title}</strong>
+                    )}
+                    <button
+                      type="button"
+                      className="ja-employer-link"
+                      onClick={() => onEmployer(id)}
+                    >
+                      {o.name}
+                    </button>
+                  </div>
+                  <p className="ja-muted">
+                    {p.municipality
+                      ? `${p.municipality}, ${p.county}`
+                      : l(
+                          `Place not stated (${p.location ?? '–'})`,
+                          `Ort ej angiven (${p.location ?? '–'})`,
+                        )}{' '}
+                    ·{' '}
+                    {l(
+                      `first seen ${p.first_seen}`,
+                      `först sedd ${p.first_seen}`,
+                    )}{' '}
+                    · {l('source: its career board', 'källa: dess karriärsida')}
+                  </p>
+                </li>
+              )
+            })}
+          </ul>
         )}
-      </h3>
-      <p className="ja-muted">
-        {l(
-          `Positions first seen since ${since} on employers' own career boards (read ${orgs.sources.career_board ?? '–'}). The place is the position's own location; a position whose location names no municipality is shown only for all of Sweden.`,
-          `Tjänster först sedda sedan ${since} på arbetsgivarnas egna karriärsidor (lästa ${orgs.sources.career_board ?? '–'}). Orten är tjänstens egen arbetsort; en tjänst vars ort inte anger någon kommun visas bara för Hela Sverige.`,
-        )}
-      </p>
-      {positions.length === 0 ? (
-        <p className="ja-empty" role="status">
-          {l('No position matches.', 'Ingen tjänst matchar.')}
-        </p>
-      ) : (
-        <ul className="ja-watch-list">
-          {positions.slice(0, SHOWN).map(({ id, o, p }) => {
-            const url = https(p.url)
-            return (
-              <li key={p.url}>
-                {url ? (
-                  <a href={url} rel="noreferrer" target="_blank">
-                    {p.title}
-                  </a>
-                ) : (
-                  <span>{p.title}</span>
-                )}{' '}
-                ·{' '}
-                <button
-                  type="button"
-                  className="btn-quiet"
-                  onClick={() => onEmployer(id)}
-                >
-                  {o.name}
-                </button>
+        <details className="ja-method-fold">
+          <summary className="ja-label">
+            {l('About career-board positions', 'Om karriärsidor')}
+          </summary>
+          <p className="ja-muted">
+            {l(
+              `Positions first seen since ${since} on employers' own career boards (read ${orgs.sources.career_board ?? '–'}).`,
+              `Tjänster först sedda sedan ${since} på arbetsgivarnas egna karriärsidor (lästa ${orgs.sources.career_board ?? '–'}).`,
+            )}
+          </p>
+        </details>
+      </section>
+
+      {/* Right white card: Model hiring signals */}
+      <section className="ja-card" aria-labelledby="ja-signals-head">
+        <div className="ja-card-head">
+          <h3 id="ja-signals-head">
+            {l('Signs of hiring (model)', 'Signaler om rekrytering (modell)')}{' '}
+            <span className="ja-count">{leads.length}</span>
+          </h3>
+        </div>
+        {!signals?.gate.passed ? (
+          <p className="ja-empty" role="status">
+            {l('No forecast today.', 'Ingen prognos i dag.')}
+          </p>
+        ) : leads.length === 0 ? (
+          <p className="ja-empty" role="status">
+            {l('No signal matches.', 'Ingen signal matchar.')}
+          </p>
+        ) : (
+          <ul className="ja-watch-cards">
+            {leads.slice(0, SHOWN).map(({ id, s, places, roles }) => (
+              <li key={id} className="ja-watch-row">
+                <div className="ja-watch-row-top">
+                  <button
+                    type="button"
+                    className="ja-ov-link"
+                    onClick={() => onEmployer(id)}
+                  >
+                    {s.name}
+                  </button>
+                  <span className="ja-accent-num">
+                    {l(`model: ${s.percent} %`, `modell: ${s.percent} %`)}
+                  </span>
+                </div>
+                {s.reasons && s.reasons.length > 0 && (
+                  <p className="ja-muted">
+                    {l('Why now', 'Varför nu')}: {s.reasons.join(' · ')}
+                  </p>
+                )}
                 <p className="ja-muted">
-                  {p.municipality
-                    ? `${p.municipality}, ${p.county}`
-                    : l(
-                        `Place not stated (${p.location ?? '–'})`,
-                        `Ort ej angiven (${p.location ?? '–'})`,
-                      )}{' '}
-                  ·{' '}
-                  {l(
-                    `first seen ${p.first_seen}`,
-                    `först sedd ${p.first_seen}`,
-                  )}{' '}
-                  · {l('source: its career board', 'källa: dess karriärsida')}
+                  {places
+                    .slice(0, 3)
+                    .map(([m, n]) => `${m} (${n})`)
+                    .join(', ')}{' '}
+                  · {s.open} {l('open now', 'öppna nu')} ·{' '}
+                  {roles
+                    .slice(0, 3)
+                    .map(([r, n]) => `${prettyRole(r)} (${n})`)
+                    .join(', ')}
                 </p>
               </li>
-            )
-          })}
-        </ul>
-      )}
-      <h3>
-        {l('Signs of hiring (model)', 'Signaler om rekrytering (modell)')}
-      </h3>
-      <p className="ja-muted">
-        {signals?.gate.passed
-          ? l(
-              `A model result from ${signals.origin}: the chance of a new Data/IT ad on Platsbanken within 60 days. Role and place are those of the employer's own ads of the past year, not a stated vacancy.`,
-              `Ett modellresultat från ${signals.origin}: chansen för en ny Data/IT-annons på Platsbanken inom 60 dagar. Roll och ort är de i arbetsgivarens egna annonser senaste året, inte en utlyst tjänst.`,
-            )
-          : l('No forecast today.', 'Ingen prognos i dag.')}
-      </p>
-      {leads.length > 0 && (
-        <ul className="ja-watch-list">
-          {leads.slice(0, SHOWN).map(({ id, s, places, roles }) => (
-            <li key={id}>
-              <button
-                type="button"
-                className="btn-quiet"
-                onClick={() => onEmployer(id)}
-              >
-                {s.name}
-              </button>{' '}
-              · {l(`model: ${s.percent} %`, `modell: ${s.percent} %`)}
-              {s.fresh_signal &&
-                ` · ${l('Fresh external signal', 'Färsk extern signal')}`}
-              {s.reasons && s.reasons.length > 0 && (
-                <p className="ja-muted">
-                  {l('Why now', 'Varför nu')}: {s.reasons.join(' · ')}
-                </p>
+            ))}
+          </ul>
+        )}
+        {signals?.gate.passed && (
+          <details className="ja-method-fold">
+            <summary className="ja-label">
+              {l('About the model', 'Om modellen')}
+            </summary>
+            <p className="ja-muted">
+              {l(
+                `Model from ${signals.origin}: chance of a new Data/IT ad on Platsbanken within 60 days based on the employer's recent ads.`,
+                `Modell från ${signals.origin}: chans för en ny Data/IT-annons på Platsbanken inom 60 dagar baserat på arbetsgivarens senaste annonser.`,
               )}
-              <p className="ja-muted">
-                {l('Its ads were in', 'Dess annonser gällde')}{' '}
-                {places
-                  .slice(0, 3)
-                  .map(([m, n]) => `${m} (${n})`)
-                  .join(', ')}{' '}
-                · {s.open} {l('open now', 'öppna nu')} · {l('roles', 'roller')}{' '}
-                {roles.map(([r, n]) => `${r} (${n})`).join(', ')}
-              </p>
-            </li>
-          ))}
-        </ul>
-      )}
-    </>
+            </p>
+          </details>
+        )}
+      </section>
+    </div>
   )
 }

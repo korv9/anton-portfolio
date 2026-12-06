@@ -1,8 +1,8 @@
 /**
- * The market tab's three key figures: new ads in the latest complete week (market-weekly.json),
- * the median days from publication to removal (time-to-close.json) and the technology whose share
- * grew the most among roles with at least KPI_MIN_ROLE_ADS ads in both months (skill-trends.json).
- * A figure whose file or row is missing is not drawn.
+ * Three crisp white KPI cards for the Market view:
+ *   1. New ads in the latest complete week
+ *   2. Median days from publication to removal
+ *   3. Fastest rising technology (YoY share change)
  */
 import { l } from '../i18n'
 import { monthName, num } from './labels'
@@ -13,7 +13,6 @@ import {
   type MarketFiles,
 } from './market-figures'
 
-/** Exactly three figures, each drawn only when its file gives it. */
 export default function Kpis({ f }: { f: MarketFiles }) {
   const week = latestWeek(f.weekly)
   const close = medianClose(f.closing)
@@ -22,43 +21,48 @@ export default function Kpis({ f }: { f: MarketFiles }) {
     week && {
       key: 'week',
       label: l(
-        `New ads, week ${week.week.iso_week}`,
-        `Nya annonser, vecka ${week.week.iso_week}`,
+        `New ads · week ${week.week.iso_week}`,
+        `Nya annonser · vecka ${week.week.iso_week}`,
       ),
       value: num(week.week.ads),
+      sub: l('Data/IT across Sweden', 'Data/IT i hela Sverige'),
     },
     close && {
       key: 'close',
-      label: l(
-        'Median days to removal, Data/IT',
-        'Mediandagar till borttagning, Data/IT',
-      ),
+      label: l('Median time to close', 'Mediantid till stängning'),
       value: l(
         `${num(close.median_days_open!, 1)} days`,
         `${num(close.median_days_open!, 1)} dagar`,
       ),
+      sub: l('From publish to removal', 'Från publicering till borttagning'),
     },
     rise && {
       key: 'rise',
       label: l(
-        `Largest rise in share, ${monthName(f.skills!.month)}: ${rise.skill}, ${rise.role_family}`,
-        `Största andelsökning, ${monthName(f.skills!.month)}: ${rise.skill}, ${rise.role_family}`,
+        `Fastest rising · ${monthName(f.skills!.month)}`,
+        `Ökar snabbast · ${monthName(f.skills!.month)}`,
       ),
-      value: l(
-        `+${num(rise.share_yoy_pp, 1)} pp`,
-        `+${num(rise.share_yoy_pp, 1)} p.e.`,
+      value: rise.skill,
+      accent: l(
+        `+${num(rise.share_yoy_pp, 1)} pp YoY`,
+        `+${num(rise.share_yoy_pp, 1)} p.e. YoY`,
       ),
+      sub: rise.role_family.replace(/_/g, ' '),
     },
-  ].filter((k) => !!k)
+  ].filter((k): k is NonNullable<typeof k> => Boolean(k))
   if (!items.length) return null
   return (
-    <dl className="dk-kpis ja-kpis">
+    <div className="ja-market-kpis">
       {items.map((k) => (
-        <div key={k.key} className="dk-kpi">
-          <dt>{k.label}</dt>
-          <dd>{k.value}</dd>
+        <div key={k.key} className="ja-card ja-market-kpi">
+          <span className="ja-label">{k.label}</span>
+          <strong className="ja-pulse-big">
+            {k.value}
+            {k.accent && <span className="ja-market-delta"> {k.accent}</span>}
+          </strong>
+          <span className="ja-muted">{k.sub}</span>
         </div>
       ))}
-    </dl>
+    </div>
   )
 }

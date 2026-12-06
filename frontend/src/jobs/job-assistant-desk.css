@@ -36,7 +36,7 @@
   z-index: 1;
   margin: 0 0 var(--sp-2);
   padding: var(--sp-2) var(--sp-3);
-  background: var(--color-canvas);
+  background: transparent;
   font-size: var(--small);
   font-weight: 600;
 }
@@ -113,18 +113,58 @@
 .ja-mark[data-mark='applied'] {
   color: var(--series-3);
 }
+/* Junior (green) -> Mid (amber) -> Senior (rose-red) seniority indicator. */
+.ja-exp-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-weight: 500;
+}
+.ja-exp-tag::before {
+  content: '';
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+.ja-exp-tag[data-exp='junior'] {
+  color: #15803d;
+}
+.ja-exp-tag[data-exp='junior']::before {
+  background: var(--data-green);
+}
+.ja-exp-tag[data-exp='mid'] {
+  color: #b45309;
+}
+.ja-exp-tag[data-exp='mid']::before {
+  background: var(--data-amber);
+}
+.ja-exp-tag[data-exp='senior'] {
+  color: #be123c;
+}
+.ja-exp-tag[data-exp='senior']::before {
+  background: var(--data-rose);
+}
+.ja-exp-tag[data-exp='none'] {
+  color: var(--muted);
+  font-weight: 400;
+}
+.ja-exp-tag[data-exp='none']::before {
+  display: none;
+}
 .ja-more {
   margin: var(--sp-3) var(--sp-3) 0;
 }
 
-/* Calm matte reading sheet — zero borders, pure surface contrast. */
+/* Calm floating matte reading sheet over the kinetic backdrop. */
 .ja-detail {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   align-content: start;
   padding: clamp(var(--sp-5), 3vw, var(--sp-6));
-  border-radius: 6px;
+  border-radius: 10px;
   background: var(--sheet);
+  box-shadow: 0 2px 14px rgba(17, 19, 21, 0.045);
 }
 #main .ja .ja-detail h2 {
   margin: 0;

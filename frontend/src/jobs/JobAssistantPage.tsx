@@ -10,11 +10,11 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { l } from '../i18n'
 import { setHashParams, type Route } from '../router'
 import AdDetail from './AdDetail'
-import Bar, { Notes } from './Bar'
+import { Notes } from './Bar'
 import Filters, { FilterControls, activeFilterCount, type Tab } from './Filters'
-import { clock } from './labels'
 import Market, { MARKET_VIEW } from './Market'
 import JobList from './JobList'
+import JobBackdrop from './JobBackdrop'
 import OverviewBoard from './OverviewBoard'
 import EmployersView from './EmployersView'
 import ProfileView from './ProfileView'
@@ -252,19 +252,14 @@ export default function JobAssistantPage({ route }: { route: Route }) {
         )
     : l('Saved on this device', 'Sparat på den här enheten')
 
-  const updatedIso = data?.status.fetched_until ?? data?.ads.generated_at
+  const showSubbar = Boolean(data && (tab === '' || tab === 'upcoming'))
 
   return (
     <div className="ja ds-container" data-moved={moved || undefined}>
-      <div className="ja-subbar">
-        <div className="ja-subbar-left">
-          {updatedIso && (
-            <span className="ja-updated">
-              {l('Last update:', 'Senast uppdaterad:')}{' '}
-              <strong className="ja-fact-num">{clock(updatedIso, day)}</strong>
-            </span>
-          )}
-          {data && (
+      <JobBackdrop />
+      {showSubbar && (
+        <div className="ja-subbar">
+          <div className="ja-subbar-left">
             <Filters
               query={query}
               onQuery={setQuery}
@@ -275,16 +270,8 @@ export default function JobAssistantPage({ route }: { route: Route }) {
                 query.org && (orgs?.organisations[query.org]?.name ?? query.org)
               }
             />
-          )}
-        </div>
-        <div className="ja-subbar-right">
-          <Bar
-            data={data}
-            q={query.q}
-            onSearch={(q) => setQuery({ ...query, q })}
-            day={day}
-          />
-          {data && (tab === '' || tab === 'upcoming') && (
+          </div>
+          <div className="ja-subbar-right">
             <button
               type="button"
               className="ja-tab ja-filter-toggle"
@@ -297,9 +284,9 @@ export default function JobAssistantPage({ route }: { route: Route }) {
                 <span className="ja-count">({activeFilterCount(query)})</span>
               )}
             </button>
-          )}
+          </div>
         </div>
-      </div>
+      )}
       {data && <Notes data={data} now={now} />}
       {owner && records.problem && (
         <p className="ja-notes" role="status">

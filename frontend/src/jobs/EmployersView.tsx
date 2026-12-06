@@ -1,5 +1,5 @@
 /**
- * Employers view: searchable directory on the left edge + tabbed Company Dossier on the right.
+ * Employers view: crisp titled directory on the left edge + tabbed Company Dossier on the right.
  */
 import { useMemo, useState } from 'react'
 import { l } from '../i18n'
@@ -7,8 +7,6 @@ import { loaded, useJson } from '../useJson'
 import type { Row } from './data'
 import EmployerDossier from './EmployerDossier'
 import type { Employers, Organisations, Signals } from './model'
-
-type FilterMode = 'all' | 'open' | 'contracts'
 
 type Props = {
   selectedOrg?: string
@@ -36,7 +34,6 @@ export default function EmployersView({
   const signalsFile = loaded(useJson<Signals>('job-assistant/signals.json'))
 
   const [q, setQ] = useState('')
-  const [mode, setMode] = useState<FilterMode>('all')
   const [limit, setLimit] = useState(60)
 
   const entries = useMemo(() => {
@@ -85,8 +82,6 @@ export default function EmployersView({
     const needle = q.trim().toLowerCase()
     return [...map.values()]
       .filter((item) => {
-        if (mode === 'open' && item.open === 0) return false
-        if (mode === 'contracts' && item.awards === 0) return false
         if (needle && !item.name.toLowerCase().includes(needle)) return false
         return true
       })
@@ -97,7 +92,7 @@ export default function EmployersView({
           b.chance - a.chance ||
           a.name.localeCompare(b.name, 'sv'),
       )
-  }, [orgsFile, employersFile, signalsFile, q, mode])
+  }, [orgsFile, employersFile, signalsFile, q])
 
   const activeNum = selectedOrg || entries[0]?.num
   const openAdsForOrg = useMemo(
@@ -125,6 +120,10 @@ export default function EmployersView({
     >
       <div className="ja-list-pane">
         <div className="ja-emp-controls">
+          <h2 className="ja-emp-title">
+            {l('Employers', 'Arbetsgivare')}{' '}
+            <span className="ja-count">{entries.length.toLocaleString()}</span>
+          </h2>
           <input
             type="search"
             value={q}
@@ -135,25 +134,6 @@ export default function EmployersView({
             placeholder={l('Search employer…', 'Sök arbetsgivare…')}
             aria-label={l('Search employer', 'Sök arbetsgivare')}
           />
-          <div className="ja-emp-modes">
-            {(
-              [
-                ['all', ['All', 'Alla']],
-                ['open', ['Open ads', 'Öppna annonser']],
-                ['contracts', ['Contracts', 'Kontrakt']],
-              ] as [FilterMode, [string, string]][]
-            ).map(([m, label]) => (
-              <button
-                key={m}
-                type="button"
-                className="ja-tab"
-                aria-pressed={mode === m}
-                onClick={() => setMode(m)}
-              >
-                {l(...label)}
-              </button>
-            ))}
-          </div>
         </div>
         <ol className="ja-items">
           {entries.slice(0, limit).map((item) => (
@@ -166,22 +146,25 @@ export default function EmployersView({
               >
                 <span className="ja-item-title">{item.name}</span>
                 <span className="ja-item-days">
-                  {item.open > 0
-                    ? `${item.open}`
-                    : item.awards > 0
-                      ? `${item.awards} TED`
-                      : ''}
+                  {item.open > 0 ? `${item.open}` : ''}
                 </span>
-                <span className="ja-item-sub">
-                  {[
-                    item.city,
-                    item.chance > 0 ? `${item.chance}%` : '',
-                    item.awards > 0
-                      ? l(`${item.awards} contracts`, `${item.awards} kontrakt`)
-                      : '',
-                  ]
-                    .filter(Boolean)
-                    .join(' · ')}
+                <span className="ja-item-meta">
+                  <span className="ja-item-line">
+                    {[
+                      item.city,
+                      item.open > 0
+                        ? l(`${item.open} open ads`, `${item.open} öppna`)
+                        : '',
+                      item.awards > 0
+                        ? l(
+                            `${item.awards} contracts`,
+                            `${item.awards} kontrakt`,
+                          )
+                        : '',
+                    ]
+                      .filter(Boolean)
+                      .join(' · ') || l('No open ads', 'Inga öppna annonser')}
+                  </span>
                 </span>
               </button>
             </li>

@@ -58,11 +58,11 @@ export default function Upcoming({
     .toISOString()
     .slice(0, 10)
   return (
-    <section aria-labelledby="ja-upcoming-title">
-      <h2 id="ja-upcoming-title">
-        {l('Watch employers', 'Bevaka arbetsgivare')}
-      </h2>
+    <section className="ja-upcoming" aria-labelledby="ja-upcoming-title">
       <div className="ja-watch-bar">
+        <h2 id="ja-upcoming-title" className="visually-hidden">
+          {l('Watch employers', 'Bevaka arbetsgivare')}
+        </h2>
         <nav className="ja-view" aria-label={l('View', 'Vy')}>
           {VIEWS.map(([v, name]) => (
             <button
@@ -76,7 +76,7 @@ export default function Upcoming({
             </button>
           ))}
         </nav>
-        <label>
+        <label className="ja-period-pick">
           <span className="ja-label">{l('Period', 'Period')}</span>
           <select
             value={query.days || '90'}

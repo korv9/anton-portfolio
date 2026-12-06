@@ -136,18 +136,7 @@ export default function AwardsFeed({
     )
   const c = orgs.ted_coverage
   return (
-    <>
-      <p className="ja-muted">
-        {l(
-          `Contract awards to Swedish suppliers in TED (IT services and software), newest first.${c ? ` ${c.eforms} of ${c.notices} notices have their lots and winners read from the notice itself.` : ''}`,
-          `Tilldelningar till svenska leverantörer i TED (IT-tjänster och programvara), nyast först.${c ? ` ${c.eforms} av ${c.notices} meddelanden har delkontrakt och vinnare lästa ur meddelandet.` : ''}`,
-        )}
-        {stack.length > 0 &&
-          l(
-            ` Only awards matching your stack in the procurement documents or in the supplier's own ads.`,
-            ` Bara tilldelningar som matchar din stack i upphandlingsunderlaget eller i leverantörens egna annonser.`,
-          )}
-      </p>
+    <div className="ja-card">
       {county && (
         <label className="ja-check">
           <input
@@ -172,24 +161,38 @@ export default function AwardsFeed({
             a.url ??
               `https://ted.europa.eu/en/notice/-/detail/${encodeURIComponent(a.publication_number)}`,
           )
+          const highIntensity =
+            a.intensity === 'high' ||
+            (a.kind !== 'framework' && a.winners === 1)
           return (
-            <li key={`${a.publication_number}-${id}`}>
-              <p>
+            <li key={`${a.publication_number}-${id}`} className="ja-award-item">
+              <div className="ja-watch-row-top">
                 <strong>
                   {a.title ??
                     l('Untitled procurement', 'Upphandling utan titel')}
                 </strong>
-                {a.kind && ` · ${l(...KIND[a.kind])}`}
-                {(a.intensity === 'high' ||
-                  (a.kind !== 'framework' && a.winners === 1)) &&
-                  ` · ${l('Single winner (high staffing signal)', 'Ensam vinnare (stark rekryteringssignal)')}`}
-              </p>
-              <p>
-                {l('Buyer', 'Köpare')}: {a.buyer ?? '–'} ·{' '}
-                {l('Supplier', 'Leverantör')}:{' '}
+                <span className="ja-award-meta">
+                  {highIntensity && (
+                    <span className="ja-accent-num">
+                      {l('Single winner', 'Ensam vinnare')}
+                    </span>
+                  )}
+                  {a.kind && (
+                    <span className="ja-muted">{l(...KIND[a.kind])}</span>
+                  )}
+                  {tedUrl ? (
+                    <a href={tedUrl} rel="noreferrer" target="_blank">
+                      TED {a.publication_number}
+                    </a>
+                  ) : (
+                    <span>TED {a.publication_number}</span>
+                  )}
+                </span>
+              </div>
+              <p className="ja-award-sub">
                 <button
                   type="button"
-                  className="btn-quiet"
+                  className="ja-employer-link"
                   onClick={() => onEmployer(id)}
                 >
                   {o.name}
@@ -200,15 +203,15 @@ export default function AwardsFeed({
                     ` (one of ${a.winners} winners)`,
                     ` (en av ${a.winners} vinnare)`,
                   )}
+                {' · '}
+                {l('Buyer', 'Köpare')}: {a.buyer ?? '–'}
               </p>
-              {a.source === 'eforms' && (a.lot_titles ?? []).length > 0 && (
-                <p>
-                  {l('Lots won', 'Vunna delkontrakt')}:{' '}
-                  {(a.lot_titles ?? [])
-                    .map((x) => (x.title ? `${x.id} ${x.title}` : x.id))
-                    .join(' · ')}
-                </p>
-              )}
+              <p className="ja-muted">
+                {l('Performed', 'Utförs')}: {placeText(a)} · {dates(a)}
+                {a.value != null &&
+                  a.currency &&
+                  ` · ${Math.round(a.value).toLocaleString('sv-SE')} ${a.currency}`}
+              </p>
               {a.source === 'search' && (
                 <p className="ja-muted">
                   {l(
@@ -217,25 +220,8 @@ export default function AwardsFeed({
                   )}
                 </p>
               )}
-              <p className="ja-muted">
-                {dates(a)}
-                {a.value != null &&
-                  a.currency &&
-                  ` · ${l('its tenders', 'dess anbud')} ${Math.round(a.value).toLocaleString('sv-SE')} ${a.currency}`}
-                {' · '}
-                {tedUrl ? (
-                  <a href={tedUrl} rel="noreferrer" target="_blank">
-                    TED {a.publication_number}
-                  </a>
-                ) : (
-                  <span>TED {a.publication_number}</span>
-                )}
-              </p>
-              <p>
-                {l('Performed', 'Utförs')}: {placeText(a)}
-              </p>
               {(a.roles ?? []).length > 0 && (
-                <p>
+                <p className="ja-muted">
                   {l(
                     'Could need (reading of the procurement, not a vacancy)',
                     'Kan behöva (tolkning av upphandlingen, inte en ledig tjänst)',
@@ -246,28 +232,39 @@ export default function AwardsFeed({
                     .join(', ')}
                 </p>
               )}
-              <p>
-                {l('In the procurement documents', 'I upphandlingsunderlaget')}:{' '}
-                {(stack.length ? inNotice : (a.skills ?? []))
-                  .map((s) => `${s.skill} (”${s.matched}”)`)
-                  .join(', ') || l('no technology named', 'ingen teknik nämnd')}
-              </p>
-              <p>
-                {l(
-                  "In the supplier's own ads",
-                  'I leverantörens egna annonser',
-                )}
-                :{' '}
-                {(stack.length ? inAds : (o.skills?.asked ?? []).slice(0, 6))
-                  .map(([s, n]) => `${s} ${n}`)
-                  .join(', ') ||
-                  l('no ad naming one', 'ingen annons som nämner någon')}
-              </p>
-              <p>{openText(o, stack)}</p>
+              {(stack.length ? inNotice : (a.skills ?? [])).length > 0 && (
+                <p className="ja-muted">
+                  {l('In notice', 'I underlaget')}:{' '}
+                  {(stack.length ? inNotice : (a.skills ?? []))
+                    .map((s) => `${s.skill} (”${s.matched}”)`)
+                    .join(', ')}
+                </p>
+              )}
+              {(stack.length ? inAds : (o.skills?.asked ?? []).slice(0, 6))
+                .length > 0 && (
+                <p className="ja-muted">
+                  {l('In supplier ads', 'I leverantörens annonser')}:{' '}
+                  {(stack.length ? inAds : (o.skills?.asked ?? []).slice(0, 6))
+                    .map(([s, n]) => `${s} (${n})`)
+                    .join(' · ')}{' '}
+                  · {openText(o, stack)}
+                </p>
+              )}
             </li>
           )
         })}
       </ol>
-    </>
+      <details className="ja-method-fold">
+        <summary className="ja-label">
+          {l('About public contracts', 'Om offentliga kontrakt')}
+        </summary>
+        <p className="ja-muted">
+          {l(
+            `Contract awards to Swedish suppliers in TED (IT services and software), newest first.${c ? ` ${c.eforms} of ${c.notices} notices have their lots and winners read from the notice itself.` : ''}`,
+            `Tilldelningar till svenska leverantörer i TED (IT-tjänster och programvara), nyast först.${c ? ` ${c.eforms} av ${c.notices} meddelanden har delkontrakt och vinnare lästa ur meddelandet.` : ''}`,
+          )}
+        </p>
+      </details>
+    </div>
   )
 }

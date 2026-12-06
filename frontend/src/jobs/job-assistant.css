@@ -3,7 +3,19 @@
    start high, and a compact search; list tabs with counts and compact filters; the list and
    the open ad below (job-assistant-desk.css). Labels are small caps in the site's meta face. */
 .ja {
-  padding-block: 0 var(--sp-section);
+  position: relative;
+  padding-block: var(--sp-4) var(--sp-section);
+}
+.ja > :not(.ja-backdrop) {
+  position: relative;
+  z-index: 1;
+}
+.ja-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  background: #eceff2;
 }
 .ja-muted {
   color: var(--color-ink-secondary);

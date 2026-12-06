@@ -81,34 +81,133 @@
   }
 }
 
-/* The market tab: the key figures over the one chart. */
+/* The market tab: three crisp white KPI cards over one unified white chart panel. */
 .ja-market {
   display: grid;
-  gap: var(--dk-gap);
-  margin-top: var(--sp-6);
+  gap: var(--sp-5);
+  margin-top: var(--sp-3);
 }
-/* What the chart shows gets a row of its own; the view's slicers follow on the next. */
-.ja-market-show {
-  flex-basis: 100%;
+.ja-market-kpis {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(15rem, 1fr));
+  gap: var(--sp-4);
+}
+.ja-market-kpi {
+  gap: 6px;
+}
+.ja-market-delta {
+  font-size: var(--body);
+  font-weight: 600;
+  color: var(--data-green);
+}
+.ja-market-card {
+  gap: var(--sp-4);
+}
+.ja-market-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-1) var(--sp-5);
+  padding-bottom: var(--sp-2);
+}
+
+/* Upcoming: clean bare sub-tabs + white split cards + scannable rows. */
+.ja-upcoming {
+  display: grid;
+  gap: var(--sp-4);
+}
+.ja-upcoming .ja-watch-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-3);
+  padding-block: 0;
+}
+.ja-upcoming .ja-view {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-1) var(--sp-5);
+}
+.ja-period-pick {
+  display: inline-flex !important;
+  flex-direction: row;
+  align-items: center;
+  gap: var(--sp-2);
+}
+.ja-period-pick select {
+  min-height: 36px !important;
+  padding: 0.3rem 0.75rem;
+  font-size: var(--small);
+  background: var(--sheet);
+}
+.ja-watch-cards,
+.ja-awards-feed {
+  display: grid;
+  gap: 0;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.ja-watch-row,
+.ja-award-item {
+  display: grid;
+  gap: 4px;
+  padding: var(--sp-3) 0;
+  border-bottom: 1px solid var(--line);
+}
+.ja-watch-row:last-child,
+.ja-award-item:last-child {
+  border-bottom: 0;
+}
+.ja-watch-row p,
+.ja-award-item p {
+  margin: 0;
+}
+.ja-watch-row-top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--sp-2) var(--sp-4);
+}
+.ja-award-meta {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--sp-3);
+  font-size: var(--caption);
+}
+.ja-award-sub {
+  font-size: var(--small);
+}
+.ja-method-fold {
+  padding-top: var(--sp-2);
+}
+.ja-method-fold > summary {
+  cursor: pointer;
+}
+.ja-method-fold > p {
+  margin: var(--sp-2) 0 0;
 }
 /* Upcoming roles: the "no open ad now" filter above the table. */
 .ja-check {
   display: flex;
   gap: var(--sp-2);
   align-items: center;
-  margin-block: var(--sp-3);
-  font-size: var(--type-label);
+  margin-block: var(--sp-2);
+  font-size: var(--small);
 }
 
 /* Sypher-inspired Overview landing board: interactive Daily Pulse + right-hand Open Ads table. */
 .ja-overview,
 .ja-profile {
   display: grid;
-  gap: var(--sp-5);
-  padding-top: var(--sp-2);
+  gap: clamp(var(--sp-5), 2.5vw, var(--sp-6));
+  padding-top: var(--sp-3);
 }
 .ja-ov-split {
   grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr);
+  gap: clamp(var(--sp-5), 2.5vw, var(--sp-6));
   align-items: start;
 }
 @media (max-width: 1120px) {
@@ -185,6 +284,12 @@
     opacity var(--dur) var(--ease),
     background-color var(--dur) var(--ease),
     transform var(--dur) var(--ease);
+}
+.ja-day-chart[data-level='senior'] .ja-day-bar-fill {
+  background: var(--data-rose);
+}
+.ja-day-chart[data-level='all'] .ja-day-bar-fill {
+  background: var(--data-amber);
 }
 .ja-day-bar.is-empty .ja-day-bar-fill {
   background: var(--color-panel);
@@ -353,9 +458,10 @@
   display: grid;
   align-content: start;
   gap: var(--sp-3);
-  padding: clamp(var(--sp-5), 2.5vw, var(--sp-6));
-  border-radius: 8px;
+  padding: clamp(var(--sp-5), 2.8vw, var(--sp-6));
+  border-radius: 10px;
   background: var(--sheet);
+  box-shadow: 0 2px 14px rgba(17, 19, 21, 0.045);
 }
 .ja-card-head h2 {
   margin: 0;
@@ -464,26 +570,28 @@
 }
 
 /* Employers directory + tabbed Company Dossier. */
+.ja-employers-desk {
+  padding-top: var(--sp-3);
+}
 .ja-emp-controls {
   display: grid;
-  gap: var(--sp-2);
-  padding: 0 var(--sp-2) var(--sp-3);
+  gap: var(--sp-3);
+  padding: var(--sp-2) var(--sp-3) var(--sp-3);
+}
+.ja-emp-title {
+  margin: 0;
+  font-size: var(--h3);
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  color: var(--ink);
 }
 .ja-emp-controls input {
   width: 100%;
-  padding: 0.45rem 0.75rem;
+  padding: 0.5rem 0.8rem;
   border: 0;
-  background: var(--color-surface);
-}
-.ja-emp-modes {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-}
-.ja-emp-modes .ja-tab {
-  min-height: 32px;
-  padding: 0.2rem 0.65rem;
-  font-size: var(--caption);
+  border-radius: 6px;
+  background: var(--sheet);
+  font-size: var(--small);
 }
 .ja-item-btn {
   width: 100%;
@@ -498,8 +606,9 @@
   align-content: start;
   gap: var(--sp-6);
   padding: clamp(var(--sp-5), 3.5vw, var(--sp-7));
-  border-radius: 6px;
+  border-radius: 10px;
   background: var(--sheet);
+  box-shadow: 0 2px 14px rgba(17, 19, 21, 0.045);
 }
 .ja-dossier-head {
   display: flex;

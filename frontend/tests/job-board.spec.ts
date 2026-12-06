@@ -119,7 +119,8 @@ test('upcoming jobs: verified career-board positions and model signals, placed b
   await expect(section).toContainText('Stockholm, Stockholms län')
   await expect(section).toContainText('source: its career board')
   // The signal is placed by the employer's own ads (Stockholm), not its head office.
-  await expect(section).toContainText('Testbolag A AB · model: 72 %')
+  await expect(section).toContainText('Testbolag A AB')
+  await expect(section).toContainText('model: 72 %')
   await expect(section).not.toContainText('Tyst Bolag AB')
   // The whole country: the remote position too, its place said to be unknown.
   await openFilters(page)
@@ -127,7 +128,8 @@ test('upcoming jobs: verified career-board positions and model signals, placed b
   await expect(section).toContainText('Place not stated (Remote)')
   // A role: the BI employer's signal, no Data Engineer position.
   await page.getByLabel('Role').selectOption('bi_developer')
-  await expect(section).toContainText('Tyst Bolag AB · model: 41 %')
+  await expect(section).toContainText('Tyst Bolag AB')
+  await expect(section).toContainText('model: 41 %')
   await expect(section).toContainText('No position matches.')
 })
 

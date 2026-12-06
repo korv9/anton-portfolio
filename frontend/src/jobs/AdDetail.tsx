@@ -7,7 +7,7 @@
 import { l } from '../i18n'
 import { https, workModeOf, type Mine, type Row, type WorkMode } from './data'
 import AdText from './AdText'
-import { day, expLabel, left } from './labels'
+import { day, expLabel, expTone, left } from './labels'
 import { daysBetween } from './query'
 import { stackFit } from './stack'
 
@@ -70,6 +70,7 @@ export default function AdDetail({
   const apply = https(ad.application_url) ?? source
   const place = [ad.municipality, ad.region].filter(Boolean).join(', ')
   const exp = expLabel(row.facts)
+  const tone = expTone(row.facts)
   const days = daysBetween(today, ad.application_deadline)
   const skills = row.features ?? []
   const reqSkills = row.required ?? row.facts?.required ?? []
@@ -122,7 +123,10 @@ export default function AdDetail({
           <p className="ja-employer">
             <strong>{ad.employer}</strong>
             {place && ` · ${place}`}
-            {exp && ` · ${exp}`}
+            {' · '}
+            <span className="ja-exp-tag" data-exp={tone}>
+              {exp}
+            </span>
           </p>
           {ad.organisation_number && (
             <button
@@ -269,7 +273,11 @@ export default function AdDetail({
           {exp && (
             <div>
               <dt className="ja-label">{l('Experience', 'Erfarenhet')}</dt>
-              <dd>{exp}</dd>
+              <dd>
+                <span className="ja-exp-tag" data-exp={tone}>
+                  {exp}
+                </span>
+              </dd>
             </div>
           )}
           {platforms.length > 0 && (
