@@ -290,7 +290,8 @@ test('Map handles 2,500 ads smoothly without freezing', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 })
   const fx = largeMapFixture(2500)
   const t0 = Date.now()
-  await board(page, '#jobs?view=map', fx)
+  await board(page, '#jobs', fx)
+  await tab(page, 'Map').click()
   await expect(page.locator('.jm-canvas')).toBeVisible()
   await expect(page.locator('.jm-ed-count')).toContainText('2,500')
   const elapsed = Date.now() - t0

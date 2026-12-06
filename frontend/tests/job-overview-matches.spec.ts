@@ -38,15 +38,17 @@ test('Overview renders the 7 editorial chapters over the static map backdrop and
   // Step 3: Role presets narrow the plotted map 1-to-1 and reveal skill chips
   const step3 = page.locator('[data-step="3"]')
   await step3.scrollIntoViewIfNeeded()
-  const firstPreset = step3.locator('.ov-preset-list button').first()
-  await firstPreset.click()
-  await expect(firstPreset).toHaveAttribute('aria-pressed', 'true')
+  const presets = step3.locator('.ov-preset-list button')
+  const targetPreset =
+    (await presets.count()) > 1 ? presets.nth(1) : presets.first()
+  await targetPreset.click()
+  await expect(targetPreset).toHaveAttribute('aria-pressed', 'true')
   const filteredPlotted = Number(await backdrop.getAttribute('data-plotted'))
   expect(filteredPlotted).toBeGreaterThan(0)
   expect(filteredPlotted).toBeLessThanOrEqual(initialPlotted)
 
   // Clicking the preset again clears the filter back to full inventory
-  await firstPreset.click()
+  await targetPreset.click()
   await expect(backdrop).toHaveAttribute('data-plotted', String(initialPlotted))
 
   // Step 7: Pathways navigate to Ads and Upcoming

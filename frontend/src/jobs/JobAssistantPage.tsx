@@ -430,7 +430,7 @@ export default function JobAssistantPage({ route }: { route: Route }) {
               }
             />
           </div>
-          {tab === 'upcoming' && (
+          {(tab === 'upcoming' || (tab === '' && !isMap)) && (
             <div className="ja-subbar-right">
               <button
                 type="button"
