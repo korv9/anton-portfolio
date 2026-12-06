@@ -10,6 +10,8 @@ import AdText from './AdText'
 import { day, expLabel, expTone, left } from './labels'
 import { daysBetween } from './query'
 import { stackFit } from './stack'
+import { evaluateTechnicalFit } from './techMatch'
+import { useAdText } from './useJobData'
 
 type Props = {
   row: Row
@@ -73,6 +75,12 @@ export default function AdDetail({
   const apply = https(ad.application_url) ?? source
   const place = [ad.municipality, ad.region].filter(Boolean).join(', ')
   const exp = expLabel(row.facts)
+  const { text: adFullText } = useAdText(
+    ad.id,
+    !row.external && stack.length > 0,
+  )
+  const techEval =
+    stack.length > 0 ? evaluateTechnicalFit(row, stack, adFullText) : null
   const tone = expTone(row.facts)
   const days = daysBetween(today, ad.application_deadline)
   const skills = row.features ?? []
@@ -165,6 +173,34 @@ export default function AdDetail({
               </li>
             )}
           </ul>
+        )}
+
+        {techEval && techEval.explanation && (
+          <section
+            className="ja-fit-evidence"
+            aria-labelledby="ja-fit-heading"
+            data-tier={techEval.tier}
+          >
+            <h3 id="ja-fit-heading">
+              {l(
+                'Why this matches your stack',
+                'Varför detta matchar din stack',
+              )}
+            </h3>
+            <p className="ja-fit-summary">{techEval.explanation}</p>
+            {techEval.evidence.length > 0 && (
+              <ul className="ja-fit-quotes">
+                {techEval.evidence.slice(0, 4).map((q, i) => (
+                  <li key={`${q.skill}-${i}`}>
+                    <span className="ja-fit-kind" data-kind={q.kind}>
+                      {q.skill}
+                    </span>{' '}
+                    <span>“{q.snippet}”</span>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </section>
         )}
 
         {row.external ? (

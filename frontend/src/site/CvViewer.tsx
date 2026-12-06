@@ -22,7 +22,7 @@ export function CvButton() {
       aria-label={l('View CV', 'Visa CV')}
       onClick={(event) => open?.(event.currentTarget)}
     >
-      CV
+      {l('View CV', 'Visa CV')}
     </button>
   )
 }

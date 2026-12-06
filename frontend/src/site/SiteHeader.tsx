@@ -3,6 +3,7 @@ import { l } from '../i18n'
 import { setHashParams, type Route } from '../router'
 import Signature from '../home/Signature'
 import LanguageToggle from './LanguageToggle'
+import { useJsTheme } from '../jobs/theme'
 import './header.css'
 
 type JobsTab =
@@ -61,6 +62,7 @@ export default function SiteHeader({ route }: { route: Route }) {
     }
   }, [])
 
+  const [jsTheme, setJsTheme] = useJsTheme()
   const product =
     route.page === 'jobs'
       ? l('Job search', 'Jobbsök')
@@ -138,6 +140,21 @@ export default function SiteHeader({ route }: { route: Route }) {
         <a href="https://github.com/korv9" target="_blank" rel="noreferrer">
           GitHub ↗
         </a>
+        {route.page === 'jobs' && (
+          <button
+            type="button"
+            className="site-theme-toggle"
+            aria-label={
+              jsTheme === 'dark'
+                ? l('Switch to light mode', 'Byt till ljust läge')
+                : l('Switch to dark mode', 'Byt till mörkt läge')
+            }
+            aria-pressed={jsTheme === 'light'}
+            onClick={() => setJsTheme(jsTheme === 'dark' ? 'light' : 'dark')}
+          >
+            {jsTheme === 'dark' ? l('Light', 'Ljust') : l('Dark', 'Mörkt')}
+          </button>
+        )}
         <LanguageToggle />
       </nav>
     </header>

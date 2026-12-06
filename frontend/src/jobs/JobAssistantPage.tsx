@@ -238,7 +238,7 @@ export default function JobAssistantPage({ route }: { route: Route }) {
     updatePrefs({ ...prefs, stack })
     setQuery({ ...query, stack: stack.join(',') }, true)
   }
-  const openMatchesFromOverview = () => {
+  const openMatchesFromOverview = (extra?: { skill?: string }) => {
     setMoved(true)
     const nextQ: Query = {
       ...DEFAULT_QUERY,
@@ -247,9 +247,27 @@ export default function JobAssistantPage({ route }: { route: Route }) {
       level: prefs.level,
       role: prefs.role,
       work: prefs.work,
+      skill: extra?.skill ?? '',
       no_clearance: prefs.no_clearance,
       pub: prefs.window,
       match: '1',
+      from: 'overview',
+    }
+    const p = queryParams(new URLSearchParams(), nextQ, defaultList)
+    p.set('tab', 'ads')
+    go(p, true)
+  }
+  const openClusterFromOverview = (roleKey: string) => {
+    setMoved(true)
+    const nextQ: Query = {
+      ...DEFAULT_QUERY,
+      stack: prefs.stack.join(','),
+      place: prefs.place,
+      level: prefs.level,
+      role: roleKey === '__none__' ? '' : roleKey,
+      work: prefs.work,
+      no_clearance: prefs.no_clearance,
+      match: prefs.stack.length ? '1' : '',
       from: 'overview',
     }
     const p = queryParams(new URLSearchParams(), nextQ, defaultList)
@@ -384,11 +402,11 @@ export default function JobAssistantPage({ route }: { route: Route }) {
 
   return (
     <div
-      className="ja ds-container"
+      className={tab === 'overview' ? 'ja ja-is-overview' : 'ja ds-container'}
       data-moved={moved || undefined}
       data-map-locked={lockMap || undefined}
     >
-      {!isMap && <JobBackdrop />}
+      {!isMap && tab !== 'overview' && <JobBackdrop />}
       {showSubbar && (
         <div className="ja-subbar">
           <div className="ja-subbar-left">
@@ -458,6 +476,8 @@ export default function JobAssistantPage({ route }: { route: Route }) {
         <OverviewBoard
           data={data}
           rows={all}
+          orgs={orgs}
+          employers={employers}
           day={day}
           prefs={prefs}
           onPrefs={updatePrefs}
@@ -469,6 +489,7 @@ export default function JobAssistantPage({ route }: { route: Route }) {
             mark(id, m)
           }}
           onViewMatches={openMatchesFromOverview}
+          onOpenCluster={openClusterFromOverview}
           onSignIn={openSignIn}
           onOpenEmployer={openEmployer}
           onSkill={(skill) => setQuery({ ...query, skill, list: 'all' }, true)}
@@ -558,7 +579,11 @@ export default function JobAssistantPage({ route }: { route: Route }) {
                         }}
                         kept={kept}
                         today={day}
-                        stack={stackOf(query.stack)}
+                        stack={
+                          stackOf(query.stack).length
+                            ? stackOf(query.stack)
+                            : prefs.stack
+                        }
                         similar={similar(opened, all)}
                         href={href}
                         onBack={close}
@@ -628,7 +653,11 @@ export default function JobAssistantPage({ route }: { route: Route }) {
                         }}
                         kept={kept}
                         today={day}
-                        stack={stackOf(query.stack)}
+                        stack={
+                          stackOf(query.stack).length
+                            ? stackOf(query.stack)
+                            : prefs.stack
+                        }
                         similar={similar(selected, all)}
                         href={href}
                         onBack={close}

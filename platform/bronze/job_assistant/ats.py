@@ -27,10 +27,11 @@ from __future__ import annotations
 import argparse
 import csv
 import gzip
+import html as html_lib
 import json
 import re
 import sys
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from xml.etree import ElementTree
 
@@ -51,7 +52,16 @@ BOARD = re.compile(
     r"|(?:jobs|careers)\.smartrecruiters\.com/(?P<smartrecruiters>[\w-]+)"
     r"|(?P<recruitee>[\w-]+)\.recruitee\.com"
     r"|apply\.workable\.com/(?P<workable>[\w-]+)"
-    r"|(?P<personio>[\w-]+)\.jobs\.personio\.(?:de|com))", re.I)
+    r"|(?P<personio>[\w-]+)\.jobs\.personio\.(?:de|com)"
+    r"|(?P<varbi>[\w-]+)\.varbi\.com/(?:se|en)/)", re.I)
+CUSTOM_TEAMTAILOR = re.compile(
+    r"https://(?P<host>[\w.-]+)/jobs/\d+-[\w-]+(?:/applications/new)?(?:\?.*)?$", re.I)
+NON_CUSTOM_ATS_HOSTS = frozenset({
+    "arbetsformedlingen.se", "studentjob.se", "thehub.io", "ingenjorsjobb.se",
+    "ledigajobb.se", "offentligajobb.se", "linkedin.com", "indeed.com",
+    "glassdoor.com", "monster.se", "jobbsafari.se", "careerbuilder.se",
+})
+CARRY_FORWARD_DAYS = 3
 NOT_A_BOARD = {"app", "www", "career", "careers", "jobs", "api"}
 TT = "{https://teamtailor.com/locations}"
 # Data/IT titles role() leaves as "other": a developer, a software, cloud or test-automation engineer,
@@ -67,13 +77,22 @@ SWEDEN = re.compile(r"\b(?:sweden|sverige|se)\b|stockholm|göteborg|gothenburg|m
 
 
 def boards_in(text: str | None) -> tuple[str, str] | None:
-    m = BOARD.search(text or "")
-    if not m:
+    if not text:
         return None
-    system, slug = next((k, v) for k, v in m.groupdict().items() if v)
-    # Teamtailor and Greenhouse slugs are case-insensitive; SmartRecruiters' company ids are not.
-    slug = slug if system == "smartrecruiters" else slug.lower()
-    return None if slug.lower() in NOT_A_BOARD else (system, slug)
+    m = BOARD.search(text)
+    if m:
+        system, slug = next((k, v) for k, v in m.groupdict().items() if v)
+        # Teamtailor and Greenhouse slugs are case-insensitive; SmartRecruiters' company ids are not.
+        slug = slug if system == "smartrecruiters" else slug.lower()
+        return None if slug.lower() in NOT_A_BOARD else (system, slug)
+    cm = CUSTOM_TEAMTAILOR.search(text)
+    if cm:
+        host = cm.group("host").lower()
+        if not host.endswith(".teamtailor.com") and not any(
+            host == d or host.endswith(f".{d}") for d in NON_CUSTOM_ATS_HOSTS
+        ):
+            return ("teamtailor_custom", host)
+    return None
 
 
 def found_boards(ads: dict, links: list[dict], hand: list[dict], searched: list[dict] = ()) -> dict[tuple, dict]:
@@ -217,8 +236,35 @@ def personio(raw: bytes) -> list[dict]:
     return out
 
 
+VARBI_LINK = re.compile(r'href="([^"]*what:job/jobID:(\d+)[^"]*)"[^>]*>([^<]+)<', re.I)
+VARBI_DATE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
+
+
+def varbi(raw: bytes) -> list[dict]:
+    """Parse public static HTML job listings from <slug>.varbi.com/se/."""
+    text = raw.decode("utf-8", errors="replace")
+    grouped: dict[str, dict] = {}
+    for href, jid, label in VARBI_LINK.findall(text):
+        clean = " ".join(html_lib.unescape(label).split())
+        if not clean:
+            continue
+        entry = grouped.setdefault(jid, {"url": href, "cells": []})
+        if clean not in entry["cells"]:
+            entry["cells"].append(clean)
+    out = []
+    for jid, info in grouped.items():
+        cells = info["cells"]
+        title = cells[0] if cells else ""
+        if not title:
+            continue
+        location = next((c for c in cells[1:] if not VARBI_DATE.match(c)), None)
+        out.append(posting(title, location, "Sweden", None, None, info["url"], jid))
+    return out
+
+
 FEEDS = {
     "teamtailor": ("https://{slug}.teamtailor.com/jobs.rss", teamtailor),
+    "teamtailor_custom": ("https://{slug}/jobs.rss", teamtailor),
     "greenhouse": ("https://boards-api.greenhouse.io/v1/boards/{slug}/jobs", greenhouse),
     "lever": ("https://api.lever.co/v0/postings/{slug}?mode=json", lever),
     "ashby": ("https://api.ashbyhq.com/posting-api/job-board/{slug}", ashby),
@@ -227,6 +273,7 @@ FEEDS = {
     "recruitee": ("https://{slug}.recruitee.com/api/offers/", recruitee),
     "workable": ("https://apply.workable.com/api/v1/widget/accounts/{slug}", workable),
     "personio": ("https://{slug}.jobs.personio.de/xml?language=en", personio),
+    "varbi": ("https://{slug}.varbi.com/se/", varbi),
 }
 SR_MAX_PAGES = 10
 
@@ -305,10 +352,12 @@ def write_rows(path: Path, rows: list[dict]) -> None:
     tmp.replace(path)
 
 
-def run(http=None, max_boards: int = 400, day: str | None = None, max_probes: int = 0) -> dict:
+def run(http=None, max_boards: int = 800, day: str | None = None, max_probes: int = 0) -> dict:
     """Read every found board once for the day; returns the day's counts. A day already read is
-    not read again (the subject runs every hour)."""
+    not read again (the subject runs every hour). Tracks last_complete_at per board and carries
+    forward recent complete snapshots on transient fetch failure so open vacancies are not closed."""
     day = day or date.today().isoformat()
+    today_date = date.fromisoformat(day)
     folder = rawstore.RAW / SOURCE
     if (folder / "positions" / f"{day}.jsonl.gz").exists():
         return {"day": day, "skipped": "already read today"}
@@ -316,34 +365,57 @@ def run(http=None, max_boards: int = 400, day: str | None = None, max_probes: in
     ads = load_ads(store_dir() / "ads.json")
     found = found_boards(ads, latest_links(), hand_list(), searched())
     if max_probes:
-        add_discovered(found, ads, date.fromisoformat(day), max_probes)
+        add_discovered(found, ads, today_date, max_probes)
+    state_path = folder / "board_state.json"
+    board_state = json.loads(state_path.read_text(encoding="utf-8")) if state_path.exists() else {}
     order = rank(found)
     boards, positions = [], []
+    carried = 0
     for system, slug in order[:max_boards]:
         info, key = found[(system, slug)], f"{system}/{slug}"
-        row = {"day": day, "board": key, "system": system, "slug": slug, **info}
+        prev_state = board_state.get(key) or {}
+        row = {"day": day, "board": key, "system": system, "slug": slug,
+               "last_complete_at": prev_state.get("last_complete_at"), **info}
         try:
             found_positions, truncated = read_board(http, system, slug)
+            if not truncated:
+                row["last_complete_at"] = day
+                board_state[key] = {"last_complete_at": day, "positions": found_positions}
             row.update(status="ok", positions=len(found_positions), truncated=truncated)
             positions += [{"day": day, "board": key, "organisation_number": info["organisation_number"], **p}
                           for p in found_positions]
         except Exception as error:
             row.update(status="failed", positions=None, truncated=None, error=f"{type(error).__name__}"[:80])
+            last_ok = prev_state.get("last_complete_at")
+            prev_pos = prev_state.get("positions") or []
+            if last_ok and prev_pos:
+                try:
+                    age = (today_date - date.fromisoformat(last_ok)).days
+                except ValueError:
+                    age = 999
+                if 0 <= age <= CARRY_FORWARD_DAYS:
+                    carried += len(prev_pos)
+                    positions += [{"day": day, "board": key, "organisation_number": info["organisation_number"],
+                                   "carried_forward": True, **p} for p in prev_pos]
         boards.append(row)
     ok = sum(1 for b in boards if b["status"] == "ok")
     if boards and not ok:
         raise RuntimeError(f"no career board answered ({len(boards)} tried)")
     if len(boards) >= 10 and ok * 2 < len(boards):
         raise RuntimeError(f"partial ATS outage: only {ok} of {len(boards)} career boards answered")
+    write_atomic(state_path, board_state)
     write_rows(folder / "boards" / f"{day}.jsonl.gz", boards)
     write_rows(folder / "positions" / f"{day}.jsonl.gz", positions)
-    return {"day": day, "boards": len(boards), "failed": len(boards) - ok, "cut": max(0, len(order) - max_boards),
-            "positions": len(positions)}
+    result = {"day": day, "boards": len(boards), "failed": len(boards) - ok, "cut": max(0, len(order) - max_boards),
+              "positions": len(positions)}
+    if carried:
+        result["carried_forward"] = carried
+    return result
 
 
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
-    ap.add_argument("--max-boards", type=int, default=400)
+    ap.add_argument("--max-boards", type=int, default=800)
     ap.add_argument("--max-probes", type=int, default=150, help="name probes for boards no link points at")
     args = ap.parse_args()
     status_path = rawstore.RAW / SOURCE / "status.json"

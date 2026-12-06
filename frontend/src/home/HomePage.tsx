@@ -7,7 +7,7 @@ import { useEffect, useRef } from 'react'
 import Lenis from 'lenis'
 import 'lenis/dist/lenis.css'
 import { profile } from '../content'
-import { ABOUT, PLATFORM } from './content'
+import { ABOUT, FEATURED_PROJECT } from './content'
 import { l, currentLocale } from '../i18n'
 import { CvButton } from '../site/CvViewer'
 import { scrollToElement } from '../ui/scrollTo'
@@ -59,15 +59,14 @@ function Identity() {
 function Contact() {
   return (
     <div className="home-contact" id="kontakt">
-      {profile.email && (
-        <p className="home-contact-email">
-          <a href={`mailto:${profile.email}`}>{profile.email}</a>
-        </p>
-      )}
       <nav
         className="home-links"
         aria-label={l('CV and profiles', 'CV och profiler')}
       >
+        {profile.cv && <CvButton />}
+        {profile.email && (
+          <a href={`mailto:${profile.email}`}>{l('Email me', 'Mejla mig')}</a>
+        )}
         {profile.linkedin && (
           <a href={profile.linkedin} target="_blank" rel="noreferrer">
             LinkedIn
@@ -76,7 +75,6 @@ function Contact() {
         <a href={GITHUB} target="_blank" rel="noreferrer">
           GitHub
         </a>
-        {profile.cv && <CvButton />}
         <LanguageToggle />
       </nav>
     </div>
@@ -139,15 +137,24 @@ function Profile() {
         </div>
       </div>
       <div className="home-side">
-        <div className="home-column home-platform">
-          <h2 className="home-title">{b(PLATFORM.title)}</h2>
-          {PLATFORM.paragraphs.map((text) => (
-            <p key={text.en} className="home-about-text">
+        <div
+          className="home-column home-platform js-theme"
+          id="featured-project"
+          data-js-theme="dark"
+        >
+          <p className="home-platform-eyebrow">{b(FEATURED_PROJECT.eyebrow)}</p>
+          <h2 className="home-title home-platform-title">
+            {b(FEATURED_PROJECT.title)}
+          </h2>
+          {FEATURED_PROJECT.paragraphs.map((text) => (
+            <p key={text.en} className="home-platform-text">
               {b(text)}
             </p>
           ))}
           <p className="home-platform-link">
-            <a href="#projects">{b(PLATFORM.link)} →</a>
+            <a className="js-btn-primary" href="#jobs">
+              {b(FEATURED_PROJECT.cta)} <span aria-hidden="true">→</span>
+            </a>
           </p>
         </div>
         <div className="home-column home-education" id="utbildning">
@@ -235,8 +242,8 @@ export default function HomePage({ path }: { path: string }) {
       <Identity />
       <Profile />
       <footer className="home-cta">
-        <a className="home-cta-link" href="#projects">
-          {l('Projects', 'Projekt')} <span aria-hidden="true">→</span>
+        <a className="home-cta-link" href="#jobs">
+          {b(FEATURED_PROJECT.cta)} <span aria-hidden="true">→</span>
         </a>
       </footer>
     </div>

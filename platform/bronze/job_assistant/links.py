@@ -36,6 +36,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[3]
 from helpers.core.io import write_json  # noqa: E402
+from helpers.job_roles import role  # noqa: E402
 from helpers.storage import rawstore  # noqa: E402
 
 SOURCE = "job_links"
@@ -45,6 +46,15 @@ ARCHIVE_MEMBER = "jobtechdev/minio/arkiv/output.json"
 # The SSYK 2012 groups of the occupation field Data/IT (apaJ_2ja_LuF) in JobTech's taxonomy.
 DATA_IT = frozenset({"2511", "2512", "2513", "2514", "2515", "2516", "2519",
                      "3511", "3512", "3513", "3514", "3515"})
+# Adjacent SSYK groups where Data/IT roles (Analytics Engineer, BI Developer, Data Scientist,
+# junior Python developer, IT trainee) are frequently misclassified.
+ADJACENT_SSYK = frozenset({"1330", "2120", "2141", "2149", "2151", "2152", "2413", "2422"})
+ADJACENT_TITLE_RE = re.compile(
+    r"\b(?:analytics.?engineer|data.?engineer|data.?scien\w*|bi[- ]?developer|business intelligence"
+    r"|power bi|python|machine.?learning|mlops|\bml\b|software.?engineer|software.?developer"
+    r"|full.?stack|back.?end|front.?end|devops|\bsre\b|cloud.?engineer|utvecklare|trainee.*(?:it|data|tech|software))\b",
+    re.I,
+)
 PLATSBANKEN = re.compile(r"arbetsformedlingen\.se/platsbanken/annonser/(\d+)")
 COMPETENCE = 0.5  # JobTech's enrichment prediction a competence needs to be kept
 DAY = re.compile(r'jobtechlinks/(\d{4}-\d{2}-\d{2})\.tar\.gz"')
@@ -71,9 +81,14 @@ def to_fetch(published: list[str], stored: list[str], since: str, max_days: int)
 
 def project(row: dict) -> dict | None:
     """The Data/IT fields bronze reads, or None for another field."""
-    if row.get("ssyk_lvl4") not in DATA_IT:
-        return None
+    ssyk = row.get("ssyk_lvl4")
     posting = row.get("originalJobPosting") or {}
+    headline = " ".join((posting.get("title") or "").split()) or None
+    if ssyk not in DATA_IT:
+        if ssyk not in ADJACENT_SSYK or not headline:
+            return None
+        if role(headline, row.get("brief_description") or "")[0] == "other" and not ADJACENT_TITLE_RE.search(headline):
+            return None
     employer = posting.get("hiringOrganization") or {}
     links = [{"site": link.get("displayName"), "url": link.get("link")} for link in row.get("sourceLinks") or []]
     places = row.get("workplace_addresses") or []

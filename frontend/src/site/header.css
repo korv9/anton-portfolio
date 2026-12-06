@@ -111,6 +111,79 @@
   flex-shrink: 0;
 }
 
+.site-theme-toggle {
+  display: inline-flex;
+  align-items: center;
+  min-height: 36px;
+  padding: 0 10px;
+  border: 1px solid var(--line-strong);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--ink);
+  font: inherit;
+  font-size: 0.82rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition:
+    background var(--dur) var(--ease),
+    border-color var(--dur) var(--ease),
+    color var(--dur) var(--ease);
+}
+.site-theme-toggle:hover {
+  background: var(--wash);
+}
+.site-theme-toggle:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 3px;
+}
+
+/* Scoped dark theme for Job Search header */
+.site-shell[data-js-theme='dark'] .site-header {
+  background: #101214;
+  color: #f4f2ed;
+}
+.site-shell[data-js-theme='dark'] .site-identity,
+.site-shell[data-js-theme='dark'] .site-product {
+  color: #f4f2ed;
+}
+.site-shell[data-js-theme='dark'] .site-signature {
+  filter: brightness(0) invert(0.95);
+}
+.site-shell[data-js-theme='dark'] .site-tab {
+  color: #9ba6ab;
+}
+.site-shell[data-js-theme='dark'] .site-tab:hover {
+  color: #f4f2ed;
+}
+.site-shell[data-js-theme='dark'] .site-tab[aria-pressed='true'] {
+  color: #f4f2ed;
+  border-bottom-color: #83e6bc;
+}
+.site-shell[data-js-theme='dark'] .site-navigation > a,
+.site-shell[data-js-theme='dark'] .site-navigation > .cv-trigger,
+.site-shell[data-js-theme='dark'] .site-navigation .language-toggle {
+  color: #c0c7ca;
+}
+.site-shell[data-js-theme='dark'] .site-navigation > a:hover,
+.site-shell[data-js-theme='dark'] .site-navigation > .cv-trigger:hover,
+.site-shell[data-js-theme='dark'] .site-navigation .language-toggle:hover {
+  color: #f4f2ed;
+}
+.site-shell[data-js-theme='dark'] .site-theme-toggle {
+  border-color: #647179;
+  color: #f4f2ed;
+}
+.site-shell[data-js-theme='dark'] .site-theme-toggle:hover {
+  background: #23292d;
+  border-color: #83e6bc;
+}
+.site-shell[data-js-theme='dark'] .site-theme-toggle:focus-visible,
+.site-shell[data-js-theme='dark'] .site-tab:focus-visible,
+.site-shell[data-js-theme='dark'] .site-navigation a:focus-visible {
+  outline: 2px solid #f4f2ed;
+  outline-offset: 3px;
+}
+
 .site-signature {
   display: block;
   height: 46px;

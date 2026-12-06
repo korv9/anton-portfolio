@@ -8,9 +8,12 @@ import { l } from '../i18n'
 import type { AdGroup } from './grouping'
 import { expLabel, expTone, num } from './labels'
 import type { ExpTone, Row } from './model'
+import type { TechEvaluation } from './techMatch'
+import { useJsTheme } from './theme'
 
 const CARD_W = 340
-const CARD_H = 166
+const CARD_H = 182
+const CARD_RADIUS = 8
 const HEAD_FONT = '800 88px "Space Grotesk", system-ui, sans-serif'
 const COUNT_FONT = '600 42px "IBM Plex Mono", monospace'
 const CARD_GAP = 28
@@ -53,6 +56,49 @@ const CARD_FILL: Record<ExpTone, { bg: string; border: string }> = {
   mid: { bg: '#fde68a', border: '#f59e0b' },
   senior: { bg: '#fecdd3', border: '#f43f5e' },
   none: { bg: '#e2e8f0', border: '#94a3b8' },
+}
+
+const OVERVIEW_DARK_FILL: Record<ExpTone, { bg: string; border: string }> = {
+  junior: { bg: '#1b4738', border: '#3c7a62' },
+  mid: { bg: '#473620', border: '#7a5f38' },
+  senior: { bg: '#4a2632', border: '#7d4456' },
+  none: { bg: '#21272d', border: '#36404a' },
+}
+
+const MATCH_ACCENT_DARK = {
+  strong: '#83e6bc',
+  partial: '#e5b77a',
+  preferred: '#83bfff',
+  outside: '#343b3f',
+}
+
+const MATCH_ACCENT_LIGHT = {
+  strong: '#15803d',
+  partial: '#b45309',
+  preferred: '#0284c7',
+  outside: '#cbd5e1',
+}
+
+function drawRoundRect(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+  r: number,
+) {
+  const rad = Math.min(r, w / 2, h / 2)
+  ctx.beginPath()
+  ctx.moveTo(x + rad, y)
+  ctx.lineTo(x + w - rad, y)
+  ctx.quadraticCurveTo(x + w, y, x + w, y + rad)
+  ctx.lineTo(x + w, y + h - rad)
+  ctx.quadraticCurveTo(x + w, y + h, x + w - rad, y + h)
+  ctx.lineTo(x + rad, y + h)
+  ctx.quadraticCurveTo(x, y + h, x, y + h - rad)
+  ctx.lineTo(x, y + rad)
+  ctx.quadraticCurveTo(x, y, x + rad, y)
+  ctx.closePath()
 }
 
 type CardBox = {
@@ -106,12 +152,19 @@ function layoutScene(
       for (const r of rows) {
         const tone = expTone(r.facts)
         const place = r.ad.municipality ?? r.ad.region ?? l('Sweden', 'Sverige')
+        const wm = r.work_mode ?? r.facts?.work_mode
+        const modeTag =
+          wm === 'remote'
+            ? l(' · Remote', ' · Distans')
+            : wm === 'hybrid'
+              ? l(' · Hybrid', ' · Hybrid')
+              : ''
         const skills = r.features ?? []
         const matched = skills.filter((f) => chosenSet.has(f))
         const ordered = [
           ...matched,
           ...skills.filter((f) => !chosenSet.has(f)),
-        ].slice(0, 4)
+        ].slice(0, 3)
         cards.push({
           x: col * (CARD_W + CARD_GAP),
           y: curY,
@@ -119,7 +172,7 @@ function layoutScene(
           h: CARD_H,
           row: r,
           tone,
-          orgPlace: `${r.ad.employer} · ${place}`,
+          orgPlace: `${r.ad.employer} · ${place}${modeTag}`,
           exp: expLabel(r.facts),
           techLine: ordered.join(' · '),
         })
@@ -284,6 +337,14 @@ type Props = {
   onOpenCard: (id: string) => void
   onCloseCard: () => void
   onFocusGroup: (key: string) => void
+  evalMap?: Map<string, TechEvaluation>
+  hasStack?: boolean
+  focusedGroupKey?: string | null
+  selectedAdId?: string | null
+  overviewMode?: boolean
+  highlightGroupHead?: boolean
+  navigateToAd?: { id: string; nonce: number } | null
+  onViewportMatches?: (visibleMatchCount: number, exposedIds: string[]) => void
   children?: ReactNode
 }
 
@@ -294,8 +355,18 @@ export default function JobMapCanvas({
   onOpenCard,
   onCloseCard,
   onFocusGroup,
+  evalMap,
+  hasStack = false,
+  focusedGroupKey = null,
+  selectedAdId = null,
+  overviewMode = false,
+  highlightGroupHead = false,
+  navigateToAd = null,
+  onViewportMatches,
   children,
 }: Props) {
+  const [jsTheme] = useJsTheme()
+  const isDark = jsTheme === 'dark'
   const wrapRef = useRef<HTMLDivElement>(null)
   const canvasRef = useRef<HTMLCanvasElement>(null)
   const camRef = useRef<Cam>({ x: 0, y: 0, scale: 0.3 })
@@ -395,15 +466,33 @@ export default function JobMapCanvas({
     const showMeta = scale >= 0.32
     const hoveredId = hoveredRef.current
     const isAnimating = Boolean(anim)
-    const cardFill = CARD_FILL
-    const titleColor = '#0f172a'
-    const headColor = '#111315'
-    const countColor = '#475569'
-    const subColor = '#374151'
-    const hoverStroke = '#111315'
-    const orgColor = 'rgba(15, 23, 42, 0.85)'
-    const expColor = 'rgba(15, 23, 42, 0.7)'
-    const techColor = 'rgba(15, 23, 42, 0.9)'
+    const cardFill = isDark ? OVERVIEW_DARK_FILL : CARD_FILL
+    const matchAccent = isDark ? MATCH_ACCENT_DARK : MATCH_ACCENT_LIGHT
+    const neutralBg = isDark ? '#191d20' : '#ffffff'
+    const neutralHoverBg = isDark ? '#23292d' : '#f1f5f9'
+    const neutralBorder = isDark ? '#343b3f' : '#cbd5e1'
+    const titleColor = isDark ? '#f4f2ed' : '#111315'
+    const headColor = isDark ? '#f4f2ed' : '#111315'
+    const countColor = isDark ? '#9ba6ab' : '#52606d'
+    const subColor = isDark ? '#c0c7ca' : '#374151'
+    const hoverStroke = isDark ? '#f4f2ed' : '#111315'
+    const orgColor = isDark ? '#c0c7ca' : '#374151'
+    const expColor = isDark ? '#9ba6ab' : '#52606d'
+    const techColor = isDark ? '#9ba6ab' : '#374151'
+
+    const isDesktop = cw >= 840
+    const exposedMinX = isDesktop ? 450 : 0
+    const exposedMaxY = isDesktop ? ch : ch * 0.56
+    let visibleMatchCount = 0
+    const exposedIds: string[] = []
+
+    if (isDark) {
+      ctx.save()
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
+      ctx.fillStyle = '#101214'
+      ctx.fillRect(0, 0, cw, ch)
+      ctx.restore()
+    }
 
     for (const g of scene.groups) {
       const groupVisible = !(
@@ -414,25 +503,69 @@ export default function JobMapCanvas({
       )
       if (!isAnimating && !groupVisible) continue
 
-      // Screen-constant bold group heading — grows in world space as you zoom out so it stays readable, never truncated
+      const groupMatched =
+        hasStack && evalMap
+          ? g.cards.reduce(
+              (acc, c) => acc + (evalMap.get(c.row.ad.id)?.eligible ? 1 : 0),
+              0,
+            )
+          : g.count
+      const groupDimmed =
+        Boolean(focusedGroupKey && focusedGroupKey !== g.key) ||
+        Boolean(hasStack && evalMap && groupMatched === 0)
+
+      // Group heading: quiet on Section 1, brought into focus on Section 2 ("Each card is an open role")
       if (groupVisible) {
-        if (isAnimating) ctx.globalAlpha = ease
-        const headPx = Math.max(88, Math.round(16 / scale))
+        const isFirstGroup = g.key === scene.groups[0]?.key
+        ctx.globalAlpha = isAnimating
+          ? ease
+          : overviewMode && highlightGroupHead && isFirstGroup
+            ? 1
+            : overviewMode && !highlightGroupHead && !hasStack
+              ? 0.55
+              : groupDimmed
+                ? 0.36
+                : 1
+        const countLabel =
+          hasStack && evalMap
+            ? `${num(groupMatched)} / ${num(g.count)}`
+            : num(g.count)
+        let headPx = Math.max(
+          isDesktop ? 64 : 28,
+          Math.round((isDesktop ? 15 : 18) / scale),
+        )
+        if (overviewMode && !isDesktop) headPx = Math.min(headPx, 32)
+        ctx.font = `700 ${headPx}px "Space Grotesk", "DM Sans", system-ui, sans-serif`
+        const rawW = ctx.measureText(`${g.label} ${countLabel}`).width
+        const maxHeadW = Math.max(g.w * 1.05, 520)
+        if (rawW > maxHeadW && rawW > 0) {
+          headPx = Math.max(30, Math.floor((headPx * maxHeadW) / rawW))
+        }
         const countPx = Math.round(headPx * 0.48)
-        ctx.font = `800 ${headPx}px "Space Grotesk", system-ui, sans-serif`
-        ctx.fillStyle = headColor
+        ctx.font = `700 ${headPx}px "Space Grotesk", "DM Sans", system-ui, sans-serif`
+        ctx.fillStyle =
+          overviewMode && highlightGroupHead && isFirstGroup
+            ? isDark
+              ? '#83e6bc'
+              : '#15803d'
+            : headColor
         ctx.textBaseline = 'alphabetic'
         ctx.fillText(g.label, g.x, g.y + 84)
         const titleW = ctx.measureText(g.label).width
         ctx.font = `600 ${countPx}px "IBM Plex Mono", monospace`
-        ctx.fillStyle = countColor
+        ctx.fillStyle =
+          (hasStack && evalMap && groupMatched > 0) ||
+          (overviewMode && highlightGroupHead && isFirstGroup)
+            ? isDark
+              ? '#83e6bc'
+              : '#15803d'
+            : countColor
         ctx.fillText(
-          num(g.count),
-          g.x + titleW + Math.round(headPx * 0.25),
+          countLabel,
+          g.x + titleW + Math.round(headPx * 0.22),
           g.y + 82,
         )
 
-        // Subheadings when zoomed in enough (never truncated)
         if (showDetails && g.subHeads.length) {
           ctx.font = '700 26px "IBM Plex Mono", monospace'
           ctx.fillStyle = subColor
@@ -441,7 +574,7 @@ export default function JobMapCanvas({
             ctx.fillText(sh.text, sh.x, sh.y)
           }
         }
-        if (isAnimating) ctx.globalAlpha = 1
+        ctx.globalAlpha = 1
       }
 
       // Draw only cards inside the visible viewport (interpolated when regrouping & parted radially on popup)
@@ -466,59 +599,288 @@ export default function JobMapCanvas({
         }
         if (cx + c.w < viewL || cx > viewR || cy + c.h < viewT || cy > viewB)
           continue
-        const colors = cardFill[c.tone]
+        const ev = hasStack && evalMap ? evalMap.get(c.row.ad.id) : undefined
+        const isSelected = selectedAdId === c.row.ad.id
         const isHover =
           !isAnimating && pushVal === 0 && hoveredId === c.row.ad.id
-        if (pushVal > 0.001) ctx.globalAlpha = 1 - 0.32 * pushVal
-        ctx.fillStyle = colors.bg
-        ctx.strokeStyle = isHover ? hoverStroke : colors.border
-        ctx.lineWidth = isHover ? 3 : 1.5
-        ctx.fillRect(cx, cy, c.w, c.h)
-        ctx.strokeRect(cx, cy, c.w, c.h)
 
-        if (showDetails) {
-          ctx.font = '800 23px "Space Grotesk", system-ui, sans-serif'
-          ctx.fillStyle = titleColor
-          drawWrapped2(ctx, c.row.ad.headline, cx + 16, cy + 36, c.w - 32, 27)
+        // Track exposed cards and exposed matches for "Go to a match" and test introspection
+        const sx1 = camX + cx * scale
+        const sy1 = camY + cy * scale
+        const sx2 = sx1 + c.w * scale
+        const sy2 = sy1 + c.h * scale
+        const inExposed = isDesktop
+          ? sx2 > exposedMinX && sx1 < cw && sy2 > 64 && sy1 < exposedMaxY
+          : sx1 >= -10 && sx2 <= cw + 10 && sy2 > 80 && sy1 < exposedMaxY
+        if (inExposed) {
+          if (exposedIds.length < 12) exposedIds.push(c.row.ad.id)
+          if (ev?.eligible) visibleMatchCount++
         }
-        if (showMeta) {
-          ctx.fillStyle = orgColor
-          drawFitLine(
-            ctx,
-            c.orgPlace,
-            cx + 16,
-            cy + 104,
-            c.w - 32,
-            600,
-            13,
-            10,
-            '"Space Grotesk", system-ui, sans-serif',
-          )
-          ctx.font = '500 11.5px "IBM Plex Mono", monospace'
-          ctx.fillStyle = expColor
-          drawTruncated(ctx, c.exp, cx + 16, cy + 125, c.w - 32)
-          if (c.techLine) {
-            ctx.font = '600 11.5px "IBM Plex Mono", monospace'
-            ctx.fillStyle = techColor
-            drawTruncated(ctx, c.techLine, cx + 16, cy + 147, c.w - 32)
+
+        const baseAlpha =
+          focusedGroupKey && focusedGroupKey !== g.key
+            ? 0.2
+            : hasStack && evalMap && !ev?.eligible
+              ? 0.3
+              : 1
+        ctx.globalAlpha =
+          pushVal > 0.001 ? baseAlpha * (1 - 0.32 * pushVal) : baseAlpha
+
+        if (overviewMode) {
+          // Real advertisement cards: neutral during intro; match border + strip + reason once stack is chosen
+          const accent =
+            hasStack && ev?.eligible ? matchAccent[ev.tier] : neutralBorder
+          ctx.fillStyle = isHover ? neutralHoverBg : neutralBg
+          ctx.strokeStyle = isHover ? hoverStroke : accent
+          ctx.lineWidth =
+            hasStack && ev?.eligible
+              ? Math.max(2.2, 2 / scale)
+              : isHover
+                ? Math.max(2, 1.5 / scale)
+                : Math.max(1.2, 1 / scale)
+          drawRoundRect(ctx, cx, cy, c.w, c.h, CARD_RADIUS)
+          ctx.fill()
+          ctx.stroke()
+
+          if (hasStack && ev?.eligible) {
+            ctx.fillStyle = accent
+            drawRoundRect(ctx, cx + 1, cy + 1, 6, c.h - 2, 3)
+            ctx.fill()
+          }
+
+          if (isSelected) {
+            const ringPad = Math.max(6, 4 / scale)
+            ctx.globalAlpha = 1
+            ctx.strokeStyle = hoverStroke
+            ctx.lineWidth = Math.max(2.6, 2 / scale)
+            drawRoundRect(
+              ctx,
+              cx - ringPad,
+              cy - ringPad,
+              c.w + ringPad * 2,
+              c.h + ringPad * 2,
+              CARD_RADIUS + 4,
+            )
+            ctx.stroke()
+          }
+
+          if (showDetails) {
+            const padL = hasStack && ev?.eligible ? 20 : 16
+            ctx.font =
+              '600 21px "Space Grotesk", "DM Sans", system-ui, sans-serif'
+            ctx.fillStyle = titleColor
+            drawWrapped2(
+              ctx,
+              c.row.ad.headline,
+              cx + padL,
+              cy + 34,
+              c.w - padL - 14,
+              26,
+            )
+          }
+          if (showMeta) {
+            const padL = hasStack && ev?.eligible ? 20 : 16
+            const innerW = c.w - padL - 14
+            ctx.fillStyle = orgColor
+            drawFitLine(
+              ctx,
+              c.orgPlace,
+              cx + padL,
+              cy + 94,
+              innerW,
+              500,
+              15,
+              12,
+              '"Space Grotesk", "DM Sans", system-ui, sans-serif',
+            )
+            if (c.techLine) {
+              ctx.font = '500 13.5px "IBM Plex Mono", monospace'
+              ctx.fillStyle = techColor
+              drawTruncated(ctx, c.techLine, cx + padL, cy + 122, innerW)
+            }
+            if (hasStack && ev?.eligible) {
+              ctx.font =
+                '600 13.5px "Space Grotesk", "DM Sans", system-ui, sans-serif'
+              ctx.fillStyle = matchAccent[ev.tier]
+              drawTruncated(ctx, ev.explanation, cx + padL, cy + 154, innerW)
+            } else {
+              ctx.font = '500 13px "IBM Plex Mono", monospace'
+              ctx.fillStyle = expColor
+              drawTruncated(ctx, c.exp, cx + padL, cy + 154, innerW)
+            }
+          }
+        } else {
+          // Regular Map tab keeps seniority fills
+          const colors = cardFill[c.tone]
+          ctx.fillStyle = colors.bg
+          ctx.strokeStyle = isSelected || isHover ? hoverStroke : colors.border
+          ctx.lineWidth = isSelected
+            ? Math.max(4, 2 / scale)
+            : isHover
+              ? Math.max(3, 1.5 / scale)
+              : 1.5
+          ctx.fillRect(cx, cy, c.w, c.h)
+          ctx.strokeRect(cx, cy, c.w, c.h)
+
+          if (showDetails) {
+            ctx.font = '800 23px "Space Grotesk", system-ui, sans-serif'
+            ctx.fillStyle = titleColor
+            drawWrapped2(ctx, c.row.ad.headline, cx + 16, cy + 36, c.w - 32, 27)
+          }
+          if (showMeta) {
+            ctx.fillStyle = orgColor
+            drawFitLine(
+              ctx,
+              c.orgPlace,
+              cx + 16,
+              cy + 104,
+              c.w - 32,
+              600,
+              13,
+              10,
+              '"Space Grotesk", system-ui, sans-serif',
+            )
+            ctx.font = '500 11.5px "IBM Plex Mono", monospace'
+            ctx.fillStyle = expColor
+            drawTruncated(ctx, c.exp, cx + 16, cy + 125, c.w - 32)
+            if (c.techLine) {
+              ctx.font = '600 11.5px "IBM Plex Mono", monospace'
+              ctx.fillStyle = techColor
+              drawTruncated(ctx, c.techLine, cx + 16, cy + 147, c.w - 32)
+            }
           }
         }
-        if (pushVal > 0.001) ctx.globalAlpha = 1
+        ctx.globalAlpha = 1
       }
     }
 
     ctx.restore()
 
+    if (overviewMode) {
+      wrap.dataset.visibleCards = exposedIds.join(',')
+      wrap.dataset.visibleMatches = String(visibleMatchCount)
+      if (onViewportMatches) onViewportMatches(visibleMatchCount, exposedIds)
+    }
+
     if (animRef.current || pushRef.current.active) {
       rafRef.current = requestAnimationFrame(draw)
     }
-  }, [scene])
+  }, [
+    scene,
+    isDark,
+    evalMap,
+    hasStack,
+    focusedGroupKey,
+    selectedAdId,
+    overviewMode,
+    highlightGroupHead,
+    onViewportMatches,
+  ])
 
   const scheduleDraw = useCallback(() => {
     if (!rafRef.current) rafRef.current = requestAnimationFrame(draw)
   }, [draw])
 
   // Auto-fit & smoothly animate cards to their new positions whenever grouping/filters change
+  // Note: uses a ref to draw so evalMap/stack color updates NEVER trigger camera fit or movement!
+  const drawRef = useRef(draw)
+  drawRef.current = draw
+
+  const computeOverviewCam = useCallback(
+    (cw: number, ch: number, focusKey: string | null): Cam => {
+      const isDesktop = cw >= 840
+      const target =
+        (focusKey ? scene.groups.find((g) => g.key === focusKey) : null) ??
+        scene.groups[0] ??
+        null
+      if (overviewMode && target) {
+        const scale = isDesktop
+          ? Math.max(0.74, Math.min(0.84, cw / 1780))
+          : Math.max(0.76, Math.min(0.86, (cw - 44) / CARD_W))
+        if (isDesktop) {
+          const targetLeft = focusKey ? 470 : 300
+          const targetTop = 82
+          return {
+            scale,
+            x: targetLeft - target.x * scale,
+            y: targetTop - target.y * scale,
+          }
+        }
+        const firstCard = target.cards[0]
+        const cardX = firstCard ? firstCard.x : target.x
+        const cardY = firstCard ? firstCard.y : target.y + target.headH
+        return {
+          scale,
+          x: (cw - CARD_W * scale) / 2 - cardX * scale,
+          y: 126 - cardY * scale,
+        }
+      }
+      const pad = 28
+      const fitAll = Math.min(
+        (cw - pad * 2) / scene.width,
+        (ch - pad * 2) / scene.height,
+      )
+      const scale = Math.max(MIN_SCALE, Math.min(0.85, fitAll))
+      return {
+        scale,
+        x: (cw - scene.width * scale) / 2,
+        y: (ch - scene.height * scale) / 2,
+      }
+    },
+    [scene, overviewMode],
+  )
+
+  // Deliberate "Go to a match" navigation: glide to frame a specific card in the exposed region
+  useEffect(() => {
+    if (!overviewMode || !navigateToAd) return
+    const wrap = wrapRef.current
+    if (!wrap) return
+    const cw = wrap.clientWidth
+    const ch = wrap.clientHeight
+    if (!cw || !ch) return
+    let found: CardBox | null = null
+    for (const g of scene.groups) {
+      const hit = g.cards.find((c) => c.row.ad.id === navigateToAd.id)
+      if (hit) {
+        found = hit
+        break
+      }
+    }
+    if (!found) return
+    const isDesktop = cw >= 840
+    const scale = isDesktop
+      ? Math.max(0.76, Math.min(0.86, camRef.current.scale))
+      : Math.max(0.78, Math.min(0.88, (cw - 40) / CARD_W))
+    const anchorX = isDesktop ? cw * 0.65 : cw * 0.5
+    const anchorY = isDesktop ? ch * 0.44 : 200
+    const toCam: Cam = {
+      scale,
+      x: anchorX - (found.x + found.w / 2) * scale,
+      y: anchorY - (found.y + found.h / 2) * scale,
+    }
+    const prefersReduced =
+      typeof matchMedia !== 'undefined' &&
+      matchMedia('(prefers-reduced-motion: reduce)').matches
+    if (prefersReduced) {
+      animRef.current = null
+      camRef.current = toCam
+      drawRef.current()
+    } else {
+      animRef.current = {
+        start: performance.now(),
+        duration: 320,
+        from: prevPosRef.current,
+        fromCam: { ...camRef.current },
+        toCam,
+        camUserMoved: false,
+      }
+      scheduleDraw()
+    }
+  }, [navigateToAd, overviewMode, scene, scheduleDraw])
+
+  const focusKeyRef = useRef(focusedGroupKey)
+  focusKeyRef.current = focusedGroupKey
+
   const fit = useCallback(() => {
     const wrap = wrapRef.current
     if (!wrap) return
@@ -526,17 +888,7 @@ export default function JobMapCanvas({
     const ch = wrap.clientHeight
     if (!cw || !ch || !scene.width || !scene.height) return
 
-    const pad = 28
-    const fitAll = Math.min(
-      (cw - pad * 2) / scene.width,
-      (ch - pad * 2) / scene.height,
-    )
-    const scale = Math.max(MIN_SCALE, Math.min(0.85, fitAll))
-    const toCam: Cam = {
-      scale,
-      x: (cw - scene.width * scale) / 2,
-      y: (ch - scene.height * scale) / 2,
-    }
+    const toCam = computeOverviewCam(cw, ch, focusKeyRef.current)
 
     const nextPos = new Map<string, Pos>()
     for (const g of scene.groups) {
@@ -561,8 +913,51 @@ export default function JobMapCanvas({
       camRef.current = toCam
     }
     prevPosRef.current = nextPos
-    draw()
-  }, [scene, draw])
+    drawRef.current()
+  }, [scene, computeOverviewCam])
+
+  // Intentional camera zoom when focusedGroupKey changes (never triggered by stack edits!)
+  useEffect(() => {
+    if (!overviewMode) return
+    const wrap = wrapRef.current
+    if (!wrap) return
+    const cw = wrap.clientWidth
+    const ch = wrap.clientHeight
+    if (!cw || !ch || !scene.width || !scene.height) return
+
+    const toCam = computeOverviewCam(cw, ch, focusedGroupKey)
+
+    const prefersReduced =
+      typeof matchMedia !== 'undefined' &&
+      matchMedia('(prefers-reduced-motion: reduce)').matches
+    if (prefersReduced) {
+      animRef.current = null
+      camRef.current = toCam
+      drawRef.current()
+    } else {
+      animRef.current = {
+        start: performance.now(),
+        duration: 360,
+        from: prevPosRef.current,
+        fromCam: { ...camRef.current },
+        toCam,
+        camUserMoved: false,
+      }
+      scheduleDraw()
+    }
+  }, [focusedGroupKey, overviewMode, scene, computeOverviewCam, scheduleDraw])
+
+  // Redraw immediately when stack colors, theme, heading highlight, or selected card change (camera stays frozen!)
+  useEffect(() => {
+    scheduleDraw()
+  }, [
+    evalMap,
+    hasStack,
+    selectedAdId,
+    highlightGroupHead,
+    isDark,
+    scheduleDraw,
+  ])
 
   // Radially push cards outward when a popup opens, and glide them right back when closed (camera never moves)
   useEffect(() => {
@@ -609,12 +1004,16 @@ export default function JobMapCanvas({
 
   // Smooth 120fps wheel zoom centered on cursor
   useEffect(() => {
+    if (overviewMode) return
     const wrap = wrapRef.current
     if (!wrap) return
     const onWheel = (e: WheelEvent) => {
       if (
         e.target instanceof Element &&
-        e.target.closest('.jm-popup-backdrop')
+        (e.target.closest('.jm-popup-backdrop') ||
+          e.target.closest('.nm-panel') ||
+          e.target.closest('.nm-filters-popover') ||
+          e.target.closest('.nm-top-bar'))
       ) {
         return
       }
@@ -665,6 +1064,28 @@ export default function JobMapCanvas({
       className="jm-stage"
       onPointerDown={(e) => {
         if (e.button !== 0) return
+        if (
+          e.target instanceof Element &&
+          (e.target.closest('.nm-panel') ||
+            e.target.closest('.nm-chapter-card') ||
+            e.target.closest('.nm-filters-popover') ||
+            e.target.closest('.nm-top-bar') ||
+            e.target.closest('.nm-modal'))
+        ) {
+          return
+        }
+        if (overviewMode) {
+          // On Overview, exposed cards are clickable without hijacking native page scroll
+          dragRef.current = {
+            id: e.pointerId,
+            sx: e.clientX,
+            sy: e.clientY,
+            ox: camRef.current.x,
+            oy: camRef.current.y,
+            moved: false,
+          }
+          return
+        }
         dragRef.current = {
           id: e.pointerId,
           sx: e.clientX,
@@ -681,10 +1102,12 @@ export default function JobMapCanvas({
           const dy = e.clientY - d.sy
           if (!d.moved && Math.hypot(dx, dy) >= DRAG_THRESHOLD) {
             d.moved = true
-            wrapRef.current?.classList.add('is-dragging')
-            wrapRef.current?.setPointerCapture(e.pointerId)
+            if (!overviewMode) {
+              wrapRef.current?.classList.add('is-dragging')
+              wrapRef.current?.setPointerCapture(e.pointerId)
+            }
           }
-          if (d.moved) {
+          if (d.moved && !overviewMode) {
             if (animRef.current) animRef.current.camUserMoved = true
             camRef.current = { ...camRef.current, x: d.ox + dx, y: d.oy + dy }
             scheduleDraw()
@@ -694,7 +1117,11 @@ export default function JobMapCanvas({
         const hit = hitTest(e.clientX, e.clientY)
         const nextHover = hit?.type === 'card' ? hit.id : null
         if (wrapRef.current) {
-          wrapRef.current.style.cursor = hit ? 'pointer' : 'grab'
+          wrapRef.current.style.cursor = hit
+            ? 'pointer'
+            : overviewMode
+              ? 'default'
+              : 'grab'
         }
         if (nextHover !== hoveredRef.current) {
           hoveredRef.current = nextHover

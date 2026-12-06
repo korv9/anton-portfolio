@@ -2,9 +2,82 @@
    the title in the signature's gradient, smaller than on the reading pages so the list and the ad
    start high, and a compact search; list tabs with counts and compact filters; the list and
    the open ad below (job-assistant-desk.css). Labels are small caps in the site's meta face. */
+/* Scoped Job Search dark-by-default visual tokens (Section 7 spec) + legible light-mode tokens */
+.site-shell[data-js-theme='dark'],
+.js-theme[data-js-theme='dark'] {
+  color-scheme: dark;
+  --js-bg: #101214;
+  --js-surface: #191d20;
+  --js-surface-hover: #23292d;
+  --js-text: #f4f2ed;
+  --js-text-secondary: #c0c7ca;
+  --js-text-muted: #9ba6ab;
+  --js-divider: #343b3f;
+  --js-control-border: #647179;
+  --js-accent: #83e6bc;
+  --js-accent-hover: #a1efcf;
+  --js-on-accent: #10241b;
+  --js-selected-bg: #19372c;
+  --js-focus: #f4f2ed;
+
+  --color-canvas: var(--js-bg);
+  --color-surface: var(--js-surface);
+  --color-sheet: var(--js-surface);
+  --color-panel: var(--js-surface-hover);
+  --color-border: var(--js-divider);
+  --color-border-control: var(--js-control-border);
+  --color-ink: var(--js-text);
+  --color-ink-secondary: var(--js-text-secondary);
+  --color-ink-inverse: var(--js-on-accent);
+  --color-accent-focal: var(--js-accent);
+  --color-accent-hover: var(--js-accent-hover);
+  --color-accent-tint: rgba(131, 230, 188, 0.14);
+
+  --page: var(--js-bg);
+  --paper: var(--js-bg);
+  --paper-strong: var(--js-surface);
+  --sheet: var(--js-surface);
+  --wash: var(--js-surface-hover);
+  --surface: var(--js-surface-hover);
+  --ink: var(--js-text);
+  --ink-2: var(--js-text-secondary);
+  --muted: var(--js-text-muted);
+  --subtle: var(--js-text-muted);
+  --line: var(--js-divider);
+  --line-strong: var(--js-control-border);
+  --focus: var(--js-focus);
+  --accent: var(--js-accent);
+  --accent-2: var(--js-accent-hover);
+  --on-accent: var(--js-on-accent);
+  --select: var(--js-selected-bg);
+  background: var(--js-bg);
+  color: var(--js-text);
+}
+
+.site-shell[data-js-theme='light'],
+.js-theme[data-js-theme='light'] {
+  color-scheme: light;
+  --js-bg: #f4f6f8;
+  --js-surface: #ffffff;
+  --js-surface-hover: #eef1f5;
+  --js-text: #111315;
+  --js-text-secondary: #374151;
+  --js-text-muted: #52606d;
+  --js-divider: rgba(17, 19, 21, 0.12);
+  --js-control-border: rgba(17, 19, 21, 0.28);
+  --js-accent: #15803d;
+  --js-accent-hover: #166534;
+  --js-on-accent: #ffffff;
+  --js-selected-bg: rgba(21, 128, 61, 0.12);
+  --js-focus: #111315;
+}
+
 .ja {
   position: relative;
   padding-block: var(--sp-4) var(--sp-section);
+}
+.ja.ja-is-overview {
+  padding-top: 0;
 }
 .ja > :not(.ja-backdrop) {
   position: relative;
@@ -15,7 +88,7 @@
   inset: 0;
   z-index: 0;
   pointer-events: none;
-  background: #eceff2;
+  background: var(--js-bg, #eceff2);
 }
 .ja-muted {
   color: var(--color-ink-secondary);
