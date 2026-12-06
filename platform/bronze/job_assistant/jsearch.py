@@ -19,10 +19,11 @@ from __future__ import annotations
 import os
 import re
 import sys
-from datetime import date
+from datetime import date, datetime, timezone
 
 from bronze.job_assistant.ads import write_atomic  # noqa: E402
 from helpers.core.config import load_env  # noqa: E402
+from helpers.job_content import redact  # noqa: E402
 from helpers.storage import ingest_run, rawstore  # noqa: E402
 
 SOURCE = "job_jsearch"
@@ -33,13 +34,35 @@ QUERIES = ["data engineer", "data scientist", "machine learning engineer", "anal
 DEGRADED = ingest_run.DEGRADED
 
 
-def project(job: dict) -> dict:
-    links = [job.get("job_apply_link")] + [o.get("apply_link") for o in job.get("apply_options") or []]
-    return {"id": job.get("job_id"), "employer": job.get("employer_name"), "title": job.get("job_title"),
-            "city": job.get("job_city"), "country": job.get("job_country"), "remote": job.get("job_is_remote"),
-            "posted": (job.get("job_posted_at_datetime_utc") or "")[:10] or None,
-            "publisher": job.get("job_publisher"),
-            "links": sorted({u for u in links if u and u.startswith("https://")})}
+def project(job: dict, retrieved_at: str | None = None) -> dict:
+    apply_options = [
+        {
+            "publisher": o.get("publisher"),
+            "apply_link": o.get("apply_link"),
+            "is_direct": bool(o.get("is_direct")),
+        }
+        for o in (job.get("apply_options") or [])
+        if isinstance(o, dict) and str(o.get("apply_link") or "").startswith("https://")
+    ]
+    primary = job.get("job_apply_link")
+    links = [primary] + [o["apply_link"] for o in apply_options]
+    raw_desc = (job.get("job_description") or "").strip()
+    brief = redact(raw_desc[:320])[0][:280] if raw_desc else None
+    return {
+        "id": job.get("job_id"),
+        "employer": job.get("employer_name"),
+        "title": job.get("job_title"),
+        "city": job.get("job_city"),
+        "country": job.get("job_country"),
+        "remote": job.get("job_is_remote"),
+        "posted": (job.get("job_posted_at_datetime_utc") or "")[:10] or None,
+        "retrieved_at": retrieved_at or datetime.now(timezone.utc).isoformat(timespec="seconds"),
+        "publisher": job.get("job_publisher"),
+        "publisher_url": primary if str(primary or "").startswith("https://") else None,
+        "apply_options": apply_options,
+        "brief": brief,
+        "links": sorted({u for u in links if u and str(u).startswith("https://")}),
+    }
 
 
 def run(http=None, key: str | None = None) -> list[dict] | None:

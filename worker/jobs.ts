@@ -3,8 +3,9 @@
  * writes need the Worker secret JOB_ASSIST_TOKEN as a bearer token, compared in constant time, and
  * writes come from the site's own origin or from no browser at all.
  *
- * One table, records(kind, key, value, updated_at), holds the active kind:
- *   review   key = ad id; {status, note}
+ * One table, records(kind, key, value, updated_at), holds the active kinds:
+ *   review       key = ad id; {status, note}
+ *   preferences  key = 'default'; {stack, place, level, role, work, no_clearance, window}
  */
 
 export type D1 = {
@@ -141,11 +142,53 @@ export async function jobs(request: Request, env: JobsEnv): Promise<Response> {
   const path = new URL(request.url).pathname
     .slice('/api/jobs/'.length)
     .split('/')
-  if (path[0] !== 'reviews' || path.length > 2)
-    return reply({ error: 'not found' }, 404)
-  // Statuses and notes sit next to named employers, so only the owner reads or writes them.
+  const isReviews = path[0] === 'reviews' && path.length <= 2
+  const isPrefs = path[0] === 'preferences' && path.length === 1
+  if (!isReviews && !isPrefs) return reply({ error: 'not found' }, 404)
+  // Statuses, notes and saved preferences are private to the owner.
   if (!(await owner(request, env)))
     return reply({ error: 'owner token required' }, 401)
+
+  if (isPrefs) {
+    if (request.method === 'GET') {
+      const row = await db
+        .prepare(SQL.get)
+        .bind('preferences', 'default')
+        .first<Row>()
+      return reply({ preferences: row ? parse(row) : null })
+    }
+    if (request.method === 'PUT') {
+      const b = await readJson(request, 8_000)
+      if (!b) return reply({ error: 'invalid preferences payload' }, 400)
+      const stack = Array.isArray(b.stack)
+        ? b.stack.filter(
+            (s: unknown): s is string =>
+              typeof s === 'string' && s.trim().length > 0 && s.length <= 80,
+          )
+        : null
+      const str = (v: unknown, max = 100) =>
+        typeof v === 'string' && v.length <= max ? v : ''
+      const win =
+        b.window === '1' || b.window === '7' || b.window === '30'
+          ? b.window
+          : '7'
+      if (!stack || stack.length > 50)
+        return reply({ error: 'stack must be up to 50 skill names' }, 400)
+      const prefs = {
+        stack,
+        place: str(b.place),
+        level: str(b.level, 40),
+        role: str(b.role, 60),
+        work: str(b.work, 40),
+        no_clearance: b.no_clearance === '1' ? '1' : '',
+        window: win,
+      }
+      return reply({
+        updated_at: await put(db, 'preferences', 'default', prefs),
+      })
+    }
+    return reply({ error: 'not found' }, 404)
+  }
 
   if (request.method === 'GET' && path.length === 1) {
     const rows = await list(db, 'review')

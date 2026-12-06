@@ -63,6 +63,7 @@ const NAMES: Record<
     any: ['Any level', 'Alla nivåer'],
     options: {
       early_career: ['Junior (0–2 yrs)', 'Junior (0–2 år)'],
+      up_to_3: ['0–3 years', '0–3 år'],
       junior: ['Says junior', 'Nämner junior'],
       not_senior: ['Not senior', 'Inte senior'],
     },
@@ -82,7 +83,6 @@ export function activeFilterCount(query: Query): number {
   return (
     selects.filter((f) => query[f] !== DEFAULT_QUERY[f]).length +
     stackOf(query.skill).length +
-    stackOf(query.stack).length +
     (query.role ? 1 : 0) +
     (query.place ? 1 : 0) +
     (query.no_clearance ? 1 : 0)
@@ -140,11 +140,19 @@ type ControlsProps = {
   query: Query
   onQuery: (q: Query, push?: boolean) => void
   counts: Record<Facet, Map<string, number>>
+  hasSkillStrengths?: boolean
 }
 
-/** Unified sidebar filter controls: experience, work form, employer, clearance, required tech. */
-export function FilterControls({ query, onQuery, counts }: ControlsProps) {
+/** Unified sidebar filter controls: experience, work form, employer, clearance, technology filter. */
+export function FilterControls({
+  query,
+  onQuery,
+  counts,
+  hasSkillStrengths = false,
+}: ControlsProps) {
   const set = (f: Facet, v: string) => onQuery({ ...query, [f]: v }, true)
+  const setField = (patch: Partial<Query>) =>
+    onQuery({ ...query, ...patch }, true)
   const selects = FACETS.filter(
     (f) =>
       f !== 'skill' && f !== 'place' && f !== 'role' && f !== 'no_clearance',
@@ -169,21 +177,31 @@ export function FilterControls({ query, onQuery, counts }: ControlsProps) {
         const values =
           f === 'level' ? [...LEVELS] : f === 'hire' ? [...HIRES] : [...WORKS]
         return (
-          <label key={f}>
-            <span className="ja-label">{l(...NAMES[f].label)}</span>
-            <select value={query[f]} onChange={(e) => set(f, e.target.value)}>
-              <option value="">{l(...NAMES[f].any)}</option>
-              {values.map((v) => (
-                <option
-                  key={v}
-                  value={v}
-                  disabled={!c.get(v) && query[f] !== v}
-                >
-                  {optionName(f, v)} ({c.get(v) ?? 0})
-                </option>
-              ))}
-            </select>
-          </label>
+          <div key={f} className="ja-filter-field">
+            <label>
+              <span className="ja-label">{l(...NAMES[f].label)}</span>
+              <select value={query[f]} onChange={(e) => set(f, e.target.value)}>
+                <option value="">{l(...NAMES[f].any)}</option>
+                {values.map((v) => (
+                  <option
+                    key={v}
+                    value={v}
+                    disabled={!c.get(v) && query[f] !== v}
+                  >
+                    {optionName(f, v)} ({c.get(v) ?? 0})
+                  </option>
+                ))}
+              </select>
+            </label>
+            {f === 'level' && query.level === 'up_to_3' && (
+              <p className="ja-filter-hint">
+                {l(
+                  'Matches ads with a lower bound of 0–3 years (e.g. 1–3 yrs) or junior wording; excludes senior titles and ads with unspecified years.',
+                  'Matchar annonser med undre gräns 0–3 år (t.ex. 1–3 år) eller juniortext; exkluderar seniortitlar och annonser utan angivna år.',
+                )}
+              </p>
+            )}
+          </div>
         )
       })}
       <label className="ja-check ja-filter-check">
@@ -199,12 +217,77 @@ export function FilterControls({ query, onQuery, counts }: ControlsProps) {
           </span>
         </span>
       </label>
-      {techs.length > 0 && (
+      {(techs.length > 0 || chosen.length > 0) && (
         <fieldset className="ja-techs">
           <legend className="ja-label">
-            {l('Required technologies', 'Krav på teknik')}
+            {l('Filter by technology', 'Filtrera på teknik')}
             {chosen.length > 0 && ` (${chosen.length})`}
           </legend>
+          <p className="ja-filter-hint">
+            {l(
+              'Narrows the ads shown. Use My stack below to rank without hiding ads.',
+              'Filtrerar bort annonser. Använd Min stack nedan för att rangordna utan att dölja.',
+            )}
+          </p>
+          <div className="ja-tech-modes">
+            <div
+              className="ja-seg"
+              role="group"
+              aria-label={l(
+                'Technology match mode',
+                'Matchningsläge för teknik',
+              )}
+            >
+              <button
+                type="button"
+                className="ja-seg-btn"
+                aria-pressed={query.skill_mode !== 'any'}
+                onClick={() => setField({ skill_mode: '' })}
+              >
+                {l('Match all', 'Matcha alla')}
+              </button>
+              <button
+                type="button"
+                className="ja-seg-btn"
+                aria-pressed={query.skill_mode === 'any'}
+                onClick={() => setField({ skill_mode: 'any' })}
+              >
+                {l('Match any', 'Matcha någon')}
+              </button>
+            </div>
+            {hasSkillStrengths && (
+              <div
+                className="ja-seg"
+                role="group"
+                aria-label={l('Skill requirement level', 'Kravnivå för teknik')}
+              >
+                <button
+                  type="button"
+                  className="ja-seg-btn"
+                  aria-pressed={!query.skill_strength}
+                  onClick={() => setField({ skill_strength: '' })}
+                >
+                  {l('All mentions', 'Alla')}
+                </button>
+                <button
+                  type="button"
+                  className="ja-seg-btn"
+                  aria-pressed={query.skill_strength === 'required'}
+                  onClick={() => setField({ skill_strength: 'required' })}
+                >
+                  {l('Required', 'Krav')}
+                </button>
+                <button
+                  type="button"
+                  className="ja-seg-btn"
+                  aria-pressed={query.skill_strength === 'preferred'}
+                  onClick={() => setField({ skill_strength: 'preferred' })}
+                >
+                  {l('Preferred', 'Meriterande')}
+                </button>
+              </div>
+            )}
+          </div>
           <ul className="ja-tags">
             {techs.map(([s, n]) => (
               <li key={s}>
@@ -222,7 +305,9 @@ export function FilterControls({ query, onQuery, counts }: ControlsProps) {
             <button
               type="button"
               className="btn-text"
-              onClick={() => set('skill', '')}
+              onClick={() =>
+                setField({ skill: '', skill_mode: '', skill_strength: '' })
+              }
             >
               {l('Clear technologies', 'Rensa tekniker')}
             </button>
@@ -241,6 +326,10 @@ export function FilterControls({ query, onQuery, counts }: ControlsProps) {
                 role: query.role,
                 place: query.place,
                 stack: query.stack,
+                view: query.view,
+                group: query.group,
+                sub: query.sub,
+                gsort: query.gsort,
               },
               true,
             )

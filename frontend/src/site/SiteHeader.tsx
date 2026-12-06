@@ -5,11 +5,13 @@ import Signature from '../home/Signature'
 import LanguageToggle from './LanguageToggle'
 import './header.css'
 
-type JobsTab = 'overview' | '' | 'employers' | 'upcoming' | 'market' | 'profile'
+type JobsTab =
+  'overview' | '' | 'map' | 'employers' | 'upcoming' | 'market' | 'profile'
 
 const JOBS_VIEWS: [JobsTab, [string, string]][] = [
   ['overview', ['Overview', 'Översikt']],
   ['', ['Ads', 'Annonser']],
+  ['map', ['Map', 'Karta']],
   ['employers', ['Employers', 'Arbetsgivare']],
   ['upcoming', ['Upcoming', 'Kommande']],
   ['market', ['Market', 'Marknad']],
@@ -34,6 +36,7 @@ function activeJobsTab(params: URLSearchParams): JobsTab {
   if (tabParam === 'upcoming') return 'upcoming'
   if (tabParam === 'market') return 'market'
   if (tabParam === 'profile' || tabParam === 'about') return 'profile'
+  if (tabParam === 'map' || params.get('view') === 'map') return 'map'
   if (tabParam === 'ads' || hasDirectAdsIntent) return ''
   return 'overview'
 }
@@ -69,8 +72,18 @@ export default function SiteHeader({ route }: { route: Route }) {
 
   const goJobsTab = (t: JobsTab) => {
     const p = new URLSearchParams(route.params)
-    if (t === '') p.set('tab', 'ads')
-    else p.set('tab', t)
+    if (t === '') {
+      p.set('tab', 'ads')
+      p.delete('view')
+      p.delete('focus')
+    } else if (t === 'map') {
+      p.set('tab', 'ads')
+      p.set('view', 'map')
+    } else {
+      p.set('tab', t)
+      p.delete('view')
+      p.delete('focus')
+    }
     p.delete('ad')
     if (t !== 'employers') p.delete('org')
     if (t !== 'upcoming') p.delete('days')

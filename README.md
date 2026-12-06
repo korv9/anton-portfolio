@@ -4,7 +4,7 @@ Two live data products built on one Medallion data platform.
 
 **Live: [antonernstsson.com](https://antonernstsson.com)**
 
-- [Job search](docs/products/jobs/README.md) (`#jobs`, flagship): Sweden's open Data/IT job ads from Arbetsförmedlingen (JobStream/JobSearch), JobAd Links, and 400+ employer ATS career boards, enriched with SCB SNI 2025, Bolagsverket annual reports, AF varsel, and EU TED public IT contract awards. Filter by your own tech stack (with required skills weighted 2× over nice-to-have), role profile, work mode (`Remote`/`Hybrid`/`On-site`), language, and clearance; inspect every employer's facts beneath each ad; and track applications in a private D1 shortlist.
+- [Job search](docs/products/jobs/README.md) (`#jobs`, flagship): Sweden's open Data/IT job ads from Arbetsförmedlingen (JobStream/JobSearch), JobAd Links, JSearch, and 400+ employer ATS career boards (Teamtailor, Greenhouse, Lever, Ashby, SmartRecruiters, Recruitee, Workable, Personio), enriched with SCB SNI 2025, Bolagsverket annual reports, AF varsel, and EU TED public IT contract awards. Explore roles in a classic List view or a 120fps HiDPI `<canvas>` Map (`#jobs?view=map`) with animated regrouping, seniority-colored cards, and a lossless structured ad reader; see new stack-matched vacancies on the Overview board with synced guest/account preferences; filter by tech stack (required weighted 2× over nice-to-have), role family, experience (`0–3 yrs`), work mode, language, and clearance; and track applications in a private D1 shortlist.
 - [Allegora](docs/products/allegora/allegora-gcp.md) (`#fraga-lagen`): questions about Swedish law (SFS) and the EU AI Act, answered with quotes verified word for word against the legal text.
 
 ## Architecture & Engineering Highlights

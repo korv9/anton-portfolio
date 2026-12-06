@@ -20,9 +20,9 @@ test('role and place: Stockholms län by default, the whole country, a county, a
   await expect(page.locator('.ja-overview')).toBeVisible()
   await tab(page, 'Ads').click()
   await openFilters(page)
-  // 16 of the 30 ads are in Stockholm or Solna; every role; the list of every ad first.
+  // 16 Platsbanken ads + 1 verified ATS career-board position in Stockholm/Solna = 17.
   await expect(now(page)).toContainText(
-    'Every role · Stockholms län (default) · 16 current ads',
+    'Every role · Stockholms län (default) · 17 current ads',
   )
   await expect(tab(page, 'Ads')).toHaveAttribute('aria-pressed', 'true')
   await expect(page.getByRole('button', { name: /^Good fit/ })).toHaveCount(0)
@@ -35,10 +35,10 @@ test('role and place: Stockholms län by default, the whole country, a county, a
   // The whole country is an explicit choice that survives a reload.
   await page.getByLabel('Place').selectOption('sverige')
   await expect(page).toHaveURL(/place=sverige/)
-  await expect(now(page)).toContainText('All of Sweden · 30 current ads')
+  await expect(now(page)).toContainText('All of Sweden · 32 current ads')
   await page.reload()
   await openFilters(page)
-  await expect(now(page)).toContainText('All of Sweden · 30 current ads')
+  await expect(now(page)).toContainText('All of Sweden · 32 current ads')
   // Another county, then a municipality of it.
   await page.getByLabel('Place').selectOption('Västra Götalands län')
   await expect(now(page)).toContainText('Västra Götalands län · 7 current ads')
@@ -66,10 +66,10 @@ test('the stack sorts, required technologies filter, and an ad says which chosen
 }) => {
   await board(page, '#jobs?place=sverige')
   await openFilters(page)
-  // A core technology adds to My stack: the sort, not a filter.
+  // A core technology adds to My stack: the sort, not a filter (30 Platsbanken + 2 ATS).
   await page.locator('.ja-core').getByRole('button', { name: /^dbt/ }).click()
   await expect(page).toHaveURL(/stack=dbt/)
-  await expect(page.locator('#ja-list-head')).toContainText('30')
+  await expect(page.locator('#ja-list-head')).toContainText('32')
   // A required technology, inside Filters, leaves the ads that name it.
   await page.locator('.ja-techs').getByRole('button', { name: /^SQL/ }).click()
   await expect(page).toHaveURL(/skill=SQL/)

@@ -1,0 +1,168 @@
+"""Tests for multi-source ATS adapters, SmartRecruiters pagination, JSearch provenance,
+and cross-source vacancy deduplication."""
+from __future__ import annotations
+
+import json
+import unittest
+from unittest.mock import patch
+
+from bronze.job_assistant import ats, jsearch
+from helpers.vacancy_dedup import (
+    canonical_job_url,
+    deduplicate_listings,
+    extract_ats_requisition,
+)
+
+
+class _Resp:
+    def __init__(self, body: bytes, status_code: int = 200, headers: dict | None = None):
+        self.content = body
+        self.status_code = status_code
+        self.headers = headers or {}
+
+    def raise_for_status(self):
+        if self.status_code >= 400:
+            raise RuntimeError(f"HTTP {self.status_code}")
+
+
+class TestAtsAdapters(unittest.TestCase):
+    def test_boards_in_supports_new_platforms(self):
+        self.assertEqual(ats.boards_in("https://acme.recruitee.com/o/data-eng"), ("recruitee", "acme"))
+        self.assertEqual(ats.boards_in("https://apply.workable.com/acme/j/ABC123/"), ("workable", "acme"))
+        self.assertEqual(ats.boards_in("https://acme.jobs.personio.de/job/9912"), ("personio", "acme"))
+        self.assertEqual(ats.boards_in("https://acme.teamtailor.com/jobs/4455"), ("teamtailor", "acme"))
+
+    def test_recruitee_workable_personio_parsers(self):
+        rec = ats.recruitee(json.dumps({
+            "offers": [{
+                "id": 42, "title": "Data Engineer", "city": "Stockholm", "country": "Sweden",
+                "remote": True, "published_at": "2026-12-03T09:00:00Z",
+                "careers_url": "https://acme.recruitee.com/o/data-engineer",
+            }]
+        }).encode())
+        self.assertEqual(len(rec), 1)
+        self.assertEqual(rec[0]["requisition_id"], "42")
+        self.assertTrue(rec[0]["sweden"])
+        self.assertTrue(rec[0]["data_it"])
+
+        wrk = ats.workable(json.dumps({
+            "jobs": [{
+                "shortcode": "AB12CD", "title": "Python Developer", "city": "Stockholm",
+                "country": "Sweden", "telecommuting": False, "published_on": "2026-12-04",
+                "url": "https://apply.workable.com/acme/j/AB12CD/",
+            }]
+        }).encode())
+        self.assertEqual(wrk[0]["requisition_id"], "AB12CD")
+        self.assertTrue(wrk[0]["data_it"])
+
+        per = ats.personio(
+            b"<workzag-jobs><position><id>77</id><name>ML Engineer</name>"
+            b"<office>Stockholm</office><createdAt>2026-12-02</createdAt>"
+            b"<url>https://acme.jobs.personio.de/job/77</url></position></workzag-jobs>"
+        )
+        self.assertEqual(per[0]["requisition_id"], "77")
+        self.assertTrue(per[0]["sweden"])
+
+    def test_smartrecruiters_paginates_and_handles_partial(self):
+        page1 = json.dumps({
+            "totalFound": 3,
+            "content": [
+                {"id": "1", "name": "Data Engineer", "company": {"identifier": "Acme"},
+                 "location": {"city": "Stockholm", "country": "SE"}, "releasedDate": "2026-12-01"},
+                {"id": "2", "name": "BI Developer", "company": {"identifier": "Acme"},
+                 "location": {"city": "Stockholm", "country": "SE"}, "releasedDate": "2026-12-02"},
+            ],
+        }).encode()
+        page2 = json.dumps({
+            "totalFound": 3,
+            "content": [
+                {"id": "3", "name": "ML Engineer", "company": {"identifier": "Acme"},
+                 "location": {"city": "Stockholm", "country": "SE"}, "releasedDate": "2026-12-03"},
+            ],
+        }).encode()
+
+        class _Http:
+            def __init__(self):
+                self.calls = 0
+
+            def get(self, url, timeout=60):
+                self.calls += 1
+                return _Resp(page2 if "offset=2" in url else page1)
+
+        with patch.object(ats.rawstore, "store"):
+            found, truncated = ats.read_board(_Http(), "smartrecruiters", "Acme")
+        self.assertEqual(len(found), 3)
+        self.assertFalse(truncated)
+
+
+class TestJSearchAndDedup(unittest.TestCase):
+    def test_jsearch_project_preserves_provenance_and_redacts_contacts(self):
+        row = jsearch.project({
+            "job_id": "li-1",
+            "employer_name": "Rebtel",
+            "job_title": "Data Engineer",
+            "job_city": "Stockholm",
+            "job_country": "SE",
+            "job_posted_at_datetime_utc": "2026-12-04T10:00:00.000Z",
+            "job_publisher": "LinkedIn",
+            "job_apply_link": "https://se.linkedin.com/jobs/view/123",
+            "apply_options": [{"publisher": "LinkedIn", "apply_link": "https://se.linkedin.com/jobs/view/123", "is_direct": False}],
+            "job_description": "Build Python and SQL pipelines. Contact hr@rebtel.com or 070 123 45 67.",
+        }, retrieved_at="2026-12-05T08:00:00+00:00")
+        self.assertEqual(row["publisher"], "LinkedIn")
+        self.assertEqual(row["retrieved_at"], "2026-12-05T08:00:00+00:00")
+        self.assertNotIn("hr@rebtel.com", row["brief"] or "")
+        self.assertNotIn("070 123 45 67", row["brief"] or "")
+
+    def test_deduplicate_merges_multi_source_and_preserves_separate_roles(self):
+        self.assertIsNone(canonical_job_url("https://acme.com/careers"))
+        self.assertEqual(
+            extract_ats_requisition("https://acme.teamtailor.com/jobs/12345-data-engineer"),
+            ("teamtailor", "acme", "12345"),
+        )
+        merged = deduplicate_listings([
+            # Platsbanken + Aggregator + Teamtailor for the same vacancy (earliest pub = Dec 1)
+            {
+                "id": "pb-1", "source": "platsbanken", "headline": "Data Engineer",
+                "employer": "Acme AB", "organisation_number": "5560000001",
+                "municipality": "Stockholm", "region": "Stockholms län",
+                "published": "2026-12-02", "first_seen": "2026-12-02",
+                "url": "https://arbetsformedlingen.se/platsbanken/annonser/1",
+                "application_url": "https://acme.teamtailor.com/jobs/999?utm_source=af",
+            },
+            {
+                "id": "links-1", "source": "job_links", "headline": "Data Engineer",
+                "employer": "Acme AB", "organisation_number": "5560000001",
+                "municipality": "Stockholm", "region": "Stockholms län",
+                "published": "2026-12-04", "first_seen": "2026-12-04",
+                "url": "https://thehub.io/jobs/1",
+                "application_url": "https://acme.teamtailor.com/jobs/999?ref=thehub",
+            },
+            {
+                "id": "ats-1", "source": "ats", "headline": "Data Engineer",
+                "employer": "Acme AB", "organisation_number": "5560000001",
+                "municipality": "Stockholm", "region": "Stockholms län",
+                "published": "2026-12-01", "first_seen": "2026-12-01",
+                "url": "https://acme.teamtailor.com/jobs/999",
+                "application_url": "https://acme.teamtailor.com/jobs/999",
+            },
+            # Same title in Göteborg -> must remain separate!
+            {
+                "id": "pb-2", "source": "platsbanken", "headline": "Data Engineer",
+                "employer": "Acme AB", "organisation_number": "5560000001",
+                "municipality": "Göteborg", "region": "Västra Götalands län",
+                "published": "2026-12-02", "first_seen": "2026-12-02",
+                "url": "https://arbetsformedlingen.se/platsbanken/annonser/2",
+                "application_url": "https://acme.teamtailor.com/jobs/1000",
+            },
+        ])
+        self.assertEqual(len(merged), 2)
+        sthlm = merged[0]
+        self.assertEqual(sthlm["id"], "pb-1")
+        self.assertEqual(sthlm["published"], "2026-12-01")
+        self.assertEqual(len(sthlm["sources"]), 3)
+        self.assertEqual(sthlm["merged_ids"], ["pb-1", "links-1", "ats-1"])
+
+
+if __name__ == "__main__":
+    unittest.main()

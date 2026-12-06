@@ -5,6 +5,7 @@
  */
 import { fetchJson } from '../dataSource'
 import type { Delivered, Optional, Records } from './model'
+import { normalizePreferences, type UserPreferences } from './preferences'
 import type { MarketFiles } from './market-figures'
 
 export * from './model'
@@ -70,6 +71,37 @@ export async function loadRecords(): Promise<Records> {
   } catch {
     return { ...none, problem: 'offline' }
   }
+}
+
+/** Loads saved account preferences from /api/jobs/preferences when signed in with the owner token. */
+export async function loadPreferences(): Promise<{
+  preferences: UserPreferences | null
+  available: boolean
+}> {
+  const token = ownerToken()
+  if (!token) return { preferences: null, available: false }
+  try {
+    const r = await fetch('/api/jobs/preferences', {
+      headers: { Authorization: `Bearer ${token}` },
+    })
+    if (!r.ok) return { preferences: null, available: false }
+    const body = (await r.json()) as {
+      preferences?: Partial<UserPreferences> | null
+    }
+    return {
+      preferences: body.preferences
+        ? normalizePreferences(body.preferences)
+        : null,
+      available: true,
+    }
+  } catch {
+    return { preferences: null, available: false }
+  }
+}
+
+/** Saves account preferences to /api/jobs/preferences when signed in with the owner token. */
+export async function savePreferences(prefs: UserPreferences) {
+  await write('preferences', 'PUT', JSON.stringify(normalizePreferences(prefs)))
 }
 
 // localStorage: the owner pastes the token once per device (docs/products/jobs/job-assistant.md, Security of
