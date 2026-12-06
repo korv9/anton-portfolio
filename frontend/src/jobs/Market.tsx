@@ -9,7 +9,7 @@ import { useEffect, useState, type ReactNode } from 'react'
 import { l } from '../i18n'
 import type { Route } from '../router'
 import { useViewParams } from '../report/useViewParams'
-import { Feature, Pick } from '../charts/feature/Feature'
+import { Feature } from '../charts/feature/Feature'
 import { loadMarket } from './data'
 import { cap, joinAnd } from './labels'
 import type { MarketFiles } from './market-figures'
@@ -101,30 +101,33 @@ export default function Market({ route }: { route: Route }) {
       )}
       <Kpis f={f} />
       {spec && (
-        <Feature
-          id="ja-market-chart"
-          title={spec.title}
-          controls={
-            <>
-              <div className="ja-market-show">
-                <Pick
-                  label={l('Show', 'Visa')}
-                  value={show!}
-                  options={shows.map(([k, name]) => ({
-                    value: k,
-                    label: l(...name),
-                  }))}
-                  onChange={(k) => setView({ show: k })}
-                />
-              </div>
-              {spec.controls}
-            </>
-          }
-          notes={spec.notes}
-          source={spec.source}
-        >
-          {spec.chart}
-        </Feature>
+        <section className="ja-card ja-market-card" aria-label={spec.title}>
+          <nav
+            className="ja-market-tabs"
+            aria-label={l('Market view', 'Marknadsvy')}
+          >
+            {shows.map(([k, name]) => (
+              <button
+                key={k}
+                type="button"
+                className="ja-tab"
+                aria-pressed={show === k}
+                onClick={() => setView({ show: k })}
+              >
+                {l(...name)}
+              </button>
+            ))}
+          </nav>
+          <Feature
+            id="ja-market-chart"
+            title={spec.title}
+            controls={spec.controls}
+            notes={spec.notes}
+            source={spec.source}
+          >
+            {spec.chart}
+          </Feature>
+        </section>
       )}
     </div>
   )

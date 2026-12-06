@@ -48,45 +48,48 @@ export default function TeamSignals({ since, onEmployer }: Props) {
   }
 
   return (
-    <ol className="ja-awards-feed">
-      {rows.map((a) => {
-        const quote = facts[a.id]?.team_signal ?? ''
-        const url = https(a.source_url)
-        return (
-          <li key={a.id}>
-            <p>
-              <strong>{a.headline}</strong>
-              {a.municipality && ` · ${a.municipality}`}
-            </p>
-            <p>
-              {a.organisation_number ? (
-                <button
-                  type="button"
-                  className="btn-quiet"
-                  onClick={() => onEmployer(a.organisation_number!)}
-                >
-                  {a.employer}
-                </button>
-              ) : (
-                <span>{a.employer}</span>
-              )}
-              {' · '}
-              <span className="ja-muted">
-                {(a.published ?? a.first_seen).slice(0, 10)}
-              </span>
-              {url && (
-                <>
-                  {' · '}
-                  <a href={url} rel="noreferrer" target="_blank">
-                    {l('Open ad', 'Öppna annons')}
-                  </a>
-                </>
-              )}
-            </p>
-            <p className="ja-muted">“{quote}”</p>
-          </li>
-        )
-      })}
-    </ol>
+    <div className="ja-card">
+      <ol className="ja-awards-feed">
+        {rows.map((a) => {
+          const quote = facts[a.id]?.team_signal ?? ''
+          const url = https(a.source_url)
+          return (
+            <li key={a.id} className="ja-award-item">
+              <div className="ja-watch-row-top">
+                <strong>
+                  {a.headline}
+                  {a.municipality && ` · ${a.municipality}`}
+                </strong>
+                <span className="ja-muted">
+                  {(a.published ?? a.first_seen).slice(0, 10)}
+                </span>
+              </div>
+              <p className="ja-award-sub">
+                {a.organisation_number ? (
+                  <button
+                    type="button"
+                    className="ja-employer-link"
+                    onClick={() => onEmployer(a.organisation_number!)}
+                  >
+                    {a.employer}
+                  </button>
+                ) : (
+                  <span>{a.employer}</span>
+                )}
+                {url && (
+                  <>
+                    {' · '}
+                    <a href={url} rel="noreferrer" target="_blank">
+                      {l('Open ad ↗', 'Öppna annons ↗')}
+                    </a>
+                  </>
+                )}
+              </p>
+              <p className="ja-muted">“{quote}”</p>
+            </li>
+          )
+        })}
+      </ol>
+    </div>
   )
 }

@@ -54,6 +54,19 @@ export function clock(iso: string, today: string) {
     minute: '2-digit',
   })
 }
+export type ExpTone = 'junior' | 'mid' | 'senior' | 'none'
+
+/** Seniority color tone: junior (0-2 yrs) green, mid (3-4 yrs) amber, senior (5+ yrs) rose-red. */
+export function expTone(facts?: Facts): ExpTone {
+  if (!facts) return 'none'
+  if (facts.experience_level) return facts.experience_level
+  const minY = facts.years_min ?? facts.years
+  if (facts.senior || (minY != null && minY >= 5)) return 'senior'
+  if (facts.junior || (minY != null && minY <= 2)) return 'junior'
+  if (minY != null && minY >= 3) return 'mid'
+  return 'none'
+}
+
 /** Short experience summary from extracted ad facts, e.g. "1–3 yrs", "2+ yrs", "Junior (0–2 yrs)", "Senior". */
 export function expLabel(facts?: Facts): string {
   if (

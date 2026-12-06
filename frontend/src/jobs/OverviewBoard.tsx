@@ -8,7 +8,7 @@
 import { useMemo, useState } from 'react'
 import { l } from '../i18n'
 import type { Delivered, Row } from './data'
-import { day, expLabel } from './labels'
+import { day, expLabel, expTone } from './labels'
 import type { Tab } from './Filters'
 
 type PulseLevel = 'junior' | 'all' | 'senior'
@@ -242,6 +242,7 @@ export default function OverviewBoard({ rows, onOpenAd, onTab }: Props) {
 
         <div
           className="ja-day-chart"
+          data-level={pulseLevel}
           role="group"
           aria-label={l('New ads by day', 'Nya annonser per dag')}
         >
@@ -357,13 +358,13 @@ export default function OverviewBoard({ rows, onOpenAd, onTab }: Props) {
           <span
             style={{
               inlineSize: `${segments.pOther}%`,
-              background: 'var(--data-lime)',
+              background: 'var(--data-amber)',
             }}
           />
           <span
             style={{
               inlineSize: `${segments.pSenior}%`,
-              background: 'var(--data-amber)',
+              background: 'var(--data-rose)',
             }}
           />
         </div>
@@ -431,7 +432,11 @@ export default function OverviewBoard({ rows, onOpenAd, onTab }: Props) {
                     </button>
                   </td>
                   <td className="ja-muted">{r.ad.employer}</td>
-                  <td className="ja-muted">{expLabel(r.facts)}</td>
+                  <td>
+                    <span className="ja-exp-tag" data-exp={expTone(r.facts)}>
+                      {expLabel(r.facts)}
+                    </span>
+                  </td>
                   <td className="num ja-fact-num">
                     {day(r.ad.application_deadline)}
                   </td>

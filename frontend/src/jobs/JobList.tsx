@@ -4,7 +4,7 @@
 import type { CSSProperties, RefObject } from 'react'
 import { l } from '../i18n'
 import type { Row } from './model'
-import { expLabel, markLabel } from './labels'
+import { expLabel, expTone, markLabel } from './labels'
 import { daysBetween } from './query'
 
 type Props = {
@@ -89,6 +89,7 @@ function Item({
   const place =
     ad.municipality ?? ad.region ?? l('place not stated', 'ort ej angiven')
   const exp = expLabel(facts)
+  const tone = expTone(facts)
   return (
     <a
       className="ja-item"
@@ -120,17 +121,19 @@ function Item({
       <span className="ja-item-meta">
         <span className="ja-item-line">{ad.employer}</span>
         <span className="ja-item-line">{place}</span>
-        {(exp || mine) && (
-          <span className="ja-item-line">
+        <span className="ja-item-line">
+          <span className="ja-exp-tag" data-exp={tone}>
             {exp}
-            {exp && mine ? ' · ' : ''}
-            {mine && (
+          </span>
+          {mine && (
+            <>
+              {' · '}
               <span className="ja-mark" data-mark={mine}>
                 {markLabel(mine)}
               </span>
-            )}
-          </span>
-        )}
+            </>
+          )}
+        </span>
       </span>
     </a>
   )
