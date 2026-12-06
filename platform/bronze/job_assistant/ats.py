@@ -48,7 +48,10 @@ BOARD = re.compile(
     r"|(?:boards|job-boards)(?:\.eu)?\.greenhouse\.io/(?:embed/job_board\?for=)?(?P<greenhouse>[\w-]+)"
     r"|jobs(?:\.eu)?\.lever\.co/(?P<lever>[\w-]+)"
     r"|jobs\.ashbyhq\.com/(?P<ashby>[\w.-]+)"
-    r"|(?:jobs|careers)\.smartrecruiters\.com/(?P<smartrecruiters>[\w-]+))", re.I)
+    r"|(?:jobs|careers)\.smartrecruiters\.com/(?P<smartrecruiters>[\w-]+)"
+    r"|(?P<recruitee>[\w-]+)\.recruitee\.com"
+    r"|apply\.workable\.com/(?P<workable>[\w-]+)"
+    r"|(?P<personio>[\w-]+)\.jobs\.personio\.(?:de|com))", re.I)
 NOT_A_BOARD = {"app", "www", "career", "careers", "jobs", "api"}
 TT = "{https://teamtailor.com/locations}"
 # Data/IT titles role() leaves as "other": a developer, a software, cloud or test-automation engineer,
@@ -129,12 +132,15 @@ def hand_list() -> list[dict]:
         return [r for r in csv.DictReader(handle) if r.get("system") and r.get("slug")]
 
 
-def posting(title, location, country, remote, published, url) -> dict:
+def posting(title, location, country, remote, published, url, requisition_id=None) -> dict:
     where = " ".join(filter(None, [location, country]))
-    return {"title": " ".join((title or "").split()), "location": location or None, "country": country or None,
-            "remote": remote, "published": (published or "")[:10] or None, "url": url,
-            "sweden": bool(SWEDEN.search(where)) if where else None,
-            "data_it": role(title or "", "")[0] != "other" or bool(IT_TITLE.search(title or ""))}
+    row = {"title": " ".join((title or "").split()), "location": location or None, "country": country or None,
+           "remote": remote, "published": (published or "")[:10] or None, "url": url,
+           "sweden": bool(SWEDEN.search(where)) if where else None,
+           "data_it": role(title or "", "")[0] != "other" or bool(IT_TITLE.search(title or ""))}
+    if requisition_id:
+        row["requisition_id"] = str(requisition_id)
+    return row
 
 
 def teamtailor(raw: bytes) -> list[dict]:
@@ -147,7 +153,8 @@ def teamtailor(raw: bytes) -> list[dict]:
         status = item.findtext("remoteStatus")
         out.append(posting(item.findtext("title"), city, country,
                            {"fully": True, "hybrid": False, "onsite": False}.get(status),
-                           item.findtext("pubDate") and _rfc822(item.findtext("pubDate")), item.findtext("link")))
+                           item.findtext("pubDate") and _rfc822(item.findtext("pubDate")), item.findtext("link"),
+                           item.findtext("guid")))
     return out
 
 
@@ -158,7 +165,7 @@ def _rfc822(text: str) -> str:
 
 def greenhouse(raw: bytes) -> list[dict]:
     return [posting(j.get("title"), (j.get("location") or {}).get("name"), None, None,
-                    j.get("first_published") or j.get("updated_at"), j.get("absolute_url"))
+                    j.get("first_published") or j.get("updated_at"), j.get("absolute_url"), j.get("id"))
             for j in json.loads(raw).get("jobs", [])]
 
 
@@ -166,7 +173,7 @@ def lever(raw: bytes) -> list[dict]:
     return [posting(j.get("text"), (j.get("categories") or {}).get("location"), j.get("country"),
                     {"remote": True, "hybrid": False, "on-site": False}.get(j.get("workplaceType")),
                     date.fromtimestamp(j["createdAt"] / 1000).isoformat() if j.get("createdAt") else None,
-                    j.get("hostedUrl")) for j in json.loads(raw)]
+                    j.get("hostedUrl"), j.get("id")) for j in json.loads(raw)]
 
 
 def ashby(raw: bytes) -> list[dict]:
@@ -174,15 +181,40 @@ def ashby(raw: bytes) -> list[dict]:
                     ((j.get("address") or {}).get("postalAddress") or {}).get("addressCountry"),
                     True if j.get("workplaceType") == "Remote" else
                     False if j.get("workplaceType") in ("Hybrid", "OnSite") else j.get("isRemote"),
-                    j.get("publishedAt"), j.get("jobUrl"))
+                    j.get("publishedAt"), j.get("jobUrl"), j.get("id"))
             for j in json.loads(raw).get("jobs", []) if j.get("isListed", True)]
 
 
 def smartrecruiters(raw: bytes) -> list[dict]:
     return [posting(j.get("name"), (j.get("location") or {}).get("city"), (j.get("location") or {}).get("country"),
                     (j.get("location") or {}).get("remote"), j.get("releasedDate"),
-                    f"https://jobs.smartrecruiters.com/{(j.get('company') or {}).get('identifier', '')}/{j.get('id')}")
+                    f"https://jobs.smartrecruiters.com/{(j.get('company') or {}).get('identifier', '')}/{j.get('id')}",
+                    j.get("id"))
             for j in json.loads(raw).get("content", [])]
+
+
+def recruitee(raw: bytes) -> list[dict]:
+    return [posting(o.get("title"), o.get("city") or o.get("location"), o.get("country"),
+                    o.get("remote"), o.get("published_at") or o.get("created_at"),
+                    o.get("careers_url"), o.get("id"))
+            for o in json.loads(raw).get("offers", [])]
+
+
+def workable(raw: bytes) -> list[dict]:
+    return [posting(j.get("title"), j.get("city"), j.get("country"),
+                    j.get("telecommuting"), j.get("published_on"),
+                    j.get("url") or j.get("shortlink"), j.get("shortcode"))
+            for j in json.loads(raw).get("jobs", [])]
+
+
+def personio(raw: bytes) -> list[dict]:
+    root = ElementTree.fromstring(raw)
+    out = []
+    for p in root.iter("position"):
+        pid = p.findtext("id")
+        out.append(posting(p.findtext("name"), p.findtext("office"), None, None,
+                           p.findtext("createdAt"), p.findtext("url") or "", pid))
+    return out
 
 
 FEEDS = {
@@ -190,27 +222,58 @@ FEEDS = {
     "greenhouse": ("https://boards-api.greenhouse.io/v1/boards/{slug}/jobs", greenhouse),
     "lever": ("https://api.lever.co/v0/postings/{slug}?mode=json", lever),
     "ashby": ("https://api.ashbyhq.com/posting-api/job-board/{slug}", ashby),
-    # Swedish positions only, up to 100 (one page); a larger board is marked `truncated`.
     "smartrecruiters": ("https://api.smartrecruiters.com/v1/companies/{slug}/postings?country=se&limit=100",
                         smartrecruiters),
+    "recruitee": ("https://{slug}.recruitee.com/api/offers/", recruitee),
+    "workable": ("https://apply.workable.com/api/v1/widget/accounts/{slug}", workable),
+    "personio": ("https://{slug}.jobs.personio.de/xml?language=en", personio),
 }
+SR_MAX_PAGES = 10
+
+
+def _get_with_retry(http, url: str):
+    import time
+    response = http.get(url, timeout=60)
+    if getattr(response, "status_code", None) == 429:
+        wait = min(int(response.headers.get("Retry-After", "2") or "2"), 5)
+        time.sleep(wait)
+        response = http.get(url, timeout=60)
+    response.raise_for_status()
+    return response
 
 
 def read_board(http, system: str, slug: str) -> tuple[list[dict], bool]:
-    """The board's positions and whether the feed held back some (SmartRecruiters' one page)."""
+    """The board's positions and whether the feed held back some (pagination cap or partial page)."""
     template, parse = FEEDS[system]
     url = template.format(slug=slug)
     relative = f"{system}/{slug}.json"
     try:
-        response = http.get(url, timeout=60)
-        response.raise_for_status()
+        response = _get_with_retry(http, url)
         found = parse(response.content)
     except Exception as error:  # one board's failure is logged and leaves the others
         rawstore.record_error(SOURCE, relative, url, error)
         raise
     rawstore.store(SOURCE, relative, response.content, url=url, served=response.headers)
-    total = json.loads(response.content).get("totalFound") if system == "smartrecruiters" else None
-    return found, bool(total and total > len(found))
+    if system != "smartrecruiters":
+        return found, False
+    total = json.loads(response.content).get("totalFound") or len(found)
+    offset = len(found)
+    pages = 1
+    truncated = False
+    while offset < total and pages < SR_MAX_PAGES:
+        page_url = f"{url}&offset={offset}"
+        try:
+            page_resp = _get_with_retry(http, page_url)
+            batch = parse(page_resp.content)
+            if not batch:
+                break
+            found.extend(batch)
+            offset += len(batch)
+            pages += 1
+        except Exception:
+            truncated = True
+            break
+    return found, bool(truncated or total > len(found))
 
 
 def add_discovered(found: dict, ads: dict, today: date, max_probes: int) -> None:

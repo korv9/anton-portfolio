@@ -320,6 +320,7 @@ export type Employers = {
 export type Optional = 'features' | 'links'
 export type LinkAd = {
   link_id: string
+  source_kind?: 'job_links' | 'ats' | 'jsearch'
   headline: string
   employer: string | null
   municipality: string | null
@@ -364,6 +365,21 @@ export function recordsNote(p: Records['problem']): [string, string] {
 
 export { https } from '../links.ts'
 
+export type VacancySource = {
+  source: 'platsbanken' | 'job_links' | 'ats' | 'jsearch'
+  label: string
+  source_id: string
+  url: string
+  employer: string
+  published: string | null
+  first_seen: string
+  match_evidence?:
+    | 'canonical'
+    | 'ats_requisition_id'
+    | 'application_url'
+    | 'employer_title_location'
+}
+
 export type Row = {
   ad: Ad
   /** Role, work mode, seniority, clearance, languages and requirements (features.json `facts`). */
@@ -381,6 +397,12 @@ export type Row = {
   external?: { site: string; url: string }[]
   /** JobTech's short summary of an external ad. */
   brief?: string | null
+  /** Contributing source records after cross-source deduplication. */
+  sources?: VacancySource[]
+  /** Canonical and merged source IDs so deep links and saved marks survive merges. */
+  merged_ids?: string[]
+  /** Origin kind of the primary record. */
+  source_kind?: 'platsbanken' | 'job_links' | 'ats' | 'jsearch'
 }
 
 const WORKPLACE_MODE: Record<string, WorkMode> = {
@@ -427,6 +449,12 @@ export function parseFacts(
     ...(raw?.junior ? { junior: true } : {}),
     ...(raw?.senior ? { senior: true } : {}),
     ...(raw?.years != null ? { years: raw.years } : {}),
+    ...(raw?.years_min != null ? { years_min: raw.years_min } : {}),
+    ...(raw?.years_max != null ? { years_max: raw.years_max } : {}),
+    ...(raw?.experience_level
+      ? { experience_level: raw.experience_level }
+      : {}),
+    ...(raw?.team_signal ? { team_signal: raw.team_signal } : {}),
     ...(required ? { required } : {}),
     ...(preferred ? { preferred } : {}),
     ...(languages ? { languages } : {}),
@@ -436,72 +464,236 @@ export function parseFacts(
   return Object.keys(out).length ? out : undefined
 }
 
+function atsPlatformLabel(url: string): string {
+  const u = url.toLowerCase()
+  if (u.includes('teamtailor.com')) return 'Teamtailor'
+  if (u.includes('greenhouse.io')) return 'Greenhouse'
+  if (u.includes('lever.co')) return 'Lever'
+  if (u.includes('ashbyhq.com')) return 'Ashby'
+  if (u.includes('smartrecruiters.com')) return 'SmartRecruiters'
+  if (u.includes('recruitee.com')) return 'Recruitee'
+  if (u.includes('workable.com')) return 'Workable'
+  if (u.includes('personio.')) return 'Personio'
+  return 'Career site'
+}
+
+function stableHash(text: string): string {
+  let h = 2166136261
+  for (let i = 0; i < text.length; i++) {
+    h ^= text.charCodeAt(i)
+    h = Math.imul(h, 16777619)
+  }
+  return (h >>> 0).toString(16).padStart(8, '0')
+}
+
+function titleSkills(title: string, catalogue: string[]): string[] {
+  if (!title || !catalogue.length) return []
+  const lower = title.toLowerCase()
+  return catalogue.filter((name) => {
+    const escaped = name.toLowerCase().replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+    return new RegExp(`(^|[^a-z0-9])${escaped}($|[^a-z0-9])`, 'i').test(lower)
+  })
+}
+
+const SUPPORT_ROLE_RE =
+  /\b(?:service\s*desk|servicedesk|help\s*desk|helpdesk|supporttekniker|it[- ]?support|teknisk support|supportmedarbetare|supportkonsult|supportansvarig|supportchef|it[- ]?tekniker|datatekniker|pc[- ]?tekniker|onsite[- ]?tekniker|first[- ]?line|second[- ]?line|1st[- ]?line|2nd[- ]?line|deskside|desktop support|application support|applikationssupport|kundsupport|kundtjänst|användarsupport|drifttekniker)\b/i
+
+const DEV_KEEP_RE =
+  /\b(?:\w*utvecklare|developer|software engineer|data engineer|ml engineer|analytics engineer|devops|architect|arkitekt|programmerare)\b/i
+
+function isItSupportAd(
+  headline: string,
+  occupation?: string | null,
+  role?: string,
+): boolean {
+  if (role === 'it_support') return true
+  if (DEV_KEEP_RE.test(headline)) return false
+  return (
+    SUPPORT_ROLE_RE.test(headline) ||
+    Boolean(occupation && SUPPORT_ROLE_RE.test(occupation))
+  )
+}
+
 /**
- * The board's rows: every open ad (not removed, not expired, not a duplicate), and any other ad the reader has marked, so a saved ad stays findable.
+ * The board's rows: every open ad (not removed, not expired, not a duplicate), and any other ad
+ * the reader has marked, plus external links (JobAd Links / ATS / JSearch) and verified career-board
+ * positions from organisations.json when loaded.
  */
-export function rows(d: Delivered, mine: Record<string, Mine>): Row[] {
+export function rows(
+  d: Delivered,
+  mine: Record<string, Mine>,
+  orgs?: Organisations | null,
+): Row[] {
   const names = d.features.features.map((f) => f.name)
   const middle = new Set(d.features.intermediaries)
-  return d.ads.ads
-    .flatMap((ad): Row[] => {
-      if (!((!ad.removed_at && !ad.expired && !ad.duplicate_of) || mine[ad.id]))
-        return []
-      const facts = parseFacts(d.features.facts?.[ad.id], ad.workplace_model)
-      return [
-        {
-          ad,
-          facts,
-          mine: mine[ad.id],
-          features:
-            d.features.ads[ad.id]?.map((i) => names[i]) ??
-            (names.length ? [] : undefined),
-          ...(facts?.required ? { required: facts.required } : {}),
-          ...(facts?.preferred ? { preferred: facts.preferred } : {}),
-          ...(facts?.languages ? { languages: facts.languages } : {}),
-          ...(facts?.clearance ? { clearance: true } : {}),
-          ...(facts?.work_mode ? { work_mode: facts.work_mode } : {}),
-          intermediary: middle.has(ad.organisation_number ?? ''),
-        },
-      ]
-    })
-    .concat(
-      (d.links?.ads ?? []).map((a) => {
-        const facts = parseFacts(a.facts)
-        return {
+  const platsbanken: Row[] = d.ads.ads.flatMap((ad): Row[] => {
+    if (!((!ad.removed_at && !ad.expired && !ad.duplicate_of) || mine[ad.id]))
+      return []
+    const facts = parseFacts(d.features.facts?.[ad.id], ad.workplace_model)
+    const src: VacancySource = {
+      source: 'platsbanken',
+      label: 'Platsbanken',
+      source_id: ad.id,
+      url: ad.application_url ?? ad.source_url,
+      employer: ad.employer,
+      published: ad.published,
+      first_seen: ad.first_seen,
+      match_evidence: 'canonical',
+    }
+    return [
+      {
+        ad,
+        facts,
+        mine: mine[ad.id],
+        features:
+          d.features.ads[ad.id]?.map((i) => names[i]) ??
+          (names.length ? [] : undefined),
+        ...(facts?.required ? { required: facts.required } : {}),
+        ...(facts?.preferred ? { preferred: facts.preferred } : {}),
+        ...(facts?.languages ? { languages: facts.languages } : {}),
+        ...(facts?.clearance ? { clearance: true } : {}),
+        ...(facts?.work_mode ? { work_mode: facts.work_mode } : {}),
+        intermediary: middle.has(ad.organisation_number ?? ''),
+        source_kind: 'platsbanken',
+        sources: [src],
+        merged_ids: [ad.id],
+      },
+    ]
+  })
+
+  const linkRows: Row[] = (d.links?.ads ?? []).map((a) => {
+    const facts = parseFacts(a.facts)
+    const id = `links-${a.link_id}`
+    const kind = a.source_kind ?? 'job_links'
+    const label =
+      a.links[0]?.site || (kind === 'ats' ? 'Career site' : 'JobAd Links')
+    const src: VacancySource = {
+      source: kind,
+      label,
+      source_id: id,
+      url: a.links[0].url,
+      employer: a.employer ?? '',
+      published: a.published,
+      first_seen: a.first_seen,
+      match_evidence: 'canonical',
+    }
+    return {
+      ad: {
+        id,
+        headline: a.headline,
+        employer: a.employer ?? '',
+        municipality: a.municipality,
+        region: a.region,
+        occupation: null,
+        employment_type: a.employment_type,
+        working_hours: null,
+        published: a.published,
+        changed: null,
+        first_seen: a.first_seen,
+        application_deadline: a.application_deadline,
+        removed_at: null,
+        duplicate_of: null,
+        source_url: a.links[0].url,
+        application_url: a.links[0].url,
+        expired: false,
+        organisation_number: a.organisation_number ?? null,
+      },
+      mine: mine[id],
+      facts,
+      ...(facts?.required ? { required: facts.required } : {}),
+      ...(facts?.preferred ? { preferred: facts.preferred } : {}),
+      ...(facts?.languages ? { languages: facts.languages } : {}),
+      ...(facts?.clearance ? { clearance: true } : {}),
+      ...(facts?.work_mode ? { work_mode: facts.work_mode } : {}),
+      features: a.features,
+      external: a.links,
+      brief: a.brief,
+      intermediary: middle.has(a.organisation_number ?? ''),
+      source_kind: kind,
+      sources: [src],
+      merged_ids: [id],
+    }
+  })
+
+  // Surface verified ATS career-board positions from organisations.json if not already in links.json
+  const seenUrls = new Set<string>(
+    linkRows.map((r) =>
+      r.ad.source_url.split('?')[0].replace(/\/$/, '').toLowerCase(),
+    ),
+  )
+  const atsRows: Row[] = []
+  if (orgs?.organisations) {
+    for (const [orgNum, org] of Object.entries(orgs.organisations)) {
+      for (const pos of org.positions ?? []) {
+        if (!pos.url?.startsWith('https://')) continue
+        const normUrl = pos.url.split('?')[0].replace(/\/$/, '').toLowerCase()
+        if (seenUrls.has(normUrl)) continue
+        seenUrls.add(normUrl)
+        const id = `ats-${stableHash(normUrl)}`
+        const site = atsPlatformLabel(pos.url)
+        const firstSeen = pos.first_seen ?? orgs.sources.career_board ?? ''
+        const feats = titleSkills(pos.title, names)
+        const src: VacancySource = {
+          source: 'ats',
+          label: site,
+          source_id: id,
+          url: pos.url,
+          employer: org.name,
+          published: null,
+          first_seen: firstSeen,
+          match_evidence: 'canonical',
+        }
+        atsRows.push({
           ad: {
-            id: `links-${a.link_id}`,
-            headline: a.headline,
-            employer: a.employer ?? '',
-            municipality: a.municipality,
-            region: a.region,
+            id,
+            headline: pos.title,
+            employer: org.name,
+            organisation_number: orgNum,
+            municipality: pos.municipality,
+            region: pos.county,
             occupation: null,
-            employment_type: a.employment_type,
+            employment_type: null,
             working_hours: null,
-            published: a.published,
+            published: null,
             changed: null,
-            first_seen: a.first_seen,
-            application_deadline: a.application_deadline,
+            first_seen: firstSeen,
+            application_deadline: null,
             removed_at: null,
             duplicate_of: null,
-            source_url: a.links[0].url,
-            application_url: a.links[0].url,
+            source_url: pos.url,
+            application_url: pos.url,
             expired: false,
-            organisation_number: a.organisation_number ?? null,
           },
-          mine: mine[`links-${a.link_id}`],
-          facts,
-          ...(facts?.required ? { required: facts.required } : {}),
-          ...(facts?.preferred ? { preferred: facts.preferred } : {}),
-          ...(facts?.languages ? { languages: facts.languages } : {}),
-          ...(facts?.clearance ? { clearance: true } : {}),
-          ...(facts?.work_mode ? { work_mode: facts.work_mode } : {}),
-          features: a.features,
-          external: a.links,
-          brief: a.brief,
-          intermediary: middle.has(a.organisation_number ?? ''),
-        }
-      }),
-    )
+          mine: mine[id],
+          facts: pos.role ? { role: pos.role } : undefined,
+          features: feats.length ? feats : undefined,
+          external: [{ site, url: pos.url }],
+          intermediary: Boolean(org.intermediary || middle.has(orgNum)),
+          source_kind: 'ats',
+          sources: [src],
+          merged_ids: [id],
+        })
+      }
+    }
+  }
+
+  return [...platsbanken, ...linkRows, ...atsRows].filter(
+    (r) =>
+      r.mine || !isItSupportAd(r.ad.headline, r.ad.occupation, r.facts?.role),
+  )
+}
+
+export type ExpTone = 'junior' | 'mid' | 'senior' | 'none'
+
+/** Seniority color tone: junior (0-2 yrs) green, mid (3-4 yrs) amber, senior (5+ yrs) rose-red. */
+export function expTone(facts?: Facts): ExpTone {
+  if (!facts) return 'none'
+  if (facts.experience_level) return facts.experience_level
+  const minY = facts.years_min ?? facts.years
+  if (facts.senior || (minY != null && minY >= 5)) return 'senior'
+  if (facts.junior || (minY != null && minY <= 2)) return 'junior'
+  if (minY != null && minY >= 3) return 'mid'
+  return 'none'
 }
 
 export const ROLE_NAMES: Record<string, [string, string]> = {

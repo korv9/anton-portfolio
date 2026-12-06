@@ -14,6 +14,8 @@ import { Notes } from './Bar'
 import Filters, { FilterControls, activeFilterCount, type Tab } from './Filters'
 import Market, { MARKET_VIEW } from './Market'
 import JobList from './JobList'
+import JobMap from './JobMap'
+import GroupBar from './GroupBar'
 import JobBackdrop from './JobBackdrop'
 import OverviewBoard from './OverviewBoard'
 import EmployersView from './EmployersView'
@@ -30,9 +32,19 @@ import { similar } from './similar'
 import { deadlines } from './ics'
 import { useJobData } from './useJobData'
 import { loaded, useJson } from '../useJson'
-import type { Organisations } from './model'
+import type { Employers, Organisations } from './model'
+import {
+  buildGroups,
+  filterByGroups,
+  listGroupOptions,
+  resolveGroupDim,
+  resolveGroupSort,
+  resolveSubgroupDim,
+  selectedGroupsOf,
+} from './grouping'
 import { https, ownerToken, recordsNote, rows as joinRows } from './data'
 import {
+  DEFAULT_QUERY,
   daysBetween,
   facetCounts,
   listCounts,
@@ -62,22 +74,37 @@ const STACK_KEY = 'job-assistant-stack'
 
 export default function JobAssistantPage({ route }: { route: Route }) {
   const [owner, setOwner] = useState(() => Boolean(ownerToken()))
-  const { data, records, mine, mark, unsynced, failed, retry } =
-    useJobData(owner)
+  const {
+    data,
+    records,
+    mine,
+    mark,
+    prefs,
+    updatePrefs,
+    prefsSynced,
+    unsynced,
+    failed,
+    retry,
+  } = useJobData(owner)
   const orgs = loaded(
     useJson<Organisations>('job-assistant/organisations.json'),
   )
+  const employers = loaded(useJson<Employers>('job-assistant/employers.json'))
   const [more, setMore] = useState({ key: '', n: PAGE })
   // Motion runs only after the reader acts, never on first paint (job-assistant-motion.css).
   const [moved, setMoved] = useState(false)
   const [filtersOpen, setFiltersOpen] = useState(false)
   const listRef = useRef<HTMLOListElement>(null)
+  const mapRef = useRef<HTMLDivElement>(null)
   // Set when this page opened the ad, so closing it can step back instead of adding history.
   const openedHere = useRef<{ id: string; y: number } | null>(null)
   const now = useMemo(() => new Date(), [data])
   const day = today(now)
 
-  const all = useMemo(() => (data ? joinRows(data, mine) : []), [data, mine])
+  const all = useMemo(
+    () => (data ? joinRows(data, mine, orgs) : []),
+    [data, mine, orgs],
+  )
   const defaultList: List = 'all'
   const query = useMemo(
     () => parseQuery(route.params, all, defaultList),
@@ -94,7 +121,14 @@ export default function JobAssistantPage({ route }: { route: Route }) {
     route.params.has('work') ||
     route.params.has('level') ||
     route.params.has('hire') ||
-    route.params.has('org')
+    route.params.has('org') ||
+    route.params.has('view') ||
+    route.params.has('group') ||
+    route.params.has('sub') ||
+    route.params.has('groups') ||
+    route.params.has('focus') ||
+    route.params.has('pub') ||
+    route.params.has('match')
   const tab: Tab =
     tabParam === 'overview'
       ? 'overview'
@@ -110,7 +144,48 @@ export default function JobAssistantPage({ route }: { route: Route }) {
                 ? ''
                 : 'overview'
   const adId = route.params.get('ad')
-  const shown = useMemo(() => searchRows(all, query), [all, query])
+  const filteredRows = useMemo(
+    () => searchRows(all, query, day),
+    [all, query, day],
+  )
+  const groupDim = resolveGroupDim(query.group)
+  const subDim = resolveSubgroupDim(query.sub, groupDim)
+  const groupSort = resolveGroupSort(query.gsort)
+  const selectedGroupKeys = useMemo(
+    () => selectedGroupsOf(query.groups),
+    [query.groups],
+  )
+  const groupOptions = useMemo(
+    () => listGroupOptions(filteredRows, groupDim, groupSort, employers, orgs),
+    [filteredRows, groupDim, groupSort, employers, orgs],
+  )
+  const shown = useMemo(
+    () =>
+      filterByGroups(
+        filteredRows,
+        groupDim,
+        selectedGroupKeys,
+        employers,
+        orgs,
+      ),
+    [filteredRows, groupDim, selectedGroupKeys, employers, orgs],
+  )
+  const mapGroups = useMemo(
+    () => buildGroups(shown, groupDim, subDim, groupSort, employers, orgs),
+    [shown, groupDim, subDim, groupSort, employers, orgs],
+  )
+  const hasSkillStrengths = useMemo(
+    () =>
+      all.some(
+        (r) => (r.required?.length ?? 0) > 0 || (r.preferred?.length ?? 0) > 0,
+      ),
+    [all],
+  )
+  const isMap = query.view === 'map'
+  const chosenSkills = useMemo(
+    () => [...new Set([...stackOf(query.stack), ...stackOf(query.skill)])],
+    [query.stack, query.skill],
+  )
   const lists = useMemo(() => listCounts(all, query), [all, query])
   const counts = useMemo(() => facetCounts(all, query), [all, query])
   const counties = useMemo(() => countiesOf(all), [all])
@@ -133,7 +208,10 @@ export default function JobAssistantPage({ route }: { route: Route }) {
   )
   const qKey = queryParams(new URLSearchParams(), query).toString()
   const limit = more.key === qKey ? more.n : PAGE
-  const opened = adId ? all.find((r) => r.ad.id === adId) : undefined
+  const opened = adId
+    ? (shown.find((r) => r.ad.id === adId || r.merged_ids?.includes(adId)) ??
+      all.find((r) => r.ad.id === adId || r.merged_ids?.includes(adId)))
+    : undefined
   // The list runs nearest deadline first, so the first row can be an ad whose date has passed.
   const selected =
     opened ??
@@ -157,14 +235,32 @@ export default function JobAssistantPage({ route }: { route: Route }) {
     go(p, push)
   }
   const saveStack = (stack: string[]) => {
-    const value = stack.join(',')
-    try {
-      if (value) localStorage.setItem(STACK_KEY, value)
-      else localStorage.removeItem(STACK_KEY)
-    } catch {
-      // Storage refused (private window): the address alone keeps the stack.
+    updatePrefs({ ...prefs, stack })
+    setQuery({ ...query, stack: stack.join(',') }, true)
+  }
+  const openMatchesFromOverview = () => {
+    setMoved(true)
+    const nextQ: Query = {
+      ...DEFAULT_QUERY,
+      stack: prefs.stack.join(','),
+      place: prefs.place,
+      level: prefs.level,
+      role: prefs.role,
+      work: prefs.work,
+      no_clearance: prefs.no_clearance,
+      pub: prefs.window,
+      match: '1',
+      from: 'overview',
     }
-    setQuery({ ...query, stack: value }, true)
+    const p = queryParams(new URLSearchParams(), nextQ, defaultList)
+    p.set('tab', 'ads')
+    go(p, true)
+  }
+  const openSignIn = () => {
+    const p = new URLSearchParams()
+    p.set('tab', 'profile')
+    p.set('owner', '')
+    go(p, true)
   }
   // Role, place and period keep the view they were changed in.
   const setScope = (q: Query, push = false) => setQuery(q, push, true)
@@ -179,6 +275,15 @@ export default function JobAssistantPage({ route }: { route: Route }) {
     setMoved(true)
     openedHere.current = { id, y: window.scrollY }
     go(withAd(id), true)
+  }
+  const openInList = (id: string) => {
+    setMoved(true)
+    const p = new URLSearchParams(route.params)
+    p.set('tab', 'ads')
+    p.delete('view')
+    p.delete('focus')
+    p.set('ad', id)
+    go(p, true)
   }
   const openEmployer = (orgNumber: string) => {
     setMoved(true)
@@ -206,6 +311,11 @@ export default function JobAssistantPage({ route }: { route: Route }) {
     if (t !== 'market') for (const k of Object.keys(MARKET_VIEW)) p.delete(k)
     if (t !== 'upcoming') p.delete('days')
     if (t !== 'profile') p.delete('owner')
+    if (t === 'overview') {
+      p.delete('pub')
+      p.delete('match')
+      p.delete('from')
+    }
     go(p, true)
   }
 
@@ -229,16 +339,19 @@ export default function JobAssistantPage({ route }: { route: Route }) {
       ?.focus({ preventScroll: true })
   }, [adId])
 
-  // Back on the list (mobile), the reader returns to where they were and to the ad they opened.
+  // Back on the list (mobile) or map (all viewports), restore scroll and focus to the opened ad.
   useEffect(() => {
     const last = openedHere.current
     if (adId || !last) return
-    if (narrow()) window.scrollTo({ top: last.y })
-    listRef.current
-      ?.querySelector<HTMLElement>(`a[href$="ad=${CSS.escape(last.id)}"]`)
+    if (narrow() || isMap) window.scrollTo({ top: last.y })
+    const container = isMap ? mapRef.current : listRef.current
+    container
+      ?.querySelector<HTMLElement>(
+        `[data-ad-id="${CSS.escape(last.id)}"], a[href$="ad=${CSS.escape(last.id)}"]`,
+      )
       ?.focus({ preventScroll: true })
     openedHere.current = null
-  }, [adId])
+  }, [adId, isMap])
 
   const kept = records.available
     ? unsynced
@@ -252,14 +365,42 @@ export default function JobAssistantPage({ route }: { route: Route }) {
         )
     : l('Saved on this device', 'Sparat på den här enheten')
 
-  const showSubbar = Boolean(data && (tab === '' || tab === 'upcoming'))
+  const showSubbar = Boolean(
+    data &&
+    (tab === 'upcoming' ||
+      (tab === '' &&
+        (query.from === 'overview' ||
+          query.list !== 'all' ||
+          Boolean(query.org)))),
+  )
+  const lockMap = isMap && !adId && !query.focus
+
+  useEffect(() => {
+    document.documentElement.classList.toggle('jm-lock-scroll', lockMap)
+    return () => {
+      document.documentElement.classList.remove('jm-lock-scroll')
+    }
+  }, [lockMap])
 
   return (
-    <div className="ja ds-container" data-moved={moved || undefined}>
-      <JobBackdrop />
+    <div
+      className="ja ds-container"
+      data-moved={moved || undefined}
+      data-map-locked={lockMap || undefined}
+    >
+      {!isMap && <JobBackdrop />}
       {showSubbar && (
         <div className="ja-subbar">
           <div className="ja-subbar-left">
+            {!tab && query.from === 'overview' && (
+              <button
+                type="button"
+                className="btn-quiet nm-back-overview"
+                onClick={() => showTab('overview')}
+              >
+                ← {l('Back to Overview', 'Tillbaka till översikt')}
+              </button>
+            )}
             <Filters
               query={query}
               onQuery={setQuery}
@@ -271,20 +412,22 @@ export default function JobAssistantPage({ route }: { route: Route }) {
               }
             />
           </div>
-          <div className="ja-subbar-right">
-            <button
-              type="button"
-              className="ja-tab ja-filter-toggle"
-              aria-expanded={filtersOpen}
-              aria-controls="ja-filter-panel"
-              onClick={() => setFiltersOpen((v) => !v)}
-            >
-              {l('Filters', 'Filter')}
-              {activeFilterCount(query) > 0 && (
-                <span className="ja-count">({activeFilterCount(query)})</span>
-              )}
-            </button>
-          </div>
+          {tab === 'upcoming' && (
+            <div className="ja-subbar-right">
+              <button
+                type="button"
+                className="ja-tab ja-filter-toggle"
+                aria-expanded={filtersOpen}
+                aria-controls="ja-filter-panel"
+                onClick={() => setFiltersOpen((v) => !v)}
+              >
+                {l('Filters', 'Filter')}
+                {activeFilterCount(query) > 0 && (
+                  <span className="ja-count">({activeFilterCount(query)})</span>
+                )}
+              </button>
+            </div>
+          )}
         </div>
       )}
       {data && <Notes data={data} now={now} />}
@@ -315,7 +458,18 @@ export default function JobAssistantPage({ route }: { route: Route }) {
         <OverviewBoard
           data={data}
           rows={all}
+          day={day}
+          prefs={prefs}
+          onPrefs={updatePrefs}
+          prefsSynced={prefsSynced}
+          owner={owner}
           onOpenAd={open}
+          onMark={(id, m) => {
+            setMoved(true)
+            mark(id, m)
+          }}
+          onViewMatches={openMatchesFromOverview}
+          onSignIn={openSignIn}
           onOpenEmployer={openEmployer}
           onSkill={(skill) => setQuery({ ...query, skill, list: 'all' }, true)}
           onTab={showTab}
@@ -380,62 +534,129 @@ export default function JobAssistantPage({ route }: { route: Route }) {
                       )}
                     </button>
                   )}
-                <div className="ja-desk" data-open={adId ? 'true' : 'false'}>
-                  <JobList
-                    rows={shown.slice(0, limit)}
-                    total={shown.length}
-                    selectedId={selected?.ad.id}
-                    href={href}
-                    onOpen={open}
-                    onMore={() => setMore({ key: qKey, n: limit + PAGE })}
-                    empty={l(...EMPTY[query.list])}
-                    day={day}
-                    listRef={listRef}
-                    listKey={`${query.list}|${qKey}`}
-                    chosen={[
-                      ...new Set([
-                        ...stackOf(query.stack),
-                        ...stackOf(query.skill),
-                      ]),
-                    ]}
-                  />
-                  {selected ? (
-                    <AdDetail
-                      key={selected.ad.id}
-                      row={selected}
-                      opened={selected === opened}
+                <GroupBar
+                  query={query}
+                  onQuery={setQuery}
+                  options={groupOptions}
+                  totalFiltered={filteredRows.length}
+                  totalShown={shown.length}
+                  counts={counts}
+                  filtersOpen={filtersOpen}
+                  filterCount={activeFilterCount(query)}
+                  onToggleFilters={() => setFiltersOpen((v) => !v)}
+                />
+                {isMap ? (
+                  adId && opened ? (
+                    <div className="jm-detail-overlay">
+                      <AdDetail
+                        key={opened.ad.id}
+                        row={opened}
+                        opened
+                        onMark={(id, m) => {
+                          setMoved(true)
+                          mark(id, m)
+                        }}
+                        kept={kept}
+                        today={day}
+                        stack={stackOf(query.stack)}
+                        similar={similar(opened, all)}
+                        href={href}
+                        onBack={close}
+                        backLabel={
+                          query.focus
+                            ? l('Back to group', 'Tillbaka till gruppen')
+                            : l('Back to the map', 'Tillbaka till kartan')
+                        }
+                        onSkill={(skill) =>
+                          setQuery({ ...query, skill, list: 'all' }, true)
+                        }
+                        onEmployer={openEmployer}
+                        featureKinds={featureKinds}
+                      />
+                    </div>
+                  ) : adId ? (
+                    <div className="jm-detail-overlay">
+                      <Gone
+                        id={adId}
+                        ad={data.ads.ads.find((a) => a.id === adId)}
+                        onBack={close}
+                      />
+                    </div>
+                  ) : (
+                    <JobMap
+                      groups={mapGroups}
+                      total={shown.length}
+                      dim={groupDim}
+                      focusKey={query.focus}
+                      onFocus={(focus) => setQuery({ ...query, focus }, true)}
+                      href={href}
+                      onOpen={open}
+                      onOpenInList={openInList}
                       onMark={(id, m) => {
                         setMoved(true)
                         mark(id, m)
                       }}
-                      kept={kept}
-                      today={day}
-                      stack={stackOf(query.stack)}
-                      similar={similar(selected, all)}
+                      day={day}
+                      chosen={chosenSkills}
+                      empty={l(...EMPTY[query.list])}
+                      mapRef={mapRef}
+                    />
+                  )
+                ) : (
+                  <div className="ja-desk" data-open={adId ? 'true' : 'false'}>
+                    <JobList
+                      rows={shown.slice(0, limit)}
+                      total={shown.length}
+                      selectedId={selected?.ad.id}
                       href={href}
-                      onBack={close}
-                      onSkill={(skill) =>
-                        setQuery({ ...query, skill, list: 'all' }, true)
-                      }
-                      onEmployer={openEmployer}
-                      featureKinds={featureKinds}
+                      onOpen={open}
+                      onMore={() => setMore({ key: qKey, n: limit + PAGE })}
+                      empty={l(...EMPTY[query.list])}
+                      day={day}
+                      listRef={listRef}
+                      listKey={`${query.list}|${qKey}`}
+                      chosen={chosenSkills}
                     />
-                  ) : adId ? (
-                    <Gone
-                      id={adId}
-                      ad={data.ads.ads.find((a) => a.id === adId)}
-                      onBack={close}
-                    />
-                  ) : (
-                    query.org && (
-                      <Company
-                        number={query.org}
-                        onSkill={(skill) => setQuery({ ...query, skill }, true)}
+                    {selected ? (
+                      <AdDetail
+                        key={selected.ad.id}
+                        row={selected}
+                        opened={selected === opened}
+                        onMark={(id, m) => {
+                          setMoved(true)
+                          mark(id, m)
+                        }}
+                        kept={kept}
+                        today={day}
+                        stack={stackOf(query.stack)}
+                        similar={similar(selected, all)}
+                        href={href}
+                        onBack={close}
+                        onSkill={(skill) =>
+                          setQuery({ ...query, skill, list: 'all' }, true)
+                        }
                         onEmployer={openEmployer}
+                        featureKinds={featureKinds}
                       />
-                    )
-                  )}
-                </div>
+                    ) : adId ? (
+                      <Gone
+                        id={adId}
+                        ad={data.ads.ads.find((a) => a.id === adId)}
+                        onBack={close}
+                      />
+                    ) : (
+                      query.org && (
+                        <Company
+                          number={query.org}
+                          onSkill={(skill) =>
+                            setQuery({ ...query, skill }, true)
+                          }
+                          onEmployer={openEmployer}
+                        />
+                      )
+                    )}
+                  </div>
+                )}
               </>
             )}
           </div>
@@ -459,6 +680,7 @@ export default function JobAssistantPage({ route }: { route: Route }) {
                     query={query}
                     onQuery={setQuery}
                     counts={counts}
+                    hasSkillStrengths={hasSkillStrengths}
                   />
                   <CoreShares
                     total={core.total}

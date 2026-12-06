@@ -25,6 +25,8 @@ export type Options = {
   remaining?: string[]
   /** The review PUTs that reached the mock, with their bodies. */
   puts?: { id: string; body: unknown }[]
+  /** Shared in-memory account preferences store (for testing cross-browser sign-in sync). */
+  prefsStore?: { value: unknown }
 }
 
 export async function board(
@@ -80,6 +82,17 @@ export async function board(
         json: { error: 'owner token required' },
       })
     if (what === 'reviews') return route.fulfill({ json: f.reviews })
+    if (what === 'preferences') {
+      if (request.method() === 'GET')
+        return route.fulfill({
+          json: { preferences: o.prefsStore?.value ?? null },
+        })
+      if (request.method() === 'PUT') {
+        const body = request.postDataJSON()
+        if (o.prefsStore) o.prefsStore.value = body
+        return route.fulfill({ json: { updated_at: new Date().toISOString() } })
+      }
+    }
     if (request.method() === 'PUT' && request.url().includes('/reviews/')) {
       o.puts?.push({ id: what!, body: request.postDataJSON() })
       return route.fulfill({ json: { updated_at: new Date().toISOString() } })
@@ -90,6 +103,8 @@ export async function board(
   if (!o.fail?.ads) {
     if (hash === '#jobs')
       await expect(page.locator('.ja-overview')).toBeVisible()
+    else if (hash.includes('view=map'))
+      await expect(page.locator('.jm-root')).toBeVisible()
     else if (!hash.includes('tab='))
       await expect(page.locator('a.ja-item').first()).toBeVisible()
   }

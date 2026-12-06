@@ -32,6 +32,8 @@ type Props = {
   onEmployer: (number: string) => void
   /** Skill name -> kind (cloud, platform, language, database, framework, practice). */
   featureKinds?: Map<string, string>
+  /** Optional custom label for the back button (e.g., when opened from Map view). */
+  backLabel?: string
 }
 
 const FIT_WORD: Record<string, [string, string]> = {
@@ -64,6 +66,7 @@ export default function AdDetail({
   onSkill,
   onEmployer,
   featureKinds,
+  backLabel,
 }: Props) {
   const { ad, mine } = row
   const source = https(ad.source_url)
@@ -115,7 +118,7 @@ export default function AdDetail({
             strokeWidth="1.5"
           />
         </svg>
-        {l('Back to the list', 'Tillbaka till listan')}
+        {backLabel ?? l('Back to the list', 'Tillbaka till listan')}
       </button>
       <div className="ja-detail-main">
         <h2 id="ja-detail-title">{ad.headline}</h2>
@@ -187,6 +190,30 @@ export default function AdDetail({
           </section>
         ) : (
           <AdText id={ad.id} opened={opened} source={source} />
+        )}
+
+        {row.sources && row.sources.length > 1 && (
+          <section aria-labelledby="ja-sources">
+            <h3 id="ja-sources">
+              {l('Found on multiple sources', 'Hittad på flera källor')}
+            </h3>
+            <ul className="ja-similar">
+              {row.sources.map((s) => {
+                const u = https(s.url)
+                return (
+                  <li key={`${s.source}-${s.source_id}`}>
+                    {u ? (
+                      <a href={u} target="_blank" rel="noreferrer">
+                        {s.label} ↗
+                      </a>
+                    ) : (
+                      <span>{s.label}</span>
+                    )}
+                  </li>
+                )
+              })}
+            </ul>
+          </section>
         )}
 
         {skills.length > 0 && (

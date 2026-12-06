@@ -19,7 +19,14 @@ ROLE_PATTERNS = (
     ("data_analysis", r"data.?anal|\w*analytiker\b|\banalyst\b"),
     ("python_backend", r"python|back.?end"),
     ("fullstack", r"full.?stack"),
-    ("frontend", r"front.?end|react|ux.?utvecklare"),
+    ("frontend", r"front.?end|react|ux.?utvecklare|webbutvecklare"),
+    ("security", r"cyber.?security|it[- ]?säkerhet|informationssäkerhet|security.?engineer|soc[- ]?analyst|pentest|appsec|devsecops"),
+    ("devops_cloud", r"\bdevops\b|\bsre\b|site reliability|cloud.?engineer|platform.?engineer|infrastruktur|systemadministratör|sysadmin|nätverkstekniker|network.?engineer"),
+    ("qa_test", r"\bqa\b|quality assurance|test.?engineer|testingenjör|testautomatiser|testledare|\btestare\b|kvalitetssäkr"),
+    ("embedded", r"\bembedded\b|inbyggda system|firmware|\bfpga\b|\bplc\b"),
+    ("architecture", r"lösningsarkitekt|solution.?architect|enterprise.?architect|it[- ]?arkitekt|systemarkitekt|cloud.?architect"),
+    ("it_management", r"projektledare|project.?manager|product.?owner|produktägare|scrum.?master|agile.?coach|systemförvaltare|applikationsförvaltare|engineering.?manager|it[- ]?chef"),
+    ("it_support", r"supporttekniker|helpdesk|servicedesk|service.?desk|it[- ]?tekniker|datatekniker|it[- ]?support|teknisk support"),
 )
 # The board's role profiles (the role filter, Upcoming roles and contracts use these keys) and the
 # role categories each covers. A generic developer title is a systems developer ("software").
@@ -43,8 +50,9 @@ CONTRACT_PATTERNS = (
     ("systems_developer", r"systemutveckling|programvaruutveckling|applikationsutveckling|mjukvaruutveckling"
                           r"|utveckling och förvaltning|systemförvaltning|applikationsförvaltning|it-konsult\w*"),
 )
-# A generic developer title is Python backend, read from the title, when the ad names Python.
-GENERIC_DEV = r"systemutvecklare|mjukvaruutvecklare|\butvecklare\b|software (?:engineer|developer)|\bdeveloper\b"
+# A generic developer title (including Swedish compounds like Javautvecklare, Applikationsutvecklare)
+# is Python backend when the ad names Python, else generic software developer.
+GENERIC_DEV = r"\w*utvecklare\b|software (?:engineer|developer)|\bdeveloper\b|\bprogrammerare\b"
 # "arkitekt"/"architect" is a senior title; "Arkitektur"/"Architecture" in a title is not.
 SENIOR = r"\b(?:senior\w*|lead|principal|staff|sr|chef|head of|erfarn?\w*|\w*arkitekt(?!ur)\w*|\w*architect(?!ure)\w*)\b"
 JUNIOR = r"\b(?:junior|graduate|trainee|jr|nyexad\w*|nyexaminerad\w*|entry.level|blivande)\b"

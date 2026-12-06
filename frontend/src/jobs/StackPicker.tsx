@@ -37,9 +37,15 @@ export default function StackPicker({
   return (
     <details className="ja-stack" open={open || undefined}>
       <summary className="ja-label">
-        {l('My stack', 'Min stack')}
+        {l('My stack (ranks results)', 'Min stack (rangordnar)')}
         {stack.length > 0 && ` (${stack.length})`}
       </summary>
+      <p className="ja-filter-hint">
+        {l(
+          'Sorts ads by how many of their skills you cover — never hides ads.',
+          'Sorterar annonser efter hur många tekniker du täcker — döljer inga annonser.',
+        )}
+      </p>
       {stack.length > 0 && (
         <ul className="ja-tags ja-stack-picked">
           {stack.map((name) => (

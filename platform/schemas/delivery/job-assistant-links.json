@@ -21,6 +21,7 @@
         "required": ["link_id", "headline", "links"],
         "properties": {
           "link_id": {"type": "string", "minLength": 1},
+          "source_kind": {"type": "string", "enum": ["job_links", "ats", "jsearch"]},
           "headline": {"type": ["string", "null"]},
           "employer": {"type": ["string", "null"]},
           "organisation_number": {"type": ["string", "null"]},

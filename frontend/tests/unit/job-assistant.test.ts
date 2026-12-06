@@ -34,6 +34,22 @@ import { CORE, coreShares } from '../../src/jobs/shares.ts'
 import { similar } from '../../src/jobs/similar.ts'
 import { deadlines } from '../../src/jobs/ics.ts'
 import { parseHash } from '../../src/router.ts'
+import { parseAdSections } from '../../src/jobs/adSections.ts'
+import {
+  MISSING_GROUP,
+  buildGroups,
+  filterByGroups,
+  listGroupOptions,
+  resolveSubgroupDim,
+} from '../../src/jobs/grouping.ts'
+import {
+  inPublishedWindow,
+  isStackMatch,
+  matchReason,
+  openUniqueVacancies,
+  stockholmDay,
+} from '../../src/jobs/newMatches.ts'
+import type { Employers } from '../../src/jobs/model.ts'
 
 const ad = (id: string, extra: Partial<Ad> = {}): Ad => ({
   id,
@@ -603,4 +619,393 @@ test('work_mode, clearance and language facts parse cleanly and filter in query.
     queryParams(new URLSearchParams(), roundTrip).toString(),
     'work=hybrid&no_clearance=1',
   )
+})
+
+test('0-3 years filter, skill match any/all and required/preferred, and parseFacts range preservation', () => {
+  const d = {
+    ads: {
+      ads: [ad('1'), ad('2'), ad('3'), ad('4'), ad('5')],
+    },
+    features: {
+      features: [{ name: 'Python' }, { name: 'SQL' }, { name: 'Databricks' }],
+      ads: {
+        '1': [0, 1, 2],
+        '2': [0],
+        '3': [1],
+        '4': [0, 1],
+        '5': [2],
+      },
+      facts: {
+        '1': {
+          role: 'data_engineering',
+          years_min: 1,
+          years_max: 3,
+          years: 3,
+          experience_level: 'junior',
+          required: ['Python', 'SQL'],
+          preferred: ['Databricks'],
+        },
+        '2': {
+          role: 'data_engineering',
+          years_min: 2,
+          years_max: 4,
+          years: 4,
+          experience_level: 'mid',
+          required: ['Python'],
+        },
+        '3': {
+          role: 'bi',
+          years_min: 4,
+          years_max: 6,
+          years: 6,
+          experience_level: 'senior',
+          senior: true,
+          required: ['SQL'],
+        },
+        '4': {
+          role: 'data_analysis',
+          junior: true,
+          preferred: ['SQL'],
+        },
+        // Ad 5 has unknown experience: must NOT pass up_to_3
+        '5': {
+          role: 'data_engineering',
+        },
+      },
+      intermediaries: [],
+    },
+  } as unknown as Delivered
+
+  const list = rows(d, {})
+  assert.equal(list[0].facts?.years_min, 1)
+  assert.equal(list[0].facts?.years_max, 3)
+  assert.equal(list[0].facts?.experience_level, 'junior')
+
+  // 0-3 years: includes 1 (1-3 yrs), 2 (2-4 yrs, lower bound <= 3), 4 (junior wording);
+  // excludes 3 (senior & 4-6 yrs) and 5 (unknown years).
+  assert.deepEqual(ids(search(list, q({ level: 'up_to_3' }))).sort(), [
+    '1',
+    '2',
+    '4',
+  ])
+
+  // Match all vs Match any; ad 1 with Python+SQL+Databricks appears exactly once.
+  assert.deepEqual(
+    ids(search(list, q({ skill: 'Python,SQL', skill_mode: '' }))).sort(),
+    ['1', '4'],
+  )
+  assert.deepEqual(
+    ids(search(list, q({ skill: 'Python,SQL', skill_mode: 'any' }))).sort(),
+    ['1', '2', '3', '4'],
+  )
+
+  // Required vs preferred strength filtering
+  assert.deepEqual(
+    ids(search(list, q({ skill: 'SQL', skill_strength: 'required' }))).sort(),
+    ['1', '3'],
+  )
+  assert.deepEqual(
+    ids(search(list, q({ skill: 'SQL', skill_strength: 'preferred' }))).sort(),
+    ['4'],
+  )
+})
+
+test('grouping: industry default, subgroup collision guard, Not specified, multi-group filter, and exact totals', () => {
+  const d = {
+    ads: {
+      ads: [
+        ad('1', { organisation_number: '5560000001', employer: 'Bank AB' }),
+        ad('2', { organisation_number: '5560000002', employer: 'Factory AB' }),
+        ad('3', { organisation_number: null, employer: 'Unknown Org AB' }),
+        ad('4', { organisation_number: '5560000001', employer: 'Bank AB' }),
+      ],
+    },
+    features: {
+      features: [{ name: 'SQL' }],
+      ads: { '1': [0], '2': [0], '3': [0], '4': [0] },
+      facts: {
+        '1': {
+          role: 'data_engineering',
+          experience_level: 'junior',
+          junior: true,
+        },
+        '2': { role: 'bi', experience_level: 'senior', senior: true },
+        '3': { role: 'data_engineering' }, // missing seniority
+        '4': { role: 'data_analysis', years: 3, experience_level: 'mid' },
+      },
+      intermediaries: [],
+    },
+  } as unknown as Delivered
+
+  const employers = {
+    months: [],
+    method: 'test',
+    employers: {
+      '5560000001': {
+        name: 'Bank AB',
+        sector: 'company',
+        ads: 2,
+        open: 2,
+        first: '2026-01-01',
+        last: '2026-10-01',
+        months: [],
+        roles: [],
+        features: [],
+        municipalities: [],
+        median_days_up: null,
+        section: { code: 'K', text: 'Finans och försäkring' },
+      },
+      '5560000002': {
+        name: 'Factory AB',
+        sector: 'company',
+        ads: 1,
+        open: 1,
+        first: '2026-01-01',
+        last: '2026-10-01',
+        months: [],
+        roles: [],
+        features: [],
+        municipalities: [],
+        median_days_up: null,
+        section: { code: 'C', text: 'Tillverkning' },
+      },
+    },
+  } as unknown as Employers
+
+  const list = rows(d, {})
+  assert.equal(resolveSubgroupDim('industry', 'industry'), 'none')
+  assert.equal(resolveSubgroupDim(undefined, 'seniority'), 'none')
+  assert.equal(resolveSubgroupDim(undefined, 'industry'), 'seniority')
+
+  const groups = buildGroups(list, 'industry', 'seniority', 'size', employers)
+  assert.equal(
+    groups.reduce((s, g) => s + g.count, 0),
+    list.length,
+  )
+  const seenIds = groups.flatMap((g) => g.rows.map((r) => r.ad.id))
+  assert.equal(new Set(seenIds).size, list.length)
+  assert.ok(groups.some((g) => g.key === MISSING_GROUP && g.count === 1))
+  for (const g of groups) {
+    assert.equal(
+      g.subgroups.reduce((s, sg) => s + sg.count, 0),
+      g.count,
+    )
+  }
+
+  // Multi-group selection (Finance + Not specified)
+  const picked = filterByGroups(
+    list,
+    'industry',
+    ['K', MISSING_GROUP],
+    employers,
+  )
+  assert.deepEqual(ids(picked).sort(), ['1', '3', '4'])
+
+  // Sort by name pins Not specified last
+  const byName = listGroupOptions(list, 'industry', 'name', employers)
+  assert.equal(byName[byName.length - 1].key, MISSING_GROUP)
+})
+
+test('newMatches: Stockholm calendar boundaries, cross-posting dedup, unknown published, and match reasons', () => {
+  // Europe/Stockholm midnight boundary in winter (CET = UTC+1):
+  // 2026-12-05T23:30:00Z is 2026-12-06 00:30:00 Stockholm time -> "Today" on 2026-12-06!
+  assert.equal(stockholmDay('2026-12-05T23:30:00Z'), '2026-12-06')
+  assert.equal(stockholmDay('2026-12-05T22:30:00Z'), '2026-12-05')
+  assert.equal(
+    inPublishedWindow('2026-12-05T23:30:00Z', '1', '2026-12-06'),
+    true,
+  )
+  assert.equal(
+    inPublishedWindow('2026-12-05T22:30:00Z', '1', '2026-12-06'),
+    false,
+  )
+  assert.equal(
+    inPublishedWindow('2026-12-05T22:30:00Z', '7', '2026-12-06'),
+    true,
+  )
+  // Unknown publication date stays outside published count
+  assert.equal(inPublishedWindow(null, '30', '2026-12-06'), false)
+
+  const d = {
+    ads: {
+      ads: [
+        ad('101', {
+          headline: 'Data Engineer',
+          employer: 'Nordic Bank AB',
+          municipality: 'Stockholm',
+          published: '2026-12-05T23:30:00Z', // Today in Stockholm (2026-12-06)
+        }),
+        ad('102', {
+          headline: 'Cross-posted Analyst',
+          employer: 'Nordic Bank AB',
+          municipality: 'Stockholm',
+          published: '2026-12-02T10:00:00', // Original pub 4 days ago (in 7d)
+        }),
+        ad('103', {
+          headline: 'Old Reposted Role',
+          employer: 'Old Corp AB',
+          municipality: 'Stockholm',
+          published: '2026-11-20T10:00:00', // Original pub 16 days ago (outside 7d)
+        }),
+        ad('104', {
+          headline: 'Closed Role',
+          employer: 'Nordic Bank AB',
+          municipality: 'Stockholm',
+          published: '2026-12-05T10:00:00',
+          removed_at: '2026-12-05T12:00:00', // Closed
+        }),
+        ad('105', {
+          headline: 'Unknown Pub Date Role',
+          employer: 'Nordic Bank AB',
+          municipality: 'Stockholm',
+          published: null, // Unknown published date -> excluded from published count
+        }),
+      ],
+    },
+    links: {
+      ads: [
+        // Cross-posting of 102 with later repost date
+        {
+          link_id: 'dup-102',
+          headline: 'Cross-posted Analyst',
+          employer: 'Nordic Bank AB',
+          municipality: 'Stockholm',
+          region: 'Stockholms län',
+          employment_type: null,
+          published: '2026-12-05T14:00:00',
+          first_seen: '2026-12-05T14:05:00+00:00',
+          application_deadline: null,
+          features: ['Python', 'SQL'],
+          facts: { role: 'data_analysis', years_min: 1, years_max: 3 },
+          links: [{ site: 'thehub.io', url: 'https://thehub.io/102' }],
+        },
+        // Cross-posting of 103 reposted yesterday, but original pub was Nov 20 -> must NOT enter 7d
+        {
+          link_id: 'dup-103',
+          headline: 'Old Reposted Role',
+          employer: 'Old Corp AB',
+          municipality: 'Stockholm',
+          region: 'Stockholms län',
+          employment_type: null,
+          published: '2026-12-05T14:00:00',
+          first_seen: '2026-12-05T14:05:00+00:00',
+          application_deadline: null,
+          features: ['Python', 'SQL'],
+          facts: { role: 'data_engineering', years_min: 1, years_max: 3 },
+          links: [{ site: 'thehub.io', url: 'https://thehub.io/103' }],
+        },
+      ],
+    },
+    features: {
+      features: [{ name: 'SQL' }, { name: 'Python' }],
+      ads: {
+        '101': [0, 1],
+        '102': [0],
+        '103': [0, 1],
+        '104': [0, 1],
+        '105': [0, 1],
+      },
+      facts: {
+        '101': {
+          role: 'data_engineering',
+          years_min: 1,
+          years_max: 3,
+          required: ['SQL'],
+          preferred: ['Python'],
+        },
+        '102': {
+          role: 'data_analysis',
+          years_min: 1,
+          years_max: 2,
+          required: ['SQL'],
+        },
+        '103': { role: 'data_engineering', years_min: 1, years_max: 3 },
+        '104': { role: 'data_engineering', years_min: 1, years_max: 3 },
+        '105': { role: 'data_engineering', years_min: 1, years_max: 3 },
+      },
+      intermediaries: [],
+    },
+  } as unknown as Delivered
+
+  const list = rows(d, {})
+  const deduped = openUniqueVacancies(list)
+  // 104 removed; dup-102 merged into 102; dup-103 merged into 103 keeping original Nov 20 date
+  assert.deepEqual(ids(deduped).sort(), ['101', '102', '103', '105'])
+  assert.equal(
+    deduped.find((r) => r.ad.id === '103')?.ad.published,
+    '2026-11-20T10:00:00',
+  )
+
+  // Reason formatting
+  const r101 = deduped.find((r) => r.ad.id === '101')!
+  assert.ok(isStackMatch(r101, ['Python', 'SQL']))
+  assert.equal(
+    matchReason(r101, ['Python', 'SQL']),
+    'SQL required · Python preferred',
+  )
+
+  // 7-day window on 2026-12-06: only 101 and 102 qualify (strongest first: 101 before 102)
+  const matched7 = search(
+    list,
+    q({
+      stack: 'Python,SQL',
+      place: 'Stockholm',
+      level: 'up_to_3',
+      pub: '7',
+      match: '1',
+    }),
+    '2026-12-06',
+  )
+  assert.deepEqual(ids(matched7), ['101', '102'])
+})
+
+test('parseAdSections structures Swedish/English ads without dropping prose or key-value facts', () => {
+  const raw = [
+    'Om rollen',
+    'Vi bygger moderna dataplattformar.',
+    '',
+    'Arbetsuppgifter:',
+    '- Bygga pipelines',
+    '- Skriva SQL',
+    '',
+    'Kompetenser och erfarenheter: Ett par års erfarenhet av Python.',
+    'Erfarenhet av Python och SQL.',
+    'Vi erbjuder 30 dagars semester.',
+    'I rollen arbetar du nära kundens arkitekter.',
+    '',
+    'Meriterande',
+    '• Microsoft Fabric',
+    '• dbt',
+    '',
+    'Startdatum: Omgående',
+    'Omfattning: Heltid',
+    'Kontakt: anna@bolag.se',
+  ].join('\n')
+
+  const secs = parseAdSections(raw)
+  assert.deepEqual(
+    secs.map((s) => s.key),
+    ['overview', 'tasks', 'requirements', 'meritorious', 'practical'],
+  )
+  const flattened = secs
+    .flatMap((s) =>
+      s.blocks.flatMap((b) => (b.kind === 'ul' ? b.items : [b.text])),
+    )
+    .join('\n')
+  for (const phrase of [
+    'Vi bygger moderna dataplattformar.',
+    'Bygga pipelines',
+    'Skriva SQL',
+    'Ett par års erfarenhet av Python.',
+    'Erfarenhet av Python och SQL.',
+    'Vi erbjuder 30 dagars semester.',
+    'I rollen arbetar du nära kundens arkitekter.',
+    'Microsoft Fabric',
+    'dbt',
+    'Startdatum: Omgående',
+    'Omfattning: Heltid',
+    'Kontakt: anna@bolag.se',
+  ]) {
+    assert.ok(flattened.includes(phrase), `missing phrase: ${phrase}`)
+  }
 })

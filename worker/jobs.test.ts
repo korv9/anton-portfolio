@@ -237,3 +237,53 @@ test(
     assert.ok(sent.bytes < 400_000)
   },
 )
+
+test('preferences require owner token, persist stack/scope/window, and reject invalid payloads', async () => {
+  const e = env()
+  assert.equal((await call(e, 'preferences')).status, 401)
+  assert.equal(
+    (
+      await call(e, 'preferences', {
+        method: 'PUT',
+        body: JSON.stringify({ stack: ['Python'] }),
+      })
+    ).status,
+    401,
+  )
+  const initial = await (await call(e, 'preferences', { token: TOKEN })).json()
+  assert.equal(initial.preferences, null)
+
+  assert.equal(
+    (
+      await call(e, 'preferences', {
+        method: 'PUT',
+        body: JSON.stringify({ stack: 'not-an-array' }),
+        token: TOKEN,
+      })
+    ).status,
+    400,
+  )
+
+  const payload = {
+    stack: ['Python', 'SQL', 'Power BI'],
+    place: 'Stockholm',
+    level: 'up_to_3',
+    role: '',
+    work: '',
+    no_clearance: '',
+    window: '30',
+  }
+  const saved = await call(e, 'preferences', {
+    method: 'PUT',
+    body: JSON.stringify(payload),
+    token: TOKEN,
+    origin: 'https://site.test',
+  })
+  assert.equal(saved.status, 200)
+  const got = await (await call(e, 'preferences', { token: TOKEN })).json()
+  assert.deepEqual(got.preferences.stack, ['Python', 'SQL', 'Power BI'])
+  assert.equal(got.preferences.place, 'Stockholm')
+  assert.equal(got.preferences.level, 'up_to_3')
+  assert.equal(got.preferences.window, '30')
+  assert.ok(got.preferences.updated_at)
+})

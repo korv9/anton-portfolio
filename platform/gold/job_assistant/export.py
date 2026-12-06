@@ -25,11 +25,12 @@ from pathlib import Path
 from bronze.job_assistant.ads import IT_FIELD, STREAM_URL, load_ads, store_dir, write_atomic  # noqa: E402
 from gold.job_assistant import export_texts  # noqa: E402
 from gold.job_assistant.export_texts import iso, rows  # noqa: E402
+from gold.job_assistant.places import matcher  # noqa: E402
 from helpers.core import db as warehouse_db  # noqa: E402
 from helpers.job_content import PHONE, instant, redact  # noqa: E402
 from helpers.job_roles import facts  # noqa: E402
 from helpers.job_skills import find_skills  # noqa: E402
-from helpers.storage import ingest_run  # noqa: E402
+from helpers.storage import ingest_run, rawstore  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[3]
 DATABASE = Path(os.environ.get("PORTFOLIO_DB", ROOT / "warehouse/portfolio.duckdb"))
@@ -149,22 +150,116 @@ def time_to_close(db, now: datetime) -> dict:
     }
 
 
+def _ats_listings(db, where) -> list[dict]:
+    """Current open Swedish Data/IT career-board positions from fct_org_career_positions."""
+    import hashlib
+    try:
+        pos_rows = rows(db, """
+            with seen as (select url, min(day) as first_seen from gold.fct_org_career_positions group by 1),
+                 org_names as (select organisation_number, name from gold.mart_organisation_current)
+            select p.organisation_number, coalesce(o.name, p.board) as employer, p.board,
+                   p.title, p.location, p.url, p.published, s.first_seen
+            from gold.fct_org_career_positions as p
+            join seen as s using (url)
+            left join org_names as o using (organisation_number)
+            where p.day = (select max(day) from gold.fct_org_career_positions)
+              and p.counts
+            order by p.published desc nulls last, s.first_seen desc, p.title""")
+    except Exception:
+        return []
+    out = []
+    for r in pos_rows:
+        url = str(r.get("url") or "")
+        if not url.startswith("https://"):
+            continue
+        place = where(r.get("location"))
+        site = (str(r.get("board") or "ats").split("/", 1)[0]).capitalize()
+        title = r.get("title") or ""
+        out.append({
+            "link_id": "ats-" + hashlib.sha256(url.encode("utf-8")).hexdigest()[:16],
+            "source_kind": "ats",
+            "headline": title,
+            "employer": r.get("employer"),
+            "organisation_number": r.get("organisation_number"),
+            "municipality": place[0] if place else None,
+            "region": place[1] if place else None,
+            "employment_type": None,
+            "published": iso(r.get("published")),
+            "first_seen": iso(r.get("first_seen")),
+            "application_deadline": None,
+            "brief": None,
+            "features": sorted({s for s, _ in find_skills(title)}),
+            "facts": facts(title, ""),
+            "links": [{"site": site, "url": url}],
+        })
+    return out
+
+
+def _jsearch_listings(where) -> list[dict]:
+    """Eligible Swedish Data/IT vacancies from raw/job_jsearch/jobs.json, with redacted briefs."""
+    path = rawstore.RAW / "job_jsearch" / "jobs.json"
+    if not path.exists():
+        return []
+    try:
+        payload = json.loads(path.read_text(encoding="utf-8"))
+    except ValueError:
+        return []
+    day = payload.get("day")
+    out = []
+    for j in payload.get("jobs") or []:
+        if (j.get("country") or "").upper() != "SE":
+            continue
+        links = [u for u in (j.get("links") or []) if str(u).startswith("https://")]
+        if not links or not j.get("id"):
+            continue
+        title = j.get("title") or ""
+        brief = redact(j.get("brief") or "")[0] or None
+        said = "\n".join([title, brief or ""])
+        place = where(j.get("city"))
+        pub_site = j.get("publisher") or "JSearch"
+        out.append({
+            "link_id": f"jsearch-{j['id']}",
+            "source_kind": "jsearch",
+            "headline": title,
+            "employer": j.get("employer"),
+            "organisation_number": None,
+            "municipality": place[0] if place else (j.get("city") or None),
+            "region": place[1] if place else None,
+            "employment_type": None,
+            "published": j.get("posted"),
+            "first_seen": day,
+            "application_deadline": None,
+            "brief": brief,
+            "features": sorted({s for s, _ in find_skills(said)}),
+            "facts": facts(title, brief or ""),
+            "links": [{"site": pub_site, "url": u} for u in links[:4]],
+        })
+    return out
+
+
 def links_only(db, now: datetime) -> dict:
-    """links.json: the current ads only other job boards carry (mart_job_links_only), with JobTech's
-    short summary (contact details redacted) but not the ad's text; each links to the boards that
-    hold it, as JobTech asks of JobAd Links users. features and facts come from the headline, the
-    summary and the enrichment's competences, as the board's own ads get them from their text."""
+    """links.json: current ads from JobAd Links, verified employer ATS boards, and eligible JSearch
+    results, with redacted briefs and source provenance; each links to its original board."""
+    where = matcher(dict(db.execute(
+        "select municipality, any_value(region) from gold.fct_org_job_ads "
+        "where municipality is not null and region is not null group by 1").fetchall()))
     found = []
     for r in rows(db, "select * from gold.mart_job_links_only order by published desc nulls last, link_id"):
         brief = redact(r.get("brief") or "")[0] or None
         said = "\n".join([r["headline"] or "", brief or "", *(r.get("competencies") or [])])
         found.append({**{k: iso(v) for k, v in r.items() if k not in ("links", "brief", "competencies", "experience")},
+                      "source_kind": "job_links",
                       "brief": brief, "features": sorted({s for s, _ in find_skills(said)}),
                       "facts": facts(r["headline"] or "", "\n".join([brief or "", r.get("experience") or ""])),
                       "links": [{"site": x["site"], "url": x["url"]} for x in (r["links"] or [])
                                 if str(x.get("url") or "").startswith("https://")]})
+    seen_ids = {a["link_id"] for a in found}
+    for extra in _ats_listings(db, where) + _jsearch_listings(where):
+        if extra["link_id"] not in seen_ids:
+            seen_ids.add(extra["link_id"])
+            found.append(extra)
     return {"schema_version": 1, "generated_at": now.isoformat(timespec="seconds"),
-            "source": {"name": "Arbetsförmedlingen JobTech, JobAd Links", "licence": "CC0 1.0"},
+            "source": {"name": "Arbetsförmedlingen JobTech (JobAd Links), employer ATS boards and JSearch", "licence": "CC0 1.0"},
             "ads": [a for a in found if a["links"]]}
 
 

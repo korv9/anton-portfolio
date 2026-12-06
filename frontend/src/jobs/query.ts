@@ -12,6 +12,12 @@ import {
 } from './model.ts'
 import { stackFit, stackOf } from './stack.ts'
 import {
+  compareMatches,
+  inPublishedWindow,
+  isStackMatch,
+  openUniqueVacancies,
+} from './newMatches.ts'
+import {
   ALL_SWEDEN,
   inProfile,
   isCounty,
@@ -23,13 +29,33 @@ import {
 /** The list tabs: every ad in the role and place, and the reader's three marks. */
 export const LISTS = ['all', 'saved', 'applied', 'closed'] as const
 export type List = (typeof LISTS)[number]
-export const LEVELS = ['early_career', 'junior', 'not_senior'] as const
+export const LEVELS = [
+  'early_career',
+  'up_to_3',
+  'junior',
+  'not_senior',
+] as const
 export const HIRES = ['direct', 'intermediary'] as const
 export const WORKS = ['remote', 'hybrid', 'onsite'] as const
 export const CLEARANCES = ['1'] as const
+export const VIEWS = ['list', 'map'] as const
+export const SKILL_MODES = ['all', 'any'] as const
+export const SKILL_STRENGTHS = ['required', 'preferred'] as const
+export const GROUP_VALUES = [
+  'industry',
+  'role',
+  'seniority',
+  'employer_type',
+  'employer',
+] as const
+export const SUBGROUP_VALUES = ['none', ...GROUP_VALUES] as const
+export const GROUP_SORT_VALUES = ['size', 'name'] as const
 /** Days back the watch views look (new positions and contracts); none is 90. `days`, as the
  * market view's slicers already use `period`. */
 export const PERIODS = ['30', '90', '365'] as const
+export const PUB_WINDOWS = ['1', '7', '30'] as const
+export const MATCH_FLAGS = ['1'] as const
+export const FROM_SOURCES = ['overview'] as const
 
 export type Query = {
   q: string
@@ -39,8 +65,24 @@ export type Query = {
   /** A role profile of scope.ts (data_engineer); none is every role. */
   role: string
   level: string
-  /** Features of features.json the ad must all name, comma-separated, e.g. Python,Databricks. */
+  /** Features of features.json the ad must name, comma-separated, e.g. Python,Databricks. */
   skill: string
+  /** 'any' to match any chosen skill; empty/'all' requires every chosen skill. */
+  skill_mode: string
+  /** 'required' or 'preferred' to restrict skill matching to those strength buckets; empty = any mention. */
+  skill_strength: string
+  /** 'map' for the grouped card collection; empty/'list' for the standard ad list. */
+  view: string
+  /** Main grouping dimension (default: industry). */
+  group: string
+  /** Optional subgroup dimension (default: seniority, or none if main is seniority). */
+  sub: string
+  /** Selected group keys to show in List and Map, comma-separated (empty = all). */
+  groups: string
+  /** Group sort order: 'name' or empty/'size'. */
+  gsort: string
+  /** Focused group key in Map reading-scale drill-down. */
+  focus: string
   /** intermediary: posted by a consultancy or staffing firm; direct: not known to be one. */
   hire: string
   /** The reader's own stack, comma-separated (stack.ts). */
@@ -57,6 +99,12 @@ export type Query = {
   no_clearance: string
   /** Days back the watch views look: 30, 90 or 365. */
   days: string
+  /** Published within last N Europe/Stockholm calendar days: '1' (Today), '7', '30'. */
+  pub: string
+  /** '1' to restrict to stack-eligible matches and sort strongest-first, newest-first. */
+  match: string
+  /** Return-path hint when opened from Overview ('overview'). */
+  from: string
 }
 /** The filters that narrow a list. */
 export const FACETS = [
@@ -77,12 +125,23 @@ export const DEFAULT_QUERY: Query = {
   role: '',
   level: '',
   skill: '',
+  skill_mode: '',
+  skill_strength: '',
+  view: '',
+  group: '',
+  sub: '',
+  groups: '',
+  gsort: '',
+  focus: '',
   hire: '',
   stack: '',
   org: '',
   work: '',
   no_clearance: '',
   days: '',
+  pub: '',
+  match: '',
+  from: '',
 }
 const KEYS = Object.keys(DEFAULT_QUERY) as (keyof Query)[]
 /** Old technology keys and the ones that replaced them (Fabric became Microsoft Fabric on 2026-12-03). */
@@ -94,6 +153,15 @@ const CLOSED: Partial<Record<keyof Query, readonly string[]>> = {
   work: WORKS,
   no_clearance: CLEARANCES,
   days: PERIODS,
+  view: VIEWS,
+  skill_mode: SKILL_MODES,
+  skill_strength: SKILL_STRENGTHS,
+  group: GROUP_VALUES,
+  sub: SUBGROUP_VALUES,
+  gsort: GROUP_SORT_VALUES,
+  pub: PUB_WINDOWS,
+  match: MATCH_FLAGS,
+  from: FROM_SOURCES,
 }
 
 /**
@@ -131,6 +199,14 @@ export function parseQuery(
     out.skill = stackOf(out.skill)
       .filter((s) => all.some((r) => r.features?.includes(s)))
       .join(',')
+  // Normalize default-equivalent values so URLs stay clean and consistent.
+  if (out.view === 'list') out.view = ''
+  if (out.skill_mode === 'all') out.skill_mode = ''
+  if (out.group === 'industry') out.group = ''
+  if (out.gsort === 'size') out.gsort = ''
+  const activeGroup = out.group || 'industry'
+  if (out.sub === activeGroup) out.sub = 'none'
+  if (out.sub === 'seniority' && activeGroup !== 'seniority') out.sub = ''
   return out as Query
 }
 
@@ -152,6 +228,9 @@ export function queryParams(
 export const isFiltered = (q: Query) =>
   Boolean(q.q.trim()) ||
   Boolean(q.org) ||
+  Boolean(q.groups) ||
+  Boolean(q.pub) ||
+  Boolean(q.match) ||
   FACETS.some((f) => q[f] !== DEFAULT_QUERY[f])
 
 /** Whole days from a to b, both YYYY-MM-DD at the start; null when either is missing. */
@@ -177,6 +256,12 @@ const rowWorkMode = (r: Row): WorkMode | undefined =>
 const rowClearance = (r: Row): boolean =>
   Boolean(r.clearance ?? r.facts?.clearance)
 
+const rowSkills = (r: Row, strength: string): string[] => {
+  if (strength === 'required') return r.required ?? r.facts?.required ?? []
+  if (strength === 'preferred') return r.preferred ?? r.facts?.preferred ?? []
+  return r.features ?? []
+}
+
 /** Whether a row passes one filter of the query. */
 function passes(r: Row, f: Facet, q: Query): boolean {
   // The place has a default (Stockholms län), so an empty place is a place too.
@@ -186,11 +271,17 @@ function passes(r: Row, f: Facet, q: Query): boolean {
   if (f === 'work') return rowWorkMode(r) === v
   if (f === 'no_clearance') return !rowClearance(r)
   if (f === 'role') return inProfile(r.facts?.role, v)
-  if (f === 'skill')
-    return stackOf(v).every((s) => Boolean(r.features?.includes(s)))
+  if (f === 'skill') {
+    const picked = stackOf(v)
+    if (!picked.length) return true
+    const pool = rowSkills(r, q.skill_strength)
+    return q.skill_mode === 'any'
+      ? picked.some((s) => pool.includes(s))
+      : picked.every((s) => pool.includes(s))
+  }
   if (f === 'hire') return (v === 'intermediary') === Boolean(r.intermediary)
-  // level: junior is the ad's own junior wording; not_senior has no senior title and states at
-  // most two years, so an ad that names no years does not pass.
+  // level: junior is the ad's own junior wording; up_to_3 allows non-senior ads marked junior or
+  // with a lower bound <= 3 years (unknown years excluded); not_senior has no senior title and <= 2 yrs.
   const s = r.facts
   if (!s) return false
   const minY = s.years_min ?? s.years
@@ -199,6 +290,8 @@ function passes(r: Row, f: Facet, q: Query): boolean {
       s.experience_level === 'junior' ||
       (!s.senior && (Boolean(s.junior) || (minY != null && minY <= 2)))
     )
+  if (v === 'up_to_3')
+    return !s.senior && (Boolean(s.junior) || (minY != null && minY <= 3))
   return v === 'junior'
     ? Boolean(s.junior)
     : !s.senior && minY != null && minY <= 2
@@ -260,10 +353,21 @@ function filtered(all: Row[], q: Query, except?: Facet) {
 const scopeFor = (q: Query, list: List): Query =>
   list === 'all' ? q : { ...q, place: ALL_SWEDEN, role: '' }
 
-export function search(all: Row[], q: Query): Row[] {
-  return filtered(all, scopeFor(q, q.list))
-    .filter((r) => inList(r, q.list))
-    .sort(byFit(stackOf(q.stack)))
+export function search(all: Row[], q: Query, todayDay = today()): Row[] {
+  const base =
+    q.pub || q.match === '1' || q.list === 'all'
+      ? openUniqueVacancies(all)
+      : all
+  const stack = stackOf(q.stack)
+  let out = filtered(base, scopeFor(q, q.list)).filter((r) => inList(r, q.list))
+  if (q.pub) {
+    out = out.filter((r) => inPublishedWindow(r.ad.published, q.pub, todayDay))
+  }
+  if (q.match === '1') {
+    out = stack.length ? out.filter((r) => Boolean(isStackMatch(r, stack))) : []
+    return out.sort(compareMatches(stack))
+  }
+  return out.sort(byFit(stack))
 }
 
 /** How many rows each list tab holds with the search and filters kept. */
@@ -285,8 +389,9 @@ export function facetCounts(all: Row[], q: Query) {
   for (const f of FACETS) {
     const counts = new Map<string, number>()
     const add = (k: string) => counts.set(k, (counts.get(k) ?? 0) + 1)
-    // A technology adds to the ones chosen, so its count keeps them: ads that name them all and it.
-    for (const r of filtered(all, q, f === 'skill' ? undefined : f)) {
+    // In "match all" mode, each skill count narrows against already-chosen skills; in "match any" mode, show full candidate counts.
+    const exceptFacet = f === 'skill' && q.skill_mode !== 'any' ? undefined : f
+    for (const r of filtered(all, q, exceptFacet)) {
       if (!inList(r, q.list)) continue
       if (f === 'place') {
         add(ALL_SWEDEN)
@@ -300,7 +405,7 @@ export function facetCounts(all: Row[], q: Query) {
       } else if (f === 'no_clearance') {
         if (!rowClearance(r)) add('1')
       } else if (f === 'skill') {
-        for (const s of r.features ?? []) add(s)
+        for (const s of rowSkills(r, q.skill_strength)) add(s)
       } else if (f === 'hire') {
         add(r.intermediary ? 'intermediary' : 'direct')
       } else {

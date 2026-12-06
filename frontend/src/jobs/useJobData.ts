@@ -6,14 +6,22 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import {
   loadDelivered,
+  loadPreferences,
   loadRecords,
   remainingText,
+  savePreferences,
   TO_STORE,
   write,
   type Delivered,
   type Mine,
   type Records,
 } from './data'
+import {
+  normalizePreferences,
+  readLocalPreferences,
+  writeLocalPreferences,
+  type UserPreferences,
+} from './preferences'
 import {
   createSyncQueue,
   merge,
@@ -30,6 +38,8 @@ export function useJobData(owner: boolean) {
     available: false,
   })
   const [mine, setMine] = useState<Record<string, Mine>>(readLocal)
+  const [prefs, setPrefs] = useState<UserPreferences>(readLocalPreferences)
+  const [prefsSynced, setPrefsSynced] = useState(false)
   // Set when the owner store refused a change that this device kept.
   const [unsynced, setUnsynced] = useState(false)
   const [failed, setFailed] = useState('')
@@ -96,7 +106,42 @@ export function useJobData(owner: boolean) {
     }
   }, [attempt, owner])
 
+  useEffect(() => {
+    let live = true
+    if (!owner) {
+      setPrefsSynced(false)
+      return
+    }
+    loadPreferences().then(({ preferences, available }) => {
+      if (!live || !available) return
+      setPrefsSynced(true)
+      if (preferences) {
+        writeLocalPreferences(preferences)
+        setPrefs(preferences)
+      } else {
+        // First sign-in with local preferences: push them up to the account store.
+        const local = readLocalPreferences()
+        if (local.stack.length || local.place || local.level || local.role) {
+          void savePreferences(local).catch(() => setUnsynced(true))
+        }
+      }
+    })
+    return () => {
+      live = false
+    }
+  }, [attempt, owner])
+
   const retry = useCallback(() => setAttempt((n) => n + 1), [])
+
+  /** Updates visitor preferences locally and syncs to /api/jobs/preferences when signed in. */
+  const updatePrefs = useCallback((next: UserPreferences) => {
+    const clean = normalizePreferences(next)
+    writeLocalPreferences(clean)
+    setPrefs(clean)
+    if (ownerRef.current) {
+      void savePreferences(clean).catch(() => setUnsynced(true))
+    }
+  }, [])
 
   /** Sets or clears a mark on this device, and in the owner store sequentially per ad ID. */
   function mark(id: string, value: Mine | undefined) {
@@ -114,7 +159,18 @@ export function useJobData(owner: boolean) {
     }
   }
 
-  return { data, records, mine, mark, unsynced, failed, retry }
+  return {
+    data,
+    records,
+    mine,
+    mark,
+    prefs,
+    updatePrefs,
+    prefsSynced,
+    unsynced,
+    failed,
+    retry,
+  }
 }
 
 /**
