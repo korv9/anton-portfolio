@@ -767,27 +767,17 @@ export default function JobMapCanvas({
           const x = cx + (c.w - w) / 2
           const y = cy + (c.h - h) / 2
           ctx.fillStyle = colors.bg
-          ctx.strokeStyle = colors.border
-          ctx.lineWidth = 1.5
           ctx.fillRect(x, y, w, h)
-          ctx.strokeRect(x, y, w, h)
         } else {
-          // Regular Map tab: clean jobBricks cards (title, employer, bottom-left skills, big bottom-right years badge)
+          // Regular Map tab: sharp, borderless jobBricks cards (title, employer, bottom-left skills, big bottom-right years badge)
           const colors = cardFill[c.tone]
           ctx.fillStyle = colors.bg
-          ctx.strokeStyle = isSelected || isHover ? hoverStroke : colors.border
-          ctx.lineWidth = isSelected
-            ? Math.max(4, 2 / scale)
-            : isHover
-              ? Math.max(3, 1.5 / scale)
-              : 1.5
-          if (showDetails && typeof ctx.roundRect === 'function') {
-            ctx.beginPath()
-            ctx.roundRect(cx, cy, c.w, c.h, 8)
-            ctx.fill()
-            ctx.stroke()
-          } else {
-            ctx.fillRect(cx, cy, c.w, c.h)
+          ctx.fillRect(cx, cy, c.w, c.h)
+          if (isSelected || isHover) {
+            ctx.strokeStyle = hoverStroke
+            ctx.lineWidth = isSelected
+              ? Math.max(4, 2 / scale)
+              : Math.max(3, 1.5 / scale)
             ctx.strokeRect(cx, cy, c.w, c.h)
           }
 
