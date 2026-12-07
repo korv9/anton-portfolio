@@ -126,6 +126,7 @@ export default function JobAssistantPage({ route }: { route: Route }) {
     route.params.has('group') ||
     route.params.has('sub') ||
     route.params.has('groups') ||
+    route.params.has('industry') ||
     route.params.has('focus') ||
     route.params.has('pub') ||
     route.params.has('match')
@@ -155,20 +156,38 @@ export default function JobAssistantPage({ route }: { route: Route }) {
     () => selectedGroupsOf(query.groups),
     [query.groups],
   )
+  const industryOptions = useMemo(
+    () => listGroupOptions(filteredRows, 'industry', 'size', employers, orgs),
+    [filteredRows, employers, orgs],
+  )
+  const industryFiltered = useMemo(
+    () =>
+      query.industry
+        ? filterByGroups(
+            filteredRows,
+            'industry',
+            [query.industry],
+            employers,
+            orgs,
+          )
+        : filteredRows,
+    [filteredRows, query.industry, employers, orgs],
+  )
   const groupOptions = useMemo(
-    () => listGroupOptions(filteredRows, groupDim, groupSort, employers, orgs),
-    [filteredRows, groupDim, groupSort, employers, orgs],
+    () =>
+      listGroupOptions(industryFiltered, groupDim, groupSort, employers, orgs),
+    [industryFiltered, groupDim, groupSort, employers, orgs],
   )
   const shown = useMemo(
     () =>
       filterByGroups(
-        filteredRows,
+        industryFiltered,
         groupDim,
         selectedGroupKeys,
         employers,
         orgs,
       ),
-    [filteredRows, groupDim, selectedGroupKeys, employers, orgs],
+    [industryFiltered, groupDim, selectedGroupKeys, employers, orgs],
   )
   const mapGroups = useMemo(
     () => buildGroups(shown, groupDim, subDim, groupSort, employers, orgs),
@@ -555,6 +574,7 @@ export default function JobAssistantPage({ route }: { route: Route }) {
                     query={query}
                     onQuery={setQuery}
                     options={groupOptions}
+                    industryOptions={industryOptions}
                     totalFiltered={filteredRows.length}
                     totalShown={shown.length}
                     counts={counts}

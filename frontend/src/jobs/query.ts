@@ -107,6 +107,8 @@ export type Query = {
   from: string
   /** Ad sort order: '' (default fit/deadline), 'deadline' (end date), 'published' (upload date). */
   sort: string
+  /** Employer SNI industry section code (e.g. 'J', 'K', 'C', or '__none__'); empty = all. */
+  industry: string
 }
 /** The filters that narrow a list. */
 export const FACETS = [
@@ -145,6 +147,7 @@ export const DEFAULT_QUERY: Query = {
   match: '',
   from: '',
   sort: '',
+  industry: '',
 }
 const KEYS = Object.keys(DEFAULT_QUERY) as (keyof Query)[]
 /** Old technology keys and the ones that replaced them (Fabric became Microsoft Fabric on 2026-12-03). */
@@ -233,6 +236,7 @@ export const isFiltered = (q: Query) =>
   Boolean(q.q.trim()) ||
   Boolean(q.org) ||
   Boolean(q.groups) ||
+  Boolean(q.industry) ||
   Boolean(q.pub) ||
   Boolean(q.match) ||
   FACETS.some((f) => q[f] !== DEFAULT_QUERY[f])

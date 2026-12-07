@@ -74,7 +74,7 @@ export const PROJECTS: ProjectEntry[] = [
   },
   {
     id: 'jobs',
-    title: t('Jobbsök', 'Job search'),
+    title: t('jobBricks', 'jobBricks'),
     descriptor: t(
       'Alla öppna Data/IT-annonser: sök, filtrera på teknik och arbetsgivare, spara.',
       'Every open Data/IT job ad: search, filter by technology and employer, save.',
