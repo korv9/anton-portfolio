@@ -35,11 +35,11 @@ from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from xml.etree import ElementTree
 
-from bronze.job_assistant import history  # noqa: E402
+from bronze.job_assistant import ats_adapters, history  # noqa: E402
 from bronze.job_assistant.ads import load_ads, store_dir, write_atomic  # noqa: E402
 from bronze.job_assistant.ats_discover import discover  # noqa: E402
 from helpers.job_roles import role  # noqa: E402
-from helpers.storage import rawstore  # noqa: E402
+from helpers.storage import ingest_run, rawstore  # noqa: E402
 
 SOURCE = "job_ats"
 DEGRADED = 3  # exit code of a failed run; the pipeline tolerates it
@@ -79,6 +79,9 @@ SWEDEN = re.compile(r"\b(?:sweden|sverige|se)\b|stockholm|göteborg|gothenburg|m
 def boards_in(text: str | None) -> tuple[str, str] | None:
     if not text:
         return None
+    ext = ats_adapters.detect_extended_board(text)
+    if ext:
+        return ext
     m = BOARD.search(text)
     if m:
         system, slug = next((k, v) for k, v in m.groupdict().items() if v)
@@ -151,14 +154,66 @@ def hand_list() -> list[dict]:
         return [r for r in csv.DictReader(handle) if r.get("system") and r.get("slug")]
 
 
-def posting(title, location, country, remote, published, url, requisition_id=None) -> dict:
+def web_candidates() -> list[dict]:
+    """ATS board candidates discovered by web_discovery.py (raw/job_ats/web_candidates.json)."""
+    path = rawstore.RAW / SOURCE / "web_candidates.json"
+    if not path.exists():
+        return []
+    try:
+        items = json.loads(path.read_text(encoding="utf-8")).get("candidates") or []
+        return [c for c in items if isinstance(c, dict) and c.get("system") and c.get("slug")]
+    except (OSError, ValueError):
+        return []
+
+
+def posting(
+    title,
+    location,
+    country,
+    remote,
+    published,
+    url,
+    requisition_id=None,
+    *,
+    description: str | None = None,
+    department: str | None = None,
+    employment_type: str | None = None,
+    workplace_model: str | None = None,
+    application_deadline: str | None = None,
+    compensation: str | None = None,
+    external_path: str | None = None,
+) -> dict:
     where = " ".join(filter(None, [location, country]))
-    row = {"title": " ".join((title or "").split()), "location": location or None, "country": country or None,
-           "remote": remote, "published": (published or "")[:10] or None, "url": url,
-           "sweden": bool(SWEDEN.search(where)) if where else None,
-           "data_it": role(title or "", "")[0] != "other" or bool(IT_TITLE.search(title or ""))}
+    desc, redactions = ats_adapters.clean_description(description)
+    clean_title = " ".join((title or "").split())
+    row: dict = {
+        "title": clean_title,
+        "location": location or None,
+        "country": country or None,
+        "remote": remote,
+        "published": (published or "")[:10] or None,
+        "url": url,
+        "sweden": bool(SWEDEN.search(where)) if where else None,
+        "data_it": role(clean_title, desc or "")[0] != "other" or bool(IT_TITLE.search(clean_title)),
+    }
     if requisition_id:
         row["requisition_id"] = str(requisition_id)
+    if desc:
+        row["description"] = desc
+        row["text_origin"] = "ats_board"
+        row["contact_redactions"] = redactions
+    if department:
+        row["department"] = str(department).strip()
+    if employment_type:
+        row["employment_type"] = str(employment_type).strip()
+    if workplace_model:
+        row["workplace_model"] = str(workplace_model).strip().lower()
+    if application_deadline:
+        row["application_deadline"] = str(application_deadline)[:10]
+    if compensation:
+        row["compensation"] = str(compensation).strip()[:200]
+    if external_path:
+        row["external_path"] = external_path
     return row
 
 
@@ -170,10 +225,16 @@ def teamtailor(raw: bytes) -> list[dict]:
         city = place.findtext(f"{TT}city") if place is not None else None
         country = place.findtext(f"{TT}country") if place is not None else None
         status = item.findtext("remoteStatus")
-        out.append(posting(item.findtext("title"), city, country,
-                           {"fully": True, "hybrid": False, "onsite": False}.get(status),
-                           item.findtext("pubDate") and _rfc822(item.findtext("pubDate")), item.findtext("link"),
-                           item.findtext("guid")))
+        mode = {"hybrid": "hybrid", "onsite": "onsite"}.get(status)
+        out.append(posting(
+            item.findtext("title"), city, country,
+            {"fully": True, "hybrid": False, "onsite": False}.get(status),
+            item.findtext("pubDate") and _rfc822(item.findtext("pubDate")), item.findtext("link"),
+            item.findtext("guid"),
+            description=item.findtext("description"),
+            department=item.findtext("department"),
+            workplace_model=mode,
+        ))
     return out
 
 
@@ -183,47 +244,96 @@ def _rfc822(text: str) -> str:
 
 
 def greenhouse(raw: bytes) -> list[dict]:
-    return [posting(j.get("title"), (j.get("location") or {}).get("name"), None, None,
-                    j.get("first_published") or j.get("updated_at"), j.get("absolute_url"), j.get("id"))
-            for j in json.loads(raw).get("jobs", [])]
+    out = []
+    for j in json.loads(raw).get("jobs", []):
+        depts = j.get("departments") or []
+        dept = depts[0].get("name") if depts and isinstance(depts[0], dict) else None
+        out.append(posting(
+            j.get("title"), (j.get("location") or {}).get("name"), None, None,
+            j.get("first_published") or j.get("updated_at"), j.get("absolute_url"), j.get("id"),
+            description=j.get("content"),
+            department=dept,
+        ))
+    return out
 
 
 def lever(raw: bytes) -> list[dict]:
-    return [posting(j.get("text"), (j.get("categories") or {}).get("location"), j.get("country"),
-                    {"remote": True, "hybrid": False, "on-site": False}.get(j.get("workplaceType")),
-                    date.fromtimestamp(j["createdAt"] / 1000).isoformat() if j.get("createdAt") else None,
-                    j.get("hostedUrl"), j.get("id")) for j in json.loads(raw)]
+    out = []
+    for j in json.loads(raw):
+        cats = j.get("categories") or {}
+        wt = j.get("workplaceType")
+        mode = {"remote": "remote", "hybrid": "hybrid", "on-site": "onsite"}.get(wt)
+        out.append(posting(
+            j.get("text"), cats.get("location"), j.get("country"),
+            {"remote": True, "hybrid": False, "on-site": False}.get(wt),
+            date.fromtimestamp(j["createdAt"] / 1000).isoformat() if j.get("createdAt") else None,
+            j.get("hostedUrl"), j.get("id"),
+            description=j.get("descriptionPlain") or j.get("description"),
+            department=cats.get("department") or cats.get("team"),
+            employment_type=cats.get("commitment"),
+            workplace_model=mode,
+        ))
+    return out
 
 
 def ashby(raw: bytes) -> list[dict]:
-    return [posting(j.get("title"), j.get("location"),
-                    ((j.get("address") or {}).get("postalAddress") or {}).get("addressCountry"),
-                    True if j.get("workplaceType") == "Remote" else
-                    False if j.get("workplaceType") in ("Hybrid", "OnSite") else j.get("isRemote"),
-                    j.get("publishedAt"), j.get("jobUrl"), j.get("id"))
-            for j in json.loads(raw).get("jobs", []) if j.get("isListed", True)]
+    out = []
+    for j in json.loads(raw).get("jobs", []):
+        if not j.get("isListed", True):
+            continue
+        wt = j.get("workplaceType")
+        mode = {"Remote": "remote", "Hybrid": "hybrid", "OnSite": "onsite"}.get(wt)
+        comp = (j.get("compensation") or {}).get("compensationTierSummary")
+        out.append(posting(
+            j.get("title"), j.get("location"),
+            ((j.get("address") or {}).get("postalAddress") or {}).get("addressCountry"),
+            True if wt == "Remote" else False if wt in ("Hybrid", "OnSite") else j.get("isRemote"),
+            j.get("publishedAt"), j.get("jobUrl"), j.get("id"),
+            description=j.get("descriptionPlain") or j.get("descriptionHtml"),
+            department=j.get("department") or j.get("team"),
+            employment_type=j.get("employmentType"),
+            workplace_model=mode,
+            compensation=comp,
+        ))
+    return out
 
 
 def smartrecruiters(raw: bytes) -> list[dict]:
-    return [posting(j.get("name"), (j.get("location") or {}).get("city"), (j.get("location") or {}).get("country"),
-                    (j.get("location") or {}).get("remote"), j.get("releasedDate"),
-                    f"https://jobs.smartrecruiters.com/{(j.get('company') or {}).get('identifier', '')}/{j.get('id')}",
-                    j.get("id"))
-            for j in json.loads(raw).get("content", [])]
+    out = []
+    for j in json.loads(raw).get("content", []):
+        loc = j.get("location") or {}
+        out.append(posting(
+            j.get("name"), loc.get("city"), loc.get("country"), loc.get("remote"), j.get("releasedDate"),
+            f"https://jobs.smartrecruiters.com/{(j.get('company') or {}).get('identifier', '')}/{j.get('id')}",
+            j.get("id"),
+            department=(j.get("department") or {}).get("label"),
+            employment_type=(j.get("typeOfEmployment") or {}).get("label"),
+            workplace_model="remote" if loc.get("remote") else ("hybrid" if loc.get("hybrid") else None),
+        ))
+    return out
 
 
 def recruitee(raw: bytes) -> list[dict]:
-    return [posting(o.get("title"), o.get("city") or o.get("location"), o.get("country"),
-                    o.get("remote"), o.get("published_at") or o.get("created_at"),
-                    o.get("careers_url"), o.get("id"))
-            for o in json.loads(raw).get("offers", [])]
+    return [posting(
+        o.get("title"), o.get("city") or o.get("location"), o.get("country"),
+        o.get("remote"), o.get("published_at") or o.get("created_at"),
+        o.get("careers_url"), o.get("id"),
+        description=o.get("description"),
+        department=o.get("department"),
+        employment_type=o.get("employment_type_code"),
+        workplace_model="remote" if o.get("remote") else ("hybrid" if o.get("hybrid") else None),
+    ) for o in json.loads(raw).get("offers", [])]
 
 
 def workable(raw: bytes) -> list[dict]:
-    return [posting(j.get("title"), j.get("city"), j.get("country"),
-                    j.get("telecommuting"), j.get("published_on"),
-                    j.get("url") or j.get("shortlink"), j.get("shortcode"))
-            for j in json.loads(raw).get("jobs", [])]
+    return [posting(
+        j.get("title"), j.get("city"), j.get("country"),
+        j.get("telecommuting"), j.get("published_on"),
+        j.get("url") or j.get("shortlink"), j.get("shortcode"),
+        department=j.get("department"),
+        employment_type=j.get("employment_type"),
+        workplace_model="remote" if j.get("telecommuting") else None,
+    ) for j in json.loads(raw).get("jobs", [])]
 
 
 def personio(raw: bytes) -> list[dict]:
@@ -262,18 +372,29 @@ def varbi(raw: bytes) -> list[dict]:
     return out
 
 
+def jobylon(raw: bytes) -> list[dict]:
+    return ats_adapters.parse_jobylon(raw, posting)
+
+
+def breezy(raw: bytes) -> list[dict]:
+    return ats_adapters.parse_breezy(raw, posting)
+
+
 FEEDS = {
     "teamtailor": ("https://{slug}.teamtailor.com/jobs.rss", teamtailor),
     "teamtailor_custom": ("https://{slug}/jobs.rss", teamtailor),
-    "greenhouse": ("https://boards-api.greenhouse.io/v1/boards/{slug}/jobs", greenhouse),
+    "greenhouse": ("https://boards-api.greenhouse.io/v1/boards/{slug}/jobs?content=true", greenhouse),
     "lever": ("https://api.lever.co/v0/postings/{slug}?mode=json", lever),
-    "ashby": ("https://api.ashbyhq.com/posting-api/job-board/{slug}", ashby),
+    "ashby": ("https://api.ashbyhq.com/posting-api/job-board/{slug}?includeCompensation=true", ashby),
     "smartrecruiters": ("https://api.smartrecruiters.com/v1/companies/{slug}/postings?country=se&limit=100",
                         smartrecruiters),
     "recruitee": ("https://{slug}.recruitee.com/api/offers/", recruitee),
     "workable": ("https://apply.workable.com/api/v1/widget/accounts/{slug}", workable),
     "personio": ("https://{slug}.jobs.personio.de/xml?language=en", personio),
     "varbi": ("https://{slug}.varbi.com/se/", varbi),
+    "jobylon": ("https://developer.jobylon.com/feeds/{slug}/?format=json", jobylon),
+    "breezy": ("https://{slug}.breezy.hr/json", breezy),
+    "workday": ("workday://{slug}", None),
 }
 SR_MAX_PAGES = 10
 
@@ -291,9 +412,22 @@ def _get_with_retry(http, url: str):
 
 def read_board(http, system: str, slug: str) -> tuple[list[dict], bool]:
     """The board's positions and whether the feed held back some (pagination cap or partial page)."""
+    safe_slug = re.sub(r"[^a-zA-Z0-9._-]+", "_", slug)
+    relative = f"{system}/{safe_slug}.json"
+    if system == "workday":
+        host, tenant, site = ats_adapters.parse_workday_slug(slug)
+        url = f"https://{host}/wday/cxs/{tenant}/{site}/jobs"
+        try:
+            found, truncated, first_raw = ats_adapters.fetch_workday(http, slug, posting)
+        except Exception as error:
+            rawstore.record_error(SOURCE, relative, url, error)
+            raise
+        rawstore.store(SOURCE, relative, first_raw, url=url)
+        return found, truncated
+    if system not in FEEDS or FEEDS[system][1] is None:
+        return [], False
     template, parse = FEEDS[system]
     url = template.format(slug=slug)
-    relative = f"{system}/{slug}.json"
     try:
         response = _get_with_retry(http, url)
         found = parse(response.content)
@@ -344,6 +478,111 @@ def rank(found: dict) -> list[tuple]:
     return sorted(found, key=lambda k: (found[k]["organisation_number"] is None, -len(found[k]["sources"]), k))
 
 
+ACTIVE_WINDOW_DAYS = 14
+INACTIVE_THRESHOLD_DAYS = 60
+INACTIVE_POLL_INTERVAL_DAYS = 3
+
+
+def adaptive_rank(
+    found: dict,
+    board_state: dict,
+    today_date: date,
+    *,
+    signal_orgs: set[str] | frozenset[str] = frozenset(),
+    ted_orgs: set[str] | frozenset[str] = frozenset(),
+) -> tuple[list[tuple], list[tuple]]:
+    """Prioritize boards adaptively:
+    - Tier 0: hiring signals / recent TED awards or active postings within 14d (poll every run).
+    - Tier 1: normal / newly discovered boards (poll daily).
+    - Throttled: 0 postings for >60d and polled within last 3 days (skip to save CI runtime).
+    """
+    hot_orgs = set(signal_orgs) | set(ted_orgs)
+    to_poll: list[tuple[tuple, tuple]] = []
+    throttled: list[tuple] = []
+
+    def _days_since(iso_day: str | None) -> int | None:
+        if not iso_day:
+            return None
+        try:
+            return (today_date - date.fromisoformat(iso_day[:10])).days
+        except ValueError:
+            return None
+
+    for key_tuple in found:
+        info = found[key_tuple]
+        bkey = f"{key_tuple[0]}/{key_tuple[1]}"
+        st = board_state.get(bkey) or {}
+        org = info.get("organisation_number")
+        is_hot = bool(org and org in hot_orgs)
+        active_age = _days_since(st.get("last_active_at"))
+        inactive_age = _days_since(st.get("inactive_since"))
+        last_ok_age = _days_since(st.get("last_complete_at"))
+
+        if (not is_hot and inactive_age is not None and inactive_age >= INACTIVE_THRESHOLD_DAYS
+                and last_ok_age is not None and last_ok_age < INACTIVE_POLL_INTERVAL_DAYS):
+            throttled.append(key_tuple)
+            continue
+
+        if is_hot or (active_age is not None and active_age <= ACTIVE_WINDOW_DAYS):
+            tier = 0
+        else:
+            tier = 1
+        sort_key = (tier, org is None, -len(info.get("sources") or ()), key_tuple)
+        to_poll.append((sort_key, key_tuple))
+
+    to_poll.sort(key=lambda item: item[0])
+    return [k for _, k in to_poll], sorted(throttled)
+
+
+def _priority_orgs(today_date: date) -> tuple[set[str], set[str]]:
+    """Read high-priority orgs from signals.json (7d/14d/30d/60d), strong contract-job matches
+    and recent TED awards (best-effort)."""
+    from helpers.core import db as warehouse_db
+    from helpers.core.config import DATABASE, PUBLIC
+    signal_orgs: set[str] = set()
+    ted_orgs: set[str] = set()
+    sig_path = PUBLIC / "job-assistant" / "signals.json"
+    if sig_path.is_file():
+        try:
+            emps = json.loads(sig_path.read_text(encoding="utf-8")).get("employers") or {}
+            for org, v in emps.items():
+                if not isinstance(v, dict):
+                    continue
+                h = v.get("horizons") or {}
+                if ((v.get("percent") or 0) >= 50
+                        or (h.get("7d") or 0) >= 40
+                        or (h.get("14d") or 0) >= 45
+                        or (h.get("30d") or 0) >= 50):
+                    signal_orgs.add(org)
+        except (OSError, ValueError):
+            pass
+    if DATABASE.is_file():
+        try:
+            with warehouse_db.connect(DATABASE) as con:
+                for (org,) in con.execute(
+                    "select distinct organisation_number from gold.fct_contract_job_matches "
+                    "where evidence_tier in ('verified_reference', 'strong_inferred')"
+                ).fetchall():
+                    if org:
+                        ted_orgs.add(str(org))
+        except Exception:
+            pass
+    cutoff = (today_date - timedelta(days=30)).isoformat()
+    ted_dir = rawstore.RAW / "ted" / "results"
+    if ted_dir.is_dir():
+        for p in ted_dir.glob("*.json"):
+            try:
+                doc = json.loads(p.read_text(encoding="utf-8"))
+                if (doc.get("published_date") or "") >= cutoff:
+                    for org in doc.get("organisations") or []:
+                        num = history.legal(org.get("company_id"))
+                        if num:
+                            ted_orgs.add(num)
+            except (OSError, ValueError):
+                continue
+    return signal_orgs, ted_orgs
+
+
 def write_rows(path: Path, rows: list[dict]) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     data = "".join(json.dumps(r, ensure_ascii=False, sort_keys=True) + "\n" for r in rows).encode("utf-8")
@@ -364,11 +603,21 @@ def run(http=None, max_boards: int = 800, day: str | None = None, max_probes: in
     http = http or rawstore.session()
     ads = load_ads(store_dir() / "ads.json")
     found = found_boards(ads, latest_links(), hand_list(), searched())
+    for cand in web_candidates():
+        key_tuple = (cand["system"], cand["slug"])
+        entry = found.setdefault(key_tuple, {
+            "organisation_number": history.legal(cand.get("organisation_number")),
+            "employer": cand.get("employer"),
+            "sources": [],
+        })
+        if "web_discovery" not in entry["sources"]:
+            entry["sources"].append("web_discovery")
     if max_probes:
         add_discovered(found, ads, today_date, max_probes)
     state_path = folder / "board_state.json"
     board_state = json.loads(state_path.read_text(encoding="utf-8")) if state_path.exists() else {}
-    order = rank(found)
+    signal_orgs, ted_orgs = _priority_orgs(today_date)
+    order, throttled = adaptive_rank(found, board_state, today_date, signal_orgs=signal_orgs, ted_orgs=ted_orgs)
     boards, positions = [], []
     carried = 0
     for system, slug in order[:max_boards]:
@@ -380,7 +629,13 @@ def run(http=None, max_boards: int = 800, day: str | None = None, max_probes: in
             found_positions, truncated = read_board(http, system, slug)
             if not truncated:
                 row["last_complete_at"] = day
-                board_state[key] = {"last_complete_at": day, "positions": found_positions}
+                has_jobs = len(found_positions) > 0
+                board_state[key] = {
+                    "last_complete_at": day,
+                    "last_active_at": day if has_jobs else prev_state.get("last_active_at"),
+                    "inactive_since": None if has_jobs else (prev_state.get("inactive_since") or day),
+                    "positions": found_positions,
+                }
             row.update(status="ok", positions=len(found_positions), truncated=truncated)
             positions += [{"day": day, "board": key, "organisation_number": info["organisation_number"], **p}
                           for p in found_positions]
@@ -420,15 +675,40 @@ def main() -> None:
     args = ap.parse_args()
     status_path = rawstore.RAW / SOURCE / "status.json"
     status = json.loads(status_path.read_text(encoding="utf-8")) if status_path.exists() else {}
+    run_id = ingest_run.new_run_id()
+    started = ingest_run.utc_now()
+    cp_before = (ingest_run.get_checkpoint("ats_boards") or {}).get("checkpoint_value")
     stamp = datetime.now(timezone.utc).isoformat(timespec="seconds")
     try:
         found = run(max_boards=args.max_boards, max_probes=args.max_probes)
     except Exception as error:  # an optional source: record, keep earlier days, do not stop the subject
         write_atomic(status_path, {**status, "last_error": stamp, "error": f"{type(error).__name__}: {str(error)[:300]}"})
+        ingest_run.record_checkpoint_failure("ats_boards", checkpoint_type="last_successful_run", last_run_id=run_id, status="degraded")
+        ingest_run.record_source_run(
+            run_id=run_id, source_id="ats_boards", started_at=started, outcome="degraded",
+            cursor_before=cp_before, cursor_after=cp_before,
+            error_code=type(error).__name__, error_message=str(error),
+        )
         print(f"career boards failed: {type(error).__name__}: {error}", file=sys.stderr, flush=True)
         sys.exit(DEGRADED)
     if "skipped" not in found:
         write_atomic(status_path, {**status, "last_ok": stamp, **found})
+        ingest_run.commit_checkpoint(
+            "ats_boards", checkpoint_type="last_successful_run",
+            checkpoint_value=found.get("day"), last_run_id=run_id,
+            status="degraded" if found.get("failed") else "ok",
+        )
+        ingest_run.record_source_run(
+            run_id=run_id, source_id="ats_boards", started_at=started,
+            outcome="partial_success" if found.get("failed") else "succeeded",
+            records_fetched=found.get("positions", 0),
+            cursor_before=cp_before, cursor_after=found.get("day"),
+        )
+    else:
+        ingest_run.record_source_run(
+            run_id=run_id, source_id="ats_boards", started_at=started, outcome="skipped_cached",
+            cursor_before=cp_before, cursor_after=cp_before,
+        )
     print(f"career boards: {found}", flush=True)
 
 

@@ -1,0 +1,67 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "required": ["schema_version", "generated_at", "sources", "coverage_gaps"],
+  "additionalProperties": false,
+  "properties": {
+    "schema_version": {"const": 1},
+    "generated_at": {"type": "string", "minLength": 10},
+    "sources": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "window_label",
+          "source",
+          "total_listings",
+          "unique_canonical_jobs",
+          "exclusive_jobs",
+          "first_finder_count",
+          "first_finder_share",
+          "overlap_matrix",
+          "data_quality_avg"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "window_label": {"type": "string", "enum": ["7d", "30d", "all"]},
+          "source": {"type": "string", "enum": ["platsbanken", "job_links", "ats", "jsearch", "web_discovery"]},
+          "total_listings": {"type": "integer", "minimum": 0},
+          "unique_canonical_jobs": {"type": "integer", "minimum": 0},
+          "exclusive_jobs": {"type": "integer", "minimum": 0},
+          "first_finder_count": {"type": "integer", "minimum": 0},
+          "first_finder_share": {"type": "number", "minimum": 0, "maximum": 1},
+          "median_discovery_latency_hours": {"type": ["number", "null"]},
+          "overlap_matrix": {"type": "object"},
+          "data_quality_avg": {"type": "number", "minimum": 0, "maximum": 1},
+          "run_success_rate": {"type": ["number", "null"]},
+          "error_rate": {"type": ["number", "null"]},
+          "estimated_cost_per_exclusive_job": {"type": ["number", "null"]}
+        }
+      }
+    },
+    "coverage_gaps": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "dimension_type",
+          "dimension_key",
+          "measured_canonical_jobs",
+          "non_platsbanken_jobs",
+          "official_reference_ads",
+          "gap_rank"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "dimension_type": {"type": "string", "enum": ["region", "sni_section", "occupation"]},
+          "dimension_key": {"type": "string", "minLength": 1},
+          "measured_canonical_jobs": {"type": "integer", "minimum": 0},
+          "non_platsbanken_jobs": {"type": "integer", "minimum": 0},
+          "official_reference_ads": {"type": "integer", "minimum": 0},
+          "coverage_ratio": {"type": ["number", "null"]},
+          "gap_rank": {"type": "integer", "minimum": 1}
+        }
+      }
+    }
+  }
+}

@@ -36,8 +36,10 @@
           "insolvency_warning": {"type": "boolean"},
           "business_description": {"type": ["string", "null"]},
           "hq_city": {"type": ["string", "null"]},
+          "domain": {"type": ["string", "null"]},
           "open": {"type": "object"},
           "awards": {"type": "array"},
+          "contract_matches": {"type": "array"},
           "skills": {"type": "object"}
         }
       }

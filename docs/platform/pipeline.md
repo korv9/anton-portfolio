@@ -65,6 +65,12 @@ Two gates in `platform/helpers/validation/dq_gate.py` run before the upload:
 in `warehouse/.<tree>-pulled.json` (git-ignored). When a stored file changed in the bucket after
 this machine last pulled it, push refuses a local copy that also changed and names the key.
 Folders listed in `LOCAL_ONLY` in `platform/helpers/storage/warehouse_store.py` are never pushed.
+Incremental checkpoints (`warehouse/raw/_state/checkpoints.json`) and append-only source run logs
+(`warehouse/raw/_state/source_runs.jsonl`) are managed by `platform/helpers/storage/checkpoints.py`,
+committed atomically only after raw writes succeed, and synced with R2 under `_state`. Optional
+budget-gated web discovery (`platform/bronze/job_assistant/web_discovery.py`) stays disabled unless
+`WEB_DISCOVERY_PROVIDER` and `WEB_DISCOVERY_API_KEY` are configured, enforcing per-run and monthly
+query caps via `checkpoints`.
 
 ## Medallion layers
 

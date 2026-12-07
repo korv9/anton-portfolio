@@ -36,3 +36,26 @@ models:
         data_tests: [not_null]
       - name: link_id
         data_tests: [not_null]
+  - name: stg_jsearch_ads
+    description: One row per JSearch job and daily snapshot (jsearch.py).
+    data_tests:
+      - unique_combination:
+          arguments:
+            columns: [snapshot_date, jsearch_id]
+    columns:
+      - name: snapshot_date
+        data_tests: [not_null]
+      - name: jsearch_id
+        data_tests: [not_null]
+  - name: stg_source_runs
+    description: Append-only structured run log across all job_assistant Bronze sources.
+    columns:
+      - name: run_id
+        data_tests: [unique, not_null]
+      - name: source_id
+        data_tests: [not_null]
+      - name: outcome
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments: {values: [succeeded, partial_success, degraded, failed, skipped_cached]}

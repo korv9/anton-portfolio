@@ -69,7 +69,7 @@ subjects:
     write: {raw: {merge: [path]}, warehouse: overwrite, delivery: versioned}
     group: job-assistant
     lane: job_assistant
-    raw: [job_assistant, job_links, job_ats, job_jsearch, ted]
+    raw: [job_assistant, job_links, job_ats, job_jsearch, ted, web_discovery, _state]
     steps:
       - ingest: python platform/bronze/job_assistant/ads.py
       # JobAd Links: the day's snapshot of ads from other job boards, once per day (links.py).
@@ -80,6 +80,11 @@ subjects:
       # Google for Jobs through JSearch where its key exists (jsearch.py); nothing without it.
       - ingest: python platform/bronze/job_assistant/jsearch.py
         secrets: [JSEARCH_API_KEY]
+        ok_exit: [3]
+        optional: true
+      # Budget-gated Web Discovery across the Swedish labour market (no-op without API key).
+      - ingest: python platform/bronze/job_assistant/web_discovery.py
+        secrets: [WEB_DISCOVERY_API_KEY]
         ok_exit: [3]
         optional: true
       # The open positions on employers' own career boards: Teamtailor, Greenhouse, Lever, Ashby and

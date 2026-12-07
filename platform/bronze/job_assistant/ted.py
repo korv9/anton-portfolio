@@ -27,7 +27,7 @@ import time
 from datetime import date, datetime, timedelta, timezone
 
 from bronze.job_assistant.ads import write_atomic  # noqa: E402
-from helpers.storage import rawstore  # noqa: E402
+from helpers.storage import ingest_run, rawstore  # noqa: E402
 
 SOURCE = "ted"
 URL = "https://api.ted.europa.eu/v3/notices/search"
@@ -114,13 +114,28 @@ def main() -> None:
     stamp = datetime.now(timezone.utc).isoformat(timespec="seconds")
     status_path = rawstore.RAW / SOURCE / "status.json"
     status = json.loads(status_path.read_text(encoding="utf-8")) if status_path.exists() else {}
+    run_id = ingest_run.new_run_id()
+    started = ingest_run.utc_now()
+    cp_before = (ingest_run.get_checkpoint("ted_awards") or {}).get("checkpoint_value")
     try:
         found = run(args.since)
     except Exception as error:  # an optional source: record, keep what is stored, do not stop the subject
         write_atomic(status_path, {**status, "last_error": stamp, "error": f"{type(error).__name__}: {str(error)[:300]}"})
+        ingest_run.record_checkpoint_failure("ted_awards", checkpoint_type="cursor", last_run_id=run_id, status="degraded")
+        ingest_run.record_source_run(
+            run_id=run_id, source_id="ted_awards", started_at=started, outcome="degraded",
+            cursor_before=cp_before, cursor_after=cp_before,
+            error_code=type(error).__name__, error_message=str(error),
+        )
         print(f"TED failed, stored months kept: {type(error).__name__}: {error}", file=sys.stderr, flush=True)
         sys.exit(DEGRADED)
     write_atomic(status_path, {**status, "last_ok": stamp, **found})
+    cp_after = date.today().strftime("%Y-%m")
+    ingest_run.commit_checkpoint("ted_awards", checkpoint_type="cursor", checkpoint_value=cp_after, last_run_id=run_id, status="ok")
+    ingest_run.record_source_run(
+        run_id=run_id, source_id="ted_awards", started_at=started, outcome="succeeded",
+        records_fetched=found.get("notices", 0), cursor_before=cp_before, cursor_after=cp_after,
+    )
     print(f"TED: {found}", flush=True)
 
 

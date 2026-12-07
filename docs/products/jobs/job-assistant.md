@@ -147,7 +147,8 @@ being read once it passes the limit (`readCapped`). There is no open write endpo
 | `/api/jobs/reviews`, `/reviews/<ad id>`   | owner only: all reviews, or one ad's row  | `PUT {status, note}` |
 
 D1 holds one table, `records(kind, key, value, updated_at)` (`worker/migrations/0001_job_assistant.sql`;
-`0002_remove_cv_records.sql` deletes retired `cv`, `draft`, `version` and `label` rows).
+`0002_remove_cv_records.sql` deletes retired `cv`, `draft`, `version` and `label` rows;
+`0003_allow_preferences_kind.sql` widens the `kind` check constraint to allow `'preferences'`).
 
 A secret token was chosen over Cloudflare Access because one person writes, Access would need a
 Zero Trust application and policy for two routes, and the token works directly from the browser.
@@ -451,18 +452,17 @@ supplier, after a median 27 days (quartiles 7 and 71), counted from the publicat
   publishes the gate and no employers, and the tab says there is no forecast. On 2026-12-02:
   AUC 0.885 against 0.804, Brier 0.083 against 0.136, calibration +0.7 points. JobAd Links
   raised the AUC from 0.877 and is the largest weight; the TED features did not change it.
-- Career boards (`ats.py`, `ats_discover.py`): Teamtailor (RSS), Greenhouse, Lever, Ashby and
-  SmartRecruiters public feeds. Boards come from the store's apply links, JobAd Links, JSearch's
-  apply links, the hand list `platform/bronze/job_assistant/ats_boards.csv`, and
-  `platform/bronze/job_assistant/ats_discover.py`. Before `ats.py` reads the boards,
-  `ats_discover.py` probes Teamtailor RSS and Greenhouse for employers with an open ad and a legal
-  organisation number that lack a board from links, deriving candidate slugs from the employer's name
-  (legal-form words stripped, å/ä/ö folded: joined, hyphenated, first word) and keeping a board only
-  when the feed's own company name matches (`same()`, at least 4 letters); results are cached in
-  `raw/job_ats/discovered.json` (misses retried after 30 days, capped by `--max-probes`, stopping on
-  HTTP 429). A position counts when the title is a Data/IT role and the place is Sweden or not
-  given. `ats_open` is null for an employer with no board that answered within two days. Not in the
-  model until enough days exist.
+- Career boards (`ats.py`, `ats_adapters.py`, `ats_discover.py`): Teamtailor (RSS + custom domains),
+  Greenhouse, Lever, Ashby (`?includeCompensation=true`), SmartRecruiters, Recruitee, Workable,
+  Personio, Varbi, Workday CXS, Jobylon, Breezy HR and ReachMee public feeds. Postings strip HTML
+  and redact contact PII (`job_content.redact`) before storing `description`, `department`,
+  `employment_type`, `workplace_model`, `application_deadline` and `compensation`; `int_ad_skills`
+  and `export.py` extract skills and facts from both title and redacted description while keeping
+  `links.json` compact (`brief <= 280` chars). `ats_discover.py` validates probed URLs and redirects
+  against SSRF (blocking loopback, private, link-local and metadata IPs) and inspects career-page
+  HTML for RSS, JSON-LD and known ATS markers; `dim_organisation` carries normalized `domain`.
+  All Swedish ATS roles are kept in `mart_canonical_jobs` with `data_it: bool` (`links.py` supports
+  `--all-ssyk` / `JOB_LINKS_SCOPE=all`, defaulting to Data/IT).
 - TED (`ted.py`): contract award notices (`notice-type=can-standard`; corrections and contract
   modifications are not read) with a Swedish buyer under CPV 72000000 or 48000000 (the term
   matches every sub-code), per publication month since two years back. The search answer gives a
@@ -485,8 +485,9 @@ supplier, after a median 27 days (quartiles 7 and 71), counted from the publicat
   indicator). On 834667-2026 this gives TEN-0001 → TPA-0007 → Accenture AB 5566080668, contract
   23.3-14463-2025-001, decided 2026-08-14, signed 2026-09-14, as the XML states.
 - JSearch (`jsearch.py`, RapidAPI `/search-v2`): six role queries for Sweden, last week, the first
-  ten each, once a day (about 180 of the free plan's 200 requests a month). Only its apply links
-  are used, to find more career boards; 2026-12-02 gave 55 jobs and 3 boards, mostly LinkedIn.
+  ten each, once a day (about 180 of the free plan's 200 requests a month). Stores daily snapshots
+  in `raw/job_jsearch/positions/<day>.jsonl.gz` (plus `jobs.json` for ATS board discovery) with
+  unambiguous `organisation_number` ties, staged via `stg_jsearch_ads` and `int_jsearch_ads`.
 
 ### Employer star
 
@@ -504,6 +505,12 @@ checked; a person's number is never a key). Gold, tag `job_assistant`:
 | `fct_ted_award_lines`       | notice, lot, winning tender, tenderer | `ted_results.py`                    |
 | `fct_org_career_board_days` | career board and day                  | `ats.py`                            |
 | `fct_org_career_positions`  | career-board position and day         | `ats.py`                            |
+| `mart_canonical_jobs`       | unique vacancy across all sources     | `vacancy_dedup.py` (Silver/Gold)    |
+| `bridge_job_source_references` | canonical job and source listing   | `int_job_source_references`         |
+| `fct_job_lifecycle_events`  | canonical/source lifecycle event      | `int_job_lifecycle_events`          |
+| `mart_source_intelligence`  | source and window (`7d`/`30d`/`all`)  | `int_job_source_references`, `int_source_runs` |
+| `mart_market_coverage_gaps` | region, SNI section or occupation     | `mart_canonical_jobs` vs official reference |
+| `fct_contract_job_matches`  | TED award and canonical job (`-7..90d`) | `int_contract_job_matches` (non-causal) |
 
 `dim_organisation` carries the name and its source, the registered name, every alias, sector
 from the group digit, legal form, SNI and section (`register.py`), the latest annual report's

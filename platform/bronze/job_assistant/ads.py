@@ -40,7 +40,7 @@ from pathlib import Path
 from zoneinfo import ZoneInfo
 
 from helpers.core.io import write_json  # noqa: E402
-from helpers.storage import rawstore  # noqa: E402
+from helpers.storage import checkpoints, rawstore  # noqa: E402
 from bronze.jobtech.ingest_jobs import API as SEARCH_URL, fetch_search  # noqa: E402
 from helpers.job_content import public_text, public_url, redact  # noqa: E402
 
@@ -290,14 +290,29 @@ def run(until: datetime, http=None, now=None, overlap: timedelta = timedelta(0))
     folder = store_dir()
     ads_path, state_path = folder / "ads.json", folder / "state.json"
     ads = load_ads(ads_path)
-    state = json.loads(state_path.read_text(encoding="utf-8")) if state_path.exists() else {}
-    record = {"started": now(), "windows": [], "outcome": "running"}
+    legacy = json.loads(state_path.read_text(encoding="utf-8")) if state_path.exists() else {}
+    cp_stream = checkpoints.get_checkpoint(
+        "jobtech_jobstream", "default", legacy_value=legacy.get("fetched_until"), checkpoint_type="stream_date",
+    )
+    cp_reconcile = checkpoints.get_checkpoint(
+        "jobtech_jobstream", "reconcile", legacy_value=legacy.get("reconciled_on"), checkpoint_type="last_successful_run",
+    )
+    state: dict[str, str] = {}
+    if cp_stream and cp_stream.get("checkpoint_value"):
+        state["fetched_until"] = cp_stream["checkpoint_value"]
+    if cp_reconcile and cp_reconcile.get("checkpoint_value"):
+        state["reconciled_on"] = cp_reconcile["checkpoint_value"]
+    run_id = checkpoints.new_run_id()
+    cursor_before = state.get("fetched_until")
+    record = {"run_id": run_id, "started": now(), "windows": [], "outcome": "running"}
+    err_code: str | None = None
+    err_msg: str | None = None
     try:
         record["re_redacted"] = reredact(ads)
         if record["re_redacted"]:
             duplicates(ads)
             save_ads(ads_path, ads)
-        if not state:
+        if not state.get("fetched_until"):
             # The search has no cursor of its own: the stream starts a little before it was asked.
             start = until - timedelta(minutes=10)
             items = bootstrap(http, until)
@@ -306,6 +321,14 @@ def run(until: datetime, http=None, now=None, overlap: timedelta = timedelta(0))
             save_ads(ads_path, ads)
             state = {"fetched_until": start.strftime(STAMP), "reconciled_on": until.date().isoformat()}
             write_atomic(state_path, state)
+            checkpoints.commit_checkpoint(
+                "jobtech_jobstream", checkpoint_type="stream_date",
+                checkpoint_value=state["fetched_until"], last_run_id=run_id, status="ok",
+            )
+            checkpoints.commit_checkpoint(
+                "jobtech_jobstream", partition_key="reconcile", checkpoint_type="last_successful_run",
+                checkpoint_value=state["reconciled_on"], last_run_id=run_id, status="ok",
+            )
             record["windows"].append({"snapshot": until.strftime(STAMP), **counts})
         cursor = datetime.strptime(state["fetched_until"], STAMP)
         start = cursor - overlap
@@ -323,6 +346,10 @@ def run(until: datetime, http=None, now=None, overlap: timedelta = timedelta(0))
             cursor = max(cursor, end)
             state = {**state, "fetched_until": cursor.strftime(STAMP)}
             write_atomic(state_path, state)
+            checkpoints.commit_checkpoint(
+                "jobtech_jobstream", checkpoint_type="stream_date",
+                checkpoint_value=state["fetched_until"], last_run_id=run_id, status="ok",
+            )
             record["windows"].append({"from": start.strftime(STAMP), "to": end.strftime(STAMP),
                                       "items": len(items), **counts})
             start = end
@@ -335,10 +362,20 @@ def run(until: datetime, http=None, now=None, overlap: timedelta = timedelta(0))
             save_ads(ads_path, ads)
             state = {**state, "reconciled_on": until.date().isoformat()}
             write_atomic(state_path, state)
+            checkpoints.commit_checkpoint(
+                "jobtech_jobstream", partition_key="reconcile", checkpoint_type="last_successful_run",
+                checkpoint_value=state["reconciled_on"], last_run_id=run_id, status="ok",
+            )
             record["windows"].append({"reconciled": until.date().isoformat(), **counts})
         record["outcome"] = "ok"
     except Exception as error:
-        record["outcome"] = f"failed: {type(error).__name__}: {str(error)[:200]}"
+        err_code = type(error).__name__
+        err_msg = str(error)[:200]
+        record["outcome"] = f"failed: {err_code}: {err_msg}"
+        checkpoints.record_checkpoint_failure(
+            "jobtech_jobstream", checkpoint_type="stream_date",
+            fallback_value=state.get("fetched_until"), last_run_id=run_id, status="failed",
+        )
         raise
     finally:
         record["finished"] = now()
@@ -347,6 +384,22 @@ def run(until: datetime, http=None, now=None, overlap: timedelta = timedelta(0))
         folder.mkdir(parents=True, exist_ok=True)
         with (folder / "runs.jsonl").open("a", encoding="utf-8", newline="\n") as out:
             out.write(json.dumps(record, ensure_ascii=False) + "\n")
+        checkpoints.record_source_run(
+            run_id=run_id,
+            source_id="jobtech_jobstream",
+            started_at=record["started"],
+            finished_at=record["finished"],
+            outcome="succeeded" if record["outcome"] == "ok" else "failed",
+            records_fetched=sum(w.get("items", 0) for w in record["windows"]),
+            records_new=sum(w.get("new", 0) for w in record["windows"]),
+            records_updated=sum(w.get("changed", 0) for w in record["windows"]),
+            records_closed=sum(w.get("removed", 0) for w in record["windows"]),
+            records_unchanged=sum(w.get("unchanged", 0) for w in record["windows"]),
+            cursor_before=cursor_before,
+            cursor_after=state.get("fetched_until"),
+            error_code=err_code,
+            error_message=err_msg,
+        )
     return record
 
 

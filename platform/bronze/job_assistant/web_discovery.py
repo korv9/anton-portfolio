@@ -1,0 +1,283 @@
+"""Budget-gated, targeted Web Discovery across the entire Swedish labour market.
+
+    python platform/bronze/job_assistant/web_discovery.py
+
+Safely disabled (no-op, zero network requests) unless both WEB_DISCOVERY_PROVIDER
+(brave|serper|exa|tavily) and WEB_DISCOVERY_API_KEY are configured. Enforces a hard per-run
+query cap, a monthly budget persisted in checkpoints, deterministic query rotation, and SSRF
+validation on every extracted URL before handing discovered ATS boards/domains to ats.py via
+warehouse/raw/job_ats/web_candidates.json.
+"""
+from __future__ import annotations
+
+import json
+import os
+import sys
+from datetime import date
+from urllib.parse import urlparse
+
+from bronze.job_assistant import ats, ats_discover
+from bronze.job_assistant.ads import write_atomic
+from helpers.core import db as warehouse_db
+from helpers.core.config import DATABASE, load_env
+from helpers.storage import ingest_run, rawstore
+
+SOURCE = "web_discovery"
+DEGRADED = ingest_run.DEGRADED
+PROVIDERS = frozenset({"brave", "serper", "exa", "tavily"})
+HARD_MAX_QUERIES_PER_RUN = 50
+DEFAULT_MAX_QUERIES = 20
+DEFAULT_MONTHLY_CAP = 400
+
+ATS_PATTERNS = (
+    "site:teamtailor.com/jobs",
+    "site:varbi.com",
+    "site:reachmee.com",
+    "site:myworkdayjobs.com",
+    "site:jobylon.com",
+    "site:jobs.lever.co",
+    "site:jobs.ashbyhq.com",
+    "site:recruitee.com",
+    '"/karriar"',
+    '"/lediga-jobb"',
+)
+SECTOR_TERMS = (
+    "sjuksköterska OR vård",
+    "industri OR ingenjör OR operatör",
+    "logistik OR lager",
+    "ekonomi OR jurist",
+    "offentlig förvaltning OR kommun",
+    "bygg OR anläggning",
+    "data engineer OR utvecklare",
+)
+DEFAULT_REGIONS = (
+    "Stockholm", "Göteborg", "Malmö", "Uppsala", "Linköping",
+    "Örebro", "Västerås", "Umeå", "Luleå", "Jönköping",
+)
+
+
+def _warehouse_hints() -> tuple[list[str], list[tuple[str, str]]]:
+    """Read optional coverage gap regions and employers lacking domain/ATS from DuckDB."""
+    regions: list[str] = []
+    employers: list[tuple[str, str]] = []
+    if not DATABASE.is_file():
+        return regions, employers
+    try:
+        with warehouse_db.connect(DATABASE) as con:
+            reg_rows = con.execute(
+                "select dimension_key from gold.mart_market_coverage_gaps "
+                "where dimension_type = 'region' and dimension_key <> 'Okänt län' "
+                "order by gap_rank asc limit 10"
+            ).fetchall()
+            regions = [str(r[0]) for r in reg_rows if r and r[0]]
+            emp_rows = con.execute(
+                "select organisation_number, name from gold.dim_organisation "
+                "where name is not null and domain is null and career_boards = 0 "
+                "order by (ted_awards + ads) desc, name asc limit 25"
+            ).fetchall()
+            employers = [(str(r[0]), str(r[1])) for r in emp_rows if r and r[0] and r[1]]
+    except Exception:
+        pass
+    return regions, employers
+
+
+def build_query_pool(
+    *,
+    gap_regions: list[str] | None = None,
+    unresolved_employers: list[tuple[str, str]] | None = None,
+) -> list[dict]:
+    """Deterministically build a broad Swedish labour-market discovery query pool."""
+    regions = gap_regions if gap_regions else list(DEFAULT_REGIONS)
+    pool: list[dict] = []
+    for idx, pattern in enumerate(ATS_PATTERNS):
+        sector = SECTOR_TERMS[idx % len(SECTOR_TERMS)]
+        region = regions[idx % len(regions)]
+        pool.append({"query": f"{pattern} ({sector}) {region} Sverige", "kind": "sector_region"})
+    for region in regions[:6]:
+        pool.append({"query": f'site:varbi.com OR site:reachmee.com "{region}" lediga jobb', "kind": "public_sector"})
+    for org_num, name in (unresolved_employers or [])[:20]:
+        pool.append({
+            "query": f'"{name}" (karriär OR "lediga jobb" OR teamtailor OR workday OR jobylon)',
+            "kind": "employer",
+            "organisation_number": org_num,
+            "employer": name,
+        })
+    return pool
+
+
+def select_batch(pool: list[dict], cursor: int, max_queries: int) -> tuple[list[dict], int]:
+    """Select up to `max_queries` rotated queries from `pool` without repeating within a batch."""
+    if not pool or max_queries <= 0:
+        return [], cursor
+    n = len(pool)
+    start = cursor % n
+    take = min(max_queries, n)
+    batch = [pool[(start + i) % n] for i in range(take)]
+    return batch, (start + take) % n
+
+
+def search_provider(http, provider: str, api_key: str, query: str) -> list[str]:
+    """Query the configured search API and return extracted result URLs."""
+    if provider == "brave":
+        resp = http.get(
+            "https://api.search.brave.com/res/v1/web/search",
+            params={"q": query, "country": "SE", "count": 10},
+            headers={"X-Subscription-Token": api_key, "Accept": "application/json"},
+            timeout=30,
+        )
+        resp.raise_for_status()
+        return [r.get("url") for r in ((resp.json().get("web") or {}).get("results") or []) if r.get("url")]
+    if provider == "serper":
+        resp = http.post(
+            "https://google.serper.dev/search",
+            json={"q": query, "gl": "se", "num": 10},
+            headers={"X-API-KEY": api_key, "Content-Type": "application/json"},
+            timeout=30,
+        )
+        resp.raise_for_status()
+        return [r.get("link") for r in (resp.json().get("organic") or []) if r.get("link")]
+    if provider == "exa":
+        resp = http.post(
+            "https://api.exa.ai/search",
+            json={"query": query, "numResults": 10},
+            headers={"x-api-key": api_key, "Content-Type": "application/json"},
+            timeout=30,
+        )
+        resp.raise_for_status()
+        return [r.get("url") for r in (resp.json().get("results") or []) if r.get("url")]
+    if provider == "tavily":
+        resp = http.post(
+            "https://api.tavily.com/search",
+            json={"api_key": api_key, "query": query, "max_results": 10},
+            headers={"Content-Type": "application/json"},
+            timeout=30,
+        )
+        resp.raise_for_status()
+        return [r.get("url") for r in (resp.json().get("results") or []) if r.get("url")]
+    raise ValueError(f"Unsupported WEB_DISCOVERY_PROVIDER: {provider!r}")
+
+
+def extract_candidates(urls: list[str], *, org_num: str | None = None, employer: str | None = None) -> list[dict]:
+    """Filter URLs through the SSRF guard and extract direct ATS boards or career domains."""
+    out: list[dict] = []
+    seen: set[str] = set()
+    for url in urls:
+        try:
+            ats_discover.validate_public_url(url, resolve_dns=False)
+        except ats_discover.UnsafeUrlError:
+            continue
+        board = ats.boards_in(url)
+        host = (urlparse(url).hostname or "").lower().removeprefix("www.")
+        key = f"{board[0]}/{board[1]}" if board else host
+        if not key or key in seen:
+            continue
+        seen.add(key)
+        out.append({
+            "board": f"{board[0]}/{board[1]}" if board else None,
+            "system": board[0] if board else None,
+            "slug": board[1] if board else None,
+            "domain": host or None,
+            "url": url,
+            "organisation_number": org_num,
+            "employer": employer,
+        })
+    return out
+
+
+def run(
+    *,
+    http=None,
+    provider: str | None = None,
+    api_key: str | None = None,
+    max_queries: int | None = None,
+    monthly_cap: int | None = None,
+    today: str | None = None,
+    pool: list[dict] | None = None,
+) -> dict | None:
+    """Run one budget-gated Web Discovery batch; returns None when disabled or capped."""
+    prov = (provider if provider is not None else os.environ.get("WEB_DISCOVERY_PROVIDER", "disabled")).strip().lower()
+    key = api_key if api_key is not None else os.environ.get("WEB_DISCOVERY_API_KEY", "").strip()
+    if prov not in PROVIDERS or not key:
+        print("web_discovery: disabled or missing WEB_DISCOVERY_API_KEY, nothing fetched", flush=True)
+        return None
+
+    day = today or date.today().isoformat()
+    month_key = f"monthly_budget:{day[:7]}"
+    cap_run = max(1, min(HARD_MAX_QUERIES_PER_RUN, int(max_queries or os.environ.get("WEB_DISCOVERY_MAX_QUERIES") or DEFAULT_MAX_QUERIES)))
+    cap_month = max(1, int(monthly_cap or os.environ.get("WEB_DISCOVERY_MONTHLY_CAP") or DEFAULT_MONTHLY_CAP))
+
+    month_cp = ingest_run.get_checkpoint(SOURCE, month_key)
+    used_month = int((month_cp or {}).get("checkpoint_value") or 0)
+    remaining = max(0, cap_month - used_month)
+    if remaining <= 0:
+        print(f"web_discovery: monthly cap {cap_month} reached ({used_month} used)", flush=True)
+        return None
+
+    cursor_cp = ingest_run.get_checkpoint(SOURCE, "query_cursor")
+    cursor = int((cursor_cp or {}).get("checkpoint_value") or 0)
+    if pool is None:
+        gap_regions, unresolved = _warehouse_hints()
+        pool = build_query_pool(gap_regions=gap_regions, unresolved_employers=unresolved)
+    batch, next_cursor = select_batch(pool, cursor, min(cap_run, remaining))
+
+    http = http or rawstore.session()
+    candidates_path = rawstore.RAW / "job_ats" / "web_candidates.json"
+    existing = ingest_run.read_status(candidates_path).get("candidates") or []
+    by_key = {(c.get("board") or c.get("domain")): c for c in existing if (c.get("board") or c.get("domain"))}
+
+    executed = 0
+    new_boards = 0
+    raw_hits = []
+    for item in batch:
+        urls = search_provider(http, prov, key, item["query"])
+        executed += 1
+        found = extract_candidates(urls, org_num=item.get("organisation_number"), employer=item.get("employer"))
+        raw_hits.append({"query": item["query"], "kind": item.get("kind"), "hits": len(found)})
+        for cand in found:
+            ck = cand.get("board") or cand.get("domain")
+            if ck and ck not in by_key:
+                by_key[ck] = {**cand, "discovered_on": day}
+                if cand.get("board"):
+                    new_boards += 1
+
+    payload = json.dumps({"day": day, "provider": prov, "queries": raw_hits}, ensure_ascii=False).encode("utf-8")
+    rawstore.store(SOURCE, f"{day}/results.json", payload, url=f"web-discovery://{prov}/{day}")
+    write_atomic(candidates_path, {"day": day, "candidates": sorted(by_key.values(), key=lambda c: c.get("board") or c.get("domain") or "")})
+
+    ingest_run.commit_checkpoint(SOURCE, partition_key=month_key, checkpoint_type="cursor", checkpoint_value=str(used_month + executed), status="ok")
+    ingest_run.commit_checkpoint(SOURCE, partition_key="query_cursor", checkpoint_type="cursor", checkpoint_value=str(next_cursor), status="ok")
+    return {"day": day, "queries": executed, "new_boards": new_boards, "total_candidates": len(by_key), "next_cursor": next_cursor}
+
+
+def main() -> None:
+    load_env()
+    run_id = ingest_run.new_run_id()
+    started = ingest_run.utc_now()
+    cp_before = (ingest_run.get_checkpoint(SOURCE, "query_cursor") or {}).get("checkpoint_value")
+    try:
+        res = run()
+    except Exception as error:
+        ingest_run.record_checkpoint_failure(SOURCE, partition_key="query_cursor", last_run_id=run_id, status="degraded")
+        ingest_run.record_source_run(
+            run_id=run_id, source_id=SOURCE, started_at=started, outcome="degraded",
+            cursor_before=cp_before, cursor_after=cp_before,
+            error_code=type(error).__name__, error_message=str(error),
+        )
+        print(f"web_discovery failed: {type(error).__name__}", file=sys.stderr, flush=True)
+        sys.exit(DEGRADED)
+    if res is None:
+        ingest_run.record_source_run(
+            run_id=run_id, source_id=SOURCE, started_at=started, outcome="skipped_cached",
+            cursor_before=cp_before, cursor_after=cp_before,
+        )
+    else:
+        ingest_run.record_source_run(
+            run_id=run_id, source_id=SOURCE, started_at=started, outcome="succeeded",
+            records_fetched=res["queries"], records_new=res["new_boards"],
+            cursor_before=cp_before, cursor_after=str(res["next_cursor"]),
+        )
+        print(f"web_discovery: {res}", flush=True)
+
+
+if __name__ == "__main__":
+    main()

@@ -236,6 +236,120 @@ class TestJSearchAndDedup(unittest.TestCase):
         self.assertIsNotNone(links.project(it_row))
         self.assertIsNone(links.project(non_it_row))
 
+    def test_d1_migration_0003_allows_preferences_and_preserves_reviews(self):
+        import sqlite3
+        from pathlib import Path
+
+        migrations = Path(__file__).resolve().parents[3] / "worker" / "migrations"
+        conn = sqlite3.connect(":memory:")
+        conn.executescript((migrations / "0001_job_assistant.sql").read_text(encoding="utf-8"))
+        conn.execute(
+            "insert into records (kind, key, value, updated_at) values (?, ?, ?, ?)",
+            ("review", "31626862", '{"status":"interesting","note":"keep"}', "2026-12-01T10:00:00Z"),
+        )
+        conn.execute(
+            "insert into records (kind, key, value, updated_at) values (?, ?, ?, ?)",
+            ("cv", "default", '{"text":"old"}', "2026-12-01T10:00:00Z"),
+        )
+        conn.executescript((migrations / "0002_remove_cv_records.sql").read_text(encoding="utf-8"))
+        with self.assertRaises(sqlite3.IntegrityError):
+            conn.execute(
+                "insert into records (kind, key, value, updated_at) values (?, ?, ?, ?)",
+                ("preferences", "default", '{"stack":["Python"]}', "2026-12-07T10:00:00Z"),
+            )
+        conn.executescript((migrations / "0003_allow_preferences_kind.sql").read_text(encoding="utf-8"))
+        conn.execute(
+            "insert into records (kind, key, value, updated_at) values (?, ?, ?, ?)",
+            ("preferences", "default", '{"stack":["Python"]}', "2026-12-07T10:00:00Z"),
+        )
+        rows = dict(conn.execute("select kind, key from records").fetchall())
+        self.assertEqual(rows, {"review": "31626862", "preferences": "default"})
+        with self.assertRaises(sqlite3.IntegrityError):
+            conn.execute(
+                "insert into records (kind, key, value, updated_at) values (?, ?, ?, ?)",
+                ("unknown_kind", "x", "{}", "2026-12-07T10:00:00Z"),
+            )
+        conn.close()
+
+    def test_jsearch_writes_daily_snapshot_and_resolves_org_number(self):
+        import gzip
+        import tempfile
+        from pathlib import Path
+
+        with tempfile.TemporaryDirectory() as tmp:
+            raw_root = Path(tmp)
+            ja_dir = raw_root / "job_assistant"
+            ja_dir.mkdir(parents=True)
+            (ja_dir / "ads.json").write_text(
+                json.dumps([{"id": "1", "employer": "Rebtel AB", "organisation_number": "5560360793"}]),
+                encoding="utf-8",
+            )
+            payload = json.dumps({
+                "status": "OK",
+                "data": {
+                    "jobs": [{
+                        "job_id": "js-1",
+                        "employer_name": "Rebtel",
+                        "job_title": "Data Engineer",
+                        "job_city": "Stockholm",
+                        "job_country": "SE",
+                        "job_posted_at_datetime_utc": "2026-12-06T10:00:00.000Z",
+                        "job_publisher": "LinkedIn",
+                        "job_apply_link": "https://se.linkedin.com/jobs/view/999",
+                        "apply_options": [],
+                        "job_description": "Python and SQL.",
+                    }],
+                },
+            }).encode()
+
+            class _RespWithUrl(_Resp):
+                url = "https://jsearch.p.rapidapi.com/search-v2"
+
+                def json(self):
+                    return json.loads(self.content)
+
+            class _Http:
+                def __init__(self):
+                    self.calls = 0
+
+                def get(self, url, params=None, timeout=120, headers=None):
+                    self.calls += 1
+                    return _RespWithUrl(payload)
+
+            http = _Http()
+            with patch.object(jsearch.rawstore, "RAW", raw_root), patch.object(jsearch.rawstore, "store"):
+                found = jsearch.run(http=http, key="test-key")
+                self.assertEqual(len(found or []), 1)
+                self.assertEqual(found[0]["organisation_number"], "5560360793")
+                snapshots = list((raw_root / "job_jsearch" / "positions").glob("*.jsonl.gz"))
+                self.assertEqual(len(snapshots), 1)
+                with gzip.open(snapshots[0], "rt", encoding="utf-8") as fh:
+                    lines = [json.loads(line) for line in fh if line.strip()]
+                self.assertEqual(len(lines), 1)
+                self.assertEqual(lines[0]["organisation_number"], "5560360793")
+                self.assertTrue((raw_root / "job_jsearch" / "jobs.json").exists())
+                # Second call on the same day skips fetching
+                self.assertIsNone(jsearch.run(http=http, key="test-key"))
+                self.assertEqual(http.calls, len(jsearch.QUERIES))
+
+    def test_safe_external_id_and_data_quality_score(self):
+        from helpers.vacancy_dedup import SAFE_ID_RE, data_quality_score, safe_external_id
+
+        short = safe_external_id("jsearch-", "abc_123")
+        self.assertEqual(short, "jsearch-abc_123")
+        long_bad = safe_external_id("jsearch-", "a+b/c==" + "x" * 90)
+        self.assertTrue(SAFE_ID_RE.match(long_bad))
+        self.assertEqual(
+            data_quality_score({
+                "organisation_number": "5560360793",
+                "municipality": "Stockholm",
+                "application_deadline": "2026-12-31",
+                "application_url": "https://acme.teamtailor.com/jobs/1",
+                "has_text": True,
+            }),
+            1.0,
+        )
+
 
 if __name__ == "__main__":
     unittest.main()

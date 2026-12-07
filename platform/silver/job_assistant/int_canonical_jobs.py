@@ -1,0 +1,301 @@
+"""Silver: canonical jobs deduplicated across Platsbanken, JobAd Links, ATS boards and JSearch.
+
+Uses platform/helpers/vacancy_dedup.py so backend models and exports share the same 3-tier
+deduplication hierarchy (Platsbanken/ATS requisition ID -> canonical job URL -> employer + title
++ location + 45d window), while preserving source provenance for int_job_source_references.
+"""
+from __future__ import annotations
+
+import hashlib
+import json
+import re
+import sys
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+
+import pandas as pd
+
+COLUMNS = [
+    "canonical_job_id",
+    "organisation_number",
+    "employer",
+    "headline",
+    "normalized_title",
+    "municipality",
+    "region",
+    "published_at",
+    "first_seen_at",
+    "last_seen_at",
+    "application_deadline",
+    "closed_at",
+    "current_status",
+    "canonical_source",
+    "source_url",
+    "application_url",
+    "source_count",
+    "merged_ids_json",
+    "sources_json",
+    "data_quality_score",
+    "data_it",
+]
+
+
+def _clean(value):
+    if value is None:
+        return None
+    if isinstance(value, float) and pd.isna(value):
+        return None
+    if pd.isna(value):
+        return None
+    if hasattr(value, "isoformat"):
+        return value.isoformat()
+    return str(value)
+
+
+def _date_str(value) -> str | None:
+    s = _clean(value)
+    return s[:10] if s and len(s) >= 10 else s
+
+
+def _parse_json(value) -> list:
+    if value is None:
+        return []
+    if isinstance(value, (list, tuple)):
+        return list(value)
+    if isinstance(value, str):
+        try:
+            parsed = json.loads(value)
+            return parsed if isinstance(parsed, list) else []
+        except ValueError:
+            return []
+    return []
+
+
+def _place_matcher(ads_df: pd.DataFrame):
+    pairs: dict[str, str] = {}
+    if not ads_df.empty:
+        sub = ads_df[["municipality", "region"]].dropna().drop_duplicates("municipality")
+        pairs = dict(zip(sub["municipality"].astype(str), sub["region"].astype(str)))
+    ordered = sorted(pairs.items(), key=lambda kv: len(kv[0]), reverse=True)
+    pats = [(re.compile(rf"(?<!\w){re.escape(m)}(?!\w)", re.I), m, r) for m, r in ordered]
+
+    def match(text: str | None) -> tuple[str | None, str | None]:
+        if not text:
+            return None, None
+        for pat, muni, reg in pats:
+            if pat.search(text):
+                return muni, reg
+        return None, None
+
+    return match
+
+
+def model(dbt, session):
+    dbt.config(materialized="table")
+    sys.path.insert(0, str(Path.cwd()))
+    from helpers.vacancy_dedup import data_quality_score, deduplicate_listings, fold_text, safe_external_id
+
+    ads_df = dbt.ref("int_job_assistant_ads").df()
+    links_df = dbt.ref("int_job_links_ads").df()
+    dedup_df = dbt.ref("int_job_links_dedup").df()
+    ats_df = dbt.ref("int_org_career_positions").df()
+    jsearch_df = dbt.ref("int_jsearch_ads").df()
+    companies_df = dbt.ref("int_org_companies").df()
+
+    intermediaries: set[str] = set()
+    if not companies_df.empty and "intermediary" in companies_df.columns:
+        intermediaries = set(
+            companies_df.loc[companies_df["intermediary"] == True, "organisation_number"].dropna().astype(str)  # noqa: E712
+        )
+
+    where = _place_matcher(ads_df)
+    cutoff = (datetime.now(timezone.utc) - timedelta(days=30)).strftime("%Y-%m-%d")
+    listings: list[dict] = []
+
+    # 1. Platsbanken (canonical priority 1)
+    intra_dups: dict[str, list[str]] = {}
+    if not ads_df.empty:
+        for row in ads_df.to_dict("records"):
+            dup_of = _clean(row.get("duplicate_of"))
+            ad_id = _clean(row.get("ad_id"))
+            if dup_of and ad_id:
+                intra_dups.setdefault(dup_of, []).append(ad_id)
+                continue
+            rem = _clean(row.get("removed_at"))
+            if rem and rem[:10] < cutoff:
+                continue
+            org = _clean(row.get("organisation_number"))
+            is_open = bool(row.get("is_open"))
+            expired = bool(row.get("expired"))
+            status = "open" if is_open else ("closed" if rem else ("expired" if expired else "closed"))
+            listings.append({
+                "id": ad_id,
+                "source": "platsbanken",
+                "headline": _clean(row.get("headline")) or "",
+                "employer": _clean(row.get("employer")) or "",
+                "organisation_number": org,
+                "municipality": _clean(row.get("municipality")),
+                "region": _clean(row.get("region")),
+                "published": _date_str(row.get("published")),
+                "first_seen": _clean(row.get("first_seen")),
+                "last_seen": _clean(row.get("changed")) or _clean(row.get("first_seen")),
+                "application_deadline": _clean(row.get("application_deadline")),
+                "closed_at": rem,
+                "status": status,
+                "is_active": is_open,
+                "url": _clean(row.get("source_url")),
+                "application_url": _clean(row.get("application_url")),
+                "has_text": bool(_clean(row.get("description"))),
+                "intermediary": org in intermediaries if org else False,
+            })
+
+    # 2. JobAd Links (priority 2)
+    link_match_map: dict[str, tuple[str | None, str]] = {}
+    if not dedup_df.empty:
+        for row in dedup_df.to_dict("records"):
+            lid = _clean(row.get("link_id"))
+            if lid:
+                link_match_map[lid] = (_clean(row.get("jobstream_ad_id")), _clean(row.get("match")) or "links_only")
+
+    if not links_df.empty:
+        cur_links = links_df[links_df["is_current"] == True]  # noqa: E712
+        for row in cur_links.to_dict("records"):
+            lid = _clean(row.get("link_id"))
+            if not lid:
+                continue
+            pb_ad_id, match_kind = link_match_map.get(lid, (None, "links_only"))
+            if match_kind == "platsbanken_not_in_store":
+                continue
+            link_items = _parse_json(row.get("links"))
+            urls = [x.get("url") for x in link_items if isinstance(x, dict) and str(x.get("url") or "").startswith("https://")]
+            if not urls:
+                continue
+            listings.append({
+                "id": safe_external_id("links-", lid),
+                "source": "job_links",
+                "platsbanken_id": pb_ad_id,
+                "headline": _clean(row.get("headline")) or "",
+                "employer": _clean(row.get("employer")) or "",
+                "organisation_number": None,
+                "municipality": _clean(row.get("municipality")),
+                "region": _clean(row.get("region")),
+                "published": _date_str(row.get("published")),
+                "first_seen": _date_str(row.get("first_snapshot")),
+                "last_seen": _date_str(row.get("last_snapshot")),
+                "application_deadline": _date_str(row.get("application_deadline") or row.get("valid_through")),
+                "closed_at": _date_str(row.get("removed_on")),
+                "status": "open",
+                "is_active": True,
+                "url": urls[0],
+                "application_url": urls[0],
+                "all_urls": urls,
+                "has_text": bool(_clean(row.get("brief"))),
+                "intermediary": False,
+            })
+
+    # 3. ATS career boards (priority 3) — retain all Swedish roles (both Data/IT and non-IT)
+    if not ats_df.empty:
+        latest_day = ats_df["day"].max()
+        seen_by_url = ats_df.groupby("url")["day"].agg(["min", "max"]).to_dict("index")
+        sweden_col = "in_sweden_active" if "in_sweden_active" in ats_df.columns else "counts"
+        cur_ats = ats_df[(ats_df["day"] == latest_day) & (ats_df[sweden_col] == True)]  # noqa: E712
+        for row in cur_ats.to_dict("records"):
+            url = _clean(row.get("url"))
+            if not url or not url.startswith("https://"):
+                continue
+            org = _clean(row.get("organisation_number"))
+            muni, reg = where(_clean(row.get("location")))
+            span = seen_by_url.get(row.get("url"), {})
+            aid = "ats-" + hashlib.sha256(url.encode("utf-8")).hexdigest()[:16]
+            listings.append({
+                "id": aid,
+                "source": "ats",
+                "board": _clean(row.get("board")),
+                "requisition_id": _clean(row.get("requisition_id")),
+                "headline": _clean(row.get("title")) or "",
+                "employer": _clean(row.get("board")) or "",
+                "organisation_number": org,
+                "municipality": muni,
+                "region": reg,
+                "published": _date_str(row.get("published")),
+                "first_seen": _date_str(span.get("min")),
+                "last_seen": _date_str(span.get("max")),
+                "application_deadline": _date_str(row.get("application_deadline")),
+                "closed_at": None,
+                "status": "open",
+                "is_active": True,
+                "url": url,
+                "application_url": url,
+                "has_text": bool(_clean(row.get("description"))),
+                "data_it": bool(row.get("data_it")),
+                "intermediary": org in intermediaries if org else False,
+            })
+
+    # 4. JSearch (priority 4)
+    if not jsearch_df.empty:
+        cur_js = jsearch_df[jsearch_df["is_current"] == True]  # noqa: E712
+        for row in cur_js.to_dict("records"):
+            jid = _clean(row.get("jsearch_id"))
+            if not jid:
+                continue
+            urls = [u for u in _parse_json(row.get("links")) if isinstance(u, str) and u.startswith("https://")]
+            if not urls:
+                continue
+            org = _clean(row.get("organisation_number"))
+            muni, reg = where(_clean(row.get("city")))
+            listings.append({
+                "id": safe_external_id("jsearch-", jid),
+                "source": "jsearch",
+                "headline": _clean(row.get("title")) or "",
+                "employer": _clean(row.get("employer")) or "",
+                "organisation_number": org,
+                "municipality": muni or _clean(row.get("city")),
+                "region": reg,
+                "published": _date_str(row.get("posted")),
+                "first_seen": _date_str(row.get("first_seen_at")),
+                "last_seen": _date_str(row.get("last_seen_at")),
+                "application_deadline": None,
+                "closed_at": _date_str(row.get("closed_at")),
+                "status": "open",
+                "is_active": True,
+                "url": _clean(row.get("publisher_url")) or urls[0],
+                "application_url": urls[0],
+                "all_urls": urls,
+                "has_text": bool(_clean(row.get("brief"))),
+                "intermediary": org in intermediaries if org else False,
+            })
+
+    merged = deduplicate_listings(listings, max_days_apart=45)
+    out = []
+    for entry in merged:
+        cid = entry["id"]
+        merged_ids = list(dict.fromkeys(entry["merged_ids"] + intra_dups.get(cid, [])))
+        out.append({
+            "canonical_job_id": cid,
+            "organisation_number": entry.get("organisation_number"),
+            "employer": entry.get("employer"),
+            "headline": entry.get("headline"),
+            "normalized_title": fold_text(entry.get("headline")),
+            "municipality": entry.get("municipality"),
+            "region": entry.get("region"),
+            "published_at": entry.get("published"),
+            "first_seen_at": entry.get("first_seen"),
+            "last_seen_at": entry.get("last_seen"),
+            "application_deadline": entry.get("application_deadline"),
+            "closed_at": entry.get("closed_at"),
+            "current_status": entry.get("status") or "open",
+            "canonical_source": entry.get("source"),
+            "source_url": entry.get("url"),
+            "application_url": entry.get("application_url"),
+            "source_count": len(entry["sources"]),
+            "merged_ids_json": json.dumps(merged_ids, ensure_ascii=False),
+            "sources_json": json.dumps(entry["sources"], ensure_ascii=False),
+            "data_quality_score": data_quality_score(entry),
+            "data_it": bool(entry.get("data_it", True)),
+        })
+
+    if not out:
+        return pd.DataFrame({c: pd.Series(dtype="object") for c in COLUMNS}).astype(
+            {"source_count": "int64", "data_quality_score": "float64", "data_it": "bool"}
+        )
+    return pd.DataFrame(out, columns=COLUMNS)

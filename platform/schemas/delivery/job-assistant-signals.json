@@ -14,9 +14,12 @@
       "properties": {
         "passed": {"type": "boolean"},
         "auc": {"type": ["number", "null"]},
-        "brier": {"type": ["number", "null"]}
+        "brier": {"type": ["number", "null"]},
+        "fallback": {"type": ["string", "null"]},
+        "selected_model": {"type": ["string", "null"]}
       }
     },
+    "horizons_meta": {"type": "object"},
     "employers": {
       "type": "object",
       "additionalProperties": {
@@ -28,6 +31,9 @@
           "percent": {"type": ["number", "null"], "minimum": 0, "maximum": 100},
           "ats_open": {"type": ["integer", "null"], "minimum": 0},
           "reasons": {"type": "array", "items": {"type": "string"}},
+          "top_drivers": {"type": "array", "items": {"type": "string"}},
+          "horizons": {"type": "object"},
+          "method": {"type": "string"},
           "fresh_signal": {"type": "boolean"}
         }
       }

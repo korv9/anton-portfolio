@@ -83,6 +83,35 @@ def career_positions(db) -> dict[str, list]:
     return out
 
 
+def contract_matches_by_org(db) -> dict[str, list[dict]]:
+    """Up to 5 latest explainable contract-to-job matches per organisation (non-causal indications)."""
+    by_org: dict[str, list[dict]] = {}
+    try:
+        found = rows(db, """
+            select organisation_number, publication_number, canonical_job_id,
+                   days_after_award, match_score, evidence_tier, matched_skills_json, explanation
+            from gold.fct_contract_job_matches
+            order by match_score desc, job_published_date desc
+        """)
+    except Exception:
+        return {}
+    for r in found:
+        num = r["organisation_number"]
+        bucket = by_org.setdefault(num, [])
+        if len(bucket) >= AWARDS:
+            continue
+        bucket.append({
+            "publication_number": r["publication_number"],
+            "canonical_job_id": r["canonical_job_id"],
+            "days_after_award": r["days_after_award"],
+            "match_score": r["match_score"],
+            "evidence_tier": r["evidence_tier"],
+            "matched_skills": json.loads(r.get("matched_skills_json") or "[]"),
+            "explanation": r["explanation"],
+        })
+    return by_org
+
+
 def build(db, now: datetime) -> dict:
     awards: dict[str, list] = {}
     for r in rows(db, f"""
@@ -115,6 +144,7 @@ def build(db, now: datetime) -> dict:
             "place": performed(r["places"]),
             "roles": contract_roles(f"{r['notice_title'] or ''} {r['notice_text'] or ''}")})
     positions = career_positions(db)
+    matches = contract_matches_by_org(db)
     asked: dict[str, list] = {}
     open_skills: dict[str, dict] = {}
     for r in rows(db, "select * from gold.mart_org_skills order by organisation_number, asked desc, skill"):
@@ -148,6 +178,10 @@ def build(db, now: datetime) -> dict:
             entry["business_description"] = r["business_description"]
         if r.get("hq_city"):
             entry["hq_city"] = r["hq_city"]
+        if r.get("domain"):
+            entry["domain"] = r["domain"]
+        if matches.get(number):
+            entry["contract_matches"] = matches[number]
         out[number] = entry
     (day,) = db.execute("select max(career_board_day) from gold.mart_organisation_current").fetchone()
     (links,) = db.execute("select max(links_day) from gold.mart_organisation_current").fetchone()

@@ -12,9 +12,19 @@ direct employer application URL when available.
 """
 from __future__ import annotations
 
+import hashlib
 import re
 from datetime import date
 from urllib.parse import parse_qsl, urlencode, urlparse, urlunparse
+
+SAFE_ID_RE = re.compile(r"^[0-9A-Za-z_-]{1,80}$")
+MATCH_CONFIDENCE = {
+    "canonical": 1.0,
+    "platsbanken_id": 1.0,
+    "ats_requisition_id": 1.0,
+    "application_url": 0.95,
+    "employer_title_location": 0.80,
+}
 
 TRACKING_PARAMS = frozenset({
     "utm_source", "utm_medium", "utm_campaign", "utm_term", "utm_content",
@@ -36,6 +46,10 @@ ATS_REQ_PATTERNS = (
     ("workable", re.compile(r"https?://apply\.workable\.com/([\w-]+)/j/([A-Z0-9]+)", re.I)),
     ("personio", re.compile(r"https?://([\w-]+)\.jobs\.personio\.(?:de|com)/job/(\d+)", re.I)),
     ("varbi", re.compile(r"https?://([\w-]+)\.varbi\.com/(?:se|en)/what:job/jobID:(\d+)", re.I)),
+    ("workday", re.compile(r"https?://([\w-]+)\.wd\d+\.myworkdayjobs\.com/(?:[a-z]{2}(?:-[A-Z]{2})?/)?[\w-]+/job/[^/]+/[^/?#]+_([A-Za-z0-9_-]+)", re.I)),
+    ("jobylon", re.compile(r"https?://emp\.jobylon\.com/(jobs)/(\d+)", re.I)),
+    ("breezy", re.compile(r"https?://([\w-]+)\.breezy\.hr/p/([a-f0-9]+)", re.I)),
+    ("reachmee", re.compile(r"https?://web\d*\.reachmee\.com/ext/([A-Za-z0-9_-]+)/\d+/job\?site=\d+&job_id=(\d+)", re.I)),
     ("teamtailor_custom", re.compile(r"https?://([\w.-]+)/jobs/(\d+)-[\w-]+", re.I)),
 )
 
@@ -105,25 +119,55 @@ def _earliest(a: str | None, b: str | None) -> str | None:
     return a or b
 
 
+def _latest(a: str | None, b: str | None) -> str | None:
+    if a and b:
+        return max(a, b)
+    return a or b
+
+
 def _is_direct_ats(url: str | None) -> bool:
     return extract_ats_requisition(url) is not None
+
+
+def safe_external_id(prefix: str, raw_id: str) -> str:
+    """Return a stable ID matching ^[0-9A-Za-z_-]{1,80}$ (safe for D1 & URLs)."""
+    candidate = f"{prefix}{raw_id}"
+    if SAFE_ID_RE.match(candidate):
+        return candidate
+    digest = hashlib.sha256(raw_id.encode("utf-8")).hexdigest()[:16]
+    return f"{prefix}{digest}"
+
+
+def data_quality_score(entry: dict) -> float:
+    """Completeness score in [0.0, 1.0] across key structured vacancy attributes."""
+    checks = (
+        bool(entry.get("organisation_number")),
+        bool(entry.get("municipality") or entry.get("region")),
+        bool(entry.get("application_deadline")),
+        bool(entry.get("application_url") or _is_direct_ats(entry.get("url"))),
+        bool(entry.get("has_text") or entry.get("brief") or entry.get("description")),
+    )
+    return round(sum(checks) / len(checks), 2)
 
 
 def deduplicate_listings(listings: list[dict], *, max_days_apart: int = 45) -> list[dict]:
     """Merge cross-source listings into canonical vacancies with explainable source provenance.
 
     Input records have: id, source, headline, employer, organisation_number, municipality, region,
-    published, first_seen, url, application_url (optional), requisition_id (optional),
-    intermediary (optional).
+    published, first_seen, url, application_url (optional), all_urls (optional),
+    platsbanken_id (optional), last_seen (optional), is_active (optional),
+    requisition_id (optional), intermediary (optional).
     """
     canonical: list[dict] = []
     req_sets: list[set[tuple[str, str, str]]] = []
+    by_id: dict[str, int] = {}
     by_req: dict[tuple[str, str, str], int] = {}
     by_url: dict[str, int] = {}
     by_key: dict[tuple[str, str], list[int]] = {}
 
     for rec in listings:
-        urls = [u for u in (rec.get("application_url"), rec.get("url")) if u]
+        raw_urls = [u for u in (rec.get("application_url"), rec.get("url"), *(rec.get("all_urls") or ())) if u]
+        urls = list(dict.fromkeys(raw_urls))
         req = None
         for u in urls:
             req = extract_ats_requisition(u)
@@ -141,7 +185,11 @@ def deduplicate_listings(listings: list[dict], *, max_days_apart: int = 45) -> l
         match_idx: int | None = None
         evidence = "canonical"
 
-        if req and req in by_req:
+        pb_id = rec.get("platsbanken_id")
+        if pb_id and str(pb_id) in by_id:
+            match_idx = by_id[str(pb_id)]
+            evidence = "platsbanken_id"
+        if match_idx is None and req and req in by_req:
             match_idx = by_req[req]
             evidence = "ats_requisition_id"
         if match_idx is None:
@@ -171,22 +219,29 @@ def deduplicate_listings(listings: list[dict], *, max_days_apart: int = 45) -> l
         source_entry = {
             "source": rec.get("source") or "unknown",
             "source_id": rec.get("id"),
-            "url": rec.get("application_url") or rec.get("url"),
+            "url": rec.get("url") or rec.get("application_url"),
+            "application_url": rec.get("application_url") or rec.get("url"),
             "employer": rec.get("employer"),
             "published": rec.get("published"),
             "first_seen": rec.get("first_seen"),
+            "last_seen": rec.get("last_seen") or rec.get("first_seen"),
+            "is_active": bool(rec.get("is_active", True)),
             "match_evidence": evidence,
+            "match_confidence": MATCH_CONFIDENCE.get(evidence, 0.80),
         }
 
         if match_idx is None:
             idx = len(canonical)
             entry = {
                 **rec,
+                "last_seen": rec.get("last_seen") or rec.get("first_seen"),
                 "merged_ids": [rec.get("id")],
                 "sources": [source_entry],
             }
             canonical.append(entry)
             req_sets.append({req} if req else set())
+            if rec.get("id"):
+                by_id.setdefault(str(rec["id"]), idx)
         else:
             idx = match_idx
             entry = canonical[idx]
@@ -196,6 +251,13 @@ def deduplicate_listings(listings: list[dict], *, max_days_apart: int = 45) -> l
             entry["sources"].append(source_entry)
             entry["published"] = _earliest(entry.get("published"), rec.get("published"))
             entry["first_seen"] = _earliest(entry.get("first_seen"), rec.get("first_seen"))
+            entry["last_seen"] = _latest(entry.get("last_seen"), rec.get("last_seen") or rec.get("first_seen"))
+            if not entry.get("organisation_number") and rec.get("organisation_number"):
+                entry["organisation_number"] = rec["organisation_number"]
+            if not entry.get("municipality") and rec.get("municipality"):
+                entry["municipality"] = rec["municipality"]
+            if not entry.get("region") and rec.get("region"):
+                entry["region"] = rec["region"]
             # Prefer active direct employer ATS application URL when available
             cand_apply = rec.get("application_url") or rec.get("url")
             if _is_direct_ats(cand_apply) and not _is_direct_ats(entry.get("application_url")):

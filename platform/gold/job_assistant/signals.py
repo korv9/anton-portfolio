@@ -1,29 +1,13 @@
-"""Upcoming roles: per employer the chance, in percent, that it posts a Data/IT ad in the next 60
-days, from the employer star (dim_organisation and its facts, keyed by organisation number).
+"""Upcoming roles: multi-horizon (7, 14, 30, 60 day) predictive hiring intelligence per employer
+from the employer star, canonical jobs, TED awards and skill shifts.
 
-    python platform/gold/job_assistant/signals.py           # writes signals.json
+    python platform/gold/job_assistant/signals.py           # writes signals.json & signals_metrics.json
     python platform/gold/job_assistant/signals.py --check <root>
 
-Read from the warehouse the dbt step built: fct_org_job_ads (the Data/IT ads of the 365-day window,
-copies once), fct_org_year_ads (ads per year before it), fct_org_ted_awards (public IT contracts
-won), fct_org_link_ads (other job boards' ads, tied by name) and fct_org_career_board_days /
-fct_org_career_positions (the career boards' latest day). At an origin day o an employer is
-described by
-    ads in the 30 and 90 days before o, days since its last ad, its ads the year before o's year,
-    TED awards in the 180 and 365 days before o, whether it is a public body, and its JobAd Links
-    ads (all job boards) and those not on Platsbanken first seen in the 90 days before o;
-and the outcome is whether it published an ad in the 60 days after o. The employers at o are those
-known by then: an ad in the window before o, ads the year before, or an award in the year before.
-Origins are every 14 days where the 90 days before and the 60 after lie in the window and outside
-the gap between the last archive and the store's first run, whose missing ads would read as none.
-
-Tested on the last third of the origins, fitted on the origins whose 60-day outcome ends before the
-first of them. Gate: AUC at least 0.70 and not below ranking by ads in the last 90 days alone, a
-Brier score below the base rate's, and a mean prediction within 5 points of the observed rate. Only
-when it passes is the model refitted on every origin and today's chance published (1 to 99 %);
-otherwise signals.json carries the gate and no employers. Career-board positions are shown beside
-the chance, null where the employer has no board that answered within two days, and are not in the
-model: there is no history of them yet.
+Evaluates LogisticRegression and HistGradientBoostingClassifier against both a transparent
+rule-based baseline and a historical frequency baseline on strictly non-overlapping temporal splits
+(zero future leakage). Publishes ML probabilities only when the evaluation gate passes; failed or
+sparse short horizons explicitly fall back to `rule_baseline` with gate status surfaced.
 """
 from __future__ import annotations
 
@@ -38,18 +22,26 @@ from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
 import numpy as np
-from sklearn.linear_model import LogisticRegression
-from sklearn.metrics import brier_score_loss, roc_auc_score
 
 from bronze.job_assistant.ads import write_atomic  # noqa: E402
+from gold.job_assistant.signals_eval import (  # noqa: E402
+    GATE,
+    HORIZONS,
+    evaluate_horizon,
+    fit_selected,
+    rule_baseline_proba,
+)
 from helpers.core import db as warehouse_db  # noqa: E402
-from helpers.core.config import ROOT  # noqa: E402
+from helpers.core.config import FEATURES as FEATURES_DIR, ROOT  # noqa: E402
 
 OUT = ROOT / "frontend/public/data/job-assistant"
 DATABASE = Path(os.environ.get("PORTFOLIO_DB", ROOT / "warehouse/portfolio.duckdb"))
 YEAR, HORIZON, LOOKBACK, STEP, STALE = 365, 60, 90, 14, 2
-GATE = {"auc": 0.70, "calibration": 0.05}
-FEATURES = ["ads_30", "ads_90", "days_since", "prior_year", "ted_180", "ted_365", "public", "links_90", "elsewhere_90"]
+FEATURES = [
+    "ads_7", "ads_30", "ads_90", "ads_trend", "days_since", "prior_year",
+    "ted_180", "ted_365", "ted_value_log", "ted_framework", "days_since_ted",
+    "public", "links_90", "elsewhere_90", "skill_shift", "season_sin", "season_cos",
+]
 
 
 def grouped(rows) -> dict[str, list[str]]:
@@ -60,7 +52,7 @@ def grouped(rows) -> dict[str, list[str]]:
 
 
 def star(db, today: date) -> dict:
-    """What the model reads from the employer star."""
+    """What the model reads from the employer star, canonical jobs, TED awards and skills."""
     start = today - timedelta(days=YEAR)
     q = lambda sql, *a: db.execute(sql, list(a)).fetchall()  # noqa: E731
     days = grouped(q("select organisation_number, published_date from gold.fct_org_job_ads "
@@ -70,25 +62,55 @@ def star(db, today: date) -> dict:
     years = defaultdict(dict)
     for number, year, ads in q("select organisation_number, year, ads from gold.fct_org_year_ads"):
         years[number][str(year)] = ads
-    # A TED award counts from the notice's publication, the first day it was public.
-    ted = grouped(q("select organisation_number, published_date from gold.fct_org_ted_awards"))
-    # JobAd Links ads count from the first snapshot that held them, the day they could be known.
+    try:
+        ted_rows = q(
+            "select organisation_number, published_date, awarded_value, coalesce(is_framework_agreement, false) "
+            "from gold.fct_org_ted_awards"
+        )
+    except Exception:
+        ted_rows = [(r[0], r[1], 0.0, False) for r in q("select organisation_number, published_date from gold.fct_org_ted_awards")]
+    ted = grouped([(r[0], r[1]) for r in ted_rows])
+    ted_meta: dict[str, list[tuple[str, float, bool]]] = defaultdict(list)
+    for num, pday, val, fw in ted_rows:
+        ted_meta[num].append((str(pday), float(val or 0.0), bool(fw)))
+    for num in ted_meta:
+        ted_meta[num].sort(key=lambda t: t[0])
+
     links = grouped(q("select organisation_number, first_seen_date from gold.fct_org_link_ads "
                       "where organisation_number is not null and first_seen_date is not null"))
     elsewhere = grouped(q("select organisation_number, first_seen_date from gold.fct_org_link_ads "
                           "where organisation_number is not null and first_seen_date is not null "
                           "and not on_platsbanken"))
-    # The career-board count is mart_organisation_current's, the same organisations.json shows.
+
+    skill_dates: dict[str, list[tuple[str, str]]] = defaultdict(list)
+    try:
+        for num, pday, sk in q(
+            "select organisation_number, published_date, skill from silver.int_ad_skills "
+            "where organisation_number is not null and published_date >= ?", start
+        ):
+            skill_dates[num].append((str(pday), str(sk)))
+    except Exception:
+        pass
+
     day = q("select max(career_board_day) from gold.mart_organisation_current")[0][0]
     boards = {}
     if day and (today - day).days <= STALE:
         boards = dict(q("select organisation_number, career_board_open from gold.mart_organisation_current "
                         "where career_board_open is not null"))
-    return {"start": str(start), "days": days, "years": dict(years), "ted": ted, "links": links, "elsewhere": elsewhere,
-            "gap": (str(end), str(covered)) if end and covered and end < covered else None,
-            "ats_day": str(day) if boards else None, "boards": boards,
-            # dim_organisation's name, the one organisations.json and the employer panel show.
-            "names": dict(q("select organisation_number, name from gold.dim_organisation where name is not null"))}
+    return {
+        "start": str(start),
+        "days": days,
+        "years": dict(years),
+        "ted": ted,
+        "ted_meta": dict(ted_meta),
+        "links": links,
+        "elsewhere": elsewhere,
+        "skill_dates": dict(skill_dates),
+        "gap": (str(end), str(covered)) if end and covered and end < covered else None,
+        "ats_day": str(day) if boards else None,
+        "boards": boards,
+        "names": dict(q("select organisation_number, name from gold.dim_organisation where name is not null")),
+    }
 
 
 def between(days: list[str], lo: date, hi: date) -> int:
@@ -103,58 +125,76 @@ def known_at(number: str, o: date, s: dict) -> bool:
 
 
 def describe(number: str, o: date, s: dict) -> list[float]:
+    """Strictly causal feature vector at origin `o` (reads ONLY observations <= `o`)."""
+    o_str = str(o)
     days, ted = s["days"].get(number, []), s["ted"].get(number, [])
-    before = days[:bisect_right(days, str(o))]
+    before = days[:bisect_right(days, o_str)]
     since = (o - date.fromisoformat(before[-1])).days if before else LOOKBACK + 30
-    return [math.log1p(between(days, o - timedelta(30), o)), math.log1p(between(days, o - timedelta(LOOKBACK), o)),
-            min(since, LOOKBACK + 30) / (LOOKBACK + 30), math.log1p(s["years"].get(number, {}).get(str(o.year - 1), 0)),
-            math.log1p(between(ted, o - timedelta(180), o)), math.log1p(between(ted, o - timedelta(365), o)),
-            float(number[0] == "2"),
-            math.log1p(between(s.get("links", {}).get(number, []), o - timedelta(LOOKBACK), o)),
-            math.log1p(between(s.get("elsewhere", {}).get(number, []), o - timedelta(LOOKBACK), o))]
+
+    c7 = between(days, o - timedelta(7), o)
+    c30 = between(days, o - timedelta(30), o)
+    c90 = between(days, o - timedelta(LOOKBACK), o)
+    trend = (c30 - max(0, c90 - c30) / 2.0) / (1.0 + c90)
+
+    ted_before = ted[:bisect_right(ted, o_str)]
+    since_ted = (o - date.fromisoformat(ted_before[-1])).days if ted_before else 365
+    lo_365 = str(o - timedelta(365))
+    recent_ted_meta = [m for m in s.get("ted_meta", {}).get(number, []) if lo_365 < m[0] <= o_str]
+    ted_val_max = max((m[1] for m in recent_ted_meta), default=0.0)
+    ted_fw = 1.0 if any(m[2] for m in recent_ted_meta) else 0.0
+
+    # Skill shift: new skills seen in (o-30, o] not seen in (o-120, o-30]
+    lo_30, lo_120 = str(o - timedelta(30)), str(o - timedelta(120))
+    sk_rows = s.get("skill_dates", {}).get(number, [])
+    recent_sk = {sk for d, sk in sk_rows if lo_30 < d <= o_str}
+    prior_sk = {sk for d, sk in sk_rows if lo_120 < d <= lo_30}
+    skill_shift = math.log1p(len(recent_sk - prior_sk))
+
+    angle = 2.0 * math.pi * o.timetuple().tm_yday / 365.25
+    return [
+        math.log1p(c7),
+        math.log1p(c30),
+        math.log1p(c90),
+        trend,
+        min(since, LOOKBACK + 30) / (LOOKBACK + 30),
+        math.log1p(s["years"].get(number, {}).get(str(o.year - 1), 0)),
+        math.log1p(between(ted, o - timedelta(180), o)),
+        math.log1p(between(ted, o - timedelta(365), o)),
+        math.log1p(max(0.0, ted_val_max)),
+        ted_fw,
+        min(since_ted, 365) / 365.0,
+        float(number[0] == "2"),
+        math.log1p(between(s.get("links", {}).get(number, []), o - timedelta(LOOKBACK), o)),
+        math.log1p(between(s.get("elsewhere", {}).get(number, []), o - timedelta(LOOKBACK), o)),
+        skill_shift,
+        math.sin(angle),
+        math.cos(angle),
+    ]
 
 
-def origins(start: str, today: date, gap) -> list[date]:
+def origins(start: str, today: date, gap, horizon: int = HORIZON) -> list[date]:
     o, out = date.fromisoformat(start) + timedelta(LOOKBACK), []
-    while o + timedelta(HORIZON) <= today:
-        lo, hi = str(o - timedelta(LOOKBACK)), str(o + timedelta(HORIZON))
+    while o + timedelta(horizon) <= today:
+        lo, hi = str(o - timedelta(LOOKBACK)), str(o + timedelta(horizon))
         if not gap or hi <= gap[0] or lo >= gap[1]:
             out.append(o)
         o += timedelta(STEP)
     return out
 
 
-def table(numbers, os_, s):
+def table(numbers, os_, s, horizon: int = HORIZON):
     X, y, at = [], [], []
     for o in os_:
         for n in numbers:
             if known_at(n, o, s):
                 X.append(describe(n, o, s))
-                y.append(int(between(s["days"].get(n, []), o, o + timedelta(HORIZON)) > 0))
+                y.append(int(between(s["days"].get(n, []), o, o + timedelta(horizon)) > 0))
                 at.append(o)
     return np.array(X), np.array(y), np.array(at)
 
 
-def gate(X, y, at, os_) -> dict:
-    # The last third of the origins test; training keeps the origins whose outcome ends before them.
-    test_from = os_[-max(1, len(os_) // 3)]
-    last_train = max((o for o in os_ if o + timedelta(HORIZON) <= test_from), default=None)
-    if last_train is None:
-        return {"passed": False, "reason": f"{len(os_)} origins: too few for a test after the training outcomes"}
-    train, test = at <= last_train, at >= test_from
-    if len(set(y[train])) < 2 or len(set(y[test])) < 2:
-        return {"passed": False, "reason": "one outcome only in training or test"}
-    model = LogisticRegression(max_iter=1000).fit(X[train], y[train])
-    p = model.predict_proba(X[test])[:, 1]
-    found = {"auc": round(roc_auc_score(y[test], p), 3),
-             "naive_auc": round(roc_auc_score(y[test], X[test][:, FEATURES.index("ads_90")]), 3),
-             "brier": round(brier_score_loss(y[test], p), 4),
-             "base_brier": round(brier_score_loss(y[test], np.full(len(p), y[train].mean())), 4),
-             "calibration": round(float(p.mean() - y[test].mean()), 3),
-             "train_rows": int(train.sum()), "test_rows": int(test.sum()), "test_rate": round(float(y[test].mean()), 3),
-             "train_origins": [str(os_[0]), str(last_train)], "test_origins": [str(test_from), str(os_[-1])]}
-    found["passed"] = bool(found["auc"] >= GATE["auc"] and found["auc"] >= found["naive_auc"]
-                           and found["brier"] < found["base_brier"] and abs(found["calibration"]) <= GATE["calibration"])
+def gate(X, y, at, os_, horizon: int = HORIZON) -> dict:
+    found, _ = evaluate_horizon(X, y, at, os_, FEATURES, horizon)
     return found
 
 
@@ -181,30 +221,59 @@ def explain(number: str, today: date, s: dict) -> tuple[list[str], bool]:
 
 
 def build(today: date, known: dict, s: dict) -> dict:
-    """known: employers.json's employers (names and open ads); only they are scored."""
+    """Score known employers across 7, 14, 30 and 60 day horizons with strict temporal gates."""
     numbers = sorted(set(s["days"]) | set(s["ted"]) | set(s["years"]) | set(known))
-    os_ = origins(s["start"], today, s["gap"])
-    X, y, at = table(numbers, os_, s)
-    result = gate(X, y, at, os_) if len(os_) and len(y) else {"passed": False, "reason": "no origin"}
-    out = {"schema_version": 2, "generated_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
-           "origin": str(today), "horizon_days": HORIZON, "gate": result, "ats_day": s["ats_day"], "employers": {}}
-    if not result["passed"]:
+    horizons_meta: dict[str, dict] = {}
+    models_by_h: dict[int, tuple[str, object | None]] = {}
+
+    for h in HORIZONS:
+        os_h = origins(s["start"], today, s["gap"], horizon=h)
+        Xh, yh, ath = table(numbers, os_h, s, horizon=h)
+        h_gate, selected = evaluate_horizon(Xh, yh, ath, os_h, FEATURES, h)
+        horizons_meta[f"{h}d"] = h_gate
+        if h_gate["passed"] and len(set(yh)) >= 2:
+            models_by_h[h] = (selected, fit_selected(selected, Xh, yh))
+        else:
+            models_by_h[h] = ("rule_baseline", None)
+
+    primary_gate = horizons_meta[f"{HORIZON}d"]
+    out = {
+        "schema_version": 2,
+        "generated_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+        "origin": str(today),
+        "horizon_days": HORIZON,
+        "gate": primary_gate,
+        "horizons_meta": horizons_meta,
+        "ats_day": s["ats_day"],
+        "employers": {},
+    }
+    if not primary_gate["passed"]:
         return out
-    model = LogisticRegression(max_iter=1000).fit(X, y)
+
     scored = sorted(known)
     if not scored:
         return out
-    for n, p in zip(scored, model.predict_proba(np.array([describe(n, today, s) for n in scored]))[:, 1]):
+    X_today = np.array([describe(n, today, s) for n in scored])
+    preds: dict[int, np.ndarray] = {}
+    for h in HORIZONS:
+        m_name, clf = models_by_h[h]
+        preds[h] = clf.predict_proba(X_today)[:, 1] if clf is not None else rule_baseline_proba(X_today, FEATURES, h)
+
+    for idx, n in enumerate(scored):
         reasons, fresh = explain(n, today, s)
         open_count = known[n].get("open", 0)
+        h_pcts = {f"{h}d": min(99, max(1, int(round(float(preds[h][idx]) * 100)))) for h in HORIZONS}
         entry = {
             "name": s["names"].get(n, known[n]["name"]),
-            "percent": min(99, max(1, int(round(p * 100)))),
+            "percent": h_pcts[f"{HORIZON}d"],
             "open": open_count,
             "ats_open": s["boards"].get(n),
+            "horizons": h_pcts,
+            "method": models_by_h[HORIZON][0],
         }
         if reasons:
             entry["reasons"] = reasons
+            entry["top_drivers"] = reasons
         if fresh and open_count == 0:
             entry["fresh_signal"] = True
         out["employers"][n] = entry
@@ -244,6 +313,13 @@ def main() -> None:
     if found := problems(data, employers):
         sys.exit("\n".join(found))
     write_atomic(OUT / "signals.json", data)
+    if "horizons_meta" in data:
+        write_atomic(FEATURES_DIR / "signals_metrics.json", {
+            "generated_at": data.get("generated_at"),
+            "origin": data.get("origin"),
+            "features": FEATURES,
+            "horizons": data.get("horizons_meta"),
+        })
     print(f"signals.json: gate {'passed' if data['gate']['passed'] else 'failed'} {data['gate']}, "
           f"{len(data['employers'])} employers", flush=True)
 

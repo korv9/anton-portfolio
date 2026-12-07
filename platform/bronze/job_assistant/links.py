@@ -28,6 +28,7 @@ import gzip
 import hashlib
 import io
 import json
+import os
 import re
 import sys
 import tarfile
@@ -37,7 +38,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[3]
 from helpers.core.io import write_json  # noqa: E402
 from helpers.job_roles import role  # noqa: E402
-from helpers.storage import rawstore  # noqa: E402
+from helpers.storage import ingest_run, rawstore  # noqa: E402
 
 SOURCE = "job_links"
 DEGRADED = 3  # exit code when the server failed; the pipeline tolerates it
@@ -79,12 +80,12 @@ def to_fetch(published: list[str], stored: list[str], since: str, max_days: int)
     return [d for d in published if d >= since and d not in have][:max_days]
 
 
-def project(row: dict) -> dict | None:
-    """The Data/IT fields bronze reads, or None for another field."""
+def project(row: dict, *, all_ssyk: bool = False) -> dict | None:
+    """The fields bronze reads, or None when filtered out by SSYK scope."""
     ssyk = row.get("ssyk_lvl4")
     posting = row.get("originalJobPosting") or {}
     headline = " ".join((posting.get("title") or "").split()) or None
-    if ssyk not in DATA_IT:
+    if not all_ssyk and ssyk not in DATA_IT:
         if ssyk not in ADJACENT_SSYK or not headline:
             return None
         if role(headline, row.get("brief_description") or "")[0] == "other" and not ADJACENT_TITLE_RE.search(headline):
@@ -124,8 +125,8 @@ def project(row: dict) -> dict | None:
     }
 
 
-def extract(archive: bytes) -> tuple[list[dict], int]:
-    """The projected Data/IT rows of one day's archive, and the archive's row count."""
+def extract(archive: bytes, *, all_ssyk: bool = False) -> tuple[list[dict], int]:
+    """The projected rows of one day's archive, and the archive's row count."""
     rows, total, seen = [], 0, set()
     with tarfile.open(fileobj=io.BytesIO(archive), mode="r:gz") as tar:
         member = tar.extractfile(ARCHIVE_MEMBER)
@@ -135,7 +136,7 @@ def extract(archive: bytes) -> tuple[list[dict], int]:
             if not line.strip():
                 continue
             total += 1
-            row = project(json.loads(line))
+            row = project(json.loads(line), all_ssyk=all_ssyk)
             if row is None:
                 continue
             if row["link_id"] in seen:
@@ -161,18 +162,19 @@ def check(rows: list[dict], previous: int | None, day: str) -> None:
         raise ValueError(f"{day}: {len(rows)} Data/IT rows, under half of the day before ({previous})")
 
 
-def ingest(day: str, http) -> Path:
+def ingest(day: str, http, *, all_ssyk: bool = False) -> Path:
     url = f"{INDEX}{day}.tar.gz"
     response = http.get(url, timeout=(30, 600))
     response.raise_for_status()
     archive = response.content
-    rows, total = extract(archive)
+    rows, total = extract(archive, all_ssyk=all_ssyk)
     check(rows, previous_rows(day), day)
     payload = "".join(json.dumps(r, ensure_ascii=False, sort_keys=True) + "\n" for r in rows).encode("utf-8")
-    body = {"filter": "ssyk_lvl4 in Data/IT", "archive_sha256": hashlib.sha256(archive).hexdigest(),
+    body = {"filter": "all_ssyk" if all_ssyk else "ssyk_lvl4 in Data/IT",
+            "archive_sha256": hashlib.sha256(archive).hexdigest(),
             "archive_bytes": len(archive), "archive_rows": total, "rows": len(rows)}
     path = rawstore.store(SOURCE, relative(day), payload, url=url, body=body, served=response.headers)
-    print(f"{day}: {len(rows)} of {total} ads are Data/IT", flush=True)
+    print(f"{day}: {len(rows)} of {total} ads kept ({body['filter']})", flush=True)
     return path
 
 
@@ -180,6 +182,9 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--since", help="First snapshot day to keep (YYYY-MM-DD)")
     parser.add_argument("--max-days", type=int, default=31, help="Most days fetched in one run")
+    parser.add_argument("--all-ssyk", action="store_true",
+                        default=os.environ.get("JOB_LINKS_SCOPE", "").lower() == "all",
+                        help="Keep all SSYK occupations instead of Data/IT only (also via JOB_LINKS_SCOPE=all)")
     args = parser.parse_args()
     http = rawstore.session()
     index = http.get(INDEX, timeout=60)
@@ -191,18 +196,39 @@ def main() -> None:
     days = to_fetch(published, stored + list(refused), since, args.max_days)
     print(f"JobAd Links: {len(stored)} days stored, {len(refused)} refused, {len(days)} to fetch from {since}",
           flush=True)
+    run_id = ingest_run.new_run_id()
+    started = ingest_run.utc_now()
+    cp_before = (ingest_run.get_checkpoint("jobtech_links", legacy_value=stored[-1] if stored else None) or {}).get("checkpoint_value")
+    latest_ok = cp_before
+    fetched_days = 0
     failed = False
+    err_code: str | None = None
+    err_msg: str | None = None
     for day in days:
         try:
-            ingest(day, http)
+            ingest(day, http, all_ssyk=True) if args.all_ssyk else ingest(day, http)
+            fetched_days += 1
+            latest_ok = max(latest_ok, day) if latest_ok else day
+            ingest_run.commit_checkpoint(
+                "jobtech_links", checkpoint_type="cursor", checkpoint_value=latest_ok, last_run_id=run_id, status="ok",
+            )
         except ValueError as error:  # a broken snapshot: kept out for good, the next day is read
             refused[day] = str(error)
             write_json(refused_path, refused, indent=1, sort_keys=True, atomic=True)
             print(f"{day}: refused: {error}", flush=True)
         except Exception as error:  # the server: stop here, keep the stored days, try again next run
-            print(f"{day}: failed: {type(error).__name__}: {error}", file=sys.stderr, flush=True)
+            err_code = type(error).__name__
+            err_msg = str(error)
+            print(f"{day}: failed: {err_code}: {error}", file=sys.stderr, flush=True)
+            ingest_run.record_checkpoint_failure("jobtech_links", checkpoint_type="cursor", last_run_id=run_id, status="degraded")
             failed = True
             break
+    outcome = "degraded" if failed else ("succeeded" if fetched_days else "skipped_cached")
+    ingest_run.record_source_run(
+        run_id=run_id, source_id="jobtech_links", started_at=started, outcome=outcome,
+        records_fetched=fetched_days, cursor_before=cp_before, cursor_after=latest_ok,
+        error_code=err_code, error_message=err_msg,
+    )
     if failed:
         sys.exit(DEGRADED)
 

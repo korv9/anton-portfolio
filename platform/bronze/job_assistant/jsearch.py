@@ -21,10 +21,13 @@ import re
 import sys
 from datetime import date, datetime, timezone
 
-from bronze.job_assistant.ads import write_atomic  # noqa: E402
+from bronze.job_assistant.ads import load_ads, store_dir, write_atomic  # noqa: E402
+from bronze.job_assistant.history import legal  # noqa: E402
 from helpers.core.config import load_env  # noqa: E402
+from helpers.core.io import write_jsonl_gz  # noqa: E402
 from helpers.job_content import redact  # noqa: E402
 from helpers.storage import ingest_run, rawstore  # noqa: E402
+from helpers.vacancy_dedup import fold_employer  # noqa: E402
 
 SOURCE = "job_jsearch"
 HOST = "jsearch.p.rapidapi.com"
@@ -34,7 +37,24 @@ QUERIES = ["data engineer", "data scientist", "machine learning engineer", "anal
 DEGRADED = ingest_run.DEGRADED
 
 
-def project(job: dict, retrieved_at: str | None = None) -> dict:
+def org_by_employer() -> dict[str, str]:
+    """Unambiguous folded employer name -> 10-digit legal organisation number from ads.json."""
+    by_name: dict[str, set[str]] = {}
+    for row in load_ads(store_dir() / "ads.json").values():
+        key = fold_employer(row.get("employer"))
+        number = legal(row.get("organisation_number"))
+        if key and number:
+            by_name.setdefault(key, set()).add(number)
+    return {k: next(iter(v)) for k, v in by_name.items() if len(v) == 1}
+
+
+def project(
+    job: dict,
+    retrieved_at: str | None = None,
+    *,
+    day: str | None = None,
+    org_by_name: dict[str, str] | None = None,
+) -> dict:
     apply_options = [
         {
             "publisher": o.get("publisher"),
@@ -48,15 +68,20 @@ def project(job: dict, retrieved_at: str | None = None) -> dict:
     links = [primary] + [o["apply_link"] for o in apply_options]
     raw_desc = (job.get("job_description") or "").strip()
     brief = redact(raw_desc[:320])[0][:280] if raw_desc else None
+    employer = job.get("employer_name")
+    org_num = (org_by_name or {}).get(fold_employer(employer)) if employer else None
+    stamped = retrieved_at or datetime.now(timezone.utc).isoformat(timespec="seconds")
     return {
+        "day": day or stamped[:10],
         "id": job.get("job_id"),
-        "employer": job.get("employer_name"),
+        "employer": employer,
+        "organisation_number": org_num,
         "title": job.get("job_title"),
         "city": job.get("job_city"),
         "country": job.get("job_country"),
         "remote": job.get("job_is_remote"),
         "posted": (job.get("job_posted_at_datetime_utc") or "")[:10] or None,
-        "retrieved_at": retrieved_at or datetime.now(timezone.utc).isoformat(timespec="seconds"),
+        "retrieved_at": stamped,
         "publisher": job.get("job_publisher"),
         "publisher_url": primary if str(primary or "").startswith("https://") else None,
         "apply_options": apply_options,
@@ -72,10 +97,12 @@ def run(http=None, key: str | None = None) -> list[dict] | None:
         return None
     day = date.today().isoformat()
     done = rawstore.RAW / SOURCE / "jobs.json"
-    if ingest_run.already_ran_today(done, today=day):
+    snapshot = rawstore.RAW / SOURCE / "positions" / f"{day}.jsonl.gz"
+    if (snapshot.exists() and not os.environ.get("PORTFOLIO_FULL_REFRESH")) or ingest_run.already_ran_today(done, today=day):
         print("JSearch: already read today", flush=True)
         return None
     http = http or rawstore.session()
+    orgs = org_by_employer()
     jobs: dict[str, dict] = {}
     for query in QUERIES:
         params = {"query": f"{query} in Sweden", "country": "se", "date_posted": "week"}
@@ -94,9 +121,14 @@ def run(http=None, key: str | None = None) -> list[dict] | None:
         rawstore.store(SOURCE, relative, response.content, url=response.url)
         for job in jobs_found:
             if job.get("job_id"):
-                jobs[job["job_id"]] = project(job)
+                jobs[job["job_id"]] = project(job, day=day, org_by_name=orgs)
     found = sorted(jobs.values(), key=lambda j: j["id"])
-    write_atomic(rawstore.RAW / SOURCE / "jobs.json", {"day": day, "jobs": found})
+    write_jsonl_gz(snapshot, found)
+    # Keep jobs.json alongside daily snapshots for ats.py board discovery compatibility.
+    write_atomic(done, {"day": day, "jobs": found})
+    ingest_run.commit_checkpoint(
+        "jsearch", checkpoint_type="last_successful_run", checkpoint_value=day, status="ok",
+    )
     print(f"JSearch: {len(found)} jobs from {len(QUERIES)} queries", flush=True)
     return found
 
@@ -104,14 +136,33 @@ def run(http=None, key: str | None = None) -> list[dict] | None:
 def main() -> None:
     load_env()
     status_path = rawstore.RAW / SOURCE / "status.json"
+    run_id = ingest_run.new_run_id()
+    started = ingest_run.utc_now()
+    cp_before = (ingest_run.get_checkpoint("jsearch") or {}).get("checkpoint_value")
     try:
         found = run()
     except Exception as error:  # quota or outage: record it, keep yesterday's jobs.json, go on
         ingest_run.record_error(status_path, error)
+        ingest_run.record_checkpoint_failure("jsearch", checkpoint_type="last_successful_run", last_run_id=run_id, status="degraded")
+        ingest_run.record_source_run(
+            run_id=run_id, source_id="jsearch", started_at=started, outcome="degraded",
+            cursor_before=cp_before, cursor_after=cp_before,
+            error_code=type(error).__name__, error_message=str(error),
+        )
         print(f"JSearch failed: {type(error).__name__}", file=sys.stderr, flush=True)
         sys.exit(DEGRADED)
     if found is not None:
         ingest_run.record_ok(status_path, {"jobs": len(found)})
+        ingest_run.record_source_run(
+            run_id=run_id, source_id="jsearch", started_at=started, outcome="succeeded",
+            records_fetched=len(found), records_new=len(found),
+            cursor_before=cp_before, cursor_after=date.today().isoformat(),
+        )
+    else:
+        ingest_run.record_source_run(
+            run_id=run_id, source_id="jsearch", started_at=started, outcome="skipped_cached",
+            cursor_before=cp_before, cursor_after=cp_before,
+        )
 
 
 if __name__ == "__main__":

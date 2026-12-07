@@ -21,3 +21,23 @@ sources:
           external_location: >-
             read_json_objects('{{ env_var('PORTFOLIO_RAW', '../warehouse/raw') }}/job_assistant/runs.jsonl',
             format = 'newline_delimited')
+
+  - name: job_jsearch
+    description: Daily Data/IT snapshots from JSearch (Google for Jobs via RapidAPI, jsearch.py).
+    tables:
+      - name: positions
+        description: One record per JSearch job and snapshot day.
+        meta:
+          external_location: >-
+            read_json_objects('{{ env_var('PORTFOLIO_RAW', '../warehouse/raw') }}/job_jsearch/positions/*.jsonl.gz',
+            format = 'newline_delimited', filename = true)
+
+  - name: job_assistant_state
+    description: Unified incremental checkpoints and append-only source run log under warehouse/raw/_state/.
+    tables:
+      - name: source_runs
+        description: Append-only structured run log across all job_assistant Bronze ingests.
+        meta:
+          external_location: >-
+            read_json_objects('{{ env_var('PORTFOLIO_RAW', '../warehouse/raw') }}/_state/source_runs.jsonl',
+            format = 'newline_delimited', filename = true)

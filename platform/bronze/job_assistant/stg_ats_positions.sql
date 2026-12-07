@@ -1,4 +1,4 @@
--- One row per open position on a career board and day (ats.py).
+-- One row per open position on a career board and day (ats.py), including PII-redacted text and metadata.
 select
     cast(json ->> 'day' as date) as day,
     json ->> 'board' as board,
@@ -10,5 +10,14 @@ select
     try_cast(json ->> 'published' as date) as published,
     json ->> 'url' as url,
     try_cast(json ->> 'sweden' as boolean) as in_sweden,
-    try_cast(json ->> 'data_it' as boolean) as data_it
+    try_cast(json ->> 'data_it' as boolean) as data_it,
+    json ->> 'requisition_id' as requisition_id,
+    json ->> 'description' as description,
+    json ->> 'text_origin' as text_origin,
+    coalesce(try_cast(json ->> 'contact_redactions' as integer), 0) as contact_redactions,
+    json ->> 'department' as department,
+    json ->> 'employment_type' as employment_type,
+    json ->> 'workplace_model' as workplace_model,
+    try_cast(json ->> 'application_deadline' as date) as application_deadline,
+    json ->> 'compensation' as compensation
 from {{ raw_or_empty('job_ats', 'positions', 'job_ats/positions/*.jsonl.gz') }}
