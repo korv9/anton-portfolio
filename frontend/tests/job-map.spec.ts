@@ -250,7 +250,7 @@ test('Map opens on All of Sweden with the editorial left rail, regroups and filt
 }) => {
   await page.setViewportSize({ width: 1440, height: 900 })
   const fx = largeMapFixture(72)
-  await board(page, '#jobs', fx)
+  await board(page, '#jobbricks', fx)
 
   await tab(page, 'Map').click()
   await expect(page).toHaveURL(/view=map/)
@@ -290,7 +290,7 @@ test('Map handles 2,500 ads smoothly without freezing', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 })
   const fx = largeMapFixture(2500)
   const t0 = Date.now()
-  await board(page, '#jobs', fx)
+  await board(page, '#jobbricks', fx)
   await tab(page, 'Map').click()
   await expect(page.locator('.jm-canvas')).toBeVisible()
   await expect(page.locator('.jm-ed-count')).toContainText('2,500')

@@ -24,14 +24,14 @@ export function deadlines(rows: Row[], site: string, stamp: Date): string {
         `DTSTAMP:${now}`,
         `DTSTART;VALUE=DATE:${day}`,
         `SUMMARY:${escape(`Sista dag: ${r.ad.headline} (${r.ad.employer})`)}`,
-        `URL:${site}#jobs?ad=${encodeURIComponent(r.ad.id)}`,
+        `URL:${site}#jobbricks?ad=${encodeURIComponent(r.ad.id)}`,
         'END:VEVENT',
       ]
     })
   return [
     'BEGIN:VCALENDAR',
     'VERSION:2.0',
-    'PRODID:-//antonernstsson.com//job search//SV',
+    'PRODID:-//antonernstsson.com//jobBricks//SV',
     ...events,
     'END:VCALENDAR',
   ]

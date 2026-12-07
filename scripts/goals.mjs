@@ -9,7 +9,7 @@
 import { chromium } from '@playwright/test'
 
 const base = (process.argv[2] ?? 'http://127.0.0.1:5173').replace(/\/$/, '')
-const ROUTES = ['#start', '#projects', '#jobs', '#fraga-lagen']
+const ROUTES = ['#start', '#projects', '#jobbricks', '#fraga-lagen']
 // Wording that tells a visitor the work is not finished (docs/site/design-system.md, Validation).
 const NOT_DONE = [
   /not reviewed/i,

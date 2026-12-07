@@ -185,9 +185,9 @@ Near every main chart: the question, the measure and unit, the period and the co
 the title or the folded notes. Show the denominator for shares and keep per cent apart from percentage
 points. Missing values read "missing", never zero. A rise is not coloured as good.
 
-## Job Search: Warm Espresso Editorial System
+## jobBricks: Warm Espresso Editorial System
 
-Job Search (`#jobs`) uses a scoped dark-by-default editorial system (`[data-js-theme='dark']` in `job-assistant.css`, `header.css`, `new-matches.css`, `job-map.css`) with an accessible light-mode toggle (`[data-js-theme='light']`).
+jobBricks (`#jobbricks`, with `#jobs` redirecting) uses a scoped dark-by-default editorial system (`[data-js-theme='dark']` in `job-assistant.css`, `header.css`, `new-matches.css`, `job-map.css`) with an accessible light-mode toggle (`[data-js-theme='light']`).
 
 ### Core principles
 - **Zero-box / airy typography first:** Never wrap Overview text or Map controls in heavy cards, bordered toolbars, or radial fade blobs. Let clean typography float directly over the `#1a1512` ground with generous breathing room.

@@ -7,8 +7,8 @@ The site has four pages (`frontend/src/router.ts`):
 | Route | Page | Code |
 |---|---|---|
 | `#start` (and its sections `#om-mig`, `#kontakt`, `#erfarenhet`, `#utbildning`) | Start page: identity, About, experience and education, the way on to the projects | `frontend/src/home/` |
-| `#projects` | Projects: Job search and Allegora | `frontend/src/projects/ProjectsHub.tsx` |
-| `#jobs` | Job search | `frontend/src/jobs/` |
+| `#projects` | Projects: jobBricks and Allegora | `frontend/src/projects/ProjectsHub.tsx` |
+| `#jobbricks` | jobBricks (`#jobs` redirects here) | `frontend/src/jobs/` |
 | `#fraga-lagen` | Allegora | `frontend/src/allegora/` |
 
 Any other address, old ones included, leads to `#start` (`#lagboken` leads to `#fraga-lagen`).

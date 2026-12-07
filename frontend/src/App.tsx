@@ -14,7 +14,7 @@ import './site/editorial.css'
 // The projects load on navigation, so the start page ships none of them.
 const ProjectsHub = lazy(() => import('./projects/ProjectsHub'))
 const AskTheLaw = lazy(() => import('./allegora/AskTheLaw'))
-const JobAssistantPage = lazy(() => import('./jobs/JobAssistantPage'))
+const JobBricksPage = lazy(() => import('./jobs/JobAssistantPage'))
 
 export default function App() {
   const route = useRoute()
@@ -62,7 +62,7 @@ export default function App() {
       <div
         className={`site-shell${page === 'home' ? ' home-shell' : ' project-shell'}`}
         data-workspace={page === 'home' ? undefined : workspace}
-        data-js-theme={page === 'jobs' ? jsTheme : undefined}
+        data-js-theme={page === 'jobbricks' ? jsTheme : undefined}
       >
         {page === 'home' && <DebateBackdrop playIntro />}
         <a
@@ -77,7 +77,7 @@ export default function App() {
           {l('Skip to content', 'Hoppa till innehåll')}
         </a>
         {/* The start page has no header: it opens on the name alone. Project pages share one
-            quiet top bar with Job search, Allegora, About, GitHub, and language toggle. */}
+            quiet top bar with jobBricks, Allegora, About, GitHub, and language toggle. */}
         {page !== 'home' && <SiteHeader route={route} />}
         <main
           id="main"
@@ -98,7 +98,7 @@ export default function App() {
                 {page === 'home' && <HomePage path={path} />}
                 {page === 'projects' && <ProjectsHub />}
                 {page === 'lawqa' && <AskTheLaw route={route} />}
-                {page === 'jobs' && <JobAssistantPage route={route} />}
+                {page === 'jobbricks' && <JobBricksPage route={route} />}
               </Suspense>
             </ProjectStructure>
           </PageBoundary>

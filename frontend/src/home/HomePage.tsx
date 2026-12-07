@@ -152,7 +152,7 @@ function Profile() {
             </p>
           ))}
           <p className="home-platform-link">
-            <a className="js-btn-primary" href="#jobs">
+            <a className="js-btn-primary" href="#jobbricks">
               {b(FEATURED_PROJECT.cta)} <span aria-hidden="true">→</span>
             </a>
           </p>
@@ -242,7 +242,7 @@ export default function HomePage({ path }: { path: string }) {
       <Identity />
       <Profile />
       <footer className="home-cta">
-        <a className="home-cta-link" href="#jobs">
+        <a className="home-cta-link" href="#jobbricks">
           {b(FEATURED_PROJECT.cta)} <span aria-hidden="true">→</span>
         </a>
       </footer>

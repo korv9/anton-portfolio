@@ -73,7 +73,7 @@ export const PROJECTS: ProjectEntry[] = [
     status: 'live',
   },
   {
-    id: 'jobs',
+    id: 'jobbricks',
     title: t('jobBricks', 'jobBricks'),
     descriptor: t(
       'Alla öppna Data/IT-annonser: sök, filtrera på teknik och arbetsgivare, spara.',
@@ -105,11 +105,11 @@ export const PROJECTS: ProjectEntry[] = [
       'React',
       'TypeScript',
     ],
-    href: '#jobs',
+    href: '#jobbricks',
     category: 'ai',
     status: 'live',
     code: 'https://github.com/korv9/anton-portfolio/blob/main/docs/products/jobs/job-assistant.md',
-    pages: ['jobs'],
+    pages: ['jobbricks'],
   },
   {
     id: 'ask-the-law',
@@ -152,7 +152,7 @@ export const PROJECTS: ProjectEntry[] = [
 ]
 
 /** The projects on the projects page and in the rail, in order (site/ProjectRail.tsx). */
-export const PROJECT_GROUPS = [{ label: 'Projects', ids: ['jobs'] }]
+export const PROJECT_GROUPS = [{ label: 'Projects', ids: ['jobbricks'] }]
 
 /** The project a route belongs to, if any. */
 export function projectForRoute(
