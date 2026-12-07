@@ -65,7 +65,7 @@ export default function SiteHeader({ route }: { route: Route }) {
   const [jsTheme, setJsTheme] = useJsTheme()
   const product =
     route.page === 'jobs'
-      ? l('Job search', 'Jobbsök')
+      ? 'jobBricks'
       : route.page === 'lawqa'
         ? 'Allegora'
         : l('Projects', 'Projekt')
@@ -96,20 +96,56 @@ export default function SiteHeader({ route }: { route: Route }) {
   return (
     <header ref={header} className="site-header">
       <div className="site-brand">
-        <a
-          className="site-identity"
-          href="#start"
-          aria-label={l('Anton Ernstsson, home', 'Anton Ernstsson, start')}
-        >
-          <Signature
-            className="site-signature"
-            gradientId="site-signature-ink"
-          />
-        </a>
         {route.page === 'jobs' ? (
-          <h1 className="site-product">{product}</h1>
+          <a
+            className="site-jobbricks"
+            href="#jobs"
+            aria-label="jobBricks"
+            onClick={(e) => {
+              e.preventDefault()
+              goJobsTab('overview')
+            }}
+          >
+            <svg
+              className="site-bricks-icon"
+              viewBox="0 0 80 40"
+              width="48"
+              height="24"
+              fill="none"
+              aria-hidden="true"
+            >
+              <g stroke="currentColor" strokeWidth="2.6" strokeLinecap="round">
+                <line x1="2" y1="2" x2="78" y2="2" />
+                <line x1="2" y1="14" x2="78" y2="14" />
+                <line x1="2" y1="26" x2="78" y2="26" />
+                <line x1="2" y1="38" x2="78" y2="38" />
+                <line x1="12" y1="2" x2="12" y2="14" />
+                <line x1="32" y1="2" x2="32" y2="14" />
+                <line x1="52" y1="2" x2="52" y2="14" />
+                <line x1="22" y1="14" x2="22" y2="26" />
+                <line x1="42" y1="14" x2="42" y2="26" />
+                <line x1="62" y1="14" x2="62" y2="26" />
+                <line x1="12" y1="26" x2="12" y2="38" />
+                <line x1="32" y1="26" x2="32" y2="38" />
+                <line x1="52" y1="26" x2="52" y2="38" />
+              </g>
+            </svg>
+            <h1 className="site-product">{product}</h1>
+          </a>
         ) : (
-          <span className="site-product">{product}</span>
+          <>
+            <a
+              className="site-identity"
+              href="#start"
+              aria-label={l('Anton Ernstsson, home', 'Anton Ernstsson, start')}
+            >
+              <Signature
+                className="site-signature"
+                gradientId="site-signature-ink"
+              />
+            </a>
+            <span className="site-product">{product}</span>
+          </>
         )}
       </div>
 

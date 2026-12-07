@@ -11,11 +11,12 @@ import type { ExpTone, Row } from './model'
 import type { TechEvaluation } from './techMatch'
 import { useJsTheme } from './theme'
 
-const CARD_W = 340
-const CARD_H = 182
+const CARD_W = 420
+const CARD_H = 148
 const HEAD_FONT = '800 88px "Space Grotesk", system-ui, sans-serif'
 const COUNT_FONT = '600 42px "IBM Plex Mono", monospace'
-const CARD_GAP = 28
+const CARD_GAP = 16
+const BRICK_OFFSET = Math.round((CARD_W + CARD_GAP) / 2)
 const COL_GAP = 280
 const ROW_GAP = 300
 const ANIM_MS = 520
@@ -65,6 +66,36 @@ const OVERVIEW_DARK_FILL: Record<ExpTone, { bg: string; border: string }> = {
   none: { bg: '#26211d', border: '#3a322c' },
 }
 
+const BADGE_COLOR_DARK: Record<ExpTone, { num: string; unit: string }> = {
+  junior: { num: '#8dd6b8', unit: '#679e88' },
+  mid: { num: '#e0a96d', unit: '#a88052' },
+  senior: { num: '#f28b82', unit: '#b86b65' },
+  none: { num: '#7a7169', unit: '#7a7169' },
+}
+
+const BADGE_COLOR_LIGHT: Record<ExpTone, { num: string; unit: string }> = {
+  junior: { num: '#15803d', unit: '#166534' },
+  mid: { num: '#b45309', unit: '#92400e' },
+  senior: { num: '#be123c', unit: '#9f1239' },
+  none: { num: '#94a3b8', unit: '#94a3b8' },
+}
+
+function yearsBadgeOf(
+  facts: Row['facts'],
+  tone: ExpTone,
+): { num: string; unit: string } {
+  if (facts?.years_min != null && facts?.years_max != null) {
+    return { num: `${facts.years_min}–${facts.years_max}`, unit: 'y' }
+  }
+  if (facts?.years != null) {
+    return { num: `${facts.years}+`, unit: 'y' }
+  }
+  if (tone === 'junior') return { num: '0–2', unit: 'y' }
+  if (tone === 'mid') return { num: '2–4', unit: 'y' }
+  if (tone === 'senior') return { num: '5+', unit: 'y' }
+  return { num: '—', unit: '' }
+}
+
 type CardBox = {
   x: number
   y: number
@@ -75,6 +106,8 @@ type CardBox = {
   orgPlace: string
   exp: string
   techLine: string
+  skills: { name: string; matched: boolean }[]
+  yearsBadge: { num: string; unit: string }
 }
 
 type GroupBox = {
@@ -104,8 +137,10 @@ function layoutScene(
   // 1. Measure each group's internal card layout.
   const measured = groups.map((g) => {
     const headH = overviewMode ? 0 : 118
-    const cols = Math.min(22, Math.max(1, Math.ceil(Math.sqrt(g.count * 1.4))))
-    const cardsW = cols * (CARD_W + CARD_GAP) - CARD_GAP
+    const cols = Math.min(18, Math.max(1, Math.ceil(Math.sqrt(g.count * 0.95))))
+    const hasStagger = g.count > cols
+    const cardsW =
+      cols * (CARD_W + CARD_GAP) - CARD_GAP + (hasStagger ? BRICK_OFFSET : 0)
     const headW = overviewMode ? 0 : measureHeadingWidth(g.label, num(g.count))
     const maxW = overviewMode ? cardsW : Math.max(520, cardsW, headW)
     const cards: CardBox[] = []
@@ -114,6 +149,7 @@ function layoutScene(
 
     const placeRows = (rows: Row[]) => {
       let col = 0
+      let rowIdx = 0
       for (const r of rows) {
         const tone = expTone(r.facts)
         const place = r.ad.municipality ?? r.ad.region ?? l('Sweden', 'Sverige')
@@ -130,8 +166,10 @@ function layoutScene(
           ...matched,
           ...skills.filter((f) => !chosenSet.has(f)),
         ].slice(0, 3)
+        const matchedSet = new Set(matched)
+        const staggerX = rowIdx % 2 === 1 ? BRICK_OFFSET : 0
         cards.push({
-          x: col * (CARD_W + CARD_GAP),
+          x: staggerX + col * (CARD_W + CARD_GAP),
           y: curY,
           w: CARD_W,
           h: CARD_H,
@@ -140,10 +178,16 @@ function layoutScene(
           orgPlace: `${r.ad.employer} · ${place}${modeTag}`,
           exp: expLabel(r.facts),
           techLine: ordered.join(' · '),
+          skills: ordered.map((name) => ({
+            name,
+            matched: matchedSet.has(name),
+          })),
+          yearsBadge: yearsBadgeOf(r.facts, tone),
         })
         col++
         if (col >= cols) {
           col = 0
+          rowIdx++
           curY += CARD_H + CARD_GAP
         }
       }
@@ -321,48 +365,76 @@ function drawTruncated(
   ctx.fillText(text.slice(0, lo) + '…', x, y)
 }
 
-function drawFitLine(
+function wrapTokens(
   ctx: CanvasRenderingContext2D,
   text: string,
-  x: number,
-  y: number,
   maxW: number,
-  fontWeight: number,
-  maxSize: number,
-  minSize: number,
-  family: string,
-) {
-  let size = maxSize
-  ctx.font = `${fontWeight} ${size}px ${family}`
-  const w = ctx.measureText(text).width
-  if (w > maxW && w > 0) {
-    size = Math.max(minSize, Math.floor((maxSize * maxW) / w))
-    ctx.font = `${fontWeight} ${size}px ${family}`
+): string[] {
+  const rawWords = text.trim().split(/\s+/).filter(Boolean)
+  if (!rawWords.length) return ['']
+  // Split only oversized single words at natural separators (-, /)
+  const tokens: { text: string; joinSpace: boolean }[] = []
+  for (let i = 0; i < rawWords.length; i++) {
+    const w = rawWords[i]
+    if (ctx.measureText(w).width > maxW && /[-/]/.test(w)) {
+      const parts = w.split(/(?<=[-/])/)
+      parts.forEach((p, idx) =>
+        tokens.push({ text: p, joinSpace: i > 0 && idx === 0 }),
+      )
+    } else {
+      tokens.push({ text: w, joinSpace: i > 0 })
+    }
   }
-  ctx.fillText(text, x, y, maxW)
+  const lines: string[] = []
+  let current = ''
+  for (const tok of tokens) {
+    const candidate = current
+      ? tok.joinSpace
+        ? `${current} ${tok.text}`
+        : `${current}${tok.text}`
+      : tok.text
+    if (current && ctx.measureText(candidate).width > maxW) {
+      lines.push(current)
+      current = tok.text
+    } else {
+      current = candidate
+    }
+  }
+  if (current) lines.push(current)
+  return lines
 }
 
-function drawWrapped2(
+function drawTitleWrapped(
   ctx: CanvasRenderingContext2D,
   text: string,
   x: number,
-  y: number,
+  topY: number,
   maxW: number,
-  lineH: number,
-) {
-  const words = text.split(/\s+/)
-  let line1 = ''
-  let i = 0
-  while (i < words.length) {
-    const test = line1 ? `${line1} ${words[i]}` : words[i]
-    if (ctx.measureText(test).width > maxW && line1) break
-    line1 = test
-    i++
+): number {
+  const family = '"Space Grotesk", system-ui, sans-serif'
+  const tries: { size: number; maxLines: number; lineH: number }[] = [
+    { size: 23, maxLines: 1, lineH: 26 },
+    { size: 22, maxLines: 2, lineH: 25 },
+    { size: 19, maxLines: 2, lineH: 22 },
+    { size: 17, maxLines: 2, lineH: 20 },
+    { size: 15, maxLines: 3, lineH: 18 },
+    { size: 13, maxLines: 3, lineH: 16 },
+  ]
+  let chosen = tries[tries.length - 1]
+  let lines: string[] = [text]
+  for (const t of tries) {
+    ctx.font = `700 ${t.size}px ${family}`
+    const wrapped = wrapTokens(ctx, text, maxW)
+    lines = wrapped
+    chosen = t
+    if (wrapped.length <= t.maxLines) break
   }
-  ctx.fillText(line1, x, y, maxW)
-  if (i < words.length) {
-    ctx.fillText(words.slice(i).join(' '), x, y + lineH, maxW)
+  ctx.font = `700 ${chosen.size}px ${family}`
+  const firstY = topY + (lines.length === 1 ? 38 : lines.length === 2 ? 32 : 26)
+  for (let i = 0; i < lines.length; i++) {
+    ctx.fillText(lines[i], x, firstY + i * chosen.lineH, maxW)
   }
+  return firstY + (lines.length - 1) * chosen.lineH
 }
 
 type Props = {
@@ -509,9 +581,7 @@ export default function JobMapCanvas({
     const countColor = isDark ? '#9ba6ab' : '#52606d'
     const subColor = isDark ? '#c0c7ca' : '#374151'
     const hoverStroke = isDark ? '#f4f2ed' : '#111315'
-    const orgColor = isDark ? '#c0c7ca' : '#374151'
-    const expColor = isDark ? '#9ba6ab' : '#52606d'
-    const techColor = isDark ? '#9ba6ab' : '#374151'
+    const orgColor = isDark ? '#cbc3ba' : '#4b5563'
 
     const isDesktop = cw >= 840
     const exposedMinX = isDesktop ? 450 : 0
@@ -697,48 +767,96 @@ export default function JobMapCanvas({
           const x = cx + (c.w - w) / 2
           const y = cy + (c.h - h) / 2
           ctx.fillStyle = colors.bg
-          ctx.strokeStyle = colors.border
-          ctx.lineWidth = 1.5
           ctx.fillRect(x, y, w, h)
-          ctx.strokeRect(x, y, w, h)
         } else {
-          // Regular Map tab keeps seniority fills
+          // Regular Map tab: sharp, borderless jobBricks cards (title, employer, bottom-left skills, big bottom-right years badge)
           const colors = cardFill[c.tone]
           ctx.fillStyle = colors.bg
-          ctx.strokeStyle = isSelected || isHover ? hoverStroke : colors.border
-          ctx.lineWidth = isSelected
-            ? Math.max(4, 2 / scale)
-            : isHover
-              ? Math.max(3, 1.5 / scale)
-              : 1.5
           ctx.fillRect(cx, cy, c.w, c.h)
-          ctx.strokeRect(cx, cy, c.w, c.h)
+          if (isSelected || isHover) {
+            ctx.strokeStyle = hoverStroke
+            ctx.lineWidth = isSelected
+              ? Math.max(4, 2 / scale)
+              : Math.max(3, 1.5 / scale)
+            ctx.strokeRect(cx, cy, c.w, c.h)
+          }
 
+          let titleBottomY = cy + 38
           if (showDetails) {
-            ctx.font = '800 23px "Space Grotesk", system-ui, sans-serif'
+            ctx.save()
+            ctx.textBaseline = 'alphabetic'
             ctx.fillStyle = titleColor
-            drawWrapped2(ctx, c.row.ad.headline, cx + 16, cy + 36, c.w - 32, 27)
+            if (isDark) {
+              ctx.shadowColor = 'rgba(0, 0, 0, 0.58)'
+              ctx.shadowBlur = 4
+              ctx.shadowOffsetX = 0
+              ctx.shadowOffsetY = 1.5
+            }
+            titleBottomY = drawTitleWrapped(
+              ctx,
+              c.row.ad.headline,
+              cx + 18,
+              cy,
+              c.w - 36,
+            )
+            ctx.restore()
           }
           if (showMeta) {
+            // Employer name right below title (adapts smoothly to 1-line vs 2-line titles)
+            const orgY = Math.min(cy + c.h - 48, titleBottomY + 22)
+            ctx.font = '500 15px "Space Grotesk", system-ui, sans-serif'
             ctx.fillStyle = orgColor
-            drawFitLine(
-              ctx,
-              c.orgPlace,
-              cx + 16,
-              cy + 104,
-              c.w - 32,
-              600,
-              13,
-              10,
-              '"Space Grotesk", system-ui, sans-serif',
-            )
-            ctx.font = '500 11.5px "IBM Plex Mono", monospace'
-            ctx.fillStyle = expColor
-            drawTruncated(ctx, c.exp, cx + 16, cy + 125, c.w - 32)
-            if (c.techLine) {
-              ctx.font = '600 11.5px "IBM Plex Mono", monospace'
-              ctx.fillStyle = techColor
-              drawTruncated(ctx, c.techLine, cx + 16, cy + 147, c.w - 32)
+            drawTruncated(ctx, c.row.ad.employer, cx + 18, orgY, c.w - 36)
+
+            // Big bottom-right years badge (e.g. 0–2y, 2–4y, 5+y, —)
+            const badgePalette = (
+              isDark ? BADGE_COLOR_DARK : BADGE_COLOR_LIGHT
+            )[c.tone]
+            const bottomY = cy + c.h - 20
+            let badgeRightX = cx + c.w - 18
+            let badgeTotalW = 0
+            if (c.yearsBadge.unit) {
+              ctx.font = '600 18px "Space Grotesk", system-ui, sans-serif'
+              const uw = ctx.measureText(c.yearsBadge.unit).width
+              ctx.fillStyle = badgePalette.unit
+              ctx.fillText(c.yearsBadge.unit, badgeRightX - uw, bottomY)
+              badgeRightX -= uw + 2
+              badgeTotalW += uw + 2
+            }
+            ctx.font = '600 40px "Space Grotesk", system-ui, sans-serif'
+            const nw = ctx.measureText(c.yearsBadge.num).width
+            ctx.fillStyle = badgePalette.num
+            ctx.fillText(c.yearsBadge.num, badgeRightX - nw, bottomY)
+            badgeTotalW += nw
+
+            // Bottom-left technology list (sky-blue for matched skills, crisp warm off-white for others)
+            if (c.skills.length > 0) {
+              ctx.font = '600 18px "Space Grotesk", system-ui, sans-serif'
+              let tx = cx + 18
+              const maxTx = cx + c.w - 18 - badgeTotalW - 14
+              for (const sk of c.skills) {
+                const sw = ctx.measureText(sk.name).width
+                if (tx + sw > maxTx && tx > cx + 18) break
+                ctx.fillStyle = sk.matched
+                  ? isDark
+                    ? '#60a5fa'
+                    : '#2563eb'
+                  : isDark
+                    ? '#ece6df'
+                    : '#1f242b'
+                if (tx + sw > maxTx) {
+                  drawTruncated(
+                    ctx,
+                    sk.name,
+                    tx,
+                    bottomY,
+                    Math.max(24, maxTx - tx),
+                  )
+                  break
+                }
+                ctx.fillText(sk.name, tx, bottomY)
+                tx += sw + 16
+              }
             }
           }
         }

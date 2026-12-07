@@ -39,6 +39,29 @@
   white-space: nowrap;
 }
 
+.site-jobbricks {
+  display: inline-flex;
+  align-items: center;
+  gap: 12px;
+  text-decoration: none;
+  color: var(--ink);
+}
+
+.site-jobbricks .site-product {
+  font-weight: 600;
+  letter-spacing: -0.025em;
+}
+
+.site-bricks-icon {
+  display: block;
+  flex-shrink: 0;
+  color: currentColor;
+}
+
+.site-shell[data-js-theme='dark'] .site-jobbricks {
+  color: #f5f2ed;
+}
+
 /* Centered bare typographic view tabs (Sypher style). */
 .site-tabs {
   display: flex;

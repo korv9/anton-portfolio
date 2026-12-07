@@ -20,12 +20,12 @@ export const ABOUT: Bilingual[] = [
 /** Featured project directly after About under Selected work: near-black preview into Job Search. */
 export const FEATURED_PROJECT = {
   eyebrow: t('Utvalt arbete', 'Selected work'),
-  title: t('Jobbsök', 'Job Search'),
+  title: t('jobBricks', 'jobBricks'),
   paragraphs: [
     t(
-      'När jag började leta efter min nästa roll undrade jag ständigt vilka jobb som faktiskt använde verktygen jag kan, och vilka som hade dykt upp sedan sist. Jag byggde Jobbsök för att svara på båda frågorna på samma ställe.',
-      'When I started looking for my next role, I kept asking which jobs actually used the tools I knew, and which ones had appeared since I last looked. I built Job Search to answer both questions in one place.',
+      'När jag började leta efter min nästa roll undrade jag ständigt vilka jobb som faktiskt använde verktygen jag kan, och vilka som hade dykt upp sedan sist. Jag byggde jobBricks för att svara på båda frågorna på samma ställe.',
+      'When I started looking for my next role, I kept asking which jobs actually used the tools I knew, and which ones had appeared since I last looked. I built jobBricks to answer both questions in one place.',
     ),
   ],
-  cta: t('Utforska Jobbsök', 'Explore Job Search'),
+  cta: t('Utforska jobBricks', 'Explore jobBricks'),
 }

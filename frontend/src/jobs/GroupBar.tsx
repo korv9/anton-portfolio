@@ -48,6 +48,7 @@ type Props = {
   query: Query
   onQuery: (q: Query, push?: boolean) => void
   options: GroupOption[]
+  industryOptions?: GroupOption[]
   totalFiltered: number
   totalShown: number
   counts?: Record<Facet, Map<string, number>>
@@ -59,6 +60,7 @@ type Props = {
 export default function GroupBar({
   query,
   onQuery,
+  industryOptions = [],
   totalFiltered,
   totalShown,
   counts,
@@ -115,6 +117,7 @@ export default function GroupBar({
 
   const hasFilters = Boolean(
     query.role ||
+    query.industry ||
     (query.place && query.place !== ALL_SWEDEN) ||
     query.level ||
     query.work ||
@@ -129,6 +132,7 @@ export default function GroupBar({
       {
         ...query,
         role: '',
+        industry: '',
         place: '',
         level: '',
         work: '',
@@ -293,6 +297,27 @@ export default function GroupBar({
             })}
           </select>
         </div>
+
+        {industryOptions.length > 0 && (
+          <div className="jm-ed-group">
+            <span className="jm-ed-label">{l('Industry', 'Bransch')}</span>
+            <select
+              className="jm-ed-select"
+              aria-label={l('Filter by industry', 'Filtrera efter bransch')}
+              value={query.industry}
+              onChange={(e) =>
+                onQuery({ ...query, industry: e.target.value, focus: '' }, true)
+              }
+            >
+              <option value="">{l('Every industry', 'Alla branscher')}</option>
+              {industryOptions.map((opt) => (
+                <option key={opt.key} value={opt.key}>
+                  {opt.label} ({opt.count})
+                </option>
+              ))}
+            </select>
+          </div>
+        )}
 
         <div className="jm-ed-group">
           <span className="jm-ed-label">{l('Place', 'Plats')}</span>

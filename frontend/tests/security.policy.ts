@@ -75,7 +75,9 @@ test('the built site loads under CSP and blocks injected scripts', async ({
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Projects')
   await page.goto('/#jobs')
   await expect(page).toHaveURL(/#jobs$/)
-  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Job search')
+  await expect(
+    page.getByRole('heading', { level: 1, name: 'jobBricks' }),
+  ).toBeVisible()
   // A removed project's address leads to the start page.
   await page.goto('/#platform')
   await expect(page).toHaveURL(/#start$/)
