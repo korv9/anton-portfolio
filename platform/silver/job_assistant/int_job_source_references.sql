@@ -19,3 +19,8 @@ select
     ref_obj ->> 'last_seen' as last_seen_at,
     coalesce(try_cast(ref_obj ->> 'is_active' as boolean), true) as is_active
 from expanded
+qualify row_number() over (
+    partition by canonical_job_id, ref_obj ->> 'source', ref_obj ->> 'source_id'
+    order by try_cast(ref_obj ->> 'match_confidence' as double) desc nulls last,
+             ref_obj ->> 'first_seen' asc nulls last
+) = 1

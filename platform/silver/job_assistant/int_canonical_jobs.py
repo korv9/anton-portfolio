@@ -198,7 +198,13 @@ def model(dbt, session):
         latest_day = ats_df["day"].max()
         seen_by_url = ats_df.groupby("url")["day"].agg(["min", "max"]).to_dict("index")
         sweden_col = "in_sweden_active" if "in_sweden_active" in ats_df.columns else "counts"
-        cur_ats = ats_df[(ats_df["day"] == latest_day) & (ats_df[sweden_col] == True)]  # noqa: E712
+        cur_ats = ats_df[(ats_df["day"] == latest_day) & (ats_df[sweden_col] == True)].copy()  # noqa: E712
+        if not cur_ats.empty:
+            cur_ats = cur_ats.sort_values(
+                by=[c for c in ("organisation_number", "data_it", "board") if c in cur_ats.columns],
+                ascending=False,
+                na_position="last",
+            ).drop_duplicates(subset=["url"], keep="first")
         for row in cur_ats.to_dict("records"):
             url = _clean(row.get("url"))
             if not url or not url.startswith("https://"):
