@@ -1,5 +1,5 @@
 /**
- * Overview (#jobs): Warm Espresso Editorial walkthrough E2E verification.
+ * Overview (#jobbricks): Warm Espresso Editorial walkthrough E2E verification.
  * Verifies the static full-viewport map backdrop, all 7 editorial chapters,
  * interactive grouping in Step 2, role preset + technology filtering in Step 3,
  * domain industry filtering in Step 4, pathways to Ads/Upcoming in Step 7,
@@ -12,7 +12,7 @@ test('Overview renders the 7 editorial chapters over the static map backdrop and
   page,
 }) => {
   await page.setViewportSize({ width: 1440, height: 900 })
-  await board(page, '#jobs')
+  await board(page, '#jobbricks')
 
   const backdrop = page.locator('.ov-backdrop-stage')
   await expect(backdrop).toBeVisible()
@@ -62,7 +62,7 @@ test('Overview switches cleanly between English and Swedish', async ({
   page,
 }) => {
   await page.setViewportSize({ width: 1440, height: 900 })
-  await board(page, '#jobs')
+  await board(page, '#jobbricks')
   await expect(page.locator('#ov-step-1-heading')).toContainText(
     'The tech job market,',
   )

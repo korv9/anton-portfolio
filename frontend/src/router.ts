@@ -1,16 +1,16 @@
 /**
  * Hash routing for the whole site: the start page and its sections, the projects page
- * (#projects), the job search (#jobs) and Allegora (#fraga-lagen). A route is `#path` with optional query parameters, so a chosen view can be
- * shared as a link. Any other address, old ones included, leads to the start page.
+ * (#projects), jobBricks (#jobbricks) and Allegora (#fraga-lagen). A route is `#path` with optional query parameters, so a chosen view can be
+ * shared as a link. Legacy routes (`#jobs`, `#lagboken`) redirect cleanly; any other address leads to the start page.
  */
 import { useEffect, useState } from 'react'
 
-export type Page = 'home' | 'projects' | 'jobs' | 'lawqa'
+export type Page = 'home' | 'projects' | 'jobbricks' | 'lawqa'
 
 export type Route = {
-  /** The full hash, e.g. `#jobs?skill=Databricks`. */
+  /** The full hash, e.g. `#jobbricks?skill=Databricks`. */
   hash: string
-  /** The hash without its query, e.g. `#jobs`. */
+  /** The hash without its query, e.g. `#jobbricks`. */
   path: string
   params: URLSearchParams
   page: Page
@@ -23,10 +23,13 @@ const PAGES: Record<string, Page> = {
   '#erfarenhet': 'home',
   '#utbildning': 'home',
   '#projects': 'projects',
-  '#jobs': 'jobs',
+  '#jobbricks': 'jobbricks',
   '#fraga-lagen': 'lawqa',
 }
-const MOVED: Record<string, string> = { '#lagboken': '#fraga-lagen' }
+const MOVED: Record<string, string> = {
+  '#jobs': '#jobbricks',
+  '#lagboken': '#fraga-lagen',
+}
 
 /** Where an address leads now, if it is not one of the site's own. */
 function redirectOf(path: string): string | undefined {

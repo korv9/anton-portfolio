@@ -94,10 +94,13 @@ const delivered = (ads: Ad[], facts: Record<string, Facts>) =>
     },
   }) as unknown as Delivered
 
-test('the route has its own page and the withdrawn job addresses still redirect', () => {
-  assert.equal(parseHash('#jobs').page, 'jobs')
-  assert.equal(parseHash('#jobs?ad=1&list=saved').page, 'jobs')
-  assert.notEqual(parseHash('#jobb-it').page, 'jobs')
+test('the route has its own page and legacy #jobs addresses redirect cleanly', () => {
+  assert.equal(parseHash('#jobbricks').page, 'jobbricks')
+  assert.equal(parseHash('#jobbricks?ad=1&list=saved').page, 'jobbricks')
+  assert.equal(parseHash('#jobs').page, 'jobbricks')
+  assert.equal(parseHash('#jobs').path, '#jobbricks')
+  assert.equal(parseHash('#jobs?ad=1&list=saved').page, 'jobbricks')
+  assert.notEqual(parseHash('#jobb-it').page, 'jobbricks')
 })
 
 const DAY = '2026-10-23'

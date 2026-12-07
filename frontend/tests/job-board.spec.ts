@@ -1,4 +1,4 @@
-/** #jobs: role and place as the entry, core technology shares, the lists, Filters, an opened ad,
+/** #jobbricks: role and place as the entry, core technology shares, the lists, Filters, an opened ad,
  * and Watch employers (upcoming jobs and new contracts). */
 import { test, expect } from './test'
 import { board, shots, tab } from './job-board-helpers'
@@ -54,7 +54,7 @@ test('role and place: All of Sweden by default, a county, a municipality, old li
   await tab(page, 'Ads').click()
   await expect(now(page)).toContainText('Data Engineer · Göteborg')
   // An old link: a role category, a municipality and the removed good-fit list.
-  await page.goto('/#jobs?role=data_engineering&place=Solna&list=good')
+  await page.goto('/#jobbricks?role=data_engineering&place=Solna&list=good')
   await openFilters(page)
   await expect(now(page)).toContainText('Data Engineer · Solna')
   await expect(tab(page, 'Ads')).toHaveAttribute('aria-pressed', 'true')
@@ -64,7 +64,7 @@ test('role and place: All of Sweden by default, a county, a municipality, old li
 test('the stack sorts, required technologies filter, and an ad says which chosen ones it names', async ({
   page,
 }) => {
-  await board(page, '#jobs?place=sverige')
+  await board(page, '#jobbricks?place=sverige')
   await openFilters(page)
   // A core technology adds to My stack: the sort, not a filter (30 Platsbanken + 2 ATS).
   await page.locator('.ja-core').getByRole('button', { name: /^dbt/ }).click()
@@ -78,7 +78,7 @@ test('the stack sorts, required technologies filter, and an ad says which chosen
   await page.getByLabel('Work form').selectOption('remote')
   await expect(page).toHaveURL(/work=remote/)
 
-  await page.goto('/#jobs?place=sverige&stack=dbt')
+  await page.goto('/#jobbricks?place=sverige&stack=dbt')
   const first = page.locator('a.ja-item').first()
   const title = await first.locator('.ja-item-title').innerText()
   await first.click()
@@ -99,7 +99,7 @@ test('saved jobs are found again whatever the role and place', async ({
   await page.addInitScript(() =>
     localStorage.setItem('job-assistant-status:1000', 'applied'),
   )
-  await board(page, '#jobs?place=Solna&role=bi_developer')
+  await board(page, '#jobbricks?place=Solna&role=bi_developer')
   await page.getByRole('button', { name: /^Profile/ }).click()
   await page.getByRole('button', { name: /^Applied / }).click()
   await expect(page.locator('.ja-card-row')).toHaveCount(1)
@@ -109,7 +109,7 @@ test('saved jobs are found again whatever the role and place', async ({
 test('upcoming jobs: verified career-board positions and model signals, placed by their own place', async ({
   page,
 }) => {
-  await board(page, '#jobs?tab=upcoming&place=Stockholms%20l%C3%A4n')
+  await board(page, '#jobbricks?tab=upcoming&place=Stockholms%20l%C3%A4n')
   const section = page.locator('section[aria-labelledby="ja-upcoming-title"]')
   await expect(section).toContainText('Open on career boards (verified)')
   // Stockholms län: the Stockholm position, not the remote one (its location names no place).
@@ -136,7 +136,7 @@ test('upcoming jobs: verified career-board positions and model signals, placed b
 test('new contracts: where performed, a nationwide one marked, unknown place left out unless asked', async ({
   page,
 }) => {
-  await board(page, '#jobs?tab=upcoming&place=Stockholms%20l%C3%A4n')
+  await board(page, '#jobbricks?tab=upcoming&place=Stockholms%20l%C3%A4n')
   await page.getByRole('button', { name: 'New contracts' }).click()
   const items = page.locator('.ja-awards-feed > li')
   // Stockholms län: the nationwide contract and the one performed in the county, newest first.

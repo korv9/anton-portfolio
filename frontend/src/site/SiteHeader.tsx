@@ -42,7 +42,7 @@ function activeJobsTab(params: URLSearchParams): JobsTab {
   return 'overview'
 }
 
-/** Sypher-style standalone header: brand on left, centered view tabs on #jobs, site links on right. */
+/** Sypher-style standalone header: brand on left, centered view tabs on #jobbricks, site links on right. */
 export default function SiteHeader({ route }: { route: Route }) {
   const header = useRef<HTMLElement>(null)
   useEffect(() => {
@@ -64,13 +64,14 @@ export default function SiteHeader({ route }: { route: Route }) {
 
   const [jsTheme, setJsTheme] = useJsTheme()
   const product =
-    route.page === 'jobs'
+    route.page === 'jobbricks'
       ? 'jobBricks'
       : route.page === 'lawqa'
         ? 'Allegora'
         : l('Projects', 'Projekt')
 
-  const currentTab = route.page === 'jobs' ? activeJobsTab(route.params) : null
+  const currentTab =
+    route.page === 'jobbricks' ? activeJobsTab(route.params) : null
 
   const goJobsTab = (t: JobsTab) => {
     const p = new URLSearchParams(route.params)
@@ -96,10 +97,10 @@ export default function SiteHeader({ route }: { route: Route }) {
   return (
     <header ref={header} className="site-header">
       <div className="site-brand">
-        {route.page === 'jobs' ? (
+        {route.page === 'jobbricks' ? (
           <a
             className="site-jobbricks"
-            href="#jobs"
+            href="#jobbricks"
             aria-label="jobBricks"
             onClick={(e) => {
               e.preventDefault()
@@ -149,7 +150,7 @@ export default function SiteHeader({ route }: { route: Route }) {
         )}
       </div>
 
-      {route.page === 'jobs' && (
+      {route.page === 'jobbricks' && (
         <nav className="site-tabs" aria-label={l('Views', 'Vyer')}>
           {JOBS_VIEWS.map(([t, label]) => (
             <button
@@ -169,14 +170,12 @@ export default function SiteHeader({ route }: { route: Route }) {
         className="site-navigation"
         aria-label={l('Main navigation', 'Huvudnavigation')}
       >
-        {route.page !== 'jobs' && (
-          <a href="#jobs">{l('Job search', 'Jobbsök')}</a>
-        )}
+        {route.page !== 'jobbricks' && <a href="#jobbricks">jobBricks</a>}
         <a href="#om-mig">{l('About me', 'Om mig')}</a>
         <a href="https://github.com/korv9" target="_blank" rel="noreferrer">
           GitHub ↗
         </a>
-        {route.page === 'jobs' && (
+        {route.page === 'jobbricks' && (
           <button
             type="button"
             className="site-theme-toggle"

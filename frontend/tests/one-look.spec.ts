@@ -3,7 +3,7 @@ import { test, expect } from './test'
 // docs/site/design-system.md, "One look": every product route is deep ink on Raw Aluminum
 // (rgb(234, 237, 234)), Space Grotesk display type, and no rules between sections. Same routes as
 // scripts/goals.mjs.
-const ROUTES = ['#start', '#projects', '#jobs', '#fraga-lagen']
+const ROUTES = ['#start', '#projects', '#jobbricks', '#fraga-lagen']
 
 for (const route of ROUTES) {
   test(`${route} has the one look`, async ({ page, isMobile }) => {
@@ -62,7 +62,7 @@ for (const route of ROUTES) {
       }
     })
     const expectedInk =
-      route === '#jobs' ? 'rgb(245, 242, 237)' : 'rgb(17, 19, 21)'
+      route === '#jobbricks' ? 'rgb(245, 242, 237)' : 'rgb(17, 19, 21)'
     expect(look.color, 'h1 uses expected theme ink').toBe(expectedInk)
     expect(look.font, 'h1 uses Space Grotesk').toMatch(/^"?Space Grotesk"?/)
     expect(look.rules, 'no rules between sections').toEqual([])

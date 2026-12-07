@@ -31,7 +31,7 @@ export type Options = {
 
 export async function board(
   page: Page,
-  hash = '#jobs',
+  hash = '#jobbricks',
   f: Fixture = jobAssistantFixture(),
   o: Options = {},
 ) {
@@ -101,7 +101,7 @@ export async function board(
   })
   await page.goto('/' + hash)
   if (!o.fail?.ads) {
-    if (hash === '#jobs')
+    if (hash === '#jobbricks' || hash === '#jobs')
       await expect(page.locator('.ja-overview')).toBeVisible()
     else if (hash.includes('view=map'))
       await expect(page.locator('.jm-root')).toBeVisible()
