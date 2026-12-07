@@ -160,12 +160,18 @@ def deduplicate_listings(listings: list[dict], *, max_days_apart: int = 45) -> l
     """
     canonical: list[dict] = []
     req_sets: list[set[tuple[str, str, str]]] = []
+    seen_source_ids: set[tuple[str, str]] = set()
     by_id: dict[str, int] = {}
     by_req: dict[tuple[str, str, str], int] = {}
     by_url: dict[str, int] = {}
     by_key: dict[tuple[str, str], list[int]] = {}
 
     for rec in listings:
+        src_key = (str(rec.get("source") or "unknown"), str(rec.get("id") or ""))
+        if src_key[1] and src_key in seen_source_ids:
+            continue
+        if src_key[1]:
+            seen_source_ids.add(src_key)
         raw_urls = [u for u in (rec.get("application_url"), rec.get("url"), *(rec.get("all_urls") or ())) if u]
         urls = list(dict.fromkeys(raw_urls))
         req = None

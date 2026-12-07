@@ -185,6 +185,29 @@ class TestJSearchAndDedup(unittest.TestCase):
         self.assertEqual(len(merged), 2)
         self.assertEqual({m["id"] for m in merged}, {"ats-1", "ats-2"})
 
+    def test_duplicate_source_id_is_emitted_once(self):
+        merged = deduplicate_listings([
+            {
+                "id": "ats-dup", "source": "ats", "headline": "Data Engineer",
+                "employer": "Acme AB", "organisation_number": "5560000001",
+                "municipality": "Stockholm", "region": "Stockholms län",
+                "published": "2026-12-01", "first_seen": "2026-12-01",
+                "url": "https://acme.teamtailor.com/jobs/777",
+                "application_url": "https://acme.teamtailor.com/jobs/777",
+            },
+            {
+                "id": "ats-dup", "source": "ats", "headline": "Data Engineer",
+                "employer": "Acme AB", "organisation_number": "5560000001",
+                "municipality": "Stockholm", "region": "Stockholms län",
+                "published": "2026-12-01", "first_seen": "2026-12-01",
+                "url": "https://acme.teamtailor.com/jobs/777",
+                "application_url": "https://acme.teamtailor.com/jobs/777",
+            },
+        ])
+        self.assertEqual(len(merged), 1)
+        self.assertEqual(len(merged[0]["sources"]), 1)
+        self.assertEqual(merged[0]["merged_ids"], ["ats-dup"])
+
     def test_custom_teamtailor_and_varbi_adapters(self):
         self.assertEqual(
             ats.boards_in("https://career.anyfin.com/jobs/8844446-data-scientist/applications/new?promotion=1"),
