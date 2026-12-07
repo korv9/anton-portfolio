@@ -311,3 +311,324 @@ models:
               arguments: {to: ref('dim_organisation'), field: organisation_number}
       - name: skill
         data_tests: [not_null]
+  - name: mart_canonical_jobs
+    description: >-
+      Canonical Data/IT jobs deduplicated across Platsbanken, JobAd Links, ATS boards and JSearch.
+    config:
+      contract: {enforced: true}
+    columns:
+      - name: canonical_job_id
+        data_type: VARCHAR
+        description: 'Key: stable canonical job identifier (safe for D1 and URLs).'
+        data_tests: [unique, not_null]
+      - name: organisation_number
+        data_type: VARCHAR
+        description: 'Attribute: 10-digit Luhn-validated Swedish legal entity number when known.'
+      - name: employer
+        data_type: VARCHAR
+        description: 'Attribute: employer name from canonical source.'
+      - name: headline
+        data_type: VARCHAR
+        description: 'Attribute: vacancy headline.'
+      - name: normalized_title
+        data_type: VARCHAR
+        description: 'Attribute: whitespace-collapsed lowercased title.'
+      - name: municipality
+        data_type: VARCHAR
+        description: 'Attribute: workplace municipality when known.'
+      - name: region
+        data_type: VARCHAR
+        description: 'Attribute: workplace county when known.'
+      - name: published_at
+        data_type: VARCHAR
+        description: 'Attribute: earliest reliable publication date across merged sources.'
+      - name: first_seen_at
+        data_type: VARCHAR
+        description: 'Attribute: earliest observation timestamp/date across merged sources.'
+      - name: last_seen_at
+        data_type: VARCHAR
+        description: 'Attribute: latest observation timestamp/date across merged sources.'
+      - name: application_deadline
+        data_type: VARCHAR
+        description: 'Attribute: application deadline when known.'
+      - name: closed_at
+        data_type: VARCHAR
+        description: 'Attribute: removal or close timestamp/date when closed.'
+      - name: current_status
+        data_type: VARCHAR
+        description: 'Attribute: open, expired or closed.'
+        data_tests:
+          - not_null
+          - accepted_values: {arguments: {values: [open, expired, closed]}}
+      - name: canonical_source
+        data_type: VARCHAR
+        description: 'Attribute: primary source owning this canonical job.'
+        data_tests:
+          - not_null
+          - accepted_values: {arguments: {values: [platsbanken, job_links, ats, jsearch]}}
+      - name: source_url
+        data_type: VARCHAR
+        description: 'Attribute: primary public listing URL.'
+      - name: application_url
+        data_type: VARCHAR
+        description: 'Attribute: preferred direct employer ATS or application URL.'
+      - name: source_count
+        data_type: BIGINT
+        description: 'Measure: number of distinct source listings merged into this canonical job.'
+        data_tests: [not_null]
+      - name: merged_ids_json
+        data_type: VARCHAR
+        description: 'Attribute: JSON array of all merged source IDs.'
+      - name: data_quality_score
+        data_type: DOUBLE
+        description: 'Measure: structured completeness score in [0.0, 1.0].'
+        data_tests: [not_null]
+      - name: data_it
+        data_type: BOOLEAN
+        description: 'Attribute: true when the vacancy belongs to Data/IT (allows broader non-IT warehouse coverage).'
+        data_tests: [not_null]
+  - name: bridge_job_source_references
+    description: >-
+      Bridge table linking every source listing to its canonical_job_id with match rule and confidence.
+    config:
+      contract: {enforced: true}
+    data_tests:
+      - unique_combination:
+          arguments:
+            columns: [canonical_job_id, source, external_job_id]
+    columns:
+      - name: canonical_job_id
+        data_type: VARCHAR
+        description: 'Foreign key to mart_canonical_jobs.canonical_job_id.'
+        data_tests:
+          - not_null
+          - relationships: {arguments: {to: ref('mart_canonical_jobs'), field: canonical_job_id}}
+      - name: source
+        data_type: VARCHAR
+        description: 'Source name: platsbanken, job_links, ats or jsearch.'
+        data_tests:
+          - not_null
+          - accepted_values: {arguments: {values: [platsbanken, job_links, ats, jsearch]}}
+      - name: external_job_id
+        data_type: VARCHAR
+        description: 'Source-scoped listing identifier.'
+        data_tests: [not_null]
+      - name: source_url
+        data_type: VARCHAR
+        description: 'Listing URL at the source.'
+      - name: application_url
+        data_type: VARCHAR
+        description: 'Application URL at the source.'
+      - name: match_rule
+        data_type: VARCHAR
+        description: 'Deduplication rule that linked this reference.'
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: [canonical, platsbanken_id, ats_requisition_id, application_url, employer_title_location]
+      - name: match_confidence
+        data_type: DOUBLE
+        description: 'Confidence score in (0, 1].'
+      - name: first_seen_at
+        data_type: VARCHAR
+        description: 'First observation date/timestamp at this source.'
+      - name: last_seen_at
+        data_type: VARCHAR
+        description: 'Latest observation date/timestamp at this source.'
+      - name: is_active
+        data_type: BOOLEAN
+        description: 'Whether this source listing is currently active.'
+        data_tests: [not_null]
+  - name: fct_job_lifecycle_events
+    description: >-
+      Append-only lifecycle events (discovered, updated, missing_in_feed, closed, reopened,
+      merged) across Platsbanken, JobAd Links, ATS career boards and JSearch.
+    config:
+      contract: {enforced: true}
+    columns:
+      - name: event_id
+        data_type: VARCHAR
+        description: 'Key: deterministic hash of canonical_job_id, source_id, external_job_id, event_type, event_at.'
+        data_tests: [unique, not_null]
+      - name: canonical_job_id
+        data_type: VARCHAR
+        description: 'Canonical job identifier.'
+        data_tests: [not_null]
+      - name: source_id
+        data_type: VARCHAR
+        description: 'Source name: platsbanken, job_links, ats or jsearch.'
+        data_tests:
+          - not_null
+          - accepted_values: {arguments: {values: [platsbanken, job_links, ats, jsearch]}}
+      - name: external_job_id
+        data_type: VARCHAR
+        description: 'Source-scoped listing identifier.'
+        data_tests: [not_null]
+      - name: run_id
+        data_type: VARCHAR
+        description: 'Source run UUID when recorded.'
+      - name: event_type
+        data_type: VARCHAR
+        description: 'Lifecycle transition type.'
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments: {values: [discovered, updated, missing_in_feed, closed, reopened, merged]}
+      - name: event_at
+        data_type: VARCHAR
+        description: 'Timestamp or date when the event was observed.'
+        data_tests: [not_null]
+      - name: source_published_at
+        data_type: VARCHAR
+        description: 'Source publication date/timestamp when known.'
+      - name: content_hash
+        data_type: VARCHAR
+        description: 'Content hash associated with the event when available.'
+      - name: details_json
+        data_type: VARCHAR
+        description: 'JSON metadata (missed_runs, match_rule, merged_from_id, raw_event).'
+  - name: mart_source_intelligence
+    description: >-
+      Per-source coverage, exclusivity, discovery latency, pairwise overlap, data quality, run
+      reliability and estimated cost per exclusive job across 7d, 30d and all-time windows.
+    config:
+      contract: {enforced: true}
+    data_tests:
+      - unique_combination:
+          arguments:
+            columns: [window_label, source]
+    columns:
+      - name: window_label
+        data_type: VARCHAR
+        data_tests:
+          - not_null
+          - accepted_values: {arguments: {values: ['7d', '30d', 'all']}}
+      - name: source
+        data_type: VARCHAR
+        data_tests:
+          - not_null
+          - accepted_values: {arguments: {values: [platsbanken, job_links, ats, jsearch, web_discovery]}}
+      - name: total_listings
+        data_type: BIGINT
+        data_tests: [not_null]
+      - name: unique_canonical_jobs
+        data_type: BIGINT
+        data_tests: [not_null]
+      - name: exclusive_jobs
+        data_type: BIGINT
+        data_tests: [not_null]
+      - name: first_finder_count
+        data_type: BIGINT
+        data_tests: [not_null]
+      - name: first_finder_share
+        data_type: DOUBLE
+        data_tests: [not_null]
+      - name: median_discovery_latency_hours
+        data_type: DOUBLE
+      - name: overlap_matrix_json
+        data_type: VARCHAR
+        data_tests: [not_null]
+      - name: data_quality_avg
+        data_type: DOUBLE
+        data_tests: [not_null]
+      - name: run_success_rate
+        data_type: DOUBLE
+      - name: error_rate
+        data_type: DOUBLE
+      - name: estimated_cost_per_exclusive_job
+        data_type: DOUBLE
+  - name: mart_market_coverage_gaps
+    description: >-
+      Measured canonical job coverage vs official Platsbanken reference per region, SNI section
+      and occupation, ranked by coverage gap.
+    config:
+      contract: {enforced: true}
+    data_tests:
+      - unique_combination:
+          arguments:
+            columns: [dimension_type, dimension_key]
+    columns:
+      - name: dimension_type
+        data_type: VARCHAR
+        data_tests:
+          - not_null
+          - accepted_values: {arguments: {values: [region, sni_section, occupation]}}
+      - name: dimension_key
+        data_type: VARCHAR
+        data_tests: [not_null]
+      - name: measured_canonical_jobs
+        data_type: BIGINT
+        data_tests: [not_null]
+      - name: non_platsbanken_jobs
+        data_type: BIGINT
+        data_tests: [not_null]
+      - name: official_reference_ads
+        data_type: BIGINT
+        data_tests: [not_null]
+      - name: coverage_ratio
+        data_type: DOUBLE
+      - name: gap_rank
+        data_type: INTEGER
+        data_tests: [not_null]
+  - name: fct_contract_job_matches
+    description: >-
+      Explainable contract-to-job matches between TED awards and canonical jobs with sub-scores
+      and explicit non-causal evidence tiering.
+    config:
+      contract: {enforced: true}
+    data_tests:
+      - unique_combination:
+          arguments:
+            columns: [publication_number, canonical_job_id]
+    columns:
+      - name: match_id
+        data_type: VARCHAR
+        data_tests: [unique, not_null]
+      - name: publication_number
+        data_type: VARCHAR
+        data_tests: [not_null]
+      - name: canonical_job_id
+        data_type: VARCHAR
+        data_tests: [not_null]
+      - name: organisation_number
+        data_type: VARCHAR
+        data_tests: [not_null]
+      - name: award_ref_date
+        data_type: DATE
+        data_tests: [not_null]
+      - name: job_published_date
+        data_type: DATE
+        data_tests: [not_null]
+      - name: days_after_award
+        data_type: INTEGER
+        data_tests: [not_null]
+      - name: org_exact_match
+        data_type: BOOLEAN
+        data_tests: [not_null]
+      - name: temporal_proximity_score
+        data_type: DOUBLE
+        data_tests: [not_null]
+      - name: skill_overlap_score
+        data_type: DOUBLE
+        data_tests: [not_null]
+      - name: matched_skills_json
+        data_type: VARCHAR
+        data_tests: [not_null]
+      - name: role_cpv_alignment_score
+        data_type: DOUBLE
+        data_tests: [not_null]
+      - name: geography_match_score
+        data_type: DOUBLE
+        data_tests: [not_null]
+      - name: match_score
+        data_type: DOUBLE
+        data_tests: [not_null]
+      - name: evidence_tier
+        data_type: VARCHAR
+        data_tests:
+          - not_null
+          - accepted_values: {arguments: {values: [verified_reference, strong_inferred, weak_inferred]}}
+      - name: explanation
+        data_type: VARCHAR
+        data_tests: [not_null]

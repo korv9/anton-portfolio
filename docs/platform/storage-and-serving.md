@@ -10,7 +10,7 @@ when, is in [pipeline.md](pipeline.md). The rules for a versioned release are in
 |---|---|---|
 | Code, dbt models, seeds, schemas, test fixtures | Git | Commits |
 | The site's data files | R2 bucket `anton-portfolio`, `releases/<group>/<id>/files/` | A group's publish step |
-| Raw source files, derived files, the DuckDB warehouse | R2 bucket `anton-portfolio`, under `warehouse/`, except the `LOCAL_ONLY` folders | `pipeline.py push`, `build-warehouse.yml` |
+| Raw source files, derived files, the DuckDB warehouse | R2 bucket `anton-portfolio`, under `warehouse/` (including `raw/_state/` checkpoints and source runs), except the `LOCAL_ONLY` folders | `pipeline.py push`, `build-warehouse.yml` |
 | The owner's marks on ads | Cloudflare D1, through the Worker | The Worker |
 | Secrets | GitHub and Cloudflare secrets | By hand |
 

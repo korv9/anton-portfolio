@@ -11,6 +11,9 @@
     "job-assistant/signals.json",
     "job-assistant/organisations.json"
   ],
+  "optional_files": [
+    "job-assistant/source-intelligence.json"
+  ],
   "schemas": {
     "job-assistant/ads.json": "platform/schemas/delivery/job-assistant-ads.json",
     "job-assistant/links.json": "platform/schemas/delivery/job-assistant-links.json",
@@ -20,7 +23,8 @@
     "job-assistant/signals.json": "platform/schemas/delivery/job-assistant-signals.json",
     "job-assistant/organisations.json": "platform/schemas/delivery/job-assistant-organisations.json",
     "job-assistant/texts-remaining.json": "platform/schemas/delivery/job-assistant-texts.json",
-    "job-assistant/time-to-close.json": "platform/schemas/delivery/job-assistant-time-to-close.json"
+    "job-assistant/time-to-close.json": "platform/schemas/delivery/job-assistant-time-to-close.json",
+    "job-assistant/source-intelligence.json": "platform/schemas/delivery/job-assistant-source-intelligence.json"
   },
   "count_rows": {
     "job-assistant/ads.json": {"key": "ads"},

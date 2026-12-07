@@ -122,3 +122,111 @@ models:
         data_tests: [not_null]
       - name: skill
         data_tests: [not_null]
+  - name: int_jsearch_ads
+    description: >-
+      One row per Swedish JSearch job across stored daily snapshots, with first/last seen dates,
+      active status and unambiguous legal organisation number when resolvable.
+    columns:
+      - name: jsearch_id
+        data_tests: [unique, not_null]
+      - name: is_current
+        data_tests: [not_null]
+  - name: int_canonical_jobs
+    description: >-
+      Canonical Data/IT jobs deduplicated across Platsbanken, JobAd Links, ATS career boards and
+      JSearch using platform/helpers/vacancy_dedup.py.
+    columns:
+      - name: canonical_job_id
+        data_tests: [unique, not_null]
+      - name: canonical_source
+        data_tests:
+          - not_null
+          - accepted_values: {arguments: {values: [platsbanken, job_links, ats, jsearch]}}
+      - name: current_status
+        data_tests:
+          - not_null
+          - accepted_values: {arguments: {values: [open, expired, closed]}}
+      - name: source_count
+        data_tests:
+          - not_null
+          - between: {arguments: {min: 1, max: 100}}
+      - name: data_quality_score
+        data_tests:
+          - not_null
+          - between: {arguments: {min: 0, max: 1}}
+  - name: int_job_source_references
+    description: >-
+      Bridge tying every source listing (Platsbanken, JobAd Links, ATS, JSearch) to its
+      canonical_job_id with match rule and confidence.
+    data_tests:
+      - unique_combination:
+          arguments:
+            columns: [canonical_job_id, source, external_job_id]
+    columns:
+      - name: canonical_job_id
+        data_tests:
+          - not_null
+          - relationships: {arguments: {to: ref('int_canonical_jobs'), field: canonical_job_id}}
+      - name: source
+        data_tests:
+          - not_null
+          - accepted_values: {arguments: {values: [platsbanken, job_links, ats, jsearch]}}
+      - name: external_job_id
+        data_tests: [not_null]
+      - name: match_rule
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: [canonical, platsbanken_id, ats_requisition_id, application_url, employer_title_location]
+  - name: int_source_runs
+    description: >-
+      Unified append-only source run log across all job_assistant Bronze ingests, backfilled
+      with historical ads.py runs from stg_job_assistant_runs.
+    columns:
+      - name: run_id
+        data_tests: [unique, not_null]
+      - name: source_id
+        data_tests: [not_null]
+      - name: run_day
+        data_tests: [not_null]
+      - name: outcome
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments: {values: [succeeded, partial_success, degraded, failed, skipped_cached]}
+  - name: int_job_lifecycle_events
+    description: >-
+      Append-only lifecycle events (discovered, updated, missing_in_feed, closed, reopened,
+      merged) across Platsbanken, JobAd Links, ATS career boards and JSearch.
+    columns:
+      - name: event_id
+        data_tests: [unique, not_null]
+      - name: canonical_job_id
+        data_tests: [not_null]
+      - name: source_id
+        data_tests:
+          - not_null
+          - accepted_values: {arguments: {values: [platsbanken, job_links, ats, jsearch]}}
+      - name: event_type
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments: {values: [discovered, updated, missing_in_feed, closed, reopened, merged]}
+      - name: event_at
+        data_tests: [not_null]
+  - name: int_contract_job_matches
+    description: >-
+      Explainable, non-causal contract-to-job matching between TED awards and canonical jobs for
+      the same legal entity within [-7, +90] days.
+    columns:
+      - name: match_id
+        data_tests: [unique, not_null]
+      - name: evidence_tier
+        data_tests:
+          - not_null
+          - accepted_values: {arguments: {values: [verified_reference, strong_inferred, weak_inferred]}}
+      - name: match_score
+        data_tests:
+          - not_null
+          - between: {arguments: {min: 0, max: 1}}

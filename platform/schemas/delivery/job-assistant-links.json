@@ -34,7 +34,8 @@
           "brief": {"type": ["string", "null"]},
           "features": {"type": "array", "items": {"type": "string"}},
           "facts": {"type": "object"},
-          "links": {"type": "array"}
+          "links": {"type": "array"},
+          "merged_ids": {"type": "array", "items": {"type": "string"}}
         }
       }
     }

@@ -42,7 +42,8 @@ boards as (
            p.day = latest.day as is_open, s.skill
     from {{ ref('int_org_career_positions') }} as p, latest
     cross join {{ ref('technology_patterns') }} as s
-    where p.day = latest.day and p.counts and regexp_matches(lower(p.title), s.pattern)
+    where p.day = latest.day and p.counts
+      and regexp_matches(lower(concat_ws(' ', p.title, p.description)), s.pattern)
 )
 select ad_id, case when source in ('store', 'archive') then 'platsbanken' else source end as board,
        organisation_number, published_date, is_open, skill

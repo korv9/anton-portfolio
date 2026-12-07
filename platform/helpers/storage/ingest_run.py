@@ -11,9 +11,14 @@ from pathlib import Path
 from typing import Any
 
 from helpers.core.io import write_json
-from helpers.storage import rawstore
+from helpers.storage import checkpoints, rawstore
 
 DEGRADED = 3
+new_run_id = checkpoints.new_run_id
+get_checkpoint = checkpoints.get_checkpoint
+commit_checkpoint = checkpoints.commit_checkpoint
+record_checkpoint_failure = checkpoints.record_checkpoint_failure
+record_source_run = checkpoints.record_source_run
 
 
 def utc_now() -> str:

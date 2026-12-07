@@ -30,7 +30,8 @@ from helpers.core import db as warehouse_db  # noqa: E402
 from helpers.job_content import PHONE, instant, redact  # noqa: E402
 from helpers.job_roles import facts  # noqa: E402
 from helpers.job_skills import find_skills  # noqa: E402
-from helpers.storage import ingest_run, rawstore  # noqa: E402
+from helpers.storage import rawstore  # noqa: E402
+from helpers.vacancy_dedup import safe_external_id  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[3]
 DATABASE = Path(os.environ.get("PORTFOLIO_DB", ROOT / "warehouse/portfolio.duckdb"))
@@ -60,48 +61,25 @@ def _read_jsonl(path: Path) -> list[dict]:
     return out
 
 
-def pipeline(state: dict, now: datetime) -> dict:
-    """The last successful fetch, and the latency of the last day's uploaded publications, for the page.
-
-    ads.py logs every run in runs.jsonl: the last ok run there is the last fetch. pipeline.json and
-    realtime_runs.jsonl are what the retired Airflow flow left in the store (removed 2026-12-02); without
-    them the flow reads "hourly" and there is no latency.
-    ponytail: drop the realtime fields here and in the owner tab once no stored file carries them.
-    """
-    folder = store_dir()
-    status = ingest_run.read_status(folder / "pipeline.json")
-    collect = (status.get("collect") or {}).get("ok") or {}
-    runs = _read_jsonl(folder / "runs.jsonl")
-    last = next((r for r in reversed(runs) if r.get("outcome") == "ok"), None)
-    fetch = last and {"at": last.get("finished"), "fetched_until": state.get("fetched_until")}
-    since = (now - timedelta(days=1)).isoformat()
-    day = [e for e in _read_jsonl(folder / "realtime_runs.jsonl") if (e.get("finished") or "") >= since]
-    latencies = sorted(e["latency"]["max_minutes"] for e in day
-                       if e["stage"] == "publish" and e["outcome"] == "ok" and e.get("mode") == "r2" and e.get("latency"))
-    realtime = bool(collect) and collect.get("fetched_until") == state.get("fetched_until")
-    return {"flow": "realtime" if realtime else "hourly", "last_fetch": fetch,
-            "latency_minutes": {"median": latencies[len(latencies) // 2] if latencies else None,
-                                "publications": len(latencies)},
-            "last_day": last_day(day)}
-
-
-def last_day(entries: list[dict]) -> dict:
-    """The last day's stage runs from realtime_runs.jsonl: cycles (collects), publications, failed
-    stages, changes collected, the median seconds from collect to publish of the cycles that published
-    changes (a cycle without changes publishes nothing and would only dilute it) and Workers AI neurons."""
-    cycles, seconds = [], 0.0
-    for e in entries:
-        seconds = (0.0 if e["stage"] == "collect" else seconds) + e.get("seconds", 0)
-        if e["stage"] == "publish" and e["outcome"] == "ok" and (e.get("latency") or {}).get("changes"):
-            cycles.append(seconds)
-    cycles.sort()
-    return {"runs": sum(1 for e in entries if e["stage"] == "collect" and e["outcome"] == "ok"),
-            "published": sum(1 for e in entries if e["stage"] == "publish" and e["outcome"] == "ok"),
-            "failed": sum(1 for e in entries if e["outcome"].startswith("failed")),
-            "changes": sum(e.get("new", 0) + e.get("changed", 0) + e.get("removed", 0)
-                           for e in entries if e["stage"] == "collect" and e["outcome"] == "ok"),
-            "run_seconds_median": round(cycles[len(cycles) // 2], 1) if cycles else None,
-            "workers_ai_neurons": round(sum(e.get("workers_ai_neurons") or 0 for e in entries), 2)}
+def pipeline(state: dict) -> dict:
+    """The last successful fetch from _state/source_runs.jsonl (falling back to runs.jsonl)."""
+    source_runs = _read_jsonl(rawstore.RAW / "_state" / "source_runs.jsonl")
+    last_sr = next(
+        (r for r in reversed(source_runs)
+         if r.get("source_id") == "jobtech_jobstream" and r.get("outcome") == "succeeded"),
+        None,
+    )
+    if last_sr:
+        fetch = {"at": last_sr.get("finished_at"), "fetched_until": last_sr.get("cursor_after") or state.get("fetched_until")}
+    else:
+        runs = _read_jsonl(store_dir() / "runs.jsonl")
+        last = next((r for r in reversed(runs) if r.get("outcome") == "ok"), None)
+        fetch = last and {"at": last.get("finished"), "fetched_until": state.get("fetched_until")}
+    return {
+        "flow": "hourly",
+        "last_fetch": fetch,
+        "latency_minutes": {"median": None, "publications": 0},
+    }
 
 
 def status(db, state: dict, now: datetime) -> dict:
@@ -110,12 +88,24 @@ def status(db, state: dict, now: datetime) -> dict:
     runs = [{k: iso(v) for k, v in r.items()}
             for r in rows(db, f"select * from gold.mart_job_assistant_runs_daily where day >= '{since}' order by day")]
     return {"schema_version": 1, "generated_at": now.isoformat(timespec="seconds"),
-            "fetched_until": state.get("fetched_until"), "pipeline": pipeline(state, now), "runs": runs}
+            "fetched_until": state.get("fetched_until"), "pipeline": pipeline(state), "runs": runs}
 
 
 def build(db, now: datetime) -> dict:
-    ads = [{"id" if k == "ad_id" else k: iso(v) for k, v in r.items()}
-           for r in rows(db, "select * from gold.mart_job_assistant_ads order by published desc nulls last, ad_id desc")]
+    canonical_apply: dict[str, str] = {}
+    try:
+        for r in rows(db, """select canonical_job_id, application_url
+                             from gold.mart_canonical_jobs
+                             where canonical_source = 'platsbanken' and application_url is not null"""):
+            canonical_apply[r["canonical_job_id"]] = r["application_url"]
+    except Exception:
+        pass
+    ads = []
+    for r in rows(db, "select * from gold.mart_job_assistant_ads order by published desc nulls last, ad_id desc"):
+        item = {"id" if k == "ad_id" else k: iso(v) for k, v in r.items()}
+        if not item.get("application_url") and item["id"] in canonical_apply:
+            item["application_url"] = canonical_apply[item["id"]]
+        ads.append(item)
     return {
         "schema_version": 1,
         "generated_at": now.isoformat(timespec="seconds"),
@@ -158,7 +148,8 @@ def _ats_listings(db, where) -> list[dict]:
             with seen as (select url, min(day) as first_seen from gold.fct_org_career_positions group by 1),
                  org_names as (select organisation_number, name from gold.mart_organisation_current)
             select p.organisation_number, coalesce(o.name, p.board) as employer, p.board,
-                   p.title, p.location, p.url, p.published, s.first_seen
+                   p.title, p.location, p.url, p.published, s.first_seen,
+                   p.description, p.employment_type, p.application_deadline
             from gold.fct_org_career_positions as p
             join seen as s using (url)
             left join org_names as o using (organisation_number)
@@ -185,8 +176,15 @@ def _ats_listings(db, where) -> list[dict]:
             "workable": "Workable",
             "personio": "Personio",
             "varbi": "Varbi",
+            "workday": "Workday",
+            "jobylon": "Jobylon",
+            "breezy": "Breezy HR",
+            "reachmee": "ReachMee",
         }.get(raw_sys, raw_sys.capitalize())
         title = r.get("title") or ""
+        desc = redact(r.get("description") or "")[0] if r.get("description") else ""
+        brief = desc[:280] if desc else None
+        said = "\n".join([title, desc]) if desc else title
         out.append({
             "link_id": "ats-" + hashlib.sha256(url.encode("utf-8")).hexdigest()[:16],
             "source_kind": "ats",
@@ -195,13 +193,13 @@ def _ats_listings(db, where) -> list[dict]:
             "organisation_number": r.get("organisation_number"),
             "municipality": place[0] if place else None,
             "region": place[1] if place else None,
-            "employment_type": None,
+            "employment_type": r.get("employment_type"),
             "published": iso(r.get("published")),
             "first_seen": iso(r.get("first_seen")),
-            "application_deadline": None,
-            "brief": None,
-            "features": sorted({s for s, _ in find_skills(title)}),
-            "facts": facts(title, ""),
+            "application_deadline": iso(r.get("application_deadline")),
+            "brief": brief,
+            "features": sorted({s for s, _ in find_skills(said)}),
+            "facts": facts(title, desc),
             "links": [{"site": site, "url": url}],
         })
     return out
@@ -247,11 +245,11 @@ def _jsearch_listings(where) -> list[dict]:
                 seen_u.add(u)
                 link_objs.append({"site": pub_site, "url": u})
         out.append({
-            "link_id": f"jsearch-{j['id']}",
+            "link_id": safe_external_id("jsearch-", str(j["id"])),
             "source_kind": "jsearch",
             "headline": title,
             "employer": j.get("employer"),
-            "organisation_number": None,
+            "organisation_number": j.get("organisation_number"),
             "municipality": place[0] if place else (j.get("city") or None),
             "region": place[1] if place else None,
             "employment_type": None,
@@ -267,29 +265,86 @@ def _jsearch_listings(where) -> list[dict]:
 
 
 def links_only(db, now: datetime) -> dict:
-    """links.json: current ads from JobAd Links, verified employer ATS boards, and eligible JSearch
-    results, with redacted briefs and source provenance; each links to its original board."""
+    """links.json: canonical external vacancies from JobAd Links, ATS boards and JSearch,
+    deduplicated against Platsbanken and each other via gold.mart_canonical_jobs."""
     where = matcher(dict(db.execute(
         "select municipality, any_value(region) from gold.fct_org_job_ads "
         "where municipality is not null and region is not null group by 1").fetchall()))
-    found = []
+    by_ext_id: dict[str, dict] = {}
     for r in rows(db, "select * from gold.mart_job_links_only order by published desc nulls last, link_id"):
         brief = redact(r.get("brief") or "")[0] or None
         said = "\n".join([r["headline"] or "", brief or "", *(r.get("competencies") or [])])
-        found.append({**{k: iso(v) for k, v in r.items() if k not in ("links", "brief", "competencies", "experience")},
-                      "source_kind": "job_links",
-                      "brief": brief, "features": sorted({s for s, _ in find_skills(said)}),
-                      "facts": facts(r["headline"] or "", "\n".join([brief or "", r.get("experience") or ""])),
-                      "links": [{"site": x["site"], "url": x["url"]} for x in (r["links"] or [])
-                                if str(x.get("url") or "").startswith("https://")]})
-    seen_ids = {a["link_id"] for a in found}
+        item = {**{k: iso(v) for k, v in r.items() if k not in ("links", "brief", "competencies", "experience")},
+                "source_kind": "job_links",
+                "brief": brief, "features": sorted({s for s, _ in find_skills(said)}),
+                "facts": facts(r["headline"] or "", "\n".join([brief or "", r.get("experience") or ""])),
+                "links": [{"site": x["site"], "url": x["url"]} for x in (r["links"] or [])
+                          if str(x.get("url") or "").startswith("https://")]}
+        by_ext_id[safe_external_id("links-", str(r["link_id"]))] = item
     for extra in _ats_listings(db, where) + _jsearch_listings(where):
-        if extra["link_id"] not in seen_ids:
-            seen_ids.add(extra["link_id"])
-            found.append(extra)
+        by_ext_id.setdefault(extra["link_id"], extra)
+
+    canonical_rows = rows(db, """
+        select canonical_job_id, canonical_source, organisation_number, employer, headline,
+               municipality, region, published_at, first_seen_at, application_deadline,
+               source_url, application_url, merged_ids_json
+        from gold.mart_canonical_jobs
+        where canonical_source <> 'platsbanken' and current_status = 'open' and data_it
+        order by published_at desc nulls last, canonical_job_id
+    """)
+    refs_by_cid: dict[str, list[dict]] = {}
+    for ref in rows(db, """
+        select canonical_job_id, source, source_url, application_url
+        from gold.bridge_job_source_references
+        where is_active
+    """):
+        refs_by_cid.setdefault(ref["canonical_job_id"], []).append(ref)
+
+    found = []
+    for c in canonical_rows:
+        cid = c["canonical_job_id"]
+        base = by_ext_id.get(cid)
+        merged_ids = json.loads(c["merged_ids_json"]) if c.get("merged_ids_json") else [cid]
+        if base:
+            item = dict(base)
+            if not item.get("organisation_number") and c.get("organisation_number"):
+                item["organisation_number"] = c["organisation_number"]
+            if len(merged_ids) > 1:
+                item["merged_ids"] = merged_ids
+        else:
+            title = c.get("headline") or ""
+            links_list = []
+            seen_u: set[str] = set()
+            for ref in refs_by_cid.get(cid, []):
+                u = ref.get("application_url") or ref.get("source_url")
+                if u and str(u).startswith("https://") and u not in seen_u:
+                    seen_u.add(u)
+                    links_list.append({"site": ref.get("source") or c["canonical_source"], "url": u})
+            item = {
+                "link_id": cid.removeprefix("links-") if c["canonical_source"] == "job_links" else cid,
+                "source_kind": c["canonical_source"],
+                "headline": title,
+                "employer": c.get("employer"),
+                "organisation_number": c.get("organisation_number"),
+                "municipality": c.get("municipality"),
+                "region": c.get("region"),
+                "employment_type": None,
+                "published": c.get("published_at"),
+                "first_seen": c.get("first_seen_at"),
+                "application_deadline": c.get("application_deadline"),
+                "brief": None,
+                "features": sorted({s for s, _ in find_skills(title)}),
+                "facts": facts(title, ""),
+                "links": links_list,
+            }
+            if len(merged_ids) > 1:
+                item["merged_ids"] = merged_ids
+        if item.get("links"):
+            found.append(item)
+
     return {"schema_version": 1, "generated_at": now.isoformat(timespec="seconds"),
             "source": {"name": "Arbetsförmedlingen JobTech (JobAd Links), employer ATS boards and JSearch", "licence": "CC0 1.0"},
-            "ads": [a for a in found if a["links"]]}
+            "ads": found}
 
 
 def links_problems(data: dict) -> list[str]:
@@ -348,6 +403,22 @@ def status_problems(status: dict) -> list[str]:
     return out
 
 
+def source_intelligence(db, now: datetime) -> dict:
+    """source-intelligence.json: per-source coverage, exclusivity, overlap, latency and gaps."""
+    sources = []
+    for r in rows(db, "select * from gold.mart_source_intelligence"):
+        item = {k: v for k, v in r.items() if k != "overlap_matrix_json"}
+        item["overlap_matrix"] = json.loads(r.get("overlap_matrix_json") or "{}")
+        sources.append(item)
+    gaps = rows(db, "select * from gold.mart_market_coverage_gaps")
+    return {
+        "schema_version": 1,
+        "generated_at": now.isoformat(timespec="seconds"),
+        "sources": sources,
+        "coverage_gaps": gaps,
+    }
+
+
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--check", type=Path, help="delivery root to check instead of writing")
@@ -368,6 +439,7 @@ def main() -> None:
         current = status(db, state, now)
         closing = time_to_close(db, now)
         others = links_only(db, now)
+        intel = source_intelligence(db, now)
         remaining = export_texts.build(db, data["generated_at"],
                                        {k for k, r in store.items() if r.get("names_checked") != r["content_hash"]})
     found = (problems(data, now) + status_problems(current) + export_texts.problems(remaining, data)
@@ -375,7 +447,7 @@ def main() -> None:
     if found:
         sys.exit("\n".join(found))
     for name, value in (("texts-remaining.json", remaining), ("time-to-close.json", closing), ("links.json", others),
-                        ("ads.json", data), ("status.json", current)):
+                        ("source-intelligence.json", intel), ("ads.json", data), ("status.json", current)):
         write_atomic(OUT / name, value)
     print(f"{OUT}: {len(data['ads'])} ads, {len(remaining['texts'])} texts, "
           f"{data['counts']}")

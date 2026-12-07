@@ -77,6 +77,7 @@ select
          when t.name is not null then 'ted' when c.legal_name is not null then 'register' end as name_source,
     c.legal_name,
     c.trade_name,
+    c.domain,
     coalesce(al.aliases, []) as aliases,
     case left(k.organisation_number, 1)
         when '2' then 'public' when '5' then 'company' when '7' then 'cooperative'
