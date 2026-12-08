@@ -47,6 +47,7 @@
           "experience_level": {"enum": ["junior", "mid", "senior"]},
           "senior": {"type": "boolean"},
           "junior": {"type": "boolean"},
+          "graduate": {"type": "boolean"},
           "clearance": {"type": "boolean"},
           "languages": {"type": "array", "items": {"enum": ["sv", "en"]}},
           "required": {"type": "array", "items": {"type": "string"}},

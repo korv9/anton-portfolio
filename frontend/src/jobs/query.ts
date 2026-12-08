@@ -30,6 +30,7 @@ import {
 export const LISTS = ['all', 'saved', 'applied', 'closed'] as const
 export type List = (typeof LISTS)[number]
 export const LEVELS = [
+  'graduate',
   'early_career',
   'up_to_3',
   'junior',
@@ -288,11 +289,13 @@ function passes(r: Row, f: Facet, q: Query): boolean {
       : picked.every((s) => pool.includes(s))
   }
   if (f === 'hire') return (v === 'intermediary') === Boolean(r.intermediary)
-  // level: junior is the ad's own junior wording; up_to_3 allows non-senior ads marked junior or
+  // level: graduate is the platform's true-junior fact (helpers/job_roles.py is_graduate);
+  // junior is the ad's own junior wording; up_to_3 allows non-senior ads marked junior or
   // with a lower bound <= 3 years (unknown years excluded); not_senior has no senior title and <= 2 yrs.
   const s = r.facts
   if (!s) return false
   const minY = s.years_min ?? s.years
+  if (v === 'graduate') return Boolean(s.graduate)
   if (v === 'early_career')
     return (
       s.experience_level === 'junior' ||
