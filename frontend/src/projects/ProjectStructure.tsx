@@ -1,5 +1,5 @@
 import { useEffect, useRef, type ReactNode } from 'react'
-import { isLongRead, type Route } from '../router'
+import type { Route } from '../router'
 import { projectForRoute } from './projectRegistry'
 import { scrollToElement } from '../ui/scrollTo'
 import './projectStructure.css'
@@ -20,7 +20,7 @@ export default function ProjectStructure({
     last.current = { path: route.path, hash: route.hash }
     const section = route.params.get('section')
     // A long read lands on its own chapters (PoliticsProduct).
-    if (!project || isLongRead(route.path)) return
+    if (!project) return
     if (!section && route.path === project.href) return
     const id =
       section === 'depth'
@@ -49,6 +49,6 @@ export default function ProjectStructure({
       events.forEach((event) => window.removeEventListener(event, stop))
     }
   }, [route.hash, project?.id])
-  if (!project || isLongRead(route.path)) return children
+  if (!project) return children
   return <div className="project-structure">{children}</div>
 }

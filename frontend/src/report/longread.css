@@ -1,4 +1,0 @@
-/* Allegora shares the full project canvas without a reading width cap on the outer frame. */
-.project-shell #main .politik-long {
-  max-width: none;
-}

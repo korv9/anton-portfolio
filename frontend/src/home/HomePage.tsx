@@ -19,7 +19,6 @@ import {
   THESIS,
   type Bilingual,
 } from './orbitContent'
-import { PROJECTS } from '../projects/projectRegistry'
 import LanguageToggle from '../site/LanguageToggle'
 import Signature from './Signature'
 import './home.css'
@@ -83,7 +82,6 @@ function Contact() {
 
 /** About, then experience above education in one column. */
 function Profile() {
-  const thesis = PROJECTS.find((p) => p.id === 'thesis')
   return (
     <section
       className="home-screen home-profile"
@@ -179,25 +177,23 @@ function Profile() {
             </div>
             <p className="home-job-text">{b(ADDITIONAL_EDUCATION.text)}</p>
           </div>
-          {thesis && (
-            <div className="home-job">
-              <div className="home-job-head">
-                <h3 className="home-job-org">{b(THESIS.title)}</h3>
-              </div>
-              <p className="home-job-role">{b(THESIS.kind)}</p>
-              <div className="home-job-parts">
-                {THESIS.parts.map((part) => (
-                  <div key={part.heading.en}>
-                    <h4 className="home-job-part">{b(part.heading)}</h4>
-                    <p className="home-job-text">{b(part.text)}</p>
-                  </div>
-                ))}
-              </div>
-              <p className="home-job-role">
-                {l('Tech', 'Teknik')}: {THESIS.tech.join(', ')}
-              </p>
+          <div className="home-job">
+            <div className="home-job-head">
+              <h3 className="home-job-org">{b(THESIS.title)}</h3>
             </div>
-          )}
+            <p className="home-job-role">{b(THESIS.kind)}</p>
+            <div className="home-job-parts">
+              {THESIS.parts.map((part) => (
+                <div key={part.heading.en}>
+                  <h4 className="home-job-part">{b(part.heading)}</h4>
+                  <p className="home-job-text">{b(part.text)}</p>
+                </div>
+              ))}
+            </div>
+            <p className="home-job-role">
+              {l('Tech', 'Teknik')}: {THESIS.tech.join(', ')}
+            </p>
+          </div>
         </div>
       </div>
     </section>

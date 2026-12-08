@@ -2,7 +2,7 @@
 
 The site is static files (`npm run build` → `dist/`) served by Cloudflare Workers static
 assets at `https://antonernstsson.com`, plus a small Worker script (`worker/index.ts`) for the
-Allegora ([workers-ai.md](../products/allegora/workers-ai.md)) and the job search's API. Requests to
+job search's API. Requests to
 `/api/*` run the script first (`run_worker_first` in `wrangler.toml`); every other request is
 served from the files. With `not_found_handling = "none"`, a miss also reaches the script, which
 answers a page address with `index.html` and a missing file (anything under `/data/` or with an
@@ -31,7 +31,7 @@ deploy code and static assets. Data workflows publish validated R2 releases and 
 ## After a deploy: smoke test and rollback
 
 Workers Builds deploys outside GitHub Actions, so no workflow runs after it. Open the site and
-check `#jobs` and `#fraga-lagen` by hand.
+check `#start` and `#jobbricks` by hand.
 
 To roll the Worker and its static assets back (needs `npx wrangler login` or a token with Workers
 Scripts Edit):
@@ -48,8 +48,8 @@ This takes effect at once. It does not touch R2 data or the D1 database, and the
 
 | File | Purpose |
 |---|---|
-| `wrangler.toml` | Worker name, `dist/` as its static assets, the script for `/api/*`, the Workers AI and rate-limit bindings |
-| `worker/index.ts` | The routes: `/api/embed`, `/api/answer`, `/api/ask` and `/api/warm` (Allegora, `ask.ts`), `/api/jobs/*` (`jobs.ts`); tests beside each file, run by `npm run test:unit` |
+| `wrangler.toml` | Worker name, `dist/` as its static assets, the script for `/api/*`, the rate-limit and D1 bindings |
+| `worker/index.ts` | The routes: `/api/jobs/*` (`jobs.ts`) and the app shell for page addresses; tests beside each file, run by `npm run test:unit` |
 | `.node-version` | Node 22 for Cloudflare's build image |
 | `frontend/public/_headers` | Security headers; long cache for hashed assets, short for data. It does not apply to responses the Worker script makes: `/api/*` sets its own `Cache-Control: no-store`, `X-Content-Type-Options` and `Referrer-Policy` |
 | `infra/cloudflare/r2-cors.json` | Origins allowed to read the bucket: the domain, `www`, `workers.dev`, the branch preview, local dev |
@@ -126,17 +126,8 @@ change through Terraform, not the dashboard.
 
 Free plan: 20,000 files and 25 MiB per file in a Worker's static assets; requests for static assets
 are free and unlimited. Requests that run the script (`/api/*` and addresses that match no file)
-count against the Free plan's 100,000 requests a day and 10 ms CPU each; Workers AI has 10,000
-neurons a day. The Worker's `[ai]` binding (`AI`) needs no secret or setup step: Workers Builds
-deploys it with the Worker, and the neurons count against the account. The `[[ratelimits]]` binding (`RATE_LIMITER`, 20 requests a minute per IP and location) is
-configured in `wrangler.toml`; the daily neuron allocation remains the hard limit.
-
-`npx wrangler dev` needs a remote session for the AI binding. Wrangler reads
-`CLOUDFLARE_API_TOKEN` from `.env`, and that token needs the Workers Scripts permission for a
-remote session; without it, run `npx wrangler login` and start dev without the token in the
-environment. Without a remote dev session, live calls go through the Node shim in
-`platform/gold/allegora/eval_answer.ts`, which runs the Worker's code against the Workers AI
-REST API ([workers-ai.md](../products/allegora/workers-ai.md)).
+count against the Free plan's 100,000 requests a day and 10 ms CPU each. The `[[ratelimits]]`
+binding (`RATE_LIMITER`, 20 requests a minute per IP and location) is configured in `wrangler.toml`.
 
 `r2-cors.json` allows local dev only on port 5173 (`localhost` and `127.0.0.1`). On another port
 the browser cannot read the files the site loads from R2.

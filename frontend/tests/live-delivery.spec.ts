@@ -2,12 +2,11 @@ import { createHash } from 'node:crypto'
 import { test, expect } from '@playwright/test'
 
 const manifestUrl = process.env.E2E_R2_MANIFEST_URL
-const required = ['job-assistant', 'jobs', 'jobs-analysis', 'allegora']
+const required = ['job-assistant', 'jobs', 'jobs-analysis']
 const samples = {
   'job-assistant': ['job-assistant/ads.json'],
   jobs: ['jobs/market.json'],
   'jobs-analysis': ['jobs/skill-trends.json'],
-  allegora: ['workers-ai/ai-act-en/meta.json'],
 }
 
 test.skip(!manifestUrl, 'opt-in check against a real approved R2 snapshot')

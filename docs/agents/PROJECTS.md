@@ -7,10 +7,11 @@ the line alone.
 
 Where the last session stopped: `docs/agents/CONTINUITY.md`.
 
-The site has two projects (decided 2026-12-01); every other project was removed with its code,
-runs and data.
+The site is Anton's portfolio with one demo project, jobBricks (decided 2026-12-08). Allegora,
+the debate backdrop and the ITSM project card were removed with their code, runs and data; the
+thesis stays under Education on the start page.
 
-### jobs · Job search
+### jobs · jobBricks (Job search)
 Every open Data/IT job ad in Sweden, for one job seeker's search. Ads come from JobTech's
 JobStream (every two hours in GitHub Actions, `7 */2 * * *`; Airflow retired), a daily JobSearch
 sweep and JobAd Links (other job boards, daily), with JobTech's archives for the year before.
@@ -32,14 +33,3 @@ hiring signals.
 - Next: optional Bolagsverket API credentials (`BOLAGSVERKET_CLIENT_ID` /
   `BOLAGSVERKET_CLIENT_SECRET`) for `companies.py` live lookups only; SCB's company register and
   bulk annual reports already run from free weekly bulk files.
-
-### ask-the-law · Allegora
-Questions about Swedish law and the EU AI Act, answered with quotes checked word for word
-against the legal text and retold as a fable with a moral. A search service on Cloud Run returns
-the nearest paragraphs of every law and ordinance in force; a Cloudflare Worker streams the
-answer and marks each quote once it is checked.
-
-- Status: live.
-- Code and data: `worker/allegora.ts`, `worker/quotes.ts`, `frontend/src/allegora/`,
-  `platform/gold/allegora/`, `docs/products/allegora/allegora-gcp.md`.
-- Next: not recorded.

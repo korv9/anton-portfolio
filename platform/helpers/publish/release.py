@@ -22,7 +22,7 @@ IMMUTABLE = "public, max-age=31536000, immutable"
 SHORT = "no-cache, max-age=0, must-revalidate"
 PRIVATE = {"private", "thesis", "raw", "warehouse", "features", "models", "embeddings"}
 PRIVATE_ROOT = PRIVATE - {"warehouse"}  # warehouse/delivery is an approved staging location.
-# .bin: the Workers AI demos' int8 vectors (frontend/src/lawqa/corpus.ts), read as raw bytes.
+# .bin: raw bytes, published as they are.
 EXTENSIONS = {".json", ".parquet", ".csv", ".svg", ".png", ".webp", ".bin", ".md"}
 PUBLIC_TYPES = {**CONTENT_TYPES, ".svg": "image/svg+xml", ".png": "image/png", ".webp": "image/webp",
                 ".md": "text/markdown; charset=utf-8"}

@@ -63,7 +63,7 @@ def hours(threshold: dict) -> int:
 
 
 def test_source_freshness_warns_at_the_subject_sla():
-    folders = {"eu_ai_act": "ai_act"}
+    folders: dict[str, str] = {}
     found = set()
     for path in (ROOT / "platform/bronze").glob("*/*sources.yml"):
         for source in yaml.safe_load(path.read_text(encoding="utf-8"))["sources"]:

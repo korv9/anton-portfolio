@@ -2,12 +2,12 @@
 
     python platform/orchestration/pipeline.py list
     python platform/orchestration/pipeline.py run job_assistant
-    python platform/orchestration/pipeline.py run market sfs --only ingest,dbt
+    python platform/orchestration/pipeline.py run market jobs_analysis --only ingest,dbt
     python platform/orchestration/pipeline.py run market --only dbt:1      # only the first dbt step
     python platform/orchestration/pipeline.py run --all --dry-run
     python platform/orchestration/pipeline.py pull market           # the subject's raw and feature files from R2
     python platform/orchestration/pipeline.py push market
-    python platform/orchestration/pipeline.py push sfs --only raw
+    python platform/orchestration/pipeline.py push market --only raw
     python platform/orchestration/pipeline.py lanes                 # the build's parallel ingest jobs (JSON)
 
 The same command runs locally and in GitHub Actions. Publishing changes the active release in R2

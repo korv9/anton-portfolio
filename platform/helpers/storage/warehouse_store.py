@@ -12,7 +12,7 @@ In the bucket, under warehouse/:
                           row count per schema and how many raw files were stored with it
     raw/<source>/...      every raw file, as on disk; each carries its SHA-256 as metadata so a
                           rerun uploads only files that changed
-    features/<stage>/...  derived files (Allegora's indexes) stored the same way
+    features/<stage>/...  derived files stored the same way
 
     python -m helpers.storage.warehouse_store push            # warehouse and raw files
     python -m helpers.storage.warehouse_store push --only db  # or --only raw, features

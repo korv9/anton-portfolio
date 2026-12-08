@@ -52,15 +52,6 @@ groups:
   job-assistant:
     publish:
       - python -m helpers.publish.release publish --group job-assistant --root frontend/public/data --spec platform/configs/delivery/job-assistant.json --code-sha {sha}
-  # Allegora's corpora (workers-ai/<corpus>/): the passages the Worker and the page search.
-  allegora:
-    publish:
-      - python -m helpers.publish.release publish --group allegora --root frontend/public/data --spec platform/configs/delivery/allegora.json --code-sha {sha}
-  # The start page's backdrop (politics/parliament/backdrop.json). No subject builds it any more:
-  # it is published by hand from the restored copy, so it outlives the groups that made it.
-  home:
-    publish:
-      - python -m helpers.publish.release publish --group home --root frontend/public/data --spec platform/configs/delivery/home.json --code-sha {sha}
 
 subjects:
   job_assistant:
@@ -168,30 +159,3 @@ subjects:
       - export: python platform/gold/jobs/rising_terms.py
       # jobs/employer-top.json: names and ad counts only, legal entities only (export_employer_top.py).
       - export: python platform/gold/jobs/export_employer_top.py
-
-  ai_act:
-    schedule: on demand
-    sla: {fresh_within: 90d}
-    write: {raw: {merge: [path]}, warehouse: overwrite, delivery: versioned}
-    group: allegora
-    lane: ai_act
-    raw: [eu_ai_act]
-    steps:
-      - ingest: python platform/bronze/eu_ai_act/run.py
-      - dbt: {select: [tag:ai_act], freshness: true}
-
-  sfs:
-    schedule: on demand
-    sla: {fresh_within: 90d}
-    write: {raw: {merge: [path]}, warehouse: overwrite, delivery: versioned}
-    group: allegora
-    lane: sfs
-    # Its export also splits the AI Act texts that ai_act's dbt build writes to the warehouse.
-    needs: [ai_act]
-    raw: [sfs]
-    steps:
-      - ingest: python platform/bronze/sfs/ingest.py
-      - ingest: python platform/bronze/sfs/ingest.py --all
-        when_env: SFS_ALL
-      - dbt: {select: [tag:sfs], freshness: true}
-      - export: python platform/gold/allegora/export_law_corpora.py chunks

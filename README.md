@@ -1,46 +1,89 @@
-# Anton Ernstsson · Portfolio & Job Search Demo
+# Anton Ernstsson · Portfolio
 
-My personal portfolio and a live demo of **Job search** (`#jobs`), a Swedish Data/IT vacancy and employer intelligence product built on a Medallion data platform.
+I'm a junior data engineer in Linköping, Sweden. I graduated as an AI Developer from JENSEN
+Yrkeshögskola in June 2026 and I'm looking for a junior role in data engineering, software
+development or applied AI.
 
-**Live: [antonernstsson.com](https://antonernstsson.com)** · **[Job search demo](https://antonernstsson.com/#jobs)**
+This repository is my portfolio site and the project I show on it: **jobBricks**, a live search
+over every open Data/IT job in Sweden, built end to end on my own data platform.
 
-## What is live
+**Site: [antonernstsson.com](https://antonernstsson.com)** ·
+**Demo: [jobBricks](https://antonernstsson.com/#jobbricks)** ·
+**[CV (PDF)](frontend/public/cv/Anton_Ernstsson_CV_final.pdf)** ·
+**[LinkedIn](https://www.linkedin.com/in/anton-ernstsson)** ·
+**[anton.ernstson@gmail.com](mailto:anton.ernstson@gmail.com)**
 
-- **Portfolio (`#start`):** Background, experience, education, thesis summary, CV viewer, and direct entry into the live Job search demo.
-- **[Job search](docs/products/jobs/README.md) (`#jobs`):** Open Swedish Data/IT vacancies collected nationwide from Arbetsförmedlingen (JobStream/JobSearch), JobAd Links, JSearch, and employer ATS career boards (Teamtailor including custom career domains, Varbi, Greenhouse, Lever, Ashby, SmartRecruiters, Recruitee, Workable, Personio), enriched with SCB SNI 2025 industries, Bolagsverket annual reports, Arbetsförmedlingen varsel, and EU TED public IT contract awards.
-  - **Overview (`#jobs?tab=overview`):** "New jobs matching your stack" filtered by your tech stack, location, and experience window (`Today`, `7d`, `30d`), with cross-source deduplication and synced preferences (`localStorage` for visitors, D1 `/api/jobs/preferences` for the owner).
-  - **List & 120fps HiDPI Canvas Map (`#jobs?view=map`):** Switch between a classic review list and an interactive, viewport-locked `<canvas>` map with animated regrouping, seniority-colored cards (`Junior → Mid → Not specified → Senior`), inline dock filters, a floating Filters drawer, radial card-parting preview, and a lossless structured ad reader (`Description`, `Responsibilities`, `Requirements`, `Nice to have`, `Offer & practical`).
-  - **Employer Intelligence & Market (`#jobs?tab=employers`, `#jobs?tab=upcoming`, `#jobs?tab=market`):** Inspect employer financials, hiring cadence, direct career-board openings, TED contract awards, and market skill trends; track applications in a private Cloudflare D1 shortlist.
+## About me
 
-## Architecture & Engineering Highlights
+I like taking a question, digging through the data and building something people can use, from
+the ingestion job to the screen someone reads it on.
 
-The data platform runs on Python, dbt Core, and DuckDB organised into `bronze/`, `silver/`, and `gold/` layers. Every `job_assistant` Gold model reads exclusively from Silver (`0` Gold-to-Bronze bypasses), enforced in CI by `import-linter` and `test_medallion_layers.py`.
+| Where | Role | What I did |
+|---|---|---|
+| Avtalat, Jan–Jun 2026 | Analytics Engineer (internship) | Extended a Freshservice ETL pipeline in Azure Databricks (PySpark, Spark SQL), built Power BI reports and semantic models with DirectQuery and DAX, and ran a reproducible NLP analysis of 21,633 incident records |
+| Fora AB, Nov 2025–Jan 2026 | Data Engineer (internship) | Built Python, PySpark and Spark SQL pipelines loading 80,000+ Freshservice records into an Azure Databricks lakehouse, with incremental Bronze/Silver/Gold processing and a Gold-layer star schema |
+| JENSEN Yrkeshögskola, 2024–2026 | AI Developer (YH) | Degree project: finding recurring IT problems with NLP, clustering 16,811 incidents into 121 groups with sentence-transformers, UMAP and HDBSCAN |
 
-Every scheduled GitHub Actions release passes three validation stages before publication: dbt schema, contract, and relationship tests; Draft 2020-12 JSON Schema contracts for all 9 `job-assistant` delivery artifacts; and `dq_gate.py` 30% row-drop anomaly detection plus domain `--check` scripts. Verified releases are written to content-addressed Cloudflare R2 paths and activated through an atomic `If-Match` CAS manifest swap.
+**Tools I use:** Python, SQL, PySpark, Azure Databricks, dbt, DuckDB, Power BI, React,
+TypeScript, Cloudflare Workers, GitHub Actions, Terraform.
 
-The frontend is a React + TypeScript SPA served by Cloudflare Workers, with Cloudflare D1 for private shortlist and preference state, Swedish BERT NER redaction of recruiter PII before publication, and Terraform (`infra/`) for Cloudflare and GitHub infrastructure.
+## The demo: jobBricks
 
-## Run locally
+When I started looking for my next role, I kept asking which jobs actually used the tools I
+knew, and which ones had appeared since I last looked. jobBricks answers both in one place, and I
+use it every day in my own search.
+
+| View | What it does |
+|---|---|
+| New jobs matching your stack | Pick your technologies, place and time window and see the ads published since you last looked, deduplicated across sources |
+| List and map | Browse every matching ad as a list or on an interactive canvas map grouped by industry, role, seniority or employer, and open any ad as a structured reader |
+| Employer facts | Every ad shows its employer's industry, annual-report figures, hiring history, direct career-board openings and public IT contract awards |
+| Market | Weekly, monthly and yearly Data/IT demand and skill trends |
+
+Ads come from Arbetsförmedlingen (JobStream, JobSearch, JobAd Links and the archives), JSearch and
+employers' own career boards, enriched with SCB's company register, Bolagsverket's annual reports,
+redundancy notices (varsel) and EU TED contract awards. Product details:
+[docs/products/jobs/README.md](docs/products/jobs/README.md).
+
+### How it is built
+
+The data platform is Python, dbt Core and DuckDB in `bronze/`, `silver/` and `gold/` layers, and
+Gold reads only from Silver (CI enforces it with `import-linter` and an architecture test). GitHub
+Actions refreshes the job ads every two hours and the slower sources daily or weekly.
+
+Nothing is published before it passes dbt schema and relationship tests, a JSON Schema contract
+for every delivered file, a row-drop anomaly gate and per-domain checks. A release is written to
+content-addressed paths in Cloudflare R2 and switched on with an atomic manifest swap. Recruiter
+names, e-mails and phone numbers are removed from the ad text first, with rules and a Swedish
+BERT NER model.
+
+The site is a React and TypeScript single-page app served by a Cloudflare Worker, with Cloudflare
+D1 for my private shortlist and Terraform for the Cloudflare and GitHub setup.
+
+More: [the pipeline guide](docs/platform/pipeline.md) and
+[the R2 delivery contract](docs/platform/r2-delivery-contract.md).
+
+## Run it locally
 
 ```bash
 npm ci
-npm run data:restore    # download verified active R2 releases into frontend/public/data (Python 3)
+npm run data:restore    # download the active data releases from R2 into frontend/public/data (Python 3)
 npm run dev             # http://127.0.0.1:5173
 npm run verify:quick    # TypeScript, Prettier, unit tests, Knip
-npm run verify:delivery # domain --check scripts and pipeline dry-run
-pytest                  # Python platform & architecture test suite
+PYTHONPATH=platform pytest  # the Python platform and architecture tests
 ```
 
-The site's data is not stored in Git: production reads versioned immutable releases directly from Cloudflare R2, and `npm run data:restore` restores the active releases locally for development and testing. See [the pipeline guide](docs/platform/pipeline.md) and [the development workflow](docs/platform/development.md).
+The data is not stored in Git: the site reads versioned releases from Cloudflare R2, and
+`npm run data:restore` fetches the active ones for local development. See
+[the development workflow](docs/platform/development.md).
 
 ## Repository map
 
 | Folder | What it holds |
 |---|---|
-| [`platform/`](platform/README.md) | Medallion data platform (`orchestration/`, `bronze/`, `silver/`, `gold/`, `helpers/`, `schemas/`, `configs/`, `tests/`) |
-| [`frontend/`](frontend/README.md) | React + TypeScript portfolio & Job search demo, plus Vitest / Playwright tests |
-| `worker/` | Cloudflare Worker: static assets and Job search D1 shortlist & preferences API |
-| [`scripts/`](scripts/README.md) | Verification, preflight, and workspace tooling |
+| [`frontend/`](frontend/README.md) | The portfolio site and jobBricks (React + TypeScript), with Playwright and unit tests |
+| [`platform/`](platform/README.md) | The data platform behind jobBricks (`orchestration/`, `bronze/`, `silver/`, `gold/`, `helpers/`, `schemas/`, `configs/`, `tests/`) |
+| `worker/` | Cloudflare Worker: static files and the jobBricks shortlist and preferences API (D1) |
+| [`scripts/`](scripts/README.md) | Verification, preflight and workspace tooling |
 | [`infra/`](infra/README.md) | Terraform for Cloudflare (R2, D1, custom domains) and GitHub |
-| [`docs/`](docs/README.md) | Product, platform, and design documentation |
-| `warehouse/` | Local DuckDB warehouse and raw files (gitignored; synced via R2) |
+| [`docs/`](docs/README.md) | Product, platform and design documentation |

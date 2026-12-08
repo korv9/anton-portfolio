@@ -99,7 +99,6 @@ Panels use thin borders, a 2-pixel radius and no elevation shadow. Navigation is
 
 ## Data color and dark plates
 
-The `--cv-*` names belong to the homepage's debate backdrop, not the project interface.
 Categorical series use `--series-1` through `--series-5` with labels and existing marks or legends.
 
 Single-measure charts use neutral ink. Changes, vote kinds and applicability states do not
@@ -133,8 +132,7 @@ No page-level horizontal overflow is allowed at 320, 768 or 1440 pixels.
 ## Homepage
 
 The homepage uses the same charcoal palette. `:root:has(.home-shell)` in `tokens.css` gives it its
-own heading scales, section spacing and weights. It has no site header and opens on the name over
-the debate backdrop. Project header changes are scoped to `.project-shell`.
+own heading scales, section spacing and weights. It has no site header and opens on the name. Project header changes are scoped to `.project-shell`.
 
 ## Validation
 

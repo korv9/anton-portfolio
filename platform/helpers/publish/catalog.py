@@ -50,10 +50,7 @@ BASES = {
 
 # Directories whose files are addressed one at a time through an index, and are read as whole
 # documents rather than queried. Their index.json stays a normal JSON contract.
-SHARD_DIRECTORIES = (
-    # Fråga lagen's SFS passages (about 7 MB); the Worker's verify/ lists stay in the assets.
-    "workers-ai/sfs/meta.json",
-)
+SHARD_DIRECTORIES: tuple[str, ...] = ()
 
 # Prefixes the site resolves through the active R2 manifest; everything else goes through
 # BASES, until the whole site reads the manifest (manifest_url). job-assistant/ exists only as

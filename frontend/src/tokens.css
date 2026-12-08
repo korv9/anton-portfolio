@@ -136,21 +136,6 @@
   --ease: cubic-bezier(0.2, 0, 0, 1);
   --dur: 140ms;
 
-  /* Categorical cluster palette for the homepage debate backdrop (tuned for light aluminum). */
-  --cv-ground: #5c6860;
-  --cv-ivory: #dfe4df;
-  --cv-butter: #8f8454;
-  --cv-pistachio: #4c705d;
-  --cv-oat: #756e62;
-  --cv-powder: #84636b;
-  --cv-apricot: #94664a;
-  --cv-olive: #3d4a41;
-  --cluster-apricot: color-mix(in srgb, var(--cv-apricot) 75%, var(--ink));
-  --cluster-powder: color-mix(in srgb, var(--cv-powder) 75%, var(--ink));
-  --cluster-butter: color-mix(in srgb, var(--cv-butter) 75%, var(--ink));
-  --cluster-pistachio: color-mix(in srgb, var(--cv-pistachio) 78%, var(--ink));
-  --cluster-noise: var(--cv-olive);
-
   color: var(--ink);
   background: var(--page);
   font-family: var(--font);

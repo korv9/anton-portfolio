@@ -14,9 +14,6 @@ The repository overview is in the [root README](../README.md). Folder guides:
 | [jobs/README.md](products/jobs/README.md) | Job search product overview, Medallion architecture, sources and validation |
 | [jobs/job-assistant.md](products/jobs/job-assistant.md) | The job search: ingestion, technologies, employers, names, delivery |
 | [jobs/job-market.md](products/jobs/job-market.md) | Every JobTech ad since 2020: archives and the daily stream |
-| [allegora/allegora-gcp.md](products/allegora/allegora-gcp.md) | Allegora (`#fraga-lagen`): search over every law in force on Google Cloud, answers in the Worker |
-| [allegora/workers-ai.md](products/allegora/workers-ai.md) | The law corpora on Workers AI |
-| [ai-act/ai-act.md](products/ai-act/ai-act.md) | EU AI Act data behind Allegora's AI Act corpus |
 
 ## Platform (`platform/`)
 

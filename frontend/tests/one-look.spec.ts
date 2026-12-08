@@ -3,7 +3,7 @@ import { test, expect } from './test'
 // docs/site/design-system.md, "One look": every product route is deep ink on Raw Aluminum
 // (rgb(234, 237, 234)), Space Grotesk display type, and no rules between sections. Same routes as
 // scripts/goals.mjs.
-const ROUTES = ['#start', '#projects', '#jobbricks', '#fraga-lagen']
+const ROUTES = ['#start', '#projects', '#jobbricks']
 
 for (const route of ROUTES) {
   test(`${route} has the one look`, async ({ page, isMobile }) => {

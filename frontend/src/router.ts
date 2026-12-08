@@ -1,11 +1,11 @@
 /**
  * Hash routing for the whole site: the start page and its sections, the projects page
- * (#projects), jobBricks (#jobbricks) and Allegora (#fraga-lagen). A route is `#path` with optional query parameters, so a chosen view can be
- * shared as a link. Legacy routes (`#jobs`, `#lagboken`) redirect cleanly; any other address leads to the start page.
+ * (#projects) and jobBricks (#jobbricks). A route is `#path` with optional query parameters, so a chosen view can be
+ * shared as a link. The legacy `#jobs` route redirects cleanly; any other address leads to the start page.
  */
 import { useEffect, useState } from 'react'
 
-export type Page = 'home' | 'projects' | 'jobbricks' | 'lawqa'
+export type Page = 'home' | 'projects' | 'jobbricks'
 
 export type Route = {
   /** The full hash, e.g. `#jobbricks?skill=Databricks`. */
@@ -24,22 +24,15 @@ const PAGES: Record<string, Page> = {
   '#utbildning': 'home',
   '#projects': 'projects',
   '#jobbricks': 'jobbricks',
-  '#fraga-lagen': 'lawqa',
 }
 const MOVED: Record<string, string> = {
   '#jobs': '#jobbricks',
-  '#lagboken': '#fraga-lagen',
 }
 
 /** Where an address leads now, if it is not one of the site's own. */
 function redirectOf(path: string): string | undefined {
   if (MOVED[path]) return MOVED[path]
   return path in PAGES ? undefined : '#start'
-}
-
-/** Allegora is a long read: it lands on its own sections. */
-export function isLongRead(path: string) {
-  return path === '#fraga-lagen'
 }
 
 export function parseHash(raw: string): Route {

@@ -75,7 +75,7 @@ if __name__ == "__main__":
 def with_needs(subjects: dict, names: list[str]) -> list[str]:
     """The named subjects and everything they need, transitively; needs first, then pipeline.yml order.
 
-    A subject's exports or dbt models may read another subject's tables (`sfs` reads `ai_act`'s
+    A subject's exports or dbt models may read another subject's tables (one subject reading another's
     silver tables), so a subject built alone builds its needs in the same warehouse first.
     """
     wanted: set[str] = set()

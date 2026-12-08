@@ -91,8 +91,6 @@ Times are UTC.
 | `job_assistant` | `refresh-job-assistant.yml` | every two hours at :07 | job-assistant |
 | `market` | `refresh-jobs.yml` | daily 04:23 | jobs |
 | `jobs_analysis` | `refresh-job-analysis.yml` | by hand | jobs-analysis |
-| `ai_act` | `run-subject.yml` | on demand | allegora |
-| `sfs` | `run-subject.yml` | on demand (needs `ai_act`) | allegora |
 
 The `home` group holds the start page's backdrop. No subject builds it; it is republished from
 the restored copy.

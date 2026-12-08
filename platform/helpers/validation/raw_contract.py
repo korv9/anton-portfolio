@@ -34,7 +34,7 @@ FIXED_BY_FORMAT = frozenset({"read_json_objects", "read_text", "read_blob", "rea
 # raw_schemas.py report gives each one's current columns; a table leaves this list when its
 # location takes `columns = {columns}` from meta.columns.
 INFERRED = frozenset({
-    "eu_ai_act.fetches", "eu_ai_act.text_attempts", "jobtech_market.manifests", "sfs.catalogue", "sfs.fetches", "sfs.selection",
+    "jobtech_market.manifests",
 })
 
 

@@ -36,9 +36,6 @@ The dbt project is `platform/` itself: `dbt_project.yml` takes the layer folders
 and `.dbtignore` keeps the scripts beside the models out of dbt. Scripts are run as files
 (`python platform/gold/job_assistant/export.py`) by `platform/orchestration/pipeline.py`.
 
-Allegora's search image copies `helpers/chunking.py` and `gold/allegora/` in the same layout, so
-its imports work unchanged in Cloud Run.
-
 In a Git worktree, `pip install -e .` may point the package at another checkout; run Python there
 with `PYTHONPATH=platform` ([development.md](development.md)). The Python tests put `platform/`
 first themselves (`platform/tests/conftest.py`).

@@ -46,7 +46,6 @@ function memory(): D1 {
 
 const keys: string[] = []
 const env = (db: D1 | null = memory()): Env => ({
-  AI: { run: async () => ({}) },
   ASSETS: { fetch: async () => new Response('asset') },
   JOBS_DB: db ?? undefined,
   JOB_ASSIST_TOKEN: TOKEN,
@@ -212,29 +211,16 @@ test(
   { timeout: 5000 },
   async () => {
     const e = env()
-    {
-      const { body, sent } = endless()
-      const r = await call(e, 'reviews/31626862', {
-        method: 'PUT',
-        body,
-        token: TOKEN,
-        headers: { 'Content-Type': 'application/json' },
-        duplex: 'half',
-      } as RequestInit)
-      assert.equal(r.status, 400)
-      assert.ok(sent.bytes < 2_000_000 + 200_000)
-    }
     const { body, sent } = endless()
-    const r = await worker.fetch(
-      new Request('https://site.test/api/embed', {
-        method: 'POST',
-        body,
-        duplex: 'half',
-      } as RequestInit),
-      e,
-    )
+    const r = await call(e, 'reviews/31626862', {
+      method: 'PUT',
+      body,
+      token: TOKEN,
+      headers: { 'Content-Type': 'application/json' },
+      duplex: 'half',
+    } as RequestInit)
     assert.equal(r.status, 400)
-    assert.ok(sent.bytes < 400_000)
+    assert.ok(sent.bytes < 2_000_000 + 200_000)
   },
 )
 

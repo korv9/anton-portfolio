@@ -5,7 +5,6 @@ import { pageTitle } from './site/Header'
 import SiteHeader from './site/SiteHeader'
 import { CvViewerProvider } from './site/CvViewer'
 import HomePage from './home/HomePage'
-import DebateBackdrop from './home/DebateBackdrop'
 import ProjectStructure from './projects/ProjectStructure'
 import { PageBoundary } from './site/PageBoundary'
 import { useJsTheme } from './jobs/theme'
@@ -13,7 +12,6 @@ import './site/editorial.css'
 
 // The projects load on navigation, so the start page ships none of them.
 const ProjectsHub = lazy(() => import('./projects/ProjectsHub'))
-const AskTheLaw = lazy(() => import('./allegora/AskTheLaw'))
 const JobBricksPage = lazy(() => import('./jobs/JobAssistantPage'))
 
 export default function App() {
@@ -56,15 +54,13 @@ export default function App() {
 
   const { page, path } = route
   const [jsTheme] = useJsTheme()
-  const workspace = page === 'lawqa' ? 'labs' : 'engineering'
   return (
     <CvViewerProvider>
       <div
         className={`site-shell${page === 'home' ? ' home-shell' : ' project-shell'}`}
-        data-workspace={page === 'home' ? undefined : workspace}
+        data-workspace={page === 'home' ? undefined : 'engineering'}
         data-js-theme={page === 'jobbricks' ? jsTheme : undefined}
       >
-        {page === 'home' && <DebateBackdrop playIntro />}
         <a
           className="skip-link"
           href="#main"
@@ -77,7 +73,7 @@ export default function App() {
           {l('Skip to content', 'Hoppa till innehåll')}
         </a>
         {/* The start page has no header: it opens on the name alone. Project pages share one
-            quiet top bar with jobBricks, Allegora, About, GitHub, and language toggle. */}
+            quiet top bar with jobBricks, About, GitHub, and language toggle. */}
         {page !== 'home' && <SiteHeader route={route} />}
         <main
           id="main"
@@ -97,7 +93,6 @@ export default function App() {
               >
                 {page === 'home' && <HomePage path={path} />}
                 {page === 'projects' && <ProjectsHub />}
-                {page === 'lawqa' && <AskTheLaw route={route} />}
                 {page === 'jobbricks' && <JobBricksPage route={route} />}
               </Suspense>
             </ProjectStructure>

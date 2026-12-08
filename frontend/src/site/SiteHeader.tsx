@@ -64,11 +64,7 @@ export default function SiteHeader({ route }: { route: Route }) {
 
   const [jsTheme, setJsTheme] = useJsTheme()
   const product =
-    route.page === 'jobbricks'
-      ? 'jobBricks'
-      : route.page === 'lawqa'
-        ? 'Allegora'
-        : l('Projects', 'Projekt')
+    route.page === 'jobbricks' ? 'jobBricks' : l('Projects', 'Projekt')
 
   const currentTab =
     route.page === 'jobbricks' ? activeJobsTab(route.params) : null

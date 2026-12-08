@@ -21,12 +21,8 @@ models:
     +materialized: view
     job_assistant:
       +tags: [job_assistant]
-    eu_ai_act:
-      +tags: [ai_act]
     jobs:
       +tags: [jobs]
-    sfs:
-      +tags: [sfs]
     market:
       +tags: [market]
 seeds:

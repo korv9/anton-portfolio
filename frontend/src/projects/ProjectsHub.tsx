@@ -1,4 +1,4 @@
-/** The projects page (#projects): the two projects, each a card that opens it. */
+/** The projects page (#projects): the projects, each a card that opens it. */
 import { l } from '../i18n'
 import PageHead from '../ui/PageHead'
 import { PROJECTS, PROJECT_GROUPS } from './projectRegistry'

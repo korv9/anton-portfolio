@@ -13,8 +13,6 @@ source search. Do not rebuild the graph unless requested.
 
 Reuse existing code and native platform features. Make the smallest change that
 fixes the cause. Keep inputs, outputs, provenance and failure states explicit.
-Keep new or extracted code files within 300 executable lines. Split by responsibility
-when touching a large file; avoid unrelated repository-wide splitting.
 Write generated source as UTF-8 with LF line endings, including on Windows.
 Write all documentation, READMEs, and code comments in English.
 Data is real or absent. Never publish placeholder rows or private profiles.

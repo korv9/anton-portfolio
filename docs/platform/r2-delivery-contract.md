@@ -12,7 +12,7 @@ in [delivery-validation.md](delivery-validation.md).
 
 `platform/helpers/publish/release.py` publishes approved exports from an explicit staging root, such
 as `frontend/public/data` or `warehouse/delivery/public`. All paths in specs and manifests are
-relative to the data root, for example `jobs/market.json` and `workers-ai/sfs/meta.json`.
+relative to the data root, for example `jobs/market.json` and `job-assistant/ads.json`.
 
 ```sh
 python -m helpers.publish.release materialize --root warehouse/delivery/public --spec platform/configs/delivery/jobs.json --catalog frontend/public/data/catalog.json
@@ -36,8 +36,7 @@ environment variables as `upload.py`.
 
 Groups are replaced as whole units. `job-assistant` owns the job search files, `jobs` owns the
 market files (`jobs/market.json`, `jobs/market-weekly.json`), `jobs-analysis` owns the archive
-analysis, `allegora` owns the law corpora (`workers-ai/{sfs,ai-act-sv,ai-act-en}/*`), and `home`
-owns the start page backdrop. Each group's selection lives in `platform/configs/delivery/`.
+analysis. Each group's selection lives in `platform/configs/delivery/`.
 
 Two groups must never own the same logical path. `files`, `include`, and `exclude` define file
 ownership, including indexes, shard files, all Parquet parts, and downloadable files. Having a file
@@ -54,7 +53,7 @@ in the catalog does not permit publishing it without the group's explicit select
 ```
 
 `files` requires every listed file to exist. `include` and `exclude` are fnmatch patterns:
-`workers-ai/sfs/*` also matches subdirectories; `*` covers the entire staging root. Every `include`
+`job-assistant/*` also matches subdirectories; `*` covers the entire staging root. Every `include`
 must match at least one known file. Selection covers both local files and cataloged offloaded paths.
 A missing selected file stops publication. `exclude` is applied last. Control files (`catalog.json`,
 `delivery.json`, and `offloaded.json`) must never be published as datasets.

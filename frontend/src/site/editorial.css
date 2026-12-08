@@ -59,3 +59,9 @@
     scroll-behavior: auto;
   }
 }
+
+/* The loading line while a lazy page arrives (App.tsx). */
+.theme-loading {
+  padding: 3rem 0;
+  color: var(--muted);
+}

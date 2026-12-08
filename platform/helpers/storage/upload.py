@@ -21,7 +21,7 @@ Usage:
     python -m helpers.storage.upload --dry-run      # what would transfer
     python -m helpers.storage.upload                # upload changed shards
     python -m helpers.storage.upload --verify-only  # confirm every shard is present and correct
-    python -m helpers.storage.upload --only workers-ai/sfs/  # one prefix only, also with --offload
+    python -m helpers.storage.upload --only job-assistant/  # one prefix only, also with --offload
 """
 import argparse
 import json

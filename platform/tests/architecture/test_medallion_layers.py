@@ -34,4 +34,4 @@ def test_the_debt_list_is_exact():
 
 def test_the_pattern_finds_sql_and_python_refs():
     assert REF.findall("from {{ ref('stg_market_ads') }} join {{ ref('int_x') }}") == ["stg_market_ads"]
-    assert REF.findall('dbt.ref("stg_sfs_texts")') == ["stg_sfs_texts"]
+    assert REF.findall('dbt.ref("stg_market_texts")') == ["stg_market_texts"]
