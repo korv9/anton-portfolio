@@ -11,7 +11,7 @@ export type UserPreferences = {
   stack: string[]
   /** Municipality, county ("Stockholms län"), "sverige", or "" (Stockholms län default). */
   place: string
-  /** Experience filter: "", "early_career", "up_to_3", "junior", or "not_senior". */
+  /** Experience filter: "", "graduate", "early_career", "up_to_3", "junior", or "not_senior". */
   level: string
   role: string
   work: string

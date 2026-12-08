@@ -24,6 +24,7 @@ import {
 import { stackOf } from './stack'
 
 const LEVEL_SHORT: Record<string, [string, string]> = {
+  graduate: ['Graduate', 'Graduate'],
   early_career: ['Junior (0–2)', 'Junior (0–2 år)'],
   up_to_3: ['0–3 yrs', '0–3 år'],
   junior: ['Says junior', 'Nämner junior'],

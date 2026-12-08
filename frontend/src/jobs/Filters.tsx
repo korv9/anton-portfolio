@@ -62,6 +62,10 @@ const NAMES: Record<
     label: ['Experience', 'Erfarenhetskrav'],
     any: ['Any level', 'Alla nivåer'],
     options: {
+      graduate: [
+        'Graduate (no experience asked)',
+        'Graduate (inget erfarenhetskrav)',
+      ],
       early_career: ['Junior (0–2 yrs)', 'Junior (0–2 år)'],
       up_to_3: ['0–3 years', '0–3 år'],
       junior: ['Says junior', 'Nämner junior'],
@@ -198,6 +202,14 @@ export function FilterControls({
                 {l(
                   'Matches ads with a lower bound of 0–3 years (e.g. 1–3 yrs) or junior wording; excludes senior titles and ads with unspecified years.',
                   'Matchar annonser med undre gräns 0–3 år (t.ex. 1–3 år) eller juniortext; exkluderar seniortitlar och annonser utan angivna år.',
+                )}
+              </p>
+            )}
+            {f === 'level' && query.level === 'graduate' && (
+              <p className="ja-filter-hint">
+                {l(
+                  'Junior or trainee in the title, or the ad is for new graduates or asks no experience. Excludes senior titles and any ask of 1 year or more (0–2 yrs is kept).',
+                  'Junior eller trainee i titeln, eller annonsen vänder sig till nyexade eller kräver ingen erfarenhet. Exkluderar seniortitlar och krav på 1 år eller mer (0–2 år räknas).',
                 )}
               </p>
             )}

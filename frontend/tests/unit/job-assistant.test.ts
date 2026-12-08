@@ -120,8 +120,13 @@ const board = (mine = {}) => {
     ],
     {
       '1': { role: 'bi' },
-      '2': { role: 'data_engineering', remote: true, junior: true },
-      '3': { role: 'data_engineering' },
+      '2': {
+        role: 'data_engineering',
+        remote: true,
+        junior: true,
+        graduate: true,
+      },
+      '3': { role: 'data_engineering', junior: true, years: 3 },
     },
   )
   return rows(d, mine)
@@ -213,7 +218,12 @@ test('place, role and seniority narrow the list and count their options', () => 
   assert.deepEqual(inAll({ place: 'Solna' }), ['2'])
   assert.deepEqual(inAll({ work: 'remote' }), ['2'])
   assert.deepEqual(inAll({ role: 'bi_developer' }), ['1'])
-  assert.deepEqual(inAll({ level: 'junior' }), ['2'])
+  assert.deepEqual(inAll({ level: 'junior' }), ['2', '3'])
+  assert.deepEqual(
+    inAll({ level: 'graduate' }),
+    ['2'],
+    'a junior title with 3 years asked is not a graduate role',
+  )
   assert.deepEqual(inAll({ level: 'not_senior' }), [])
   const c = facetCounts(all, q({ list: 'all', place: 'Stockholm' }))
   assert.equal(c.place.get('Stockholm'), 3)

@@ -56,6 +56,17 @@ GENERIC_DEV = r"\w*utvecklare\b|software (?:engineer|developer)|\bdeveloper\b|\b
 # "arkitekt"/"architect" is a senior title; "Arkitektur"/"Architecture" in a title is not.
 SENIOR = r"\b(?:senior\w*|lead|principal|staff|sr|chef|head of|erfarn?\w*|\w*arkitekt(?!ur)\w*|\w*architect(?!ure)\w*)\b"
 JUNIOR = r"\b(?:junior|graduate|trainee|jr|nyexad\w*|nyexaminerad\w*|entry.level|blivande)\b"
+# Graduate (true junior): a junior word in the title, or the text says the role is for new graduates
+# or asks no experience. "Graduate degree" is a postgraduate degree, and "blivande kollegor" (future
+# colleagues) is no junior word, so neither counts.
+GRADUATE_TITLE = r"\b(?:junior|jr|trainee|graduate|nyexad\w*|nyexaminerad\w*|nyutexaminerad\w*|entry.level)\b"
+GRADUATE_TEXT = (
+    r"\b(?:nyexad\w*|nyexaminerad\w*|nyutexaminerad\w*|new grads?|recent(?:ly)? graduated?|trainee\w*"
+    r"|graduate (?:program\w*|role|position|tjänst|trainee\w*)|entry.level"
+    r"|(?:ingen|inga)\s+(?:tidigare\s+)?(?:arbets|yrkes)?erfarenhet\w*\s+(?:krävs|behövs|är ett krav)"
+    r"|no (?:prior |previous )?(?:work |professional )?experience (?:is )?(?:required|needed|necessary)"
+    r"|direkt (?:efter|från) (?:examen|skolan|studierna|utbildningen))\b"
+)
 NUMBERS = {"noll": 0, "zero": 0, "ett": 1, "one": 1, "två": 2, "two": 2, "tre": 3, "three": 3, "fyra": 4, "four": 4, "fem": 5,
            "five": 5, "sex": 6, "six": 6, "sju": 7, "seven": 7, "åtta": 8, "eight": 8, "nio": 9, "nine": 9,
            "tio": 10, "ten": 10}
@@ -185,6 +196,15 @@ def years_asked(text: str) -> list[int]:
     return found + [3] * bool(re.search(SEVERAL, text or "", re.I))
 
 
+def is_graduate(headline: str, text: str, senior: bool, years_min: int | None) -> bool:
+    """A true junior role for a new graduate: no senior title, no experience asked beyond a range
+    starting at zero ("0-2 år" is fine, "1-3 år", "1 år" and "flera års" are not), and a junior word
+    in the title or new-graduate wording in the text."""
+    if senior or (years_min is not None and years_min > 0):
+        return False
+    return bool(re.search(GRADUATE_TITLE, headline or "", re.I) or re.search(GRADUATE_TEXT, text or "", re.I))
+
+
 def classify_experience(junior: bool, senior: bool, years_min: int | None, years_max: int | None) -> str | None:
     """Pre-classified seniority bucket: junior (0-2 yrs), mid (3-4 yrs), or senior (5+ yrs / senior title)."""
     if senior or (years_min is not None and years_min >= 5):
@@ -217,6 +237,7 @@ def facts(headline: str, text: str, workplace: str | None = None) -> dict:
     is_junior = bool(re.search(JUNIOR, f"{headline}\n{text}", re.I))
     is_senior = bool(re.search(SENIOR, headline or "", re.I))
     level = classify_experience(is_junior, is_senior, y_min, y_max)
+    graduate = is_graduate(headline, text, is_senior, y_min)
     out = {
         "role": name if from_title else None,
         "remote": remote,
@@ -226,6 +247,7 @@ def facts(headline: str, text: str, workplace: str | None = None) -> dict:
         "years_min": y_min if (y_min is not None and y_min != y_max) else None,
         "years_max": y_max if (y_min is not None and y_min != y_max) else None,
         "experience_level": level,
+        "graduate": graduate,
     }
     return {k: v for k, v in out.items() if v not in (None, False, "other")}
 
@@ -240,12 +262,21 @@ if __name__ == "__main__":
     assert facts("Senior Data Engineer", "Minst 5 års erfarenhet. Arbetet sker helt på distans.") == {
         "role": "data_engineering", "remote": True, "senior": True, "years": 5, "experience_level": "senior"}
     assert facts("Junior BI-utvecklare", "Hybrid, två dagar i veckan på distans.") == {
-        "role": "bi", "junior": True, "experience_level": "junior"}
+        "role": "bi", "junior": True, "experience_level": "junior", "graduate": True}
     assert facts("Data Engineer", "Vi söker dig med 1-3 års erfarenhet av Python.") == {
         "role": "data_engineering", "years": 3, "years_min": 1, "years_max": 3, "experience_level": "junior"}
+    assert facts("Junior Data Engineer", "Vi söker dig med 1-3 års erfarenhet.").get("graduate") is None
+    assert facts("Junior Data Engineer", "Har du 0-2 års erfarenhet?")["graduate"] is True
+    assert facts("Utvecklare", "Passar dig som är nyexaminerad.")["graduate"] is True
+    assert facts("Utvecklare", "Ingen tidigare erfarenhet krävs.")["graduate"] is True
+    assert facts("Data Engineer", "Du coachar juniora kollegor.").get("graduate") is None
+    assert facts("Utvecklare", "Dina blivande kollegor.").get("graduate") is None
+    assert facts("Data Scientist", "Master's or graduate degree in statistics.").get("graduate") is None
+    assert facts("Junior utvecklare", "Minst 2 års erfarenhet av Java.").get("graduate") is None
+    assert facts("Senior Trainee Lead", "").get("graduate") is None
     assert years_asked("Vi har 12 års erfarenhet av konsulting.") == []
-    assert facts("Projektledare", "") == {}
-    assert facts("IT-projektledare", "Du leder en Data Engineer och en BI-utvecklare.") == {}
+    assert facts("Projektledare", "") == {"role": "it_management"}
+    assert facts("IT-projektledare", "Du leder en Data Engineer och en BI-utvecklare.") == {"role": "it_management"}
     assert facts("Utvecklare", "", "Distansarbete") == {"role": "software", "remote": True}
     assert facts("Utvecklare", "Arbetet sker helt på distans.", "Arbete på plats") == {"role": "software"}
     print("ok")
