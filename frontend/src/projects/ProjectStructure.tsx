@@ -19,7 +19,6 @@ export default function ProjectStructure({
       last.current?.path === route.path && last.current.hash !== route.hash
     last.current = { path: route.path, hash: route.hash }
     const section = route.params.get('section')
-    // A long read lands on its own chapters (PoliticsProduct).
     if (!project) return
     if (!section && route.path === project.href) return
     const id =
