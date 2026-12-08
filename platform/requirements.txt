@@ -4,7 +4,7 @@ dbt-duckdb==1.11.0
 duckdb==2.0.0
 requests==2.34.2
 pytest==9.1.1
-pandas==3.1.0            # helpers/workers_ai.py and the dbt Python models
+pandas==3.1.0            # the dbt Python models
 pyarrow==25.0.1          # bronze/jobtech, helpers.publish
 PyYAML==6.0.3            # pipeline.py, helpers.validation.raw_contract
 boto3==1.43.120          # helpers.storage.upload (R2 is S3-compatible)
