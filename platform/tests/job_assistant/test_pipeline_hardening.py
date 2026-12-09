@@ -164,7 +164,7 @@ def test_pipeline_yml_job_assistant_steps_and_no_duplicate_checks():
     for critical in ("ads.py", "links.py", "names.py"):
         assert not steps[critical].get("optional"), f"{critical} must be required"
     for optional in ("jsearch.py", "ats.py", "ted.py", "ted_results.py", "register.py",
-                     "annual_reports.py", "varsel.py", "companies.py", "industry.py"):
+                     "annual_reports.py", "varsel.py", "companies.py", "industry.py", "seniority.py"):
         assert steps[optional].get("optional") is True, f"{optional} should be optional"
 
 

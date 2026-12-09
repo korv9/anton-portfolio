@@ -31,6 +31,7 @@ export const LISTS = ['all', 'saved', 'applied', 'closed'] as const
 export type List = (typeof LISTS)[number]
 export const LEVELS = [
   'graduate',
+  'junior_0_1',
   'early_career',
   'up_to_3',
   'junior',
@@ -278,6 +279,21 @@ const rowSkills = (r: Row, strength: string): string[] => {
   return r.features ?? []
 }
 
+const GRADUATE_TITLE_RE =
+  /\b(?:junior\w*|jr|trainee\w*|graduate|nyexad\w*|nyexaminerad\w*|nyutexaminerad\w*|entry.level)\b/i
+
+function isGraduateRow(r: Row): boolean {
+  const s = r.facts
+  if (!s) return false
+  if (s.graduate !== undefined) return Boolean(s.graduate)
+  const minY = s.years_min ?? s.years
+  return (
+    !s.senior &&
+    (minY == null || minY === 0) &&
+    GRADUATE_TITLE_RE.test(r.ad.headline)
+  )
+}
+
 /** Whether a row passes one filter of the query. */
 function passes(r: Row, f: Facet, q: Query): boolean {
   // The place has a default (Stockholms län), so an empty place is a place too.
@@ -296,13 +312,15 @@ function passes(r: Row, f: Facet, q: Query): boolean {
       : picked.every((s) => pool.includes(s))
   }
   if (f === 'hire') return (v === 'intermediary') === Boolean(r.intermediary)
-  // level: graduate is the platform's true-junior fact (helpers/job_roles.py is_graduate);
-  // junior is the ad's own junior wording; up_to_3 allows non-senior ads marked junior or
-  // with a lower bound <= 3 years (unknown years excluded); not_senior has no senior title and <= 2 yrs.
+  // level: graduate is the platform's true-junior fact (helpers/job_roles.py is_graduate) with a
+  // title fallback when features.json predates facts.graduate; junior_0_1 covers 0–1 yrs + graduate;
+  // early_career covers 0–2 yrs; up_to_3 allows non-senior ads marked junior or with lower bound <= 3.
   const s = r.facts
   if (!s) return false
   const minY = s.years_min ?? s.years
-  if (v === 'graduate') return Boolean(s.graduate)
+  if (v === 'graduate') return isGraduateRow(r)
+  if (v === 'junior_0_1')
+    return !s.senior && (isGraduateRow(r) || (minY != null && minY <= 1))
   if (v === 'early_career')
     return (
       s.experience_level === 'junior' ||

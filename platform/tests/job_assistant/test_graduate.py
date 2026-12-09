@@ -13,9 +13,29 @@ from helpers.job_roles import facts
     ("Utvecklare", "Ingen tidigare erfarenhet krävs."),
     ("Software Engineer", "No prior experience required."),
     ("Data Analyst", "Our graduate program starts in August."),
+    ("Junior IT-support (ingen tidigare erfarenhet krävs)", ""),
+    ("Junior AI-utvecklare", "Du är tidigt i din karriär med upp till cirka två års erfarenhet."),
+    ("Junior Test Engineer", "Up to 3 years of relevant experience through employment or internships."),
+    ("Systemutvecklare", "Nyexaminerad välkommen! Meriterande med 1-2 års erfarenhet."),
+    ("Mjukvaruutvecklare", "Oavsett om du har flera års erfarenhet eller är i början av din karriär."),
 ])
 def test_graduate(title, text):
-    assert facts(title, text).get("graduate") is True
+    got = facts(title, text)
+    assert got.get("graduate") is True
+    assert got.get("senior") is None
+
+
+def test_mentoring_junior_colleagues_is_not_junior_role():
+    got = facts("Data Engineer", "Du coachar juniora kollegor och stöttar dina blivande kollegor.")
+    assert got.get("junior") is None
+    assert got.get("graduate") is None
+
+
+def test_up_to_years_sets_zero_lower_bound():
+    got = facts("Junior AI-utvecklare", "Upp till 2 års erfarenhet.")
+    assert got.get("years_min") == 0
+    assert got.get("years_max") == 2
+    assert got.get("graduate") is True
 
 
 @pytest.mark.parametrize("title, text", [

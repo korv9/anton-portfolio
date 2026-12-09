@@ -117,6 +117,11 @@ subjects:
       - ingest: python platform/silver/job_assistant/industry.py
         secrets: [CLOUDFLARE_API_TOKEN]
         optional: true
+      # AI-assisted seniority & missing role classification for ads left unspecified by rules (seniority.py;
+      # gemma on Workers AI with verbatim quote verification, cached by text_hash inside the neuron cap).
+      - ingest: python platform/silver/job_assistant/seniority.py
+        secrets: [CLOUDFLARE_API_TOKEN]
+        optional: true
       # People's names out of the texts the board shows, before matching quotes them (names.py; needs
       # the ML dependencies). A text not yet checked is left out of the export.
       - ingest: python platform/silver/job_assistant/names.py
