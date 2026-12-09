@@ -291,13 +291,18 @@ def is_graduate(headline: str, text: str, senior: bool, years_min: int | None) -
 
 
 def classify_experience(junior: bool, senior: bool, years_min: int | None, years_max: int | None) -> str | None:
-    """Pre-classified seniority bucket: junior (0-2 yrs), mid (3-4 yrs), or senior (5+ yrs / senior title)."""
+    """Pre-classified seniority bucket: junior (0-2 yrs, max <= 3), mid (3-4 yrs or wide ranges like 1-5/2-5),
+    or senior (5+ yrs, senior title, or wide senior-leaning ranges like 2-8 yrs)."""
     if senior or (years_min is not None and years_min >= 5):
         return "senior"
-    if (years_min is not None and years_min <= 2) or junior:
+    if years_min is not None:
+        if years_min >= 3:
+            return "mid"
+        if years_max is not None and years_max >= 4:
+            return "senior" if (years_min >= 2 and years_max >= 7) else "mid"
         return "junior"
-    if years_min is not None and years_min >= 3:
-        return "mid"
+    if junior:
+        return "junior"
     if years_max is not None:
         return "junior" if years_max <= 2 else ("senior" if years_max >= 5 else "mid")
     return None

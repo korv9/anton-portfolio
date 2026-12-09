@@ -38,6 +38,14 @@ def test_up_to_years_sets_zero_lower_bound():
     assert got.get("graduate") is True
 
 
+def test_wide_year_ranges_are_not_classified_as_junior():
+    assert facts("DevOps engineer", "Vi söker dig med 1-10 års erfarenhet.").get("experience_level") == "mid"
+    assert facts("Fullstackutvecklare Java", "2-8 års erfarenhet krävs.").get("experience_level") == "senior"
+    assert facts("IT Projektledare", "2-5 års erfarenhet av IT-projekt.").get("experience_level") == "mid"
+    assert facts("Cloud Infrastructure Engineer", "Minst 3 års erfarenhet och mentor för juniora kollegor.").get("experience_level") == "mid"
+    assert facts("Junior DevOps Engineer", "1-3 års erfarenhet.").get("experience_level") == "junior"
+
+
 @pytest.mark.parametrize("title, text", [
     ("Junior Data Engineer", "Vi söker dig med 1-3 års erfarenhet."),
     ("Junior utvecklare", "Minst 2 års erfarenhet av Java."),

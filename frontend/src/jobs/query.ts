@@ -5,6 +5,7 @@
  */
 import {
   CLASSES,
+  expTone,
   type Delivered,
   type Row,
   type WorkMode,
@@ -318,19 +319,20 @@ function passes(r: Row, f: Facet, q: Query): boolean {
   const s = r.facts
   if (!s) return false
   const minY = s.years_min ?? s.years
+  const maxY = s.years_max ?? s.years
   if (v === 'graduate') return isGraduateRow(r)
   if (v === 'junior_0_1')
-    return !s.senior && (isGraduateRow(r) || (minY != null && minY <= 1))
-  if (v === 'early_career')
     return (
-      s.experience_level === 'junior' ||
-      (!s.senior && (Boolean(s.junior) || (minY != null && minY <= 2)))
+      !s.senior &&
+      (isGraduateRow(r) ||
+        (minY != null && minY <= 1 && (maxY == null || maxY <= 3)))
     )
+  if (v === 'early_career') return !s.senior && expTone(s) === 'junior'
   if (v === 'up_to_3')
     return !s.senior && (Boolean(s.junior) || (minY != null && minY <= 3))
   return v === 'junior'
     ? Boolean(s.junior)
-    : !s.senior && minY != null && minY <= 2
+    : !s.senior && minY != null && minY <= 2 && (maxY == null || maxY <= 3)
 }
 
 /** Free text over the title, employer, occupation and the skills the ad names. */
