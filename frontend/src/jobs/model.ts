@@ -690,14 +690,20 @@ export function rows(
 
 export type ExpTone = 'junior' | 'mid' | 'senior' | 'none'
 
-/** Seniority color tone: junior (0-2 yrs) green, mid (3-4 yrs) amber, senior (5+ yrs) rose-red. */
+/** Seniority color tone: junior (0-2 yrs, max <= 3) green, mid (3-4 yrs / wide ranges) amber, senior (5+ yrs) rose-red. */
 export function expTone(facts?: Facts): ExpTone {
   if (!facts) return 'none'
-  if (facts.experience_level) return facts.experience_level
   const minY = facts.years_min ?? facts.years
+  const maxY = facts.years_max ?? facts.years
   if (facts.senior || (minY != null && minY >= 5)) return 'senior'
-  if (facts.junior || (minY != null && minY <= 2)) return 'junior'
-  if (minY != null && minY >= 3) return 'mid'
+  if (minY != null) {
+    if (minY >= 3) return 'mid'
+    if (maxY != null && maxY >= 4)
+      return minY >= 2 && maxY >= 7 ? 'senior' : 'mid'
+    return 'junior'
+  }
+  if (facts.experience_level) return facts.experience_level
+  if (facts.junior || facts.graduate) return 'junior'
   return 'none'
 }
 
