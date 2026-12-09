@@ -29,6 +29,7 @@ from bronze.job_assistant.ads import duplicates, load_ads, store_dir, write_atom
 from helpers.job_content import required_languages, requirements, requires_clearance, team_building_signal, work_mode  # noqa: E402
 from helpers.job_roles import facts, role  # noqa: E402
 from helpers.job_skills import SKILLS, find_skills  # noqa: E402
+from silver.job_assistant.seniority import load_cached as load_ai_seniority  # noqa: E402
 from silver.job_assistant.employers import (  # noqa: E402
     SECTORS,
     add_hiring,
@@ -83,12 +84,24 @@ def full_months(rows: list[dict], start: str) -> list[str]:
     return sorted(m for m, n in per.items() if n >= MIN_MONTH and f"{m}-01" >= start[:8] + "01")
 
 
-def ad_facts(row: dict, skill_names: set[str]) -> dict:
+def ad_facts(row: dict, skill_names: set[str], ai_entry: dict | None = None) -> dict:
     """Compact per-ad facts for features.json, omitting false and empty values."""
     headline = row.get("headline") or ""
     description = row.get("description") or ""
     text = f"{headline}\n{description}" if headline else description
     out = facts(headline, description, row.get("workplace_model"))
+    if ai_entry:
+        ai_level = ai_entry.get("level")
+        if "experience_level" not in out and ai_level in ("graduate", "junior", "mid", "senior"):
+            if ai_level == "graduate":
+                out["experience_level"] = "junior"
+                if not out.get("senior"):
+                    out["graduate"] = True
+            else:
+                out["experience_level"] = ai_level
+        ai_role = ai_entry.get("role")
+        if "role" not in out and isinstance(ai_role, str) and ai_role:
+            out["role"] = ai_role
     mode = work_mode(text, row.get("workplace_model"))
     if mode:
         out["work_mode"] = mode
@@ -111,7 +124,7 @@ def ad_facts(row: dict, skill_names: set[str]) -> dict:
             out["required"] = req
         if pref:
             out["preferred"] = pref
-    return {k: v for k, v in out.items() if v not in (None, False, [], "")}
+    return {k: v for k, v in out.items() if v is not None and v is not False and v != [] and v != ""}
 
 
 def build(store: dict, board_ids: set, now: datetime, archived: dict | None = None) -> tuple[dict, dict]:
@@ -171,6 +184,7 @@ def build(store: dict, board_ids: set, now: datetime, archived: dict | None = No
     covered_dates = [r["first_seen"][:10] for r in store.values() if r.get("first_seen")]
     covered = min(covered_dates) if covered_dates else str(today)
     archive_end = max((history.day(r) for r in old), default=None)
+    ai_seniority = load_ai_seniority()
     features = {
         "schema_version": 1,
         "generated_at": stamp,
@@ -204,7 +218,7 @@ def build(store: dict, board_ids: set, now: datetime, archived: dict | None = No
         "facts": {
             r["id"]: f
             for r in window
-            if r["id"] in board_ids and (f := ad_facts(r, names[r["id"]]))
+            if r["id"] in board_ids and (f := ad_facts(r, names[r["id"]], ai_seniority.get(r["id"])))
         },
     }
     kinds = published_kinds()

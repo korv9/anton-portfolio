@@ -54,15 +54,21 @@ CONTRACT_PATTERNS = (
 # is Python backend when the ad names Python, else generic software developer.
 GENERIC_DEV = r"\w*utvecklare\b|software (?:engineer|developer)|\bdeveloper\b|\bprogrammerare\b"
 # "arkitekt"/"architect" is a senior title; "Arkitektur"/"Architecture" in a title is not.
-SENIOR = r"\b(?:senior\w*|lead|principal|staff|sr|chef|head of|erfarn?\w*|\w*arkitekt(?!ur)\w*|\w*architect(?!ure)\w*)\b"
-JUNIOR = r"\b(?:junior|graduate|trainee|jr|nyexad\w*|nyexaminerad\w*|entry.level|blivande)\b"
+# "erfaren"/"erfarna" is senior; "erfarenhet" ("ingen tidigare erfarenhet krävs") is NOT.
+SENIOR = r"\b(?:senior\w*|lead|principal|staff|sr|chef|head of|erfar(?:en|na)|\w*arkitekt(?!ur)\w*|\w*architect(?!ure)\w*)\b"
+JUNIOR = r"\b(?:junior\w*|graduate|trainee\w*|jr|nyexad\w*|nyexaminerad\w*|nyutexaminerad\w*|entry.level|blivande)\b"
+# Negative context where "junior" or "blivande" in body text does NOT describe a junior vacancy.
+JUNIOR_FALSE_LEAD = r"(?:mentor\w*|coach\w*|handled\w*|stött\w*|guid\w*|leda|lead|supporting|helping)\s+(?:\w+\s+){0,3}$"
+JUNIOR_FALSE_TRAIL = r"^\s+(?:kolleg\w*|teammedlem\w*|utvecklare\s+i\s+teamet)"
 # Graduate (true junior): a junior word in the title, or the text says the role is for new graduates
 # or asks no experience. "Graduate degree" is a postgraduate degree, and "blivande kollegor" (future
 # colleagues) is no junior word, so neither counts.
-GRADUATE_TITLE = r"\b(?:junior|jr|trainee|graduate|nyexad\w*|nyexaminerad\w*|nyutexaminerad\w*|entry.level)\b"
+GRADUATE_TITLE = r"\b(?:junior\w*|jr|trainee\w*|graduate|nyexad\w*|nyexaminerad\w*|nyutexaminerad\w*|entry.level)\b"
 GRADUATE_TEXT = (
-    r"\b(?:nyexad\w*|nyexaminerad\w*|nyutexaminerad\w*|new grads?|recent(?:ly)? graduated?|trainee\w*"
-    r"|graduate (?:program\w*|role|position|tjänst|trainee\w*)|entry.level"
+    r"\b(?:nyexad\w*|nyexaminerad\w*|nyutexaminerad\w*|nyutbildad\w*|snart färdigutbildad\w*"
+    r"|new grads?|recent(?:ly)? graduated?|trainee\w*|talent program\w*"
+    r"|graduate[- ]?(?:program\w*|role|position|tjänst|trainee\w*)|entry.level"
+    r"|i början av (?:din )?karriär\w*|tidigt i (?:din )?karriär\w*|early in (?:your )?career"
     r"|(?:ingen|inga)\s+(?:tidigare\s+)?(?:arbets|yrkes)?erfarenhet\w*\s+(?:krävs|behövs|är ett krav)"
     r"|no (?:prior |previous )?(?:work |professional )?experience (?:is )?(?:required|needed|necessary)"
     r"|direkt (?:efter|från) (?:examen|skolan|studierna|utbildningen))\b"
@@ -71,6 +77,11 @@ NUMBERS = {"noll": 0, "zero": 0, "ett": 1, "one": 1, "två": 2, "two": 2, "tre":
            "five": 5, "sex": 6, "six": 6, "sju": 7, "seven": 7, "åtta": 8, "eight": 8, "nio": 9, "nine": 9,
            "tio": 10, "ten": 10}
 _N = r"(\d{1,2}|" + "|".join(NUMBERS) + r")"
+# Upper-bounded ranges: "upp till 2 års erfarenhet", "up to 3 years of experience", "max 2 år" -> (0, N).
+YEARS_UP_TO = (
+    r"\b(?:upp till|up to|max(?:imalt)?|högst)\s+(?:cirka\s+|ca\.?\s+|omkring\s+|around\s+|approx\.?\s*)?"
+    + _N + r"\s*(?:års?|years?'?|yrs)\b"
+)
 # Explicit ranges: "1-3 års erfarenhet", "0–2 years of experience", "1 till 3 år", "2 to 4 yrs".
 YEARS_RANGE = (
     r"\b" + _N + r"\s*(?:[-–—]|\btill\b|\bto\b)\s*" + _N
@@ -88,6 +99,11 @@ SEVERAL = (r"\b(?:flerårig\w*|mångårig\w*|flera års?|several years|many year
            r"\s+(?:[\w/+#&-]+\s+){0,4}?(?:\w*erfarenhet\w*|experience)\b")
 # A number after these words is the company's own age or record, not an ask: "Vi har 12 års erfarenhet".
 COMPANY_LEAD = r"(?:\bvi har|\bwe have|\bföretaget har|\bbolaget har|\bwith over|\bmed över|\bfor over|\bi över)\s*$"
+# Meriterande / nice-to-have lead before a years mention: not a hard minimum requirement.
+PREFERRED_YEAR_LEAD = (
+    r"(?:\bmeriterande\b|\bgärna\b|\bett plus\b|\bbonus\b|\bönskvärt\b|\bfördel\b"
+    r"|\bnice to have\b|\bpreferred\b|\bdesirable\b|\badvantage\b|\bplus if\b)"
+)
 # Hybrid work is still work at the ad's own office, so only full-remote wording widens the place.
 FULL_REMOTE = (r"helt (?:på distans|hemifrån|remote)|100\s*%\s*(?:på\s+)?(?:distans|remote)|full(?:y)?[- ]remote"
                r"|remote[- ](?:first|only)|\b(?:utförs|sker|görs|arbetar du|jobbar du)\s+(?:helt\s+)?på distans"
@@ -167,41 +183,110 @@ def _parse_num(token: str) -> int:
     return int(token) if token.isdigit() else NUMBERS[token.casefold()]
 
 
-def years_range(text: str) -> tuple[int | None, int | None]:
-    """(years_min, years_max) asked by the ad; preserves explicit ranges like '1-3 år'."""
+def _is_preferred_context(text: str, pos: int) -> bool:
+    """True when the immediate sentence fragment before pos frames the years as nice-to-have."""
+    lead = text[max(0, pos - 55):pos]
+    # Stay within the current sentence/line so a previous bullet does not leak.
+    lead = re.split(r"[.!?\n]", lead)[-1]
+    return bool(re.search(PREFERRED_YEAR_LEAD, lead, re.I))
+
+
+def _up_to_spans(text: str) -> list[tuple[int, int, int]]:
+    """[(start, end, upper_bound), ...] for 'upp till N år' / 'up to N years'."""
+    out = []
+    for m in re.finditer(YEARS_UP_TO, text, re.I):
+        if re.search(COMPANY_LEAD, text[max(0, m.start() - 30):m.start()], re.I):
+            continue
+        num = _parse_num(m.group(1))
+        if 0 <= num <= 15:
+            out.append((m.start(), m.end(), num))
+    return out
+
+
+def years_range(text: str, *, required_only: bool = False) -> tuple[int | None, int | None]:
+    """(years_min, years_max) asked by the ad; preserves explicit ranges like '1-3 år' and
+    upper-bounded phrases like 'upp till 2 år' -> (0, 2)."""
     text = text or ""
-    ranges = []
+    up_to = _up_to_spans(text)
+    ranges: list[tuple[int, int]] = []
+    for start, _, hi in up_to:
+        if required_only and _is_preferred_context(text, start):
+            continue
+        ranges.append((0, hi))
     for m in re.finditer(YEARS_RANGE, text, re.I):
         if re.search(COMPANY_LEAD, text[max(0, m.start() - 30):m.start()], re.I):
+            continue
+        if required_only and _is_preferred_context(text, m.start()):
             continue
         nums = [_parse_num(g) for g in m.groups() if g]
         if len(nums) == 2 and nums[0] <= nums[1] <= 15:
             ranges.append((nums[0], nums[1]))
     if ranges:
         return min(lo for lo, _ in ranges), max(hi for _, hi in ranges)
-    found = years_asked(text)
+    found = years_asked(text, required_only=required_only)
     if not found:
         return None, None
     return min(found), max(found)
 
 
-def years_asked(text: str) -> list[int]:
-    """Years of experience the ad asks for; "several years" counts as three. Over 15 is not an ask."""
+def years_asked(text: str, *, required_only: bool = False) -> list[int]:
+    """Years of experience the ad asks for; 'several years' counts as three. Over 15 is not an ask."""
     text = text or ""
-    found = [_parse_num(n)
-             for m in re.finditer(YEARS, text, re.I) for n in m.groups()
-             if n and not re.search(COMPANY_LEAD, text[max(0, m.start() - 30):m.start()], re.I)]
-    # ponytail: "i över 20 år" is a company's age, not an ask; a cap of 15 years drops most of those.
-    found = [n for n in found if n <= 15]
-    return found + [3] * bool(re.search(SEVERAL, text or "", re.I))
+    up_to = _up_to_spans(text)
+    found: list[int] = []
+    for m in re.finditer(YEARS, text, re.I):
+        if re.search(COMPANY_LEAD, text[max(0, m.start() - 30):m.start()], re.I):
+            continue
+        if any(s <= m.start() < e for s, e, _ in up_to):
+            continue
+        if required_only and _is_preferred_context(text, m.start()):
+            continue
+        for n in m.groups():
+            if n:
+                val = _parse_num(n)
+                if val <= 15:
+                    found.append(val)
+    for m in re.finditer(SEVERAL, text, re.I):
+        if required_only and _is_preferred_context(text, m.start()):
+            continue
+        found.append(3)
+        break
+    return found
+
+
+def has_junior_signal(headline: str, text: str) -> bool:
+    """True when the title names a junior/graduate/trainee role, or the body does without
+    mentoring/colleague false-positive context ('coachar juniora kollegor', 'blivande kollegor')."""
+    if re.search(JUNIOR, headline or "", re.I):
+        return True
+    body = text or ""
+    for m in re.finditer(JUNIOR, body, re.I):
+        lead = body[max(0, m.start() - 40):m.start()]
+        trail = body[m.end():min(len(body), m.end() + 40)]
+        if re.search(JUNIOR_FALSE_LEAD, lead, re.I):
+            continue
+        if m.group(0).casefold() == "blivande" and re.search(JUNIOR_FALSE_TRAIL, trail, re.I):
+            continue
+        if m.group(0).casefold() == "graduate" and re.match(r"\s+degree\b", trail, re.I):
+            continue
+        return True
+    return False
 
 
 def is_graduate(headline: str, text: str, senior: bool, years_min: int | None) -> bool:
-    """A true junior role for a new graduate: no senior title, no experience asked beyond a range
-    starting at zero ("0-2 år" is fine, "1-3 år", "1 år" and "flera års" are not), and a junior word
-    in the title or new-graduate wording in the text."""
-    if senior or (years_min is not None and years_min > 0):
+    """A true junior role for a new graduate: no senior title, no required experience beyond a range
+    starting at zero ('0-2 år' and 'upp till 2 år' are fine; '1-3 år', '1 år' and 'flera års' are not
+    unless framed as meriterande/preferred), and a junior word in the title or new-graduate wording in
+    the text."""
+    if senior:
         return False
+    effective_min = years_range(text, required_only=True)[0] if text else years_min
+    if effective_min is not None and effective_min > 0:
+        # Broad ads ("oavsett om du har flera års erfarenhet ... eller är i början av din karriär")
+        # explicitly welcome new graduates even when SEVERAL matched "flera års erfarenhet".
+        only_several = not re.search(YEARS_RANGE, text or "", re.I) and not re.search(YEARS, text or "", re.I)
+        if not (only_several and re.search(GRADUATE_TEXT, text or "", re.I)):
+            return False
     return bool(re.search(GRADUATE_TITLE, headline or "", re.I) or re.search(GRADUATE_TEXT, text or "", re.I))
 
 
@@ -234,7 +319,7 @@ def facts(headline: str, text: str, workplace: str | None = None) -> dict:
     y_min, y_max = years_range(text)
     remote = workplace == "Distansarbete" or (workplace != "Arbete på plats" and remote_quote(text) is not None)
     name, from_title = role(headline, text)
-    is_junior = bool(re.search(JUNIOR, f"{headline}\n{text}", re.I))
+    is_junior = has_junior_signal(headline, text)
     is_senior = bool(re.search(SENIOR, headline or "", re.I))
     level = classify_experience(is_junior, is_senior, y_min, y_max)
     graduate = is_graduate(headline, text, is_senior, y_min)
@@ -249,7 +334,7 @@ def facts(headline: str, text: str, workplace: str | None = None) -> dict:
         "experience_level": level,
         "graduate": graduate,
     }
-    return {k: v for k, v in out.items() if v not in (None, False, "other")}
+    return {k: v for k, v in out.items() if v is not None and v is not False and v != "other"}
 
 
 if __name__ == "__main__":
