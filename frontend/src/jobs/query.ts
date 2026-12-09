@@ -40,6 +40,8 @@ export const HIRES = ['direct', 'intermediary'] as const
 export const WORKS = ['remote', 'hybrid', 'onsite'] as const
 export const CLEARANCES = ['1'] as const
 export const VIEWS = ['list', 'map'] as const
+export const MAP_MODES = ['ads', 'contracts', 'employers'] as const
+export type MapMode = (typeof MAP_MODES)[number]
 export const SKILL_MODES = ['all', 'any'] as const
 export const SKILL_STRENGTHS = ['required', 'preferred'] as const
 export const GROUP_VALUES = [
@@ -74,6 +76,8 @@ export type Query = {
   skill_strength: string
   /** 'map' for the grouped card collection; empty/'list' for the standard ad list. */
   view: string
+  /** Map mode when view='map': ''/'ads', 'contracts', or 'employers'. */
+  map: string
   /** Main grouping dimension (default: industry). */
   group: string
   /** Optional subgroup dimension (default: seniority, or none if main is seniority). */
@@ -133,6 +137,7 @@ export const DEFAULT_QUERY: Query = {
   skill_mode: '',
   skill_strength: '',
   view: '',
+  map: '',
   group: '',
   sub: '',
   groups: '',
@@ -161,6 +166,7 @@ const CLOSED: Partial<Record<keyof Query, readonly string[]>> = {
   no_clearance: CLEARANCES,
   days: PERIODS,
   view: VIEWS,
+  map: MAP_MODES,
   skill_mode: SKILL_MODES,
   skill_strength: SKILL_STRENGTHS,
   group: GROUP_VALUES,
@@ -169,7 +175,7 @@ const CLOSED: Partial<Record<keyof Query, readonly string[]>> = {
   pub: PUB_WINDOWS,
   match: MATCH_FLAGS,
   from: FROM_SOURCES,
-  sort: ['deadline', 'published'] as const,
+  sort: ['deadline', 'published', 'cv'] as const,
 }
 
 /**
@@ -209,6 +215,7 @@ export function parseQuery(
       .join(',')
   // Normalize default-equivalent values so URLs stay clean and consistent.
   if (out.view === 'list') out.view = ''
+  if (out.map === 'ads') out.map = ''
   if (out.skill_mode === 'all') out.skill_mode = ''
   if (out.group === 'industry') out.group = ''
   if (out.gsort === 'size') out.gsort = ''

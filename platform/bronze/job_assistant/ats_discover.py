@@ -1,27 +1,35 @@
-"""Find career boards the ads do not link to: try an employer's name as a Teamtailor or Greenhouse
-board and keep the board only when the feed's own company name is the employer's.
+"""Full-organisation incremental ATS & career-page discovery queue.
 
-Called by ats.py before it reads the boards. Which employers: those with an open ad in the store
-and a legal organisation number but no board found from links. Candidate slugs come from the name
-(legal-form words dropped, å ä ö folded): joined, hyphenated and the first word. A Teamtailor
-feed names the company in its channel title, a Greenhouse board in its `name`; the board is kept
-when that name, folded, equals the employer's or one starts with the other (at least four
-letters), so a slug another company owns is not taken.
+Systematically sweeps all organisations in the warehouse (`dim_organisation`, `organisations.json`,
+`ads.json`, `links`, `jsearch`, `ted`, `signals.json`) without a verified career board in strict
+priority order:
+  - Priority 1: Orgs with active/historical ads (especially with observed employer/apply URLs)
+                or listed in `ats_boards.csv`.
+  - Priority 2: Orgs with TED/eForms contract awards or high hiring signals (`signals.json`).
+  - Priority 3: Remaining orgs in `dim_organisation`, ordered by employees / revenue descending.
 
-raw/job_ats/discovered.json keeps per organisation number the day it was tried and the board found
-(or null), so an employer is tried again only after RETRY days, and a run tries at most --max-probes
-requests (the rest wait for the next day).
+Three-step detection per organisation (all outbound HTTP passes SSRF validation & robots.txt):
+  1. Observed ad URLs (`application_url` / `source_url` / `employer_url`) matched against known ATS patterns.
+  2. Organisation's main domain & internal career pages (`/karriar`, `/jobb`, `/careers`, `/jobs`, ...)
+     inspected for ATS links/iframes/scripts, RSS feeds, or schema.org `JobPosting` JSON-LD.
+  3. Normalized slug probing against public ATS feeds (fallback).
+
+State is persisted in `_state/ats_discover_state.json` (synced via warehouse_store.py) and mirrored
+to `raw/job_ats/discovered.json` for backwards compatibility.
 """
 from __future__ import annotations
 
 import ipaddress
 import json
+import os
 import re
 import socket
 import time
 import unicodedata
 from datetime import date, timedelta
-from urllib.parse import urljoin, urlparse
+from pathlib import Path
+from urllib.parse import quote, urljoin, urlparse
+from urllib.robotparser import RobotFileParser
 from xml.etree import ElementTree
 
 import requests
@@ -30,17 +38,45 @@ from bronze.job_assistant import ats_adapters  # noqa: E402
 from bronze.job_assistant.ads import write_atomic  # noqa: E402
 from helpers.storage import rawstore  # noqa: E402
 
-PAUSE = 0.2  # seconds between probes
+PAUSE = 0.2  # seconds between probes per host
 RETRY = 30  # days before an employer without a found board is tried again
+RETRY_FOUND = 90  # days before a verified board is re-probed unless 404/410
+DEFAULT_MAX_ORGS = int(os.environ.get("ATS_DISCOVER_MAX_ORGS", "500") or "500")
 MAX_REDIRECTS = 3
-LEGAL = re.compile(r"\b(ab|publ|aktiebolag|sverige|sweden|svenska|scandinavia|nordic|group|holding|"
-                   r"i|och|&|ltd|as|oy|gmbh|inc)\b")
+MAX_CAREER_LINKS = 3
+LEGAL = re.compile(
+    r"\b(ab|publ|aktiebolag|sverige|sweden|svenska|scandinavia|nordic|group|holding|"
+    r"i|och|&|ltd|as|oy|gmbh|inc)\b"
+)
 PROBES = {
     "teamtailor": "https://{slug}.teamtailor.com/jobs.rss",
     "greenhouse": "https://boards-api.greenhouse.io/v1/boards/{slug}",
     "recruitee": "https://{slug}.recruitee.com/api/offers/",
     "breezy": "https://{slug}.breezy.hr/json",
 }
+KNOWN_ATS_URL_RE = re.compile(
+    r"https://(?:(?P<teamtailor>[\w-]+)\.teamtailor\.com"
+    r"|(?:boards|job-boards)(?:\.eu)?\.greenhouse\.io/(?:embed/job_board\?for=)?(?P<greenhouse>[\w-]+)"
+    r"|jobs(?:\.eu)?\.lever\.co/(?P<lever>[\w-]+)"
+    r"|jobs\.ashbyhq\.com/(?P<ashby>[\w.-]+)"
+    r"|(?:jobs|careers)\.smartrecruiters\.com/(?P<smartrecruiters>[\w-]+)"
+    r"|(?P<recruitee>[\w-]+)\.recruitee\.com"
+    r"|apply\.workable\.com/(?P<workable>[\w-]+)"
+    r"|(?P<personio>[\w-]+)\.jobs\.personio\.(?:de|com)"
+    r"|(?P<varbi>[\w-]+)\.varbi\.com/(?:se|en)/)",
+    re.I,
+)
+CUSTOM_TEAMTAILOR_RE = re.compile(
+    r"https://(?P<host>[\w.-]+)/jobs/\d+-[\w-]+(?:/applications/new)?(?:\?.*)?$",
+    re.I,
+)
+NON_COMPANY_HOSTS = frozenset({
+    "arbetsformedlingen.se", "platsbanken.se", "studentjob.se", "thehub.io",
+    "ingenjorsjobb.se", "ledigajobb.se", "offentligajobb.se", "linkedin.com",
+    "indeed.com", "glassdoor.com", "monster.se", "jobbsafari.se",
+    "careerbuilder.se", "facebook.com", "instagram.com", "x.com", "twitter.com",
+})
+NOT_A_SLUG = frozenset({"app", "www", "career", "careers", "jobs", "api"})
 RSS_LINK_RE = re.compile(
     r'<link[^>]+rel=["\']alternate["\'][^>]+type=["\']application/rss\+xml["\'][^>]+href=["\']([^"\']+)["\']',
     re.I,
@@ -48,6 +84,11 @@ RSS_LINK_RE = re.compile(
 JSONLD_RE = re.compile(r'<script[^>]+type=["\']application/ld\+json["\'][^>]*>(.*?)</script>', re.I | re.S)
 TEAMTAILOR_ASSET_RE = re.compile(r"cdn\.teamtailor\.com|teamtailor-production", re.I)
 VARBI_HTML_RE = re.compile(r"https://([\w-]+)\.varbi\.com/(?:se|en)/", re.I)
+CAREER_HREF_RE = re.compile(r'<a[^>]+href=["\']([^"\'#]+)["\']', re.I)
+CAREER_PATH_RE = re.compile(
+    r"/(?:karri(?:a|ä)r|jobb|lediga[-_]?jobb|careers?|jobs|work[-_]?with[-_]?us|join[-_]?us)(?:/|$|\?)",
+    re.I,
+)
 BLOCKED_HOSTS = frozenset({"localhost", "metadata.google.internal", "169.254.169.254"})
 
 
@@ -80,7 +121,11 @@ def validate_public_url(url: str, *, resolve_dns: bool = True) -> str:
         return url
     if resolve_dns:
         try:
-            infos = socket.getaddrinfo(host, parsed.port or (443 if parsed.scheme == "https" else 80), type=socket.SOCK_STREAM)
+            infos = socket.getaddrinfo(
+                host,
+                parsed.port or (443 if parsed.scheme == "https" else 80),
+                type=socket.SOCK_STREAM,
+            )
         except OSError as exc:
             raise UnsafeUrlError(f"Could not resolve host {host!r}: {exc}") from exc
         for info in infos:
@@ -101,13 +146,52 @@ def safe_get(http, url: str, *, timeout: int = 20, max_redirects: int = MAX_REDI
     raise UnsafeUrlError(f"Too many redirects (>{max_redirects}) for {url}")
 
 
+def _is_non_company_host(host: str) -> bool:
+    h = host.lower().rstrip(".")
+    return any(h == d or h.endswith(f".{d}") for d in NON_COMPANY_HOSTS)
+
+
+def detect_board_from_url(url: str | None) -> tuple[str, str] | None:
+    """Step 1 detector: match an observed URL against all supported public ATS patterns."""
+    if not url:
+        return None
+    ext = ats_adapters.detect_extended_board(url)
+    if ext:
+        return ext
+    m = KNOWN_ATS_URL_RE.search(url)
+    if m:
+        system, slug = next((k, v) for k, v in m.groupdict().items() if v)
+        slug = slug if system == "smartrecruiters" else slug.lower()
+        return None if slug.lower() in NOT_A_SLUG else (system, slug)
+    cm = CUSTOM_TEAMTAILOR_RE.search(url)
+    if cm:
+        host = cm.group("host").lower()
+        if not host.endswith(".teamtailor.com") and not _is_non_company_host(host):
+            return ("teamtailor_custom", host)
+    return None
+
+
+def _has_valid_jsonld_jobposting(block: str) -> bool:
+    try:
+        data = json.loads(block.strip())
+    except ValueError:
+        return False
+    return bool(ats_adapters._iter_job_postings(data))
+
+
 def detect_ats_from_html(html: str, page_url: str) -> tuple[str, str] | None:
-    """Deterministically detect Workday, Jobylon, Breezy, Teamtailor, Varbi or ReachMee from career HTML."""
+    """Deterministically detect ATS providers or schema.org JobPosting JSON-LD from career HTML."""
     if not html:
         return None
     ext = ats_adapters.detect_extended_board(html)
     if ext:
         return ext
+    known = KNOWN_ATS_URL_RE.search(html)
+    if known:
+        system, slug = next((k, v) for k, v in known.groupdict().items() if v)
+        slug = slug if system == "smartrecruiters" else slug.lower()
+        if slug.lower() not in NOT_A_SLUG:
+            return (system, slug)
     vm = VARBI_HTML_RE.search(html)
     if vm:
         return ("varbi", vm.group(1).lower())
@@ -129,7 +213,51 @@ def detect_ats_from_html(html: str, page_url: str) -> tuple[str, str] | None:
             ext_ld = ats_adapters.detect_extended_board(block)
             if ext_ld:
                 return ext_ld
+            if _has_valid_jsonld_jobposting(block):
+                encoded_url = quote(page_url, safe="")
+                return ("jsonld_career_page", encoded_url)
     return None
+
+
+def _robots_allowed(http, url: str, robots_cache: dict[str, RobotFileParser | None], *, resolve_dns: bool = True) -> bool:
+    parsed = urlparse(url)
+    if not parsed.hostname:
+        return False
+    origin = f"{parsed.scheme}://{parsed.hostname}"
+    if origin not in robots_cache:
+        rp = RobotFileParser()
+        try:
+            resp = safe_get(http, f"{origin}/robots.txt", timeout=8, resolve_dns=resolve_dns)
+            if getattr(resp, "status_code", 0) == 200 and getattr(resp, "text", None):
+                rp.parse(resp.text.splitlines())
+                robots_cache[origin] = rp
+            else:
+                robots_cache[origin] = None
+        except Exception:
+            robots_cache[origin] = None
+    cached = robots_cache[origin]
+    if cached is None:
+        return True
+    return cached.can_fetch("*", url)
+
+
+def _extract_career_links(html: str, base_url: str) -> list[str]:
+    base_host = (urlparse(base_url).hostname or "").lower()
+    found: list[str] = []
+    seen: set[str] = set()
+    for href in CAREER_HREF_RE.findall(html or ""):
+        full = urljoin(base_url, href.strip())
+        parsed = urlparse(full)
+        if parsed.scheme not in ("http", "https"):
+            continue
+        if (parsed.hostname or "").lower() != base_host:
+            continue
+        if CAREER_PATH_RE.search(parsed.path or "") and full not in seen:
+            seen.add(full)
+            found.append(full)
+            if len(found) >= MAX_CAREER_LINKS:
+                break
+    return found
 
 
 def plain(name: str | None) -> str:
@@ -188,34 +316,371 @@ def probe(http, system: str, slug: str) -> str | None:
         return None
 
 
-def discover(employers: dict[str, str], known: set[str], today: date, max_probes: int, http=None) -> dict:
-    """employers: organisation number -> name. known: numbers that already have a board.
-    Returns the cache: number -> {"tried": day, "board": "system/slug" | None}. A plain session
-    without retries: a missing board is a quick 404, and a 429 ends the day's tries."""
+def state_path() -> Path:
+    return rawstore.RAW / "_state" / "ats_discover_state.json"
+
+
+def _load_state() -> dict[str, dict]:
+    sp = state_path()
+    legacy = rawstore.RAW / "job_ats" / "discovered.json"
+    state = json.loads(sp.read_text(encoding="utf-8")) if sp.exists() else {}
+    if not state and legacy.exists():
+        raw_legacy = json.loads(legacy.read_text(encoding="utf-8"))
+        for num, entry in raw_legacy.items():
+            board = entry.get("board")
+            prov = board.split("/", 1)[0] if isinstance(board, str) and "/" in board else None
+            state[num] = {
+                "last_probed_at": entry.get("tried"),
+                "probe_status": "found" if board else "no_board",
+                "detected_provider": prov,
+                "detected_url": None,
+                "board": board,
+                "tried": entry.get("tried"),
+                "name": entry.get("name"),
+            }
+    return state
+
+
+def _save_state(state: dict[str, dict]) -> None:
+    write_atomic(state_path(), state)
+    # Mirror compact legacy format to raw/job_ats/discovered.json for backwards compatibility.
+    legacy_out = {
+        num: {
+            "tried": e.get("last_probed_at") or e.get("tried"),
+            "board": e.get("board"),
+            "name": e.get("name"),
+        }
+        for num, e in state.items()
+    }
+    write_atomic(rawstore.RAW / "job_ats" / "discovered.json", legacy_out)
+
+
+def is_due_for_probe(
+    entry: dict | None,
+    today: date,
+    *,
+    force_reprobe: bool = False,
+) -> bool:
+    """Return True if an organisation should be probed today based on revisit intervals."""
+    if force_reprobe or not entry:
+        return True
+    last_str = entry.get("last_probed_at") or entry.get("tried")
+    if not last_str:
+        return True
+    try:
+        last_day = date.fromisoformat(str(last_str)[:10])
+    except ValueError:
+        return True
+    status = entry.get("probe_status") or ("found" if entry.get("board") else "no_board")
+    window = RETRY_FOUND if status == "found" else RETRY
+    return last_day + timedelta(days=window) <= today
+
+
+def build_org_queue(
+    candidates: list[dict],
+    known_orgs: set[str],
+    state: dict[str, dict],
+    today: date,
+    *,
+    failed_orgs: set[str] = frozenset(),
+) -> list[dict]:
+    """Deterministically order organisations by priority (1: ads/urls, 2: TED/signals, 3: size)."""
+    due: list[dict] = []
+    for c in candidates:
+        num = c.get("organisation_number")
+        if not num:
+            continue
+        force = num in failed_orgs
+        if num in known_orgs and not force:
+            continue
+        if not is_due_for_probe(state.get(num), today, force_reprobe=force):
+            continue
+        due.append(c)
+
+    due.sort(
+        key=lambda c: (
+            int(c.get("priority", 3)),
+            0 if c.get("ad_urls") else 1,
+            -(float(c.get("employees") or 0)),
+            -(float(c.get("revenue") or 0)),
+            c.get("organisation_number") or "",
+        )
+    )
+    return due
+
+
+def detect_org_board(
+    candidate: dict,
+    http,
+    *,
+    robots_cache: dict[str, RobotFileParser | None] | None = None,
+    resolve_dns: bool = True,
+    allow_slug_probe: bool = True,
+    probe_budget: list[int] | None = None,
+) -> tuple[str | None, str | None, str | None]:
+    """Three-step detection for one organisation -> (board_key, detected_url, probe_status).
+
+    Step 1: Match already-observed ad URLs against known ATS patterns.
+    Step 2: Fetch company domain & internal career pages (SSRF-checked + robots.txt) for ATS/JSON-LD.
+    Step 3: Fallback normalized slug probing against public ATS feeds.
+    """
+    rcache = robots_cache if robots_cache is not None else {}
+    # Step 1: Observed ad URLs
+    for url in candidate.get("ad_urls") or ():
+        hit = detect_board_from_url(url)
+        if hit:
+            return f"{hit[0]}/{hit[1]}", url, "found"
+
+    # Step 2: Company domain & career pages
+    domain = (candidate.get("domain") or "").strip().lower()
+    if not domain:
+        for url in candidate.get("ad_urls") or ():
+            host = (urlparse(url).hostname or "").lower()
+            if host and not _is_non_company_host(host):
+                domain = host
+                break
+    if domain:
+        base_url = domain if domain.startswith(("http://", "https://")) else f"https://{domain}/"
+        try:
+            if _robots_allowed(http, base_url, rcache, resolve_dns=resolve_dns):
+                resp = safe_get(http, base_url, timeout=15, resolve_dns=resolve_dns)
+                if getattr(resp, "status_code", 0) == 200 and getattr(resp, "text", None):
+                    hit = detect_ats_from_html(resp.text, base_url)
+                    if hit:
+                        return f"{hit[0]}/{hit[1]}", base_url, "found"
+                    for link in _extract_career_links(resp.text, base_url):
+                        if not _robots_allowed(http, link, rcache, resolve_dns=resolve_dns):
+                            continue
+                        try:
+                            c_resp = safe_get(http, link, timeout=15, resolve_dns=resolve_dns)
+                        except UnsafeUrlError:
+                            continue
+                        except Exception:
+                            continue
+                        if getattr(c_resp, "status_code", 0) == 200 and getattr(c_resp, "text", None):
+                            c_hit = detect_ats_from_html(c_resp.text, link)
+                            if c_hit:
+                                return f"{c_hit[0]}/{c_hit[1]}", link, "found"
+        except UnsafeUrlError:
+            pass
+        except Exception:
+            pass
+
+    # Step 3: Normalized slug probing (fallback)
+    name = candidate.get("name") or ""
+    if allow_slug_probe and name:
+        for slug in slugs(name):
+            for system in PROBES:
+                if probe_budget is not None:
+                    if probe_budget[0] <= 0:
+                        return None, None, "no_board"
+                    probe_budget[0] -= 1
+                if same(name, probe(http, system, slug)):
+                    return f"{system}/{slug}", PROBES[system].format(slug=slug), "found"
+
+    return None, None, "no_board"
+
+
+def collect_org_candidates(
+    ads: dict | None = None,
+    links: list[dict] | None = None,
+    searched: list[dict] | None = None,
+) -> list[dict]:
+    """Gather all organisations from dim_organisation, organisations.json, ads, links, jsearch & signals."""
+    from helpers.core import db as warehouse_db
+    from helpers.core.config import DATABASE, PUBLIC
+
+    by_org: dict[str, dict] = {}
+
+    def ensure(num: str, name: str | None = None) -> dict:
+        rec = by_org.setdefault(num, {
+            "organisation_number": num,
+            "name": name or num,
+            "priority": 3,
+            "employees": 0,
+            "revenue": 0,
+            "domain": None,
+            "ad_urls": [],
+        })
+        if name and (not rec["name"] or rec["name"] == num):
+            rec["name"] = name
+        return rec
+
+    # 1. Load dim_organisation from DuckDB (best-effort)
+    if DATABASE.is_file():
+        try:
+            with warehouse_db.connect(DATABASE) as con:
+                rows = con.execute(
+                    "select organisation_number, name, domain, employees, revenue, ads, ted_awards "
+                    "from gold.dim_organisation where organisation_number is not null"
+                ).fetchall()
+                for num, name, domain, emp_cnt, rev, ad_cnt, ted_cnt in rows:
+                    rec = ensure(str(num), name)
+                    if domain:
+                        rec["domain"] = str(domain)
+                    rec["employees"] = max(rec["employees"], float(emp_cnt or 0))
+                    rec["revenue"] = max(rec["revenue"], float(rev or 0))
+                    if (ad_cnt or 0) > 0:
+                        rec["priority"] = min(rec["priority"], 1)
+                    elif (ted_cnt or 0) > 0:
+                        rec["priority"] = min(rec["priority"], 2)
+        except Exception:
+            pass
+
+    # 2. Supplement from public organisations.json if present
+    orgs_path = PUBLIC / "job-assistant" / "organisations.json"
+    if orgs_path.is_file():
+        try:
+            orgs_doc = json.loads(orgs_path.read_text(encoding="utf-8")).get("organisations") or {}
+            for num, o in orgs_doc.items():
+                if not isinstance(o, dict):
+                    continue
+                rec = ensure(str(num), o.get("name"))
+                if o.get("domain") and not rec["domain"]:
+                    rec["domain"] = str(o["domain"])
+                if (o.get("open") or {}).get("ads", 0) > 0:
+                    rec["priority"] = min(rec["priority"], 1)
+                elif o.get("awards"):
+                    rec["priority"] = min(rec["priority"], 2)
+        except (OSError, ValueError):
+            pass
+
+    # 3. Signals -> Priority 2
+    sig_path = PUBLIC / "job-assistant" / "signals.json"
+    if sig_path.is_file():
+        try:
+            emps = json.loads(sig_path.read_text(encoding="utf-8")).get("employers") or {}
+            for num, v in emps.items():
+                if isinstance(v, dict) and (v.get("percent") or 0) >= 50:
+                    rec = ensure(str(num), v.get("name"))
+                    rec["priority"] = min(rec["priority"], 2)
+        except (OSError, ValueError):
+            pass
+
+    # 4. Ads -> Priority 1 + observed URLs
+    for ad in (ads or {}).values():
+        num = ad.get("organisation_number")
+        if not num:
+            continue
+        num = re.sub(r"\D", "", str(num))
+        if len(num) != 10:
+            continue
+        rec = ensure(num, ad.get("employer"))
+        rec["priority"] = 1
+        for u in (ad.get("application_url"), ad.get("source_url"), ad.get("employer_url")):
+            if isinstance(u, str) and u.startswith("http") and u not in rec["ad_urls"]:
+                rec["ad_urls"].append(u)
+
+    # 5. Links & JSearch -> observed URLs for matching orgs
+    name_to_org = {plain(r["name"]): num for num, r in by_org.items() if plain(r["name"])}
+    for row in links or ():
+        num = name_to_org.get(plain(row.get("employer")))
+        if not num:
+            continue
+        rec = by_org[num]
+        rec["priority"] = 1
+        for lk in row.get("links") or ():
+            u = lk.get("url")
+            if isinstance(u, str) and u.startswith("http") and u not in rec["ad_urls"]:
+                rec["ad_urls"].append(u)
+    for job in searched or ():
+        num = job.get("organisation_number") or name_to_org.get(plain(job.get("employer")))
+        if not num or num not in by_org:
+            continue
+        rec = by_org[num]
+        rec["priority"] = 1
+        for u in job.get("links") or ():
+            if isinstance(u, str) and u.startswith("http") and u not in rec["ad_urls"]:
+                rec["ad_urls"].append(u)
+
+    return list(by_org.values())
+
+
+def sweep_organisations(
+    candidates: list[dict],
+    known_orgs: set[str],
+    today: date,
+    *,
+    max_orgs: int = DEFAULT_MAX_ORGS,
+    max_probes: int | None = None,
+    failed_orgs: set[str] = frozenset(),
+    http=None,
+    resolve_dns: bool = True,
+) -> dict[str, dict]:
+    """Incrementally sweep due organisations in priority order using 3-step detection."""
     http = http or requests.Session()
-    path = rawstore.RAW / "job_ats" / "discovered.json"
-    cache = json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
-    due = [n for n in sorted(employers) if n not in known and (
-        n not in cache or (not cache[n]["board"] and date.fromisoformat(cache[n]["tried"]) + timedelta(RETRY) <= today))]
+    state = _load_state()
+    queue = build_org_queue(candidates, known_orgs, state, today, failed_orgs=failed_orgs)
+    robots_cache: dict[str, RobotFileParser | None] = {}
+    budget = [max_probes] if max_probes is not None else [max_orgs * 4]
+    processed = 0
+    try:
+        for cand in queue:
+            if processed >= max_orgs:
+                break
+            num = cand["organisation_number"]
+            board, det_url, status = detect_org_board(
+                cand,
+                http,
+                robots_cache=robots_cache,
+                resolve_dns=resolve_dns,
+                probe_budget=budget,
+            )
+            provider = board.split("/", 1)[0] if board and "/" in board else None
+            state[num] = {
+                "last_probed_at": today.isoformat(),
+                "probe_status": status,
+                "detected_provider": provider,
+                "detected_url": det_url,
+                "board": board,
+                "tried": today.isoformat(),
+                "name": cand.get("name") or num,
+            }
+            processed += 1
+    except Throttled as host:
+        print(f"board discovery: {host} throttled after {processed} orgs; the rest wait", flush=True)
+    _save_state(state)
+    return state
+
+
+def discover(employers: dict[str, str], known: set[str], today: date, max_probes: int, http=None) -> dict:
+    """Backwards-compatible entry point: employers (org_number -> name), known org set, max_probes."""
+    http = http or requests.Session()
+    state = _load_state()
+    due = [
+        n for n in sorted(employers)
+        if n not in known and is_due_for_probe(state.get(n), today)
+    ]
     probes = 0
     try:
         for number in due:
             if probes >= max_probes:
                 break
             found = None
+            det_url = None
             for slug in slugs(employers[number]):
                 for system in PROBES:
                     probes += 1
                     if same(employers[number], probe(http, system, slug)):
                         found = f"{system}/{slug}"
+                        det_url = PROBES[system].format(slug=slug)
                         break
                 if found:
                     break
-            cache[number] = {"tried": today.isoformat(), "board": found, "name": employers[number]}
+            provider = found.split("/", 1)[0] if found and "/" in found else None
+            state[number] = {
+                "last_probed_at": today.isoformat(),
+                "probe_status": "found" if found else "no_board",
+                "detected_provider": provider,
+                "detected_url": det_url,
+                "board": found,
+                "tried": today.isoformat(),
+                "name": employers[number],
+            }
     except Throttled as host:
         print(f"board discovery: {host} throttled after {probes} probes; the rest wait", flush=True)
-    write_atomic(path, cache)
-    return cache
+    _save_state(state)
+    return state
 
 
 if __name__ == "__main__":

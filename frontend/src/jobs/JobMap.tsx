@@ -6,15 +6,18 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { l } from '../i18n'
 import type { AdGroup, GroupDim } from './grouping'
+import BrickLightbox from './BrickLightbox'
 import JobMapCanvas from './JobMapCanvas'
 import JobMapFocus from './JobMapFocus'
 import JobMapLightbox from './JobMapLightbox'
 import { num } from './labels'
+import type { BrickGroup, BrickItem } from './mapBricks'
 import type { Mine, Row } from './model'
 import './job-map.css'
 
 type Props = {
   groups: AdGroup[]
+  brickGroups?: BrickGroup[]
   total: number
   dim: GroupDim
   focusKey: string
@@ -23,6 +26,8 @@ type Props = {
   onOpen: (id: string) => void
   onOpenInList: (id: string) => void
   onMark: (id: string, mark: Mine | undefined) => void
+  onEmployer?: (orgNumber: string) => void
+  onFilterEmployerAds?: (orgNumber: string) => void
   day: string
   chosen: string[]
   empty: string
@@ -31,6 +36,7 @@ type Props = {
 
 export default function JobMap({
   groups,
+  brickGroups,
   total,
   focusKey,
   onFocus,
@@ -38,6 +44,8 @@ export default function JobMap({
   onOpen,
   onOpenInList,
   onMark,
+  onEmployer,
+  onFilterEmployerAds,
   day,
   chosen,
   empty,
@@ -65,13 +73,22 @@ export default function JobMap({
   const chosenSet = useMemo(() => new Set(chosen), [chosen])
   const focused = focusKey ? groups.find((g) => g.key === focusKey) : undefined
   const previewRow: Row | undefined = useMemo(() => {
-    if (!previewId) return undefined
+    if (!previewId || brickGroups) return undefined
     for (const g of groups) {
       const hit = g.rows.find((r) => r.ad.id === previewId)
       if (hit) return hit
     }
     return undefined
-  }, [groups, previewId])
+  }, [groups, brickGroups, previewId])
+
+  const previewBrick: BrickItem | undefined = useMemo(() => {
+    if (!previewId || !brickGroups) return undefined
+    for (const g of brickGroups) {
+      const hit = g.items.find((item) => item.id === previewId)
+      if (hit) return hit
+    }
+    return undefined
+  }, [brickGroups, previewId])
 
   const visibleCanvasGroups = useMemo(
     () =>
@@ -164,11 +181,12 @@ export default function JobMap({
         <>
           <JobMapCanvas
             groups={visibleCanvasGroups}
+            brickGroups={brickGroups}
             chosenSet={chosenSet}
             hasPopup={Boolean(previewId)}
             onOpenCard={(id) => setPreviewId(id)}
             onCloseCard={() => setPreviewId(null)}
-            onFocusGroup={onFocus}
+            onFocusGroup={brickGroups ? () => {} : onFocus}
           >
             {previewRow && (
               <JobMapLightbox
@@ -180,6 +198,15 @@ export default function JobMap({
                   onOpenInList(id)
                 }}
                 onMark={onMark}
+              />
+            )}
+            {previewBrick && (
+              <BrickLightbox
+                item={previewBrick}
+                chosenSet={chosenSet}
+                onClose={() => setPreviewId(null)}
+                onEmployer={(orgNum) => onEmployer?.(orgNum)}
+                onFilterEmployerAds={(orgNum) => onFilterEmployerAds?.(orgNum)}
               />
             )}
           </JobMapCanvas>

@@ -8,6 +8,7 @@ import { l } from '../i18n'
 import type { AdGroup } from './grouping'
 import { expLabel, expTone, num } from './labels'
 import type { ExpTone, Row } from './model'
+import type { BrickGroup } from './mapBricks'
 import type { TechEvaluation } from './techMatch'
 import { useJsTheme } from './theme'
 
@@ -97,11 +98,13 @@ function yearsBadgeOf(
 }
 
 type CardBox = {
+  id: string
+  title: string
+  subtitle: string
   x: number
   y: number
   w: number
   h: number
-  row: Row
   tone: ExpTone
   orgPlace: string
   exp: string
@@ -127,101 +130,171 @@ function layoutScene(
   groups: AdGroup[],
   chosenSet: Set<string>,
   overviewMode = false,
+  brickGroups?: BrickGroup[],
 ): {
   groups: GroupBox[]
   width: number
   height: number
 } {
-  if (!groups.length) return { groups: [], width: 1200, height: 800 }
+  const sourceLen = brickGroups ? brickGroups.length : groups.length
+  if (!sourceLen) return { groups: [], width: 1200, height: 800 }
 
   // 1. Measure each group's internal card layout.
-  const measured = groups.map((g) => {
-    const headH = overviewMode ? 0 : 118
-    const cols = Math.min(18, Math.max(1, Math.ceil(Math.sqrt(g.count * 0.95))))
-    const hasStagger = g.count > cols
-    const cardsW =
-      cols * (CARD_W + CARD_GAP) - CARD_GAP + (hasStagger ? BRICK_OFFSET : 0)
-    const headW = overviewMode ? 0 : measureHeadingWidth(g.label, num(g.count))
-    const maxW = overviewMode ? cardsW : Math.max(520, cardsW, headW)
-    const cards: CardBox[] = []
-    const subHeads: { x: number; y: number; text: string }[] = []
-    let curY = headH
-
-    const placeRows = (rows: Row[]) => {
-      let col = 0
-      let rowIdx = 0
-      for (const r of rows) {
-        const tone = expTone(r.facts)
-        const place = r.ad.municipality ?? r.ad.region ?? l('Sweden', 'Sverige')
-        const wm = r.work_mode ?? r.facts?.work_mode
-        const modeTag =
-          wm === 'remote'
-            ? l(' · Remote', ' · Distans')
-            : wm === 'hybrid'
-              ? l(' · Hybrid', ' · Hybrid')
-              : ''
-        const skills = r.features ?? []
-        const matched = skills.filter((f) => chosenSet.has(f))
-        const ordered = [
-          ...matched,
-          ...skills.filter((f) => !chosenSet.has(f)),
-        ].slice(0, 3)
-        const matchedSet = new Set(matched)
-        const staggerX = rowIdx % 2 === 1 ? BRICK_OFFSET : 0
-        cards.push({
-          x: staggerX + col * (CARD_W + CARD_GAP),
-          y: curY,
-          w: CARD_W,
-          h: CARD_H,
-          row: r,
-          tone,
-          orgPlace: `${r.ad.employer} · ${place}${modeTag}`,
-          exp: expLabel(r.facts),
-          techLine: ordered.join(' · '),
-          skills: ordered.map((name) => ({
-            name,
-            matched: matchedSet.has(name),
-          })),
-          yearsBadge: yearsBadgeOf(r.facts, tone),
-        })
-        col++
-        if (col >= cols) {
-          col = 0
-          rowIdx++
-          curY += CARD_H + CARD_GAP
+  const measured = brickGroups
+    ? brickGroups.map((g) => {
+        const headH = overviewMode ? 0 : 118
+        const cols = Math.min(
+          18,
+          Math.max(1, Math.ceil(Math.sqrt(g.count * 0.95))),
+        )
+        const hasStagger = g.count > cols
+        const cardsW =
+          cols * (CARD_W + CARD_GAP) -
+          CARD_GAP +
+          (hasStagger ? BRICK_OFFSET : 0)
+        const headW = overviewMode
+          ? 0
+          : measureHeadingWidth(g.label, num(g.count))
+        const maxW = overviewMode ? cardsW : Math.max(520, cardsW, headW)
+        const cards: CardBox[] = []
+        let curY = headH
+        let col = 0
+        let rowIdx = 0
+        for (const item of g.items) {
+          const staggerX = rowIdx % 2 === 1 ? BRICK_OFFSET : 0
+          cards.push({
+            id: item.id,
+            title: item.title,
+            subtitle: item.subtitle,
+            x: staggerX + col * (CARD_W + CARD_GAP),
+            y: curY,
+            w: CARD_W,
+            h: CARD_H,
+            tone: item.tone,
+            orgPlace: item.subtitle,
+            exp: '',
+            techLine: item.skills.map((s) => s.name).join(' · '),
+            skills: item.skills,
+            yearsBadge: item.badge,
+          })
+          col++
+          if (col >= cols) {
+            col = 0
+            rowIdx++
+            curY += CARD_H + CARD_GAP
+          }
         }
-      }
-      if (col > 0) curY += CARD_H + CARD_GAP
-    }
+        if (col > 0) curY += CARD_H + CARD_GAP
+        const totalH = Math.max(headH + CARD_H, curY)
+        return {
+          key: g.key,
+          label: g.label,
+          count: g.count,
+          w: maxW,
+          h: totalH,
+          r: Math.hypot(maxW / 2, totalH / 2),
+          headH,
+          subHeads: [] as { x: number; y: number; text: string }[],
+          cards,
+        }
+      })
+    : groups.map((g) => {
+        const headH = overviewMode ? 0 : 118
+        const cols = Math.min(
+          18,
+          Math.max(1, Math.ceil(Math.sqrt(g.count * 0.95))),
+        )
+        const hasStagger = g.count > cols
+        const cardsW =
+          cols * (CARD_W + CARD_GAP) -
+          CARD_GAP +
+          (hasStagger ? BRICK_OFFSET : 0)
+        const headW = overviewMode
+          ? 0
+          : measureHeadingWidth(g.label, num(g.count))
+        const maxW = overviewMode ? cardsW : Math.max(520, cardsW, headW)
+        const cards: CardBox[] = []
+        const subHeads: { x: number; y: number; text: string }[] = []
+        let curY = headH
 
-    if (g.subgroups.length > 0) {
-      for (const sg of g.subgroups) {
-        subHeads.push({
-          x: 0,
-          y: curY + 26,
-          text: `${sg.label}  ${num(sg.count)}`,
-        })
-        curY += 42
-        placeRows(sg.rows)
-        curY += 20
-      }
-    } else {
-      placeRows(g.rows)
-    }
+        const placeRows = (rows: Row[]) => {
+          let col = 0
+          let rowIdx = 0
+          for (const r of rows) {
+            const tone = expTone(r.facts)
+            const place =
+              r.ad.municipality ?? r.ad.region ?? l('Sweden', 'Sverige')
+            const wm = r.work_mode ?? r.facts?.work_mode
+            const modeTag =
+              wm === 'remote'
+                ? l(' · Remote', ' · Distans')
+                : wm === 'hybrid'
+                  ? l(' · Hybrid', ' · Hybrid')
+                  : ''
+            const skills = r.features ?? []
+            const matched = skills.filter((f) => chosenSet.has(f))
+            const ordered = [
+              ...matched,
+              ...skills.filter((f) => !chosenSet.has(f)),
+            ].slice(0, 3)
+            const matchedSet = new Set(matched)
+            const staggerX = rowIdx % 2 === 1 ? BRICK_OFFSET : 0
+            cards.push({
+              id: r.ad.id,
+              title: r.ad.headline,
+              subtitle: r.ad.employer,
+              x: staggerX + col * (CARD_W + CARD_GAP),
+              y: curY,
+              w: CARD_W,
+              h: CARD_H,
+              tone,
+              orgPlace: `${r.ad.employer} · ${place}${modeTag}`,
+              exp: expLabel(r.facts),
+              techLine: ordered.join(' · '),
+              skills: ordered.map((name) => ({
+                name,
+                matched: matchedSet.has(name),
+              })),
+              yearsBadge: yearsBadgeOf(r.facts, tone),
+            })
+            col++
+            if (col >= cols) {
+              col = 0
+              rowIdx++
+              curY += CARD_H + CARD_GAP
+            }
+          }
+          if (col > 0) curY += CARD_H + CARD_GAP
+        }
 
-    const totalH = Math.max(headH + CARD_H, curY)
-    return {
-      key: g.key,
-      label: g.label,
-      count: g.count,
-      w: maxW,
-      h: totalH,
-      r: Math.hypot(maxW / 2, totalH / 2),
-      headH,
-      subHeads,
-      cards,
-    }
-  })
+        if (g.subgroups.length > 0) {
+          for (const sg of g.subgroups) {
+            subHeads.push({
+              x: 0,
+              y: curY + 26,
+              text: `${sg.label}  ${num(sg.count)}`,
+            })
+            curY += 42
+            placeRows(sg.rows)
+            curY += 20
+          }
+        } else {
+          placeRows(g.rows)
+        }
+
+        const totalH = Math.max(headH + CARD_H, curY)
+        return {
+          key: g.key,
+          label: g.label,
+          count: g.count,
+          w: maxW,
+          h: totalH,
+          r: Math.hypot(maxW / 2, totalH / 2),
+          headH,
+          subHeads,
+          cards,
+        }
+      })
 
   // 2. Pack groups with a 2D skyline packer so shorter blocks tuck underneath
   //    neighbors beside tall blocks, creating a balanced, slightly organic mosaic.
@@ -439,6 +512,7 @@ function drawTitleWrapped(
 
 type Props = {
   groups: AdGroup[]
+  brickGroups?: BrickGroup[]
   chosenSet: Set<string>
   hasPopup: boolean
   onOpenCard: (id: string) => void
@@ -457,6 +531,7 @@ type Props = {
 
 export default function JobMapCanvas({
   groups,
+  brickGroups,
   chosenSet,
   hasPopup,
   onOpenCard,
@@ -500,8 +575,8 @@ export default function JobMapCanvas({
   } | null>(null)
 
   const scene = useMemo(
-    () => layoutScene(groups, chosenSet, overviewMode),
-    [groups, chosenSet, overviewMode],
+    () => layoutScene(groups, chosenSet, overviewMode, brickGroups),
+    [groups, chosenSet, overviewMode, brickGroups],
   )
 
   const draw = useCallback(() => {
@@ -639,7 +714,7 @@ export default function JobMapCanvas({
       const groupMatched =
         hasStack && evalMap
           ? g.cards.reduce(
-              (acc, c) => acc + (evalMap.get(c.row.ad.id)?.eligible ? 1 : 0),
+              (acc, c) => acc + (evalMap.get(c.id)?.eligible ? 1 : 0),
               0,
             )
           : g.count
@@ -706,7 +781,7 @@ export default function JobMapCanvas({
 
       // Draw only cards inside the visible viewport (interpolated when regrouping & parted radially on popup)
       for (const c of g.cards) {
-        const prevPos = anim ? anim.from.get(c.row.ad.id) : undefined
+        const prevPos = anim ? anim.from.get(c.id) : undefined
         let cx = c.x
         let cy = c.y
         if (anim && prevPos) {
@@ -724,10 +799,9 @@ export default function JobMapCanvas({
         }
         if (cx + c.w < viewL || cx > viewR || cy + c.h < viewT || cy > viewB)
           continue
-        const ev = hasStack && evalMap ? evalMap.get(c.row.ad.id) : undefined
-        const isSelected = selectedAdId === c.row.ad.id
-        const isHover =
-          !isAnimating && pushVal === 0 && hoveredId === c.row.ad.id
+        const ev = hasStack && evalMap ? evalMap.get(c.id) : undefined
+        const isSelected = selectedAdId === c.id
+        const isHover = !isAnimating && pushVal === 0 && hoveredId === c.id
 
         // Track exposed cards and exposed matches for "Go to a match" and test introspection
         const sx1 = camX + cx * scale
@@ -738,7 +812,7 @@ export default function JobMapCanvas({
           ? sx2 > exposedMinX && sx1 < cw && sy2 > 64 && sy1 < exposedMaxY
           : sx1 >= -10 && sx2 <= cw + 10 && sy2 > 80 && sy1 < exposedMaxY
         if (inExposed) {
-          if (exposedIds.length < 12) exposedIds.push(c.row.ad.id)
+          if (exposedIds.length < 12) exposedIds.push(c.id)
           if (ev?.eligible) visibleMatchCount++
         }
 
@@ -792,21 +866,15 @@ export default function JobMapCanvas({
               ctx.shadowOffsetX = 0
               ctx.shadowOffsetY = 1.5
             }
-            titleBottomY = drawTitleWrapped(
-              ctx,
-              c.row.ad.headline,
-              cx + 18,
-              cy,
-              c.w - 36,
-            )
+            titleBottomY = drawTitleWrapped(ctx, c.title, cx + 18, cy, c.w - 36)
             ctx.restore()
           }
           if (showMeta) {
-            // Employer name right below title (adapts smoothly to 1-line vs 2-line titles)
+            // Employer / subtitle right below title (adapts smoothly to 1-line vs 2-line titles)
             const orgY = Math.min(cy + c.h - 48, titleBottomY + 22)
             ctx.font = '500 15px "Space Grotesk", system-ui, sans-serif'
             ctx.fillStyle = orgColor
-            drawTruncated(ctx, c.row.ad.employer, cx + 18, orgY, c.w - 36)
+            drawTruncated(ctx, c.subtitle, cx + 18, orgY, c.w - 36)
 
             // Big bottom-right years badge (e.g. 0–2y, 2–4y, 5+y, —)
             const badgePalette = (
@@ -926,7 +994,7 @@ export default function JobMapCanvas({
     if (!cw || !ch) return
     let found: CardBox | null = null
     for (const g of scene.groups) {
-      const hit = g.cards.find((c) => c.row.ad.id === navigateToAd.id)
+      const hit = g.cards.find((c) => c.id === navigateToAd.id)
       if (hit) {
         found = hit
         break
@@ -981,7 +1049,7 @@ export default function JobMapCanvas({
     const nextCards: CardBox[] = []
     for (const g of scene.groups) {
       for (const c of g.cards) {
-        nextPos.set(c.row.ad.id, { x: c.x, y: c.y })
+        nextPos.set(c.id, { x: c.x, y: c.y })
         nextCards.push(c)
       }
     }
@@ -991,9 +1059,7 @@ export default function JobMapCanvas({
       matchMedia('(prefers-reduced-motion: reduce)').matches
 
     if (prevPosRef.current.size > 0 && !prefersReduced) {
-      const exiting = prevCardsRef.current.filter(
-        (c) => !nextPos.has(c.row.ad.id),
-      )
+      const exiting = prevCardsRef.current.filter((c) => !nextPos.has(c.id))
       animRef.current = {
         start: performance.now(),
         duration: overviewMode ? 720 : ANIM_MS,
@@ -1162,7 +1228,7 @@ export default function JobMapCanvas({
       if (wy <= g.y + g.headH) return { type: 'group' as const, key: g.key }
       for (const c of g.cards) {
         if (wx >= c.x && wx <= c.x + c.w && wy >= c.y && wy <= c.y + c.h) {
-          return { type: 'card' as const, id: c.row.ad.id }
+          return { type: 'card' as const, id: c.id }
         }
       }
     }

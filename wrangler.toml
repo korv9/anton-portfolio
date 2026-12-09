@@ -18,7 +18,13 @@ not_found_handling = "none"
 binding = "ASSETS"
 run_worker_first = ["/api/*"]
 
-# Per visitor IP and Cloudflare location: 20 job-record requests a minute.
+# GOOGLE_CLIENT_ID is the public OAuth 2.0 Client ID for jobBricks Google Sign-In (worker/auth.ts);
+# leave empty here and set via Cloudflare Worker Variables/Secrets together with GOOGLE_CLIENT_SECRET
+# and optional OWNER_GOOGLE_EMAIL / OWNER_USER_ID / AUTH_COOKIE_SECRET.
+[vars]
+GOOGLE_CLIENT_ID = ""
+
+# Per visitor IP and Cloudflare location: 20 auth/job-record requests a minute.
 [[ratelimits]]
 name = "RATE_LIMITER"
 namespace_id = "1001"

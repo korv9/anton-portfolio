@@ -253,3 +253,74 @@ def parse_breezy(raw: bytes, make_posting) -> list[dict]:
             compensation=j.get("salary"),
         ))
     return out
+
+
+JSONLD_SCRIPT_RE = re.compile(
+    r'<script[^>]+type=["\']application/ld\+json["\'][^>]*>(.*?)</script>',
+    re.I | re.S,
+)
+
+
+def _iter_job_postings(obj) -> list[dict]:
+    """Recursively collect schema.org JobPosting dicts from a JSON-LD block."""
+    out: list[dict] = []
+    if isinstance(obj, list):
+        for item in obj:
+            out.extend(_iter_job_postings(item))
+    elif isinstance(obj, dict):
+        t = obj.get("@type")
+        types = [t] if isinstance(t, str) else (t if isinstance(t, list) else [])
+        if any(str(x).lower() == "jobposting" for x in types):
+            out.append(obj)
+        graph = obj.get("@graph")
+        if graph:
+            out.extend(_iter_job_postings(graph))
+        for key in ("itemListElement", "mainEntity"):
+            if key in obj:
+                out.extend(_iter_job_postings(obj[key]))
+    return out
+
+
+def parse_jsonld_career_page(raw: bytes, make_posting, *, page_url: str = "") -> list[dict]:
+    """Extract schema.org JobPosting objects from a public career page's JSON-LD scripts."""
+    html = raw.decode("utf-8", errors="replace")
+    postings: list[dict] = []
+    for block in JSONLD_SCRIPT_RE.findall(html):
+        try:
+            data = json.loads(block.strip())
+        except ValueError:
+            continue
+        for jp in _iter_job_postings(data):
+            title = jp.get("title") or jp.get("name")
+            if not title:
+                continue
+            loc_obj = jp.get("jobLocation")
+            if isinstance(loc_obj, list):
+                loc_obj = loc_obj[0] if loc_obj else None
+            addr = (loc_obj.get("address") if isinstance(loc_obj, dict) else None) or {}
+            city = addr.get("addressLocality") or addr.get("addressRegion") if isinstance(addr, dict) else None
+            country = addr.get("addressCountry") if isinstance(addr, dict) else None
+            if isinstance(country, dict):
+                country = country.get("name")
+            loc_type = str(jp.get("jobLocationType") or "").upper()
+            is_remote = True if "TELECOMMUTE" in loc_type else None
+            emp_type = jp.get("employmentType")
+            if isinstance(emp_type, list):
+                emp_type = ", ".join(str(x) for x in emp_type if x)
+            ident = jp.get("identifier")
+            req_id = ident.get("value") if isinstance(ident, dict) else ident
+            url = jp.get("url") or page_url
+            postings.append(make_posting(
+                title,
+                city,
+                country,
+                is_remote,
+                jp.get("datePosted"),
+                url,
+                req_id,
+                description=jp.get("description"),
+                employment_type=emp_type,
+                workplace_model="remote" if is_remote else None,
+                application_deadline=jp.get("validThrough"),
+            ))
+    return postings

@@ -31,8 +31,17 @@ import { stackOf } from './stack'
 import { similar } from './similar'
 import { deadlines } from './ics'
 import { useJobData } from './useJobData'
+import { useAuth } from './useAuth'
+import { scoreCvMatch, type CvMatchResult } from './cvMatch'
+import {
+  readLocalCv,
+  writeLocalCv,
+  type CvProfile,
+  type StoredCv,
+} from './cvParser'
 import { loaded, useJson } from '../useJson'
-import type { Employers, Organisations } from './model'
+import type { Employers, Organisations, Signals } from './model'
+import { buildContractGroups, buildEmployerGroups } from './mapBricks'
 import {
   buildGroups,
   filterByGroups,
@@ -42,7 +51,15 @@ import {
   resolveSubgroupDim,
   selectedGroupsOf,
 } from './grouping'
-import { https, ownerToken, recordsNote, rows as joinRows } from './data'
+import {
+  deleteCv,
+  https,
+  loadCv,
+  ownerToken,
+  recordsNote,
+  rows as joinRows,
+  saveCv,
+} from './data'
 import {
   DEFAULT_QUERY,
   daysBetween,
@@ -73,7 +90,10 @@ const EMPTY: Record<List, [string, string]> = {
 const STACK_KEY = 'job-assistant-stack'
 
 export default function JobAssistantPage({ route }: { route: Route }) {
-  const [owner, setOwner] = useState(() => Boolean(ownerToken()))
+  const auth = useAuth()
+  const [owner] = useState(() => Boolean(ownerToken()))
+  const signedIn = Boolean(auth.user || owner)
+  const [cv, setCv] = useState<StoredCv | null>(readLocalCv)
   const {
     data,
     records,
@@ -85,11 +105,62 @@ export default function JobAssistantPage({ route }: { route: Route }) {
     unsynced,
     failed,
     retry,
-  } = useJobData(owner)
+  } = useJobData(signedIn)
+
+  useEffect(() => {
+    if (!auth.user) return
+    let live = true
+    void loadCv(true).then((remote) => {
+      if (!live) return
+      if (remote) {
+        writeLocalCv(remote)
+        setCv(remote)
+      }
+    })
+    return () => {
+      live = false
+    }
+  }, [auth.user])
+
+  const handleSaveCv = async (payload: {
+    filename: string | null
+    profile: CvProfile
+    store_text: boolean
+    extracted_text?: string
+  }) => {
+    let updatedAt = new Date().toISOString()
+    let hasText = Boolean(payload.store_text && payload.extracted_text?.trim())
+    if (auth.user) {
+      const res = await saveCv(payload)
+      updatedAt = res.updated_at
+      hasText = res.has_text
+    }
+    const stored: StoredCv = {
+      filename: payload.filename,
+      profile: payload.profile,
+      has_text: hasText,
+      updated_at: updatedAt,
+    }
+    writeLocalCv(stored)
+    setCv(stored)
+  }
+
+  const handleDeleteCv = async () => {
+    if (auth.user) await deleteCv()
+    writeLocalCv(null)
+    setCv(null)
+  }
+
+  const handleAccountDeleted = () => {
+    writeLocalCv(null)
+    setCv(null)
+    retry()
+  }
   const orgs = loaded(
     useJson<Organisations>('job-assistant/organisations.json'),
   )
   const employers = loaded(useJson<Employers>('job-assistant/employers.json'))
+  const signals = loaded(useJson<Signals>('job-assistant/signals.json'))
   const [more, setMore] = useState({ key: '', n: PAGE })
   // Motion runs only after the reader acts, never on first paint (job-assistant-motion.css).
   const [moved, setMoved] = useState(false)
@@ -178,7 +249,7 @@ export default function JobAssistantPage({ route }: { route: Route }) {
       listGroupOptions(industryFiltered, groupDim, groupSort, employers, orgs),
     [industryFiltered, groupDim, groupSort, employers, orgs],
   )
-  const shown = useMemo(
+  const rawShown = useMemo(
     () =>
       filterByGroups(
         industryFiltered,
@@ -189,6 +260,22 @@ export default function JobAssistantPage({ route }: { route: Route }) {
       ),
     [industryFiltered, groupDim, selectedGroupKeys, employers, orgs],
   )
+  const cvScores = useMemo(() => {
+    const map = new Map<string, CvMatchResult>()
+    if (!cv || cv.profile.skills.length === 0) return map
+    for (const r of rawShown) {
+      map.set(r.ad.id, scoreCvMatch(r, cv.profile))
+    }
+    return map
+  }, [rawShown, cv])
+  const shown = useMemo(() => {
+    if (query.sort !== 'cv' || cvScores.size === 0) return rawShown
+    return [...rawShown].sort(
+      (a, b) =>
+        (cvScores.get(b.ad.id)?.score ?? 0) -
+        (cvScores.get(a.ad.id)?.score ?? 0),
+    )
+  }, [rawShown, query.sort, cvScores])
   const mapGroups = useMemo(
     () => buildGroups(shown, groupDim, subDim, groupSort, employers, orgs),
     [shown, groupDim, subDim, groupSort, employers, orgs],
@@ -205,9 +292,39 @@ export default function JobAssistantPage({ route }: { route: Route }) {
     () => [...new Set([...stackOf(query.stack), ...stackOf(query.skill)])],
     [query.stack, query.skill],
   )
+  const chosenSkillSet = useMemo(() => new Set(chosenSkills), [chosenSkills])
   const lists = useMemo(() => listCounts(all, query), [all, query])
   const counts = useMemo(() => facetCounts(all, query), [all, query])
   const counties = useMemo(() => countiesOf(all), [all])
+  const contractMapData = useMemo(
+    () =>
+      isMap && query.map === 'contracts'
+        ? buildContractGroups(
+            orgs,
+            employers,
+            query,
+            counties,
+            day,
+            chosenSkillSet,
+          )
+        : null,
+    [isMap, query, orgs, employers, counties, day, chosenSkillSet],
+  )
+  const employerMapData = useMemo(
+    () =>
+      isMap && query.map === 'employers'
+        ? buildEmployerGroups(
+            employers,
+            orgs,
+            signals,
+            query,
+            counties,
+            chosenSkillSet,
+          )
+        : null,
+    [isMap, query, employers, orgs, signals, counties, chosenSkillSet],
+  )
+  const customBrickData = contractMapData ?? employerMapData
   const featureKinds = useMemo(
     () => new Map((data?.features.features ?? []).map((f) => [f.name, f.kind])),
     [data],
@@ -294,10 +411,7 @@ export default function JobAssistantPage({ route }: { route: Route }) {
     go(p, true)
   }
   const openSignIn = () => {
-    const p = new URLSearchParams()
-    p.set('tab', 'profile')
-    p.set('owner', '')
-    go(p, true)
+    auth.loginWithGoogle()
   }
   // Role, place and period keep the view they were changed in.
   const setScope = (q: Query, push = false) => setQuery(q, push, true)
@@ -496,7 +610,7 @@ export default function JobAssistantPage({ route }: { route: Route }) {
           prefs={prefs}
           onPrefs={updatePrefs}
           prefsSynced={prefsSynced}
-          owner={owner}
+          owner={signedIn}
           onOpenAd={open}
           onMark={(id, m) => {
             setMoved(true)
@@ -527,10 +641,14 @@ export default function JobAssistantPage({ route }: { route: Route }) {
           stack={stackOf(query.stack)}
           onStack={saveStack}
           onOpenAd={open}
-          owner={owner}
+          auth={auth}
+          cv={cv}
+          onSaveCv={handleSaveCv}
+          onDeleteCv={handleDeleteCv}
+          onAccountDeleted={handleAccountDeleted}
           ownerOpen={route.params.has('owner')}
-          onOwner={setOwner}
           available={records.available}
+          unsynced={unsynced}
           problem={records.problem}
         />
       ) : (
@@ -575,8 +693,14 @@ export default function JobAssistantPage({ route }: { route: Route }) {
                     onQuery={setQuery}
                     options={groupOptions}
                     industryOptions={industryOptions}
-                    totalFiltered={filteredRows.length}
-                    totalShown={shown.length}
+                    totalFiltered={
+                      customBrickData
+                        ? customBrickData.total
+                        : filteredRows.length
+                    }
+                    totalShown={
+                      customBrickData ? customBrickData.total : shown.length
+                    }
                     counts={counts}
                     filtersOpen={filtersOpen}
                     filterCount={activeFilterCount(query)}
@@ -627,7 +751,10 @@ export default function JobAssistantPage({ route }: { route: Route }) {
                   ) : (
                     <JobMap
                       groups={mapGroups}
-                      total={shown.length}
+                      brickGroups={customBrickData?.groups}
+                      total={
+                        customBrickData ? customBrickData.total : shown.length
+                      }
                       dim={groupDim}
                       focusKey={query.focus}
                       onFocus={(focus) => setQuery({ ...query, focus }, true)}
@@ -638,6 +765,18 @@ export default function JobAssistantPage({ route }: { route: Route }) {
                         setMoved(true)
                         mark(id, m)
                       }}
+                      onEmployer={openEmployer}
+                      onFilterEmployerAds={(org) =>
+                        setQuery(
+                          {
+                            ...DEFAULT_QUERY,
+                            org,
+                            view: 'map',
+                            map: '',
+                          },
+                          true,
+                        )
+                      }
                       day={day}
                       chosen={chosenSkills}
                       empty={l(...EMPTY[query.list])}
@@ -658,6 +797,14 @@ export default function JobAssistantPage({ route }: { route: Route }) {
                       listRef={listRef}
                       listKey={`${query.list}|${qKey}`}
                       chosen={chosenSkills}
+                      cvScores={cvScores}
+                      sortByCv={query.sort === 'cv'}
+                      onToggleCvSort={() =>
+                        setQuery(
+                          { ...query, sort: query.sort === 'cv' ? '' : 'cv' },
+                          true,
+                        )
+                      }
                     />
                     {selected ? (
                       <AdDetail
@@ -683,6 +830,12 @@ export default function JobAssistantPage({ route }: { route: Route }) {
                         }
                         onEmployer={openEmployer}
                         featureKinds={featureKinds}
+                        cvMatch={
+                          cv && cv.profile.skills.length > 0
+                            ? (cvScores.get(selected.ad.id) ??
+                              scoreCvMatch(selected, cv.profile))
+                            : null
+                        }
                       />
                     ) : adId ? (
                       <Gone
