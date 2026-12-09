@@ -158,3 +158,19 @@ def test_conditional_304_not_modified_and_tightened_tier0(tmp_path, monkeypatch)
     sig_orgs, _ = ats._priority_orgs(date(2026, 12, 9))
     assert "5560000010" not in sig_orgs
     assert {"5560000011", "5560000012", "5560000013"} <= sig_orgs
+
+
+def test_priority_orgs_reads_ted_organisations_keyed_by_ref(tmp_path, monkeypatch):
+    # ted_results.py keeps organisations as {ref: {...}}; a recent award puts its company in Tier 0.
+    monkeypatch.setattr(rawstore, "RAW", tmp_path)
+    from helpers.core import config as cfg
+    monkeypatch.setattr(cfg, "PUBLIC", tmp_path / "public")
+    monkeypatch.setattr(cfg, "DATABASE", tmp_path / "missing.duckdb")
+    results = tmp_path / "ted" / "results"
+    results.mkdir(parents=True)
+    (results / "100-2026.json").write_text(json.dumps({
+        "published_date": "2026-12-01",
+        "organisations": {"ORG-0001": {"company_id": "556012-5790", "name": "Vinnare AB"}},
+    }), encoding="utf-8")
+    _, ted_orgs = ats._priority_orgs(date(2026, 12, 9))
+    assert ted_orgs == {"5560125790"}

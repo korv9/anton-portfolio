@@ -642,7 +642,7 @@ def _priority_orgs(today_date: date) -> tuple[set[str], set[str]]:
             try:
                 doc = json.loads(p.read_text(encoding="utf-8"))
                 if (doc.get("published_date") or "") >= cutoff:
-                    for org in doc.get("organisations") or []:
+                    for org in (doc.get("organisations") or {}).values():
                         num = history.legal(org.get("company_id"))
                         if num:
                             ted_orgs.add(num)
