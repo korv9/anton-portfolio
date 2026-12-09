@@ -151,6 +151,7 @@ export default function GroupBar({
   }
 
   const hasFilters = Boolean(
+    query.q.trim() ||
     query.role ||
     query.industry ||
     (query.place && query.place !== ALL_SWEDEN) ||
@@ -240,6 +241,28 @@ export default function GroupBar({
               </button>
             )
           })}
+        </div>
+        <div className="jm-ed-group">
+          <span className="jm-ed-label">{l('Search', 'Sök')}</span>
+          <input
+            type="search"
+            className="jm-ed-select"
+            value={query.q}
+            onChange={(e) =>
+              onQuery({ ...query, q: e.target.value, focus: '' }, false)
+            }
+            placeholder={
+              mapMode === 'contracts'
+                ? l(
+                    'Contract, supplier, buyer…',
+                    'Kontrakt, leverantör, köpare…',
+                  )
+                : mapMode === 'employers'
+                  ? l('Company, city, tech…', 'Bolag, stad, teknik…')
+                  : l('Title, company, tech…', 'Titel, bolag, teknik…')
+            }
+            aria-label={l('Search map', 'Sök på kartan')}
+          />
         </div>
       </div>
 

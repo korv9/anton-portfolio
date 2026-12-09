@@ -184,6 +184,7 @@ export function buildContractGroups(
   ) as ContractGroupDim
   const county = countyOf(query.place, counties)
   const pickedSkills = stackOf(query.skill)
+  const needle = query.q.trim().toLowerCase()
 
   const buckets = new Map<string, { label: string; items: BrickItem[] }>()
   const seen = new Set<string>()
@@ -202,6 +203,11 @@ export function buildContractGroups(
       seen.add(id)
 
       if (!awardInCounty(a, county)) continue
+      if (needle) {
+        const hay =
+          `${a.title ?? ''} ${o.name} ${a.buyer ?? ''} ${ind.label} ${supplierSkills.join(' ')} ${(a.skills ?? []).map((s) => s.skill).join(' ')}`.toLowerCase()
+        if (!hay.includes(needle)) continue
+      }
       if (query.role) {
         const hasRole = (a.roles ?? []).some(([r]) => inProfile(r, query.role))
         if (!hasRole) continue
@@ -374,6 +380,7 @@ export function buildEmployerGroups(
 
   const pickedSkills = stackOf(query.skill)
   const whole = placeOf(query.place) === ALL_SWEDEN
+  const needle = query.q.trim().toLowerCase()
 
   // Collect all unique org IDs from employers.json and organisations.json
   const allIds = new Set<string>([
@@ -388,6 +395,11 @@ export function buildEmployerGroups(
     const emp = employers?.employers[orgId]
     const org = orgs?.organisations[orgId]
     const sig = signals?.gate.passed ? signals.employers[orgId] : undefined
+    if (needle) {
+      const hay =
+        `${org?.name ?? emp?.name ?? ''} ${org?.hq_city ?? emp?.municipalities[0]?.[0] ?? ''} ${(emp?.features ?? []).map(([s]) => s).join(' ')} ${(org?.skills?.asked ?? []).map(([s]) => s).join(' ')}`.toLowerCase()
+      if (!hay.includes(needle)) continue
+    }
 
     const openAds =
       (org?.open.ads ?? 0) +

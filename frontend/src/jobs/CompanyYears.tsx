@@ -33,17 +33,21 @@ function Bars({
   if (rows.length === 0) return null
   const top = Math.max(...rows.map((y) => Math.abs(y[pick]!)), 1)
   return (
-    <figure className="ja-years">
+    <figure className="ja-years ja-brick-chart" data-series={pick}>
       <figcaption className="ja-label">{l(...name)}</figcaption>
       <ol>
         {rows.map((y) => (
           <li key={y.year_end}>
             <span className="ja-years-label">{y.year_end.slice(0, 4)}</span>
-            <span
-              className="ja-years-bar"
-              data-negative={y[pick]! < 0 || undefined}
-              style={{ inlineSize: `${(Math.abs(y[pick]!) / top) * 100}%` }}
-            />
+            <span className="ja-years-track">
+              <span
+                className="ja-years-bar"
+                data-negative={y[pick]! < 0 || undefined}
+                style={{
+                  inlineSize: `${Math.max((Math.abs(y[pick]!) / top) * 100, 3)}%`,
+                }}
+              />
+            </span>
             <span className="ja-years-value">{show(y[pick]!)}</span>
           </li>
         ))}
@@ -71,7 +75,7 @@ export function HiringYears({
     before && after && before[1] ? (after[1] - before[1]) / before[1] : null
   const top = Math.max(...rows.map(([, n]) => n), 1)
   return (
-    <figure className="ja-years">
+    <figure className="ja-years ja-brick-chart" data-series="hiring">
       <figcaption className="ja-label">
         {l('Data/IT ads per year', 'Data/IT-annonser per år')}
         {change != null &&
@@ -81,10 +85,14 @@ export function HiringYears({
         {rows.map(([year, n]) => (
           <li key={year} data-partial={year === partial || undefined}>
             <span className="ja-years-label">{year}</span>
-            <span
-              className="ja-years-bar"
-              style={{ inlineSize: `${(n / top) * 100}%` }}
-            />
+            <span className="ja-years-track">
+              <span
+                className="ja-years-bar"
+                style={{
+                  inlineSize: `${Math.max((n / top) * 100, n > 0 ? 3 : 0)}%`,
+                }}
+              />
+            </span>
             <span className="ja-years-value">
               {n.toLocaleString('sv-SE')}
               {year === partial && ` (${l('so far', 'hittills')})`}
@@ -135,20 +143,39 @@ export function IndustryVarsel({
   const top = Math.max(...shown.map((m) => counts[m]), 1)
   const total = shown.reduce((sum, m) => sum + counts[m], 0)
   return (
-    <figure className="ja-months">
-      <div aria-hidden="true">
+    <figure className="ja-months ja-brick-months" data-series="varsel">
+      <div className="ja-months-head">
+        <span className="ja-label">
+          {l(`Industry layoffs (${name})`, `Branschvarsel (${name})`)}
+        </span>
+        <span className="ja-months-peak">
+          {l(
+            `Peak ${top.toLocaleString('sv-SE')}/mo`,
+            `Topp ${top.toLocaleString('sv-SE')}/mån`,
+          )}
+        </span>
+      </div>
+      <div className="ja-months-bars" aria-hidden="true">
         {shown.map((m) => (
           <span
             key={m}
-            style={{ blockSize: `${(counts[m] / top) * 100}%` }}
+            className="ja-month-col"
+            data-empty={counts[m] === 0 || undefined}
+            style={{
+              blockSize: `${counts[m] > 0 ? Math.max((counts[m] / top) * 100, 6) : 3}%`,
+            }}
             title={`${m}: ${counts[m]}`}
           />
         ))}
       </div>
+      <div className="ja-months-axis" aria-hidden="true">
+        <span>{shown[0]}</span>
+        <span>{shown.at(-1)}</span>
+      </div>
       <figcaption className="ja-label">
         {l(
-          `Notices of redundancy in the industry (${name}), people per month ${shown[0]} to ${shown.at(-1)}: ${total.toLocaleString('sv-SE')} in all. The industry's figure, not the employer's.`,
-          `Varsel i branschen (${name}), personer per månad ${shown[0]} till ${shown.at(-1)}: ${total.toLocaleString('sv-SE')} totalt. Branschens siffra, inte arbetsgivarens.`,
+          `${total.toLocaleString('sv-SE')} people in all (${shown[0]} to ${shown.at(-1)}). The industry's figure, not the employer's.`,
+          `${total.toLocaleString('sv-SE')} personer totalt (${shown[0]} till ${shown.at(-1)}). Branschens siffra, inte arbetsgivarens.`,
         )}
         <span className="visually-hidden">
           {': ' + shown.map((m) => `${m} ${counts[m]}`).join(', ')}

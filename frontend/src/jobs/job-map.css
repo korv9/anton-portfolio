@@ -1610,6 +1610,25 @@
   display: none;
 }
 
+/* Soft horizontal scrim that fades bricks behind the floating filter rail without a hard sidebar edge */
+.jm-editorial-rail::before {
+  content: '';
+  position: fixed;
+  top: var(--header-h, 76px);
+  left: 0;
+  bottom: 0;
+  width: clamp(320px, 28vw, 400px);
+  pointer-events: none;
+  z-index: -1;
+  background: linear-gradient(
+    90deg,
+    rgba(26, 21, 18, 0.94) 0%,
+    rgba(26, 21, 18, 0.86) 52%,
+    rgba(26, 21, 18, 0.54) 76%,
+    rgba(26, 21, 18, 0) 100%
+  );
+}
+
 .jm-editorial-rail * {
   pointer-events: auto;
 }

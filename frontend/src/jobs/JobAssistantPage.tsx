@@ -13,7 +13,6 @@ import AdDetail from './AdDetail'
 import { Notes } from './Bar'
 import Filters, { FilterControls, activeFilterCount, type Tab } from './Filters'
 import Market, { MARKET_VIEW } from './Market'
-import JobList from './JobList'
 import JobMap from './JobMap'
 import GroupBar from './GroupBar'
 import JobBackdrop from './JobBackdrop'
@@ -25,7 +24,6 @@ import ScopeBar from './ScopeBar'
 import CoreShares from './CoreShares'
 import { coreShares } from './shares'
 import { countiesOf, inProfile, profileOf, rowInPlace } from './scope'
-import Company from './Company'
 import StackPicker from './StackPicker'
 import { stackOf } from './stack'
 import { similar } from './similar'
@@ -62,7 +60,6 @@ import {
 } from './data'
 import {
   DEFAULT_QUERY,
-  daysBetween,
   facetCounts,
   listCounts,
   parseQuery,
@@ -78,7 +75,6 @@ import './job-assistant-motion.css'
 import './job-assistant-sections.css'
 import { scrollToElement } from '../ui/scrollTo'
 
-const PAGE = 50
 const narrow = () => matchMedia('(max-width: 760px)').matches
 const EMPTY: Record<List, [string, string]> = {
   saved: ['Nothing saved yet.', 'Inget sparat än.'],
@@ -161,7 +157,6 @@ export default function JobAssistantPage({ route }: { route: Route }) {
   )
   const employers = loaded(useJson<Employers>('job-assistant/employers.json'))
   const signals = loaded(useJson<Signals>('job-assistant/signals.json'))
-  const [more, setMore] = useState({ key: '', n: PAGE })
   // Motion runs only after the reader acts, never on first paint (job-assistant-motion.css).
   const [moved, setMoved] = useState(false)
   const [filtersOpen, setFiltersOpen] = useState(false)
@@ -287,7 +282,7 @@ export default function JobAssistantPage({ route }: { route: Route }) {
       ),
     [all],
   )
-  const isMap = query.view === 'map'
+  const isMap = tab === ''
   const chosenSkills = useMemo(
     () => [...new Set([...stackOf(query.stack), ...stackOf(query.skill)])],
     [query.stack, query.skill],
@@ -342,20 +337,10 @@ export default function JobAssistantPage({ route }: { route: Route }) {
       ),
     [all, query.place, query.role, data],
   )
-  const qKey = queryParams(new URLSearchParams(), query).toString()
-  const limit = more.key === qKey ? more.n : PAGE
   const opened = adId
     ? (shown.find((r) => r.ad.id === adId || r.merged_ids?.includes(adId)) ??
       all.find((r) => r.ad.id === adId || r.merged_ids?.includes(adId)))
     : undefined
-  // The list runs nearest deadline first, so the first row can be an ad whose date has passed.
-  const selected =
-    opened ??
-    (adId
-      ? undefined
-      : (shown.find(
-          (r) => (daysBetween(day, r.ad.application_deadline) ?? 0) >= 0,
-        ) ?? shown[0]))
 
   const go = (params: URLSearchParams, push = false) =>
     setHashParams(route.path, params, push)
@@ -517,9 +502,12 @@ export default function JobAssistantPage({ route }: { route: Route }) {
     : l('Saved on this device', 'Sparat på den här enheten')
 
   const showSubbar = Boolean(
-    data && (tab === 'upcoming' || (tab === '' && !isMap)),
+    data && tab === '' && !isMap && (query.from === 'overview' || query.org),
   )
-  const lockMap = isMap && !adId && !query.focus
+  const lockMap =
+    (isMap && !adId && !query.focus) ||
+    (tab === 'employers' && !route.params.get('org')) ||
+    tab === 'upcoming'
 
   useEffect(() => {
     document.documentElement.classList.toggle('jm-lock-scroll', lockMap)
@@ -558,7 +546,7 @@ export default function JobAssistantPage({ route }: { route: Route }) {
               }
             />
           </div>
-          {(tab === 'upcoming' || (tab === '' && !isMap)) && (
+          {false && (
             <div className="ja-subbar-right">
               <button
                 type="button"
@@ -628,6 +616,7 @@ export default function JobAssistantPage({ route }: { route: Route }) {
           selectedOrg={route.params.get('org') ?? undefined}
           rows={all}
           onSelectOrg={openEmployer}
+          onClearOrg={() => showTab('employers')}
           onOpenAd={open}
           onSkill={(skill) => setQuery({ ...query, skill, list: 'all' }, true)}
           onBack={() => history.back()}
@@ -738,6 +727,12 @@ export default function JobAssistantPage({ route }: { route: Route }) {
                         }
                         onEmployer={openEmployer}
                         featureKinds={featureKinds}
+                        cvMatch={
+                          cv && cv.profile.skills.length > 0
+                            ? (cvScores.get(opened.ad.id) ??
+                              scoreCvMatch(opened, cv.profile))
+                            : null
+                        }
                       />
                     </div>
                   ) : adId ? (
@@ -783,79 +778,7 @@ export default function JobAssistantPage({ route }: { route: Route }) {
                       mapRef={mapRef}
                     />
                   )
-                ) : (
-                  <div className="ja-desk" data-open={adId ? 'true' : 'false'}>
-                    <JobList
-                      rows={shown.slice(0, limit)}
-                      total={shown.length}
-                      selectedId={selected?.ad.id}
-                      href={href}
-                      onOpen={open}
-                      onMore={() => setMore({ key: qKey, n: limit + PAGE })}
-                      empty={l(...EMPTY[query.list])}
-                      day={day}
-                      listRef={listRef}
-                      listKey={`${query.list}|${qKey}`}
-                      chosen={chosenSkills}
-                      cvScores={cvScores}
-                      sortByCv={query.sort === 'cv'}
-                      onToggleCvSort={() =>
-                        setQuery(
-                          { ...query, sort: query.sort === 'cv' ? '' : 'cv' },
-                          true,
-                        )
-                      }
-                    />
-                    {selected ? (
-                      <AdDetail
-                        key={selected.ad.id}
-                        row={selected}
-                        opened={selected === opened}
-                        onMark={(id, m) => {
-                          setMoved(true)
-                          mark(id, m)
-                        }}
-                        kept={kept}
-                        today={day}
-                        stack={
-                          stackOf(query.stack).length
-                            ? stackOf(query.stack)
-                            : prefs.stack
-                        }
-                        similar={similar(selected, all)}
-                        href={href}
-                        onBack={close}
-                        onSkill={(skill) =>
-                          setQuery({ ...query, skill, list: 'all' }, true)
-                        }
-                        onEmployer={openEmployer}
-                        featureKinds={featureKinds}
-                        cvMatch={
-                          cv && cv.profile.skills.length > 0
-                            ? (cvScores.get(selected.ad.id) ??
-                              scoreCvMatch(selected, cv.profile))
-                            : null
-                        }
-                      />
-                    ) : adId ? (
-                      <Gone
-                        id={adId}
-                        ad={data.ads.ads.find((a) => a.id === adId)}
-                        onBack={close}
-                      />
-                    ) : (
-                      query.org && (
-                        <Company
-                          number={query.org}
-                          onSkill={(skill) =>
-                            setQuery({ ...query, skill }, true)
-                          }
-                          onEmployer={openEmployer}
-                        />
-                      )
-                    )}
-                  </div>
-                )}
+                ) : null}
               </>
             )}
           </div>

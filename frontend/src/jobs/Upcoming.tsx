@@ -1,15 +1,29 @@
 /**
- * Watch employers (`#jobs?tab=upcoming`): Upcoming jobs (WatchJobs: verified career-board positions
- * and the model's signals, kept apart) and New contracts (AwardsFeed: TED awards, placed where they
- * are performed). Both read the role and place of the board's entry (ScopeBar) and the period
- * (`days`, 30, 90 or 365; 90 by default), all in the address.
+ * Watch employers (`#jobbricks?tab=upcoming`): floating EditorialRail on the left +
+ * grouped jobBricks walls on the right for Career boards, Hiring signals, New contracts,
+ * and Team building.
  */
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
 import { l } from '../i18n'
 import { loaded, useJson } from '../useJson'
 import AwardsFeed from './AwardsFeed'
+import {
+  EditorialRail,
+  RailField,
+  RailInline,
+  RailList,
+  RailOption,
+  RailSection,
+} from './EditorialRail'
 import type { Employers, Organisations, Signals } from './model'
 import { PERIODS, type Query } from './query'
+import {
+  ALL_SWEDEN,
+  DEFAULT_PLACE,
+  PROFILE_KEYS,
+  PROFILES,
+  type Profile,
+} from './scope'
 import { stackOf } from './stack'
 import TeamSignals from './TeamSignals'
 import WatchJobs from './WatchJobs'
@@ -20,9 +34,10 @@ type Props = {
   counties: Map<string, string>
   onEmployer: (number: string) => void
 }
-type View = 'jobs' | 'contracts' | 'team'
+type View = 'jobs' | 'signals' | 'contracts' | 'team'
 const VIEWS: [View, [string, string]][] = [
-  ['jobs', ['Upcoming jobs', 'Kommande jobb']],
+  ['jobs', ['Career boards', 'Karriärsidor']],
+  ['signals', ['Hiring signals', 'Rekryteringssignaler']],
   ['contracts', ['New contracts', 'Nya kontrakt']],
   ['team', ['Team building', 'Bygger team']],
 ]
@@ -38,6 +53,14 @@ export default function Upcoming({
   const signals = loaded(useJson<Signals>('job-assistant/signals.json'))
   const employers = loaded(useJson<Employers>('job-assistant/employers.json'))
   const [view, setView] = useState<View>('jobs')
+
+  const topPlaces = useMemo(() => {
+    const uniqueCounties = [...new Set(counties.values())].sort((a, b) =>
+      a.localeCompare(b, 'sv'),
+    )
+    return uniqueCounties
+  }, [counties])
+
   if (orgFile === null)
     return (
       <p className="ja-empty" role="status">
@@ -53,72 +76,144 @@ export default function Upcoming({
         )}
       </p>
     )
+
   const days = Number(query.days || '90')
   const since = new Date(Date.parse(orgs.generated_at) - days * 86_400_000)
     .toISOString()
     .slice(0, 10)
+  const hasFilters = Boolean(
+    query.role ||
+    (query.place && query.place !== ALL_SWEDEN) ||
+    (query.days && query.days !== '90'),
+  )
+
   return (
-    <section className="ja-upcoming" aria-labelledby="ja-upcoming-title">
-      <div className="ja-watch-bar">
-        <h2 id="ja-upcoming-title" className="visually-hidden">
-          {l('Watch employers', 'Bevaka arbetsgivare')}
-        </h2>
-        <nav className="ja-view" aria-label={l('View', 'Vy')}>
-          {VIEWS.map(([v, name]) => (
-            <button
-              key={v}
-              type="button"
-              className="ja-tab"
-              aria-pressed={view === v}
-              onClick={() => setView(v)}
-            >
-              {l(name[0], name[1])}
-            </button>
-          ))}
-        </nav>
-        <label className="ja-period-pick">
-          <span className="ja-label">{l('Period', 'Period')}</span>
-          <select
-            value={query.days || '90'}
-            onChange={(e) =>
-              onQuery(
-                {
-                  ...query,
-                  days: e.target.value === '90' ? '' : e.target.value,
-                },
-                true,
-              )
-            }
-          >
-            {PERIODS.map((p) => (
-              <option key={p} value={p}>
-                {l(`Last ${p} days`, `Senaste ${p} dagarna`)}
-              </option>
+    <section
+      className="ja-upcoming jb-rail-layout"
+      aria-labelledby="ja-upcoming-title"
+    >
+      <h2 id="ja-upcoming-title" className="visually-hidden">
+        {l('Watch employers', 'Bevaka arbetsgivare')}
+      </h2>
+
+      <EditorialRail
+        title={l('Upcoming', 'Kommande')}
+        ariaLabel={l('Upcoming filters', 'Filter för kommande')}
+        footer={l(`Last ${days} days`, `Senaste ${days} dagarna`)}
+        onReset={
+          hasFilters
+            ? () =>
+                onQuery(
+                  { ...query, role: '', place: ALL_SWEDEN, days: '' },
+                  true,
+                )
+            : undefined
+        }
+      >
+        <RailSection title={l('View', 'Vy')}>
+          <RailList>
+            {VIEWS.map(([v, name]) => (
+              <RailOption
+                key={v}
+                large
+                active={view === v}
+                onClick={() => setView(v)}
+              >
+                {l(name[0], name[1])}
+              </RailOption>
             ))}
-          </select>
-        </label>
-      </div>
-      {view === 'jobs' ? (
-        <WatchJobs
-          query={query}
-          orgs={orgs}
-          signals={signals}
-          employers={employers}
-          counties={counties}
-          since={since}
-          onEmployer={onEmployer}
-        />
-      ) : view === 'contracts' ? (
-        <AwardsFeed
-          orgs={orgs}
-          stack={stackOf(query.stack)}
-          query={query}
-          counties={counties}
-          since={since}
-          onEmployer={onEmployer}
-        />
+          </RailList>
+        </RailSection>
+
+        <RailSection title={l('Period', 'Period')}>
+          <RailInline>
+            {PERIODS.map((p) => (
+              <RailOption
+                key={p}
+                active={(query.days || '90') === p}
+                onClick={() =>
+                  onQuery({ ...query, days: p === '90' ? '' : p }, true)
+                }
+              >
+                {p}d
+              </RailOption>
+            ))}
+          </RailInline>
+        </RailSection>
+
+        <RailSection title={l('Filter by', 'Filtrera')}>
+          <RailField label={l('Role', 'Roll')}>
+            <select
+              className="jm-ed-select"
+              aria-label={l('Filter by role', 'Filtrera efter roll')}
+              value={query.role}
+              onChange={(e) =>
+                onQuery({ ...query, role: e.target.value }, true)
+              }
+            >
+              <option value="">{l('Every role', 'Alla roller')}</option>
+              {PROFILE_KEYS.map((k: Profile) => (
+                <option key={k} value={k}>
+                  {l(PROFILES[k].names[0], PROFILES[k].names[1])}
+                </option>
+              ))}
+            </select>
+          </RailField>
+
+          <RailField label={l('Place', 'Plats')}>
+            <select
+              className="jm-ed-select"
+              aria-label={l('Filter by place', 'Filtrera efter plats')}
+              value={query.place === ALL_SWEDEN ? '' : query.place}
+              onChange={(e) =>
+                onQuery(
+                  {
+                    ...query,
+                    place: e.target.value === '' ? ALL_SWEDEN : e.target.value,
+                  },
+                  true,
+                )
+              }
+            >
+              <option value="">{l('All of Sweden', 'Hela Sverige')}</option>
+              {topPlaces.map((c) => (
+                <option key={c} value={c === DEFAULT_PLACE ? '' : c}>
+                  {c}
+                </option>
+              ))}
+            </select>
+          </RailField>
+        </RailSection>
+      </EditorialRail>
+
+      {view === 'team' ? (
+        <div className="jb-rail-main">
+          <TeamSignals since={since} onEmployer={onEmployer} />
+        </div>
       ) : (
-        <TeamSignals since={since} onEmployer={onEmployer} />
+        <div className="jb-canvas-stage">
+          {view === 'jobs' || view === 'signals' ? (
+            <WatchJobs
+              mode={view}
+              query={query}
+              orgs={orgs}
+              signals={signals}
+              employers={employers}
+              counties={counties}
+              since={since}
+              onEmployer={onEmployer}
+            />
+          ) : (
+            <AwardsFeed
+              orgs={orgs}
+              stack={stackOf(query.stack)}
+              query={query}
+              counties={counties}
+              since={since}
+              onEmployer={onEmployer}
+            />
+          )}
+        </div>
       )}
     </section>
   )

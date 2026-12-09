@@ -4,6 +4,7 @@
  */
 import { useMemo, useState } from 'react'
 import { l } from '../i18n'
+import BrickCard from './BrickCard'
 import CompanyYears, { HiringYears, IndustryVarsel } from './CompanyYears'
 import {
   buildEmployerTimelines,
@@ -11,7 +12,7 @@ import {
   intervalLabel,
 } from './contractLinks'
 import type { Row } from './data'
-import { day } from './labels'
+import { day, expLabel, expTone } from './labels'
 import {
   ROLE_NAMES,
   type Employer,
@@ -278,17 +279,33 @@ export default function EmployerDossier({
 
           {emp && employersFile && (
             <div className="ja-company-charts">
-              <figure className="ja-months">
-                <div aria-hidden="true">
+              <figure className="ja-months ja-brick-months" data-series="ads">
+                <div className="ja-months-head">
+                  <span className="ja-label">
+                    {l('New ads / month', 'Nya annonser / mån')}
+                  </span>
+                  <span className="ja-months-peak">
+                    {l(`Peak ${topMonth}/mo`, `Topp ${topMonth}/mån`)}
+                  </span>
+                </div>
+                <div className="ja-months-bars" aria-hidden="true">
                   {emp.months.map((n, i) => (
                     <span
                       key={employersFile.months[i]}
-                      style={{ blockSize: `${(n / topMonth) * 100}%` }}
+                      className="ja-month-col"
+                      data-empty={n === 0 || undefined}
+                      style={{
+                        blockSize: `${n > 0 ? Math.max((n / topMonth) * 100, 6) : 3}%`,
+                      }}
                       title={`${employersFile.months[i]}: ${n}`}
                     />
                   ))}
                 </div>
-                <figcaption className="ja-label">
+                <div className="ja-months-axis" aria-hidden="true">
+                  <span>{employersFile.months[0]}</span>
+                  <span>{lastMonth}</span>
+                </div>
+                <figcaption className="visually-hidden">
                   {l(
                     `New ads/month (${employersFile.months[0]}–${lastMonth})`,
                     `Nya annonser/mån (${employersFile.months[0]}–${lastMonth})`,
@@ -346,45 +363,47 @@ export default function EmployerDossier({
                   </button>
                 )}
               </div>
-              <ul className="ja-card-list">
-                {openAds.slice(0, 8).map((r) => (
-                  <li key={r.ad.id}>
-                    <button
-                      type="button"
-                      className="ja-card-row"
-                      onClick={() => onOpenAd(r.ad.id)}
-                    >
-                      <span className="ja-card-row-main">
-                        <strong>{r.ad.headline}</strong>
-                        <span className="ja-muted">
-                          {r.ad.municipality ?? l('Sweden', 'Sverige')}
-                        </span>
-                      </span>
-                      <span className="ja-card-row-meta">
-                        {day(r.ad.application_deadline)}
-                      </span>
-                    </button>
-                  </li>
-                ))}
+              <ul className="jb-brick-wall">
+                {openAds.slice(0, 8).map((r) => {
+                  const tone = expTone(r.facts)
+                  const exp = expLabel(r.facts)
+                  const shortExp = exp
+                    .replace(/\s*(?:yrs?|år)\b/i, '')
+                    .replace(/^not specified$|^ej angivet$/i, '–')
+                  const hasY = /\d/.test(shortExp)
+                  return (
+                    <li key={r.ad.id}>
+                      <BrickCard
+                        tone={tone}
+                        title={r.ad.headline}
+                        subtitle={[
+                          r.ad.municipality ?? l('Sweden', 'Sverige'),
+                          day(r.ad.application_deadline),
+                        ]
+                          .filter(Boolean)
+                          .join(' · ')}
+                        tags={r.features?.slice(0, 3)}
+                        metric={shortExp}
+                        metricUnit={hasY ? 'y' : undefined}
+                        onClick={() => onOpenAd(r.ad.id)}
+                      />
+                    </li>
+                  )
+                })}
                 {openAds.length < 8 &&
                   positions.slice(0, 8 - openAds.length).map((p) => (
                     <li key={p.url}>
-                      <a
-                        className="ja-card-row"
+                      <BrickCard
+                        tone="junior"
+                        title={p.title}
+                        subtitle={
+                          p.location ?? l('Career board', 'Karriärsida')
+                        }
+                        tags={[prettyRole(p.role)]}
+                        metric="↗"
                         href={p.url}
-                        target="_blank"
-                        rel="noreferrer"
-                      >
-                        <span className="ja-card-row-main">
-                          <strong>{p.title}</strong>
-                          <span className="ja-muted">
-                            {p.location ?? l('Career board', 'Karriärsida')} ↗
-                          </span>
-                        </span>
-                        <span className="ja-card-row-meta">
-                          {l('Career board', 'Karriärsida')}
-                        </span>
-                      </a>
+                        external
+                      />
                     </li>
                   ))}
               </ul>
@@ -403,44 +422,44 @@ export default function EmployerDossier({
               )}
             </p>
           ) : (
-            <ul className="ja-card-list">
-              {openAds.map((r) => (
-                <li key={r.ad.id}>
-                  <button
-                    type="button"
-                    className="ja-card-row"
-                    onClick={() => onOpenAd(r.ad.id)}
-                  >
-                    <span className="ja-card-row-main">
-                      <strong>{r.ad.headline}</strong>
-                      <span className="ja-muted">
-                        {r.ad.municipality ?? l('Sweden', 'Sverige')}
-                      </span>
-                    </span>
-                    <span className="ja-card-row-meta">
-                      {day(r.ad.application_deadline)}
-                    </span>
-                  </button>
-                </li>
-              ))}
+            <ul className="jb-brick-wall">
+              {openAds.map((r) => {
+                const tone = expTone(r.facts)
+                const exp = expLabel(r.facts)
+                const shortExp = exp
+                  .replace(/\s*(?:yrs?|år)\b/i, '')
+                  .replace(/^not specified$|^ej angivet$/i, '–')
+                const hasY = /\d/.test(shortExp)
+                return (
+                  <li key={r.ad.id}>
+                    <BrickCard
+                      tone={tone}
+                      title={r.ad.headline}
+                      subtitle={[
+                        r.ad.municipality ?? l('Sweden', 'Sverige'),
+                        day(r.ad.application_deadline),
+                      ]
+                        .filter(Boolean)
+                        .join(' · ')}
+                      tags={r.features?.slice(0, 3)}
+                      metric={shortExp}
+                      metricUnit={hasY ? 'y' : undefined}
+                      onClick={() => onOpenAd(r.ad.id)}
+                    />
+                  </li>
+                )
+              })}
               {positions.map((p) => (
                 <li key={p.url}>
-                  <a
-                    className="ja-card-row"
+                  <BrickCard
+                    tone="junior"
+                    title={p.title}
+                    subtitle={p.location ?? l('Career board', 'Karriärsida')}
+                    tags={[prettyRole(p.role)]}
+                    metric="↗"
                     href={p.url}
-                    target="_blank"
-                    rel="noreferrer"
-                  >
-                    <span className="ja-card-row-main">
-                      <strong>{p.title}</strong>
-                      <span className="ja-muted">
-                        {p.location ?? l('Career board', 'Karriärsida')} ↗
-                      </span>
-                    </span>
-                    <span className="ja-card-row-meta">
-                      {l('Career board', 'Karriärsida')}
-                    </span>
-                  </a>
+                    external
+                  />
                 </li>
               ))}
             </ul>
