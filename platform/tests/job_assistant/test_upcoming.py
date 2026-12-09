@@ -98,7 +98,7 @@ def test_ats_day_rows_failures_truncation_and_once_a_day(raw, monkeypatch):
     sr = {"totalFound": 150, "content": [{"name": "Data Engineer", "location": {"city": "Lund", "country": "se"},
                                           "id": "1", "company": {"identifier": "A"}}]}
     got = ats.run(Http(Answer(sr), Answer({}, 500)), day="2026-12-02")  # lever is ranked second
-    assert got == {"day": "2026-12-02", "boards": 2, "failed": 1, "cut": 0, "positions": 1}
+    assert got == {"day": "2026-12-02", "boards": 2, "failed": 1, "not_modified": 0, "cut": 0, "positions": 1}
     boards = [json.loads(x) for x in gzip.decompress((raw / "job_ats/boards/2026-12-02.jsonl.gz").read_bytes()).splitlines()]
     assert [(b["board"], b["status"], b["truncated"]) for b in boards] == [
         ("smartrecruiters/A", "ok", True), ("lever/b", "failed", None)]

@@ -48,8 +48,8 @@ This takes effect at once. It does not touch R2 data or the D1 database, and the
 
 | File | Purpose |
 |---|---|
-| `wrangler.toml` | Worker name, `dist/` as its static assets, the script for `/api/*`, the rate-limit and D1 bindings |
-| `worker/index.ts` | The routes: `/api/jobs/*` (`jobs.ts`) and the app shell for page addresses; tests beside each file, run by `npm run test:unit` |
+| `wrangler.toml` | Worker name, `dist/` as its static assets, the script for `/api/*`, the rate-limit, OAuth vars and D1 bindings |
+| `worker/index.ts` | The routes: `/api/auth/*` (`auth.ts`), `/api/jobs/*` (`jobs.ts`) and the app shell for page addresses; tests beside each file, run by `npm run test:unit` |
 | `.node-version` | Node 22 for Cloudflare's build image |
 | `frontend/public/_headers` | Security headers; long cache for hashed assets, short for data. It does not apply to responses the Worker script makes: `/api/*` sets its own `Cache-Control: no-store`, `X-Content-Type-Options` and `Referrer-Policy` |
 | `infra/cloudflare/r2-cors.json` | Origins allowed to read the bucket: the domain, `www`, `workers.dev`, the branch preview, local dev |
@@ -108,7 +108,19 @@ change through Terraform, not the dashboard.
 6. **Refresh secrets.** Settings → Environments → `anton-portfolio` → Secrets:
    `R2_ACCOUNT_ID`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `R2_BUCKET` (an R2 API token
    with read and write on the bucket). Without them the refreshes stop at their first step.
-7. **The warehouse in R2.** Actions → *Build, store and publish the warehouse* → Run workflow. It
+7. **Google OAuth & D1 migrations (`jobBricks` accounts).**
+   - Apply D1 migrations (including `0004_multi_user_accounts.sql`) with:
+     ```sh
+     npx wrangler d1 migrations apply job-assistant --remote
+     ```
+   - In Google Cloud Console → APIs & Services → Credentials, create a Web Application OAuth 2.0 Client with authorized redirect URI `https://antonernstsson.com/api/auth/google/callback`.
+   - Set Cloudflare Worker secrets/vars (never commit values to `wrangler.toml`):
+     - `GOOGLE_CLIENT_ID` (Worker variable or secret)
+     - `GOOGLE_CLIENT_SECRET` (Worker secret)
+     - `OWNER_GOOGLE_EMAIL` (optional Worker secret; auto-migrates legacy `records` rows to the owner's Google account idempotently on login)
+     - `AUTH_COOKIE_SECRET` (optional Worker secret for signing `__Host-oauth_state`; defaults to a domain-separated derivation of `GOOGLE_CLIENT_SECRET`)
+     - `OWNER_USER_ID` (optional Worker secret, e.g. `google:<sub>`, if legacy `JOB_ASSIST_TOKEN` Bearer requests should read/write the multi-user tables directly)
+8. **The warehouse in R2.** Actions → *Build, store and publish the warehouse* → Run workflow. It
    fetches every source, builds the DuckDB warehouse with dbt and stores it in the bucket with all
    its raw files (`platform/helpers/storage/warehouse_store.py`): `warehouse/portfolio.duckdb.gz`,
    `warehouse/manifest.json`, `warehouse/raw/` and `warehouse/features/`. Fetch it anywhere with

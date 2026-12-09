@@ -5,6 +5,7 @@
  * technology is a button that filters the board on it.
  */
 import { l } from '../i18n'
+import type { CvMatchResult } from './cvMatch'
 import { https, workModeOf, type Mine, type Row, type WorkMode } from './data'
 import AdText from './AdText'
 import { day, expLabel, expTone, left } from './labels'
@@ -36,6 +37,8 @@ type Props = {
   featureKinds?: Map<string, string>
   /** Optional custom label for the back button (e.g., when opened from Map view). */
   backLabel?: string
+  /** Optional explainable client-side CV match breakdown. */
+  cvMatch?: CvMatchResult | null
 }
 
 const FIT_WORD: Record<string, [string, string]> = {
@@ -69,6 +72,7 @@ export default function AdDetail({
   onEmployer,
   featureKinds,
   backLabel,
+  cvMatch,
 }: Props) {
   const { ad, mine } = row
   const source = https(ad.source_url)
@@ -173,6 +177,38 @@ export default function AdDetail({
               </li>
             )}
           </ul>
+        )}
+
+        {cvMatch && (
+          <section
+            className="ja-fit-evidence ja-cv-match-card"
+            aria-labelledby="ja-cv-match-heading"
+          >
+            <div className="ja-cv-match-head">
+              <h3 id="ja-cv-match-heading">{l('CV match', 'CV-matchning')}</h3>
+              <span className="ja-cv-match-pct">{cvMatch.score}%</span>
+            </div>
+            {cvMatch.reasons.length > 0 && (
+              <p className="ja-fit-summary">{cvMatch.reasons.join(' · ')}</p>
+            )}
+            {(cvMatch.matchedRequired.length > 0 ||
+              cvMatch.matchedPreferred.length > 0) && (
+              <p className="ja-cv-match-line">
+                <strong>{l('Matched from CV', 'Matchar ditt CV')}:</strong>{' '}
+                {[...cvMatch.matchedRequired, ...cvMatch.matchedPreferred].join(
+                  ', ',
+                )}
+              </p>
+            )}
+            {cvMatch.missingRequired.length > 0 && (
+              <p className="ja-cv-match-line ja-cv-match-gaps">
+                <strong>
+                  {l('Missing key requirements', 'Saknade nyckelkrav')}:
+                </strong>{' '}
+                {cvMatch.missingRequired.join(', ')}
+              </p>
+            )}
+          </section>
         )}
 
         {techEval && techEval.explanation && (

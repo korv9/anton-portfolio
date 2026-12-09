@@ -3,6 +3,7 @@
  * pages. */
 import type { CSSProperties, RefObject } from 'react'
 import { l } from '../i18n'
+import type { CvMatchResult } from './cvMatch'
 import type { Row } from './model'
 import { expLabel, expTone, markLabel } from './labels'
 import { daysBetween } from './query'
@@ -21,14 +22,31 @@ type Props = {
   listKey: string
   /** The reader's stack and required technologies: each item says which of them it names. */
   chosen: string[]
+  /** Optional client-side CV match scores keyed by ad ID. */
+  cvScores?: Map<string, CvMatchResult>
+  /** Optional sort toggle for "Best CV match". */
+  sortByCv?: boolean
+  onToggleCvSort?: () => void
 }
 
 export default function JobList(p: Props) {
   return (
     <div className="ja-list-pane">
-      <h2 className="ja-list-head" id="ja-list-head">
-        {l('Ads', 'Annonser')} <span className="ja-count">{p.total}</span>
-      </h2>
+      <div className="ja-list-head-row">
+        <h2 className="ja-list-head" id="ja-list-head">
+          {l('Ads', 'Annonser')} <span className="ja-count">{p.total}</span>
+        </h2>
+        {p.cvScores && p.cvScores.size > 0 && p.onToggleCvSort && (
+          <button
+            type="button"
+            className="btn-quiet ja-cv-sort-btn"
+            aria-pressed={p.sortByCv}
+            onClick={p.onToggleCvSort}
+          >
+            {l('Best CV match', 'Bäst CV-match')}
+          </button>
+        )}
+      </div>
       <p className="visually-hidden" aria-live="polite" aria-atomic="true">
         {p.total === 1
           ? l('1 job', '1 jobb')
@@ -52,6 +70,7 @@ export default function JobList(p: Props) {
                 current={r.ad.id === p.selectedId}
                 onOpen={p.onOpen}
                 chosen={p.chosen}
+                cvScore={p.cvScores?.get(r.ad.id)?.score}
               />
             </li>
           ))}
@@ -76,6 +95,7 @@ type ItemProps = {
   current: boolean
   onOpen: (id: string) => void
   chosen: string[]
+  cvScore?: number
 }
 
 function Item({
@@ -84,6 +104,7 @@ function Item({
   href,
   current,
   onOpen,
+  cvScore,
 }: ItemProps) {
   const days = daysBetween(day, ad.application_deadline)
   const place =
@@ -125,6 +146,12 @@ function Item({
           <span className="ja-exp-tag" data-exp={tone}>
             {exp}
           </span>
+          {cvScore != null && (
+            <>
+              {' · '}
+              <span className="ja-cv-score-pill">{cvScore}% CV</span>
+            </>
+          )}
           {mine && (
             <>
               {' · '}

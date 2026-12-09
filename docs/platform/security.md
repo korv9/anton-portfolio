@@ -9,8 +9,15 @@ Data publication jobs accept only `main` and use the separate environment.
 
 The Worker fails closed. Both `/api/embed` and `/api/answer` take POST only, answer 403 to a request
 with another site's `Origin`, and answer 503 when the `RATE_LIMITER` binding is missing, because
-Workers AI spends the account's neurons. `/api/jobs/*` also answers 503 without the limiter. Reads and writes of the owner's job reviews (`/api/jobs/reviews*`) need the `JOB_ASSIST_TOKEN`
-bearer token and refuse a foreign origin (`worker/jobs.ts`). `worker/index.test.ts` tests the AI routes.
+Workers AI spends the account's neurons. `/api/jobs/*` and `/api/auth/*` also answer 503 without the limiter.
+
+Multi-user authentication (`worker/auth.ts`) implements Google OAuth 2.0 Authorization Code Flow with PKCE (`S256`) using Web Crypto APIs only:
+- `GET /api/auth/google/login` issues an HMAC-signed `__Host-oauth_state` cookie (`HttpOnly`, `Secure`, `SameSite=Lax`, `Path=/`, `Max-Age=600`).
+- `GET /api/auth/google/callback` verifies state and exchanges the code with `code_verifier`, verifies Google's `id_token` RS256 signature against Google's JWKS (`https://www.googleapis.com/oauth2/v3/certs`), checks `iss`, `aud`, `exp` and `email_verified === true`, stores only the SHA-256 hash of the session token in D1 (`sessions`), and sets `__Host-session` (`HttpOnly`, `Secure`, `SameSite=Lax`, `Path=/`).
+- `POST /api/auth/logout` and `DELETE /api/auth/account` enforce same-origin (`Origin` / `Sec-Fetch-Site`); logout deletes the D1 session and account deletion cascades across `users`, `sessions`, `user_job_reviews`, `user_preferences`, and `user_cvs` while clearing `__Host-session`.
+- `GET/PUT/DELETE /api/jobs/cv` requires an authenticated session, caps payloads at 32 KB, stores only the structured CV profile by default (`store_text: false`), and keeps PDF/text extraction strictly client-side.
+- Reads and writes under `/api/jobs/*` (`worker/jobs.ts`) resolve either an authenticated D1 session or (backwards-compatibly) the `JOB_ASSIST_TOKEN` bearer token via `resolveActor()`, refusing foreign origins.
+- OAuth credentials belong strictly in Cloudflare Worker secrets (`GOOGLE_CLIENT_SECRET`, optional `AUTH_COOKIE_SECRET`, optional `OWNER_GOOGLE_EMAIL`, optional `OWNER_USER_ID`, plus `GOOGLE_CLIENT_ID` as a Worker variable or secret) — never committed to Git. `worker/index.test.ts`, `worker/jobs.test.ts`, and `worker/auth.test.ts` test all routes.
 
 ## Local checks
 

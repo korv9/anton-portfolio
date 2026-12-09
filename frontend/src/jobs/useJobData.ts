@@ -5,11 +5,13 @@
  */
 import { useCallback, useEffect, useRef, useState } from 'react'
 import {
+  deleteReview,
   loadDelivered,
   loadPreferences,
   loadRecords,
   remainingText,
   savePreferences,
+  syncReviews,
   TO_STORE,
   write,
   type Delivered,
@@ -30,8 +32,8 @@ import {
   writeLocal,
 } from './mine'
 
-/** `owner` reloads the owner store's statuses, which only the token reads. */
-export function useJobData(owner: boolean) {
+/** `signedIn` reloads account records from D1 (via Google session cookie or legacy owner token). */
+export function useJobData(signedIn: boolean) {
   const [data, setData] = useState<Delivered | null>(null)
   const [records, setRecords] = useState<Records>({
     reviews: {},
@@ -45,8 +47,8 @@ export function useJobData(owner: boolean) {
   const [failed, setFailed] = useState('')
   const [attempt, setAttempt] = useState(0)
 
-  const ownerRef = useRef(owner)
-  ownerRef.current = owner
+  const ownerRef = useRef(signedIn)
+  ownerRef.current = signedIn
   const recordsRef = useRef(records)
   recordsRef.current = records
 
@@ -54,8 +56,20 @@ export function useJobData(owner: boolean) {
   if (!queueRef.current) {
     queueRef.current = createSyncQueue(
       async (id, value) => {
+        if (!value) {
+          await deleteReview(id)
+          const nextReviews = { ...recordsRef.current.reviews }
+          delete nextReviews[id]
+          recordsRef.current = { ...recordsRef.current, reviews: nextReviews }
+          setRecords((r) => {
+            const copy = { ...r.reviews }
+            delete copy[id]
+            return { ...r, reviews: copy }
+          })
+          return
+        }
         const body = {
-          status: value ? TO_STORE[value] : 'new',
+          status: TO_STORE[value],
           note: recordsRef.current.reviews[id]?.note ?? '',
         }
         await write(`reviews/${id}`, 'PUT', JSON.stringify(body))
@@ -84,18 +98,41 @@ export function useJobData(owner: boolean) {
 
   useEffect(() => {
     let live = true
-    loadRecords().then((r) => {
+    loadRecords(signedIn).then(async (r) => {
       if (!live) return
       recordsRef.current = r
       setRecords(r)
       if (!r.available) {
-        if (!owner) queueRef.current?.resetFailures()
+        if (!signedIn) queueRef.current?.resetFailures()
         return
       }
-      // The owner store wins for synced items; unsynced local edits in pending are kept and flushed.
+      // On sign-in, batch-sync any local-only marks in localStorage that aren't in D1 yet.
       const local = readLocal()
       const pending = readPending()
-      const merged = merge(local, r.reviews, pending)
+      const toUpload = Object.entries(local)
+        .filter(([id]) => !(id in r.reviews))
+        .slice(0, 200)
+        .map(([job_id, markVal]) => ({
+          job_id,
+          status: TO_STORE[markVal],
+          note: '',
+        }))
+      let authoritativeReviews = r.reviews
+      if (toUpload.length > 0) {
+        try {
+          const synced = await syncReviews(toUpload)
+          if (!live) return
+          if (synced?.reviews) {
+            authoritativeReviews = synced.reviews
+            const nextRec = { ...r, reviews: authoritativeReviews }
+            recordsRef.current = nextRec
+            setRecords(nextRec)
+          }
+        } catch {
+          setUnsynced(true)
+        }
+      }
+      const merged = merge(local, authoritativeReviews, pending)
       for (const id of new Set([...Object.keys(local), ...Object.keys(merged)]))
         writeLocal(id, merged[id])
       setMine(merged)
@@ -104,15 +141,15 @@ export function useJobData(owner: boolean) {
     return () => {
       live = false
     }
-  }, [attempt, owner])
+  }, [attempt, signedIn])
 
   useEffect(() => {
     let live = true
-    if (!owner) {
+    if (!signedIn) {
       setPrefsSynced(false)
       return
     }
-    loadPreferences().then(({ preferences, available }) => {
+    loadPreferences(signedIn).then(({ preferences, available }) => {
       if (!live || !available) return
       setPrefsSynced(true)
       if (preferences) {
@@ -129,7 +166,7 @@ export function useJobData(owner: boolean) {
     return () => {
       live = false
     }
-  }, [attempt, owner])
+  }, [attempt, signedIn])
 
   const retry = useCallback(() => setAttempt((n) => n + 1), [])
 

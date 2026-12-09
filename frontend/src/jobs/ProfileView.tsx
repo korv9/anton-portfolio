@@ -4,11 +4,15 @@
  */
 import { useState } from 'react'
 import { l } from '../i18n'
+import AccountCard from './AccountCard'
+import CvPanel from './CvPanel'
+import type { CvProfile, StoredCv } from './cvParser'
 import type { Delivered, Mine, Records, Row } from './data'
 import { deadlines } from './ics'
 import { day } from './labels'
 import Sections from './Sections'
 import StackPicker from './StackPicker'
+import type { AuthState } from './useAuth'
 
 type Props = {
   data: Delivered
@@ -16,11 +20,20 @@ type Props = {
   stack: string[]
   onStack: (stack: string[]) => void
   onOpenAd: (id: string) => void
-  owner: boolean
-  ownerOpen: boolean
-  onOwner: (on: boolean) => void
+  auth: AuthState
+  cv: StoredCv | null
+  onSaveCv: (payload: {
+    filename: string | null
+    profile: CvProfile
+    store_text: boolean
+    extracted_text?: string
+  }) => Promise<void>
+  onDeleteCv: () => Promise<void>
+  onAccountDeleted: () => void
   available: boolean
+  unsynced: boolean
   problem?: Records['problem']
+  ownerOpen?: boolean
 }
 
 const BUCKETS: [Mine, [string, string]][] = [
@@ -35,11 +48,14 @@ export default function ProfileView({
   stack,
   onStack,
   onOpenAd,
-  owner,
-  ownerOpen,
-  onOwner,
+  auth,
+  cv,
+  onSaveCv,
+  onDeleteCv,
+  onAccountDeleted,
   available,
-  problem,
+  unsynced,
+  ownerOpen,
 }: Props) {
   const [bucket, setBucket] = useState<Mine>('saved')
   const byBucket = {
@@ -48,9 +64,24 @@ export default function ProfileView({
     closed: rows.filter((r) => r.mine === 'closed'),
   }
   const activeRows = byBucket[bucket]
+  const trackedCount =
+    byBucket.saved.length + byBucket.applied.length + byBucket.closed.length
 
   return (
     <div className="ja-profile">
+      <AccountCard
+        auth={auth}
+        trackedCount={trackedCount}
+        synced={available}
+        unsynced={unsynced}
+      />
+      <CvPanel
+        auth={auth}
+        cv={cv}
+        onSaveCv={onSaveCv}
+        onDeleteCv={onDeleteCv}
+        onAccountDeleted={onAccountDeleted}
+      />
       <div className="ja-overview-grid">
         <section className="ja-card" aria-labelledby="ja-profile-tracker">
           <div className="ja-card-head">
@@ -159,16 +190,9 @@ export default function ProfileView({
 
       <details className="ja-card ja-status-fold" open={ownerOpen || undefined}>
         <summary className="ja-label">
-          {l('Pipeline status & owner sync', 'Driftstatus & ägarsynk')}
+          {l('Pipeline status', 'Driftstatus')}
         </summary>
-        <Sections
-          data={data}
-          owner={owner}
-          ownerOpen={ownerOpen}
-          onOwner={onOwner}
-          available={available}
-          problem={problem}
-        />
+        <Sections data={data} />
       </details>
     </div>
   )

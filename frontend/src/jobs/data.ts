@@ -4,6 +4,7 @@
  * only with the owner token, kept on this device until the owner forgets it.
  */
 import { fetchJson } from '../dataSource'
+import type { CvProfile, StoredCv } from './cvParser'
 import type { Delivered, Optional, Records } from './model'
 import { normalizePreferences, type UserPreferences } from './preferences'
 import type { MarketFiles } from './market-figures'
@@ -53,18 +54,23 @@ export async function loadDelivered(): Promise<Delivered> {
 const problem = (status: number): Records['problem'] =>
   status === 401 ? 'token' : status === 503 ? 'storage' : 'offline'
 
+function authHeaders(extra: Record<string, string> = {}): HeadersInit {
+  const token = ownerToken()
+  return token ? { ...extra, Authorization: `Bearer ${token}` } : extra
+}
+
 /**
- * The owner's statuses from the owner store, read only with the owner token: they sit next to
- * named employers. Empty and marked unavailable, with the reason, without the token or when the
- * Worker refuses, has no storage or cannot be reached.
+ * The user's statuses from D1 (/api/jobs/reviews), read via Google session cookie or legacy
+ * owner token. Empty and marked unavailable when signed out or unreachable.
  */
-export async function loadRecords(): Promise<Records> {
+export async function loadRecords(signedIn = false): Promise<Records> {
   const token = ownerToken()
   const none = { reviews: {}, available: false }
-  if (!token) return none
+  if (!signedIn && !token) return none
   try {
     const r = await fetch('/api/jobs/reviews', {
-      headers: { Authorization: `Bearer ${token}` },
+      credentials: 'same-origin',
+      headers: authHeaders(),
     })
     if (!r.ok) return { ...none, problem: problem(r.status) }
     return { ...(await r.json()), available: true }
@@ -73,16 +79,17 @@ export async function loadRecords(): Promise<Records> {
   }
 }
 
-/** Loads saved account preferences from /api/jobs/preferences when signed in with the owner token. */
-export async function loadPreferences(): Promise<{
+/** Loads saved account preferences from /api/jobs/preferences when signed in. */
+export async function loadPreferences(signedIn = false): Promise<{
   preferences: UserPreferences | null
   available: boolean
 }> {
   const token = ownerToken()
-  if (!token) return { preferences: null, available: false }
+  if (!signedIn && !token) return { preferences: null, available: false }
   try {
     const r = await fetch('/api/jobs/preferences', {
-      headers: { Authorization: `Bearer ${token}` },
+      credentials: 'same-origin',
+      headers: authHeaders(),
     })
     if (!r.ok) return { preferences: null, available: false }
     const body = (await r.json()) as {
@@ -99,34 +106,87 @@ export async function loadPreferences(): Promise<{
   }
 }
 
-/** Saves account preferences to /api/jobs/preferences when signed in with the owner token. */
+/** Saves account preferences to /api/jobs/preferences when signed in. */
 export async function savePreferences(prefs: UserPreferences) {
   await write('preferences', 'PUT', JSON.stringify(normalizePreferences(prefs)))
+}
+
+/** Batch-syncs local localStorage marks to D1 (latest updated_at wins). */
+export async function syncReviews(
+  items: {
+    job_id: string
+    status: string
+    note?: string
+    updated_at?: string
+  }[],
+): Promise<{
+  synced: number
+  reviews: Records['reviews']
+}> {
+  return write('reviews/sync', 'POST', JSON.stringify({ reviews: items }))
+}
+
+/** Removes a saved review mark/note from D1. */
+export async function deleteReview(id: string) {
+  const response = await fetch(`/api/jobs/reviews/${encodeURIComponent(id)}`, {
+    method: 'DELETE',
+    credentials: 'same-origin',
+    headers: authHeaders(),
+  })
+  const result = await response.json().catch(() => ({}))
+  if (!response.ok) throw new Error(result.error ?? `HTTP ${response.status}`)
+  return result
+}
+
+/** Loads the signed-in user's structured CV profile from /api/jobs/cv. */
+export async function loadCv(signedIn: boolean): Promise<StoredCv | null> {
+  if (!signedIn) return null
+  try {
+    const r = await fetch('/api/jobs/cv', {
+      credentials: 'same-origin',
+      cache: 'no-store',
+    })
+    if (!r.ok) return null
+    const body = (await r.json()) as { cv?: StoredCv | null }
+    return body.cv ?? null
+  } catch {
+    return null
+  }
+}
+
+/** Saves the signed-in user's structured CV profile (and optional raw text) to /api/jobs/cv. */
+export async function saveCv(payload: {
+  filename: string | null
+  profile: CvProfile
+  store_text: boolean
+  extracted_text?: string
+}): Promise<{ updated_at: string; has_text: boolean }> {
+  return write('cv', 'PUT', JSON.stringify(payload))
+}
+
+/** Deletes the signed-in user's CV row from D1. */
+export async function deleteCv() {
+  const response = await fetch('/api/jobs/cv', {
+    method: 'DELETE',
+    credentials: 'same-origin',
+  })
+  const result = await response.json().catch(() => ({}))
+  if (!response.ok) throw new Error(result.error ?? `HTTP ${response.status}`)
+  return result
 }
 
 // localStorage: the owner pastes the token once per device (docs/products/jobs/job-assistant.md, Security of
 // writes); it is sent only to this site's /api/jobs/ routes and removed by "Forget the token".
 const TOKEN_KEY = 'job-assistant-owner-token'
-// Where storage is blocked (some private windows) the token lasts for this page only.
-let memory = ''
 export const ownerToken = () => {
   try {
-    return localStorage.getItem(TOKEN_KEY) ?? memory
+    return localStorage.getItem(TOKEN_KEY) ?? ''
   } catch {
-    return memory
-  }
-}
-export const setOwnerToken = (token: string) => {
-  memory = token
-  try {
-    if (token) localStorage.setItem(TOKEN_KEY, token)
-    else localStorage.removeItem(TOKEN_KEY)
-  } catch {
-    /* storage blocked: memory holds it */
+    return ''
   }
 }
 
-/** A write to the owner routes; the token is sent only to this site's /api/jobs/. */
+/** A write to the account routes; authenticates via session cookie or legacy owner token. */
 export async function write(
   path: string,
   method: 'PUT' | 'POST',
@@ -136,7 +196,8 @@ export async function write(
   const response = await fetch(`/api/jobs/${path}`, {
     method,
     body,
-    headers: { 'Content-Type': type, Authorization: `Bearer ${ownerToken()}` },
+    credentials: 'same-origin',
+    headers: authHeaders({ 'Content-Type': type }),
   })
   const result = await response.json().catch(() => ({}))
   if (!response.ok) throw new Error(result.error ?? `HTTP ${response.status}`)

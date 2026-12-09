@@ -156,7 +156,11 @@ def test_pipeline_yml_job_assistant_steps_and_no_duplicate_checks():
     assert len(publish_cmds) == 1 and "helpers.publish.release publish" in publish_cmds[0]
     assert len(delivery["checks"]) == 4
 
-    steps = {Path(s["ingest"].split()[-1]).name: s for s in config["subjects"]["job_assistant"]["steps"] if "ingest" in s}
+    steps = {
+        next(Path(tok).name for tok in s["ingest"].split() if tok.endswith(".py")): s
+        for s in config["subjects"]["job_assistant"]["steps"]
+        if "ingest" in s
+    }
     for critical in ("ads.py", "links.py", "names.py"):
         assert not steps[critical].get("optional"), f"{critical} must be required"
     for optional in ("jsearch.py", "ats.py", "ted.py", "ted_results.py", "register.py",

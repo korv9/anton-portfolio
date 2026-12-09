@@ -933,3 +933,289 @@
   background: #231d19;
   color: #f5f2ed;
 }
+
+/* Multi-user Google account card in Profile view (Warm Espresso Editorial) */
+.ja-account-card {
+  margin-bottom: var(--sp-3);
+}
+
+.ja-account-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.ja-account-identity {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  min-width: 0;
+}
+
+.ja-account-avatar {
+  width: 40px;
+  height: 40px;
+  border-radius: 999px;
+  object-fit: cover;
+  flex-shrink: 0;
+}
+
+.ja-account-initials {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 14px;
+  font-weight: 700;
+  background: var(--js-surface-hover, #2d2520);
+  color: var(--js-accent, #8dd6b8);
+}
+
+.ja-account-copy {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+}
+
+.ja-account-title {
+  margin: 0;
+  font-size: 1.08rem;
+  font-weight: 700;
+  line-height: 1.2;
+}
+
+.ja-google-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 18px;
+  border-radius: 999px;
+  border: 1px solid var(--js-control-border, #5c5048);
+  background: transparent;
+  color: var(--js-text, #f5f2ed);
+  font-family: var(--font);
+  font-size: 0.92rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition:
+    background 140ms ease,
+    border-color 140ms ease;
+}
+
+.ja-google-btn:hover {
+  background: var(--js-surface-hover, #2d2520);
+  border-color: var(--js-accent, #8dd6b8);
+}
+
+[data-js-theme='light'] .ja-google-btn {
+  border-color: rgba(17, 19, 21, 0.22);
+  color: #111315;
+}
+
+[data-js-theme='light'] .ja-google-btn:hover {
+  background: rgba(17, 19, 21, 0.05);
+  border-color: #111315;
+}
+
+.ja-sync-ok {
+  color: var(--js-accent, #8dd6b8);
+  font-weight: 600;
+}
+
+[data-js-theme='light'] .ja-sync-ok {
+  color: #15803d;
+}
+
+.ja-sync-warn {
+  color: #e0a96d;
+  font-weight: 600;
+}
+
+/* CV upload, structured profile editor & explainable CV match cards (Phase C) */
+.ja-cv-panel {
+  display: grid;
+  gap: 14px;
+  margin-bottom: var(--sp-3);
+}
+
+.ja-cv-upload-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  align-items: center;
+}
+
+.ja-cv-file-btn {
+  position: relative;
+  overflow: hidden;
+  cursor: pointer;
+}
+
+.ja-cv-file-btn input[type='file'] {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+
+.ja-cv-textarea {
+  width: 100%;
+  resize: vertical;
+  padding: 10px 12px;
+  border-radius: 6px;
+  border: 1px solid var(--js-control-border, #5c5048);
+  background: var(--js-bg, #1a1512);
+  color: var(--js-text, #f5f2ed);
+  font-family: var(--font);
+  font-size: 0.9rem;
+  line-height: 1.5;
+}
+
+[data-js-theme='light'] .ja-cv-textarea {
+  background: #ffffff;
+  color: #111315;
+  border-color: rgba(17, 19, 21, 0.2);
+}
+
+.ja-cv-fields {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 14px;
+}
+
+.ja-cv-field {
+  display: grid;
+  gap: 4px;
+}
+
+.ja-cv-skills-block {
+  display: grid;
+  gap: 8px;
+}
+
+.ja-cv-skill-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.ja-cv-skill-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: var(--js-surface-hover, #2d2520);
+  color: var(--js-text, #f5f2ed);
+  font-size: 0.85rem;
+  font-weight: 500;
+}
+
+[data-js-theme='light'] .ja-cv-skill-tag {
+  background: rgba(17, 19, 21, 0.07);
+  color: #111315;
+}
+
+.ja-cv-skill-tag button {
+  border: none;
+  background: transparent;
+  color: inherit;
+  opacity: 0.7;
+  cursor: pointer;
+  padding: 0;
+  font-size: 1rem;
+  line-height: 1;
+}
+
+.ja-cv-skill-tag button:hover {
+  opacity: 1;
+}
+
+.ja-cv-add-skill {
+  display: flex;
+  gap: 8px;
+  max-width: 340px;
+}
+
+.ja-cv-add-skill input {
+  flex: 1;
+  padding: 6px 10px;
+  border-radius: 6px;
+  border: 1px solid var(--js-control-border, #5c5048);
+  background: transparent;
+  color: inherit;
+  font-family: var(--font);
+  font-size: 0.88rem;
+}
+
+.ja-cv-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 14px;
+}
+
+.ja-danger-link {
+  color: #f28b82;
+}
+
+[data-js-theme='light'] .ja-danger-link {
+  color: #be123c;
+}
+
+.ja-danger-confirm {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.ja-list-head-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.ja-cv-score-pill {
+  color: var(--js-accent, #8dd6b8);
+  font-weight: 700;
+}
+
+[data-js-theme='light'] .ja-cv-score-pill {
+  color: #15803d;
+}
+
+.ja-cv-match-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.ja-cv-match-pct {
+  font-size: 1.35rem;
+  font-weight: 800;
+  color: var(--js-accent, #8dd6b8);
+}
+
+[data-js-theme='light'] .ja-cv-match-pct {
+  color: #15803d;
+}
+
+.ja-cv-match-line {
+  margin: 6px 0 0;
+  font-size: 0.9rem;
+  line-height: 1.5;
+}
+
+.ja-cv-match-gaps {
+  color: #e0a96d;
+}
+
+[data-js-theme='light'] .ja-cv-match-gaps {
+  color: #b45309;
+}

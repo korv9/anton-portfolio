@@ -3,27 +3,14 @@
  * tools.
  */
 import { l } from '../i18n'
-import Owner from './Owner'
-import type { Delivered, Records } from './data'
+import type { Delivered } from './data'
 import { clock } from './labels'
 
 type Props = {
   data: Delivered
-  available: boolean
-  problem?: Records['problem']
-  owner: boolean
-  ownerOpen?: boolean
-  onOwner: (owner: boolean) => void
 }
 
-export default function Sections({
-  data,
-  available,
-  problem,
-  owner,
-  ownerOpen,
-  onOwner,
-}: Props) {
+export default function Sections({ data }: Props) {
   return (
     <div className="ja-sections">
       <section aria-labelledby="ja-ops">
@@ -59,14 +46,6 @@ export default function Sections({
           </table>
         </div>
       </section>
-
-      <Owner
-        owner={owner}
-        available={available}
-        problem={problem}
-        defaultOpen={ownerOpen}
-        onOwner={onOwner}
-      />
     </div>
   )
 }

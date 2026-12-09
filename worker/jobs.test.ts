@@ -5,7 +5,8 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import worker, { type Env } from './index.ts'
-import { SQL, type D1 } from './jobs.ts'
+import { AUTH_SQL, SESSION_COOKIE } from './auth.ts'
+import { hex, SQL, USER_SQL, type D1 } from './jobs.ts'
 
 const TOKEN = 'owner-secret-token'
 
@@ -272,4 +273,364 @@ test('preferences require owner token, persist stack/scope/window, and reject in
   assert.equal(got.preferences.level, 'up_to_3')
   assert.equal(got.preferences.window, '30')
   assert.ok(got.preferences.updated_at)
+})
+
+/** Multi-user in-memory D1 for testing strict tenant isolation across Google sessions. */
+function multiUserDb() {
+  const users = new Map<
+    string,
+    {
+      id: string
+      email: string
+      name: string | null
+      avatar_url: string | null
+    }
+  >()
+  const sessions = new Map<
+    string,
+    { session_hash: string; user_id: string; expires_at: string }
+  >()
+  const reviews = new Map<
+    string,
+    {
+      user_id: string
+      job_id: string
+      status: string
+      note: string
+      updated_at: string
+    }
+  >()
+  const prefs = new Map<
+    string,
+    { user_id: string; preferences_json: string; updated_at: string }
+  >()
+  const cvs = new Map<
+    string,
+    {
+      user_id: string
+      filename: string | null
+      profile_json: string
+      extracted_text: string | null
+      updated_at: string
+    }
+  >()
+
+  const db: D1 = {
+    prepare: (sql) => ({
+      bind: (...v) => ({
+        run: async () => {
+          if (sql === USER_SQL.upsertReview) {
+            const k = `${v[0]}\u0000${v[1]}`
+            reviews.set(k, {
+              user_id: String(v[0]),
+              job_id: String(v[1]),
+              status: String(v[2]),
+              note: String(v[3]),
+              updated_at: String(v[4]),
+            })
+            return { meta: { changes: 1 } }
+          }
+          if (sql === USER_SQL.syncReview) {
+            const k = `${v[0]}\u0000${v[1]}`
+            const existing = reviews.get(k)
+            if (existing && String(v[4]) <= existing.updated_at) {
+              return { meta: { changes: 0 } }
+            }
+            reviews.set(k, {
+              user_id: String(v[0]),
+              job_id: String(v[1]),
+              status: String(v[2]),
+              note: String(v[3]),
+              updated_at: String(v[4]),
+            })
+            return { meta: { changes: 1 } }
+          }
+          if (sql === USER_SQL.deleteReview) {
+            const had = reviews.delete(`${v[0]}\u0000${v[1]}`)
+            return { meta: { changes: had ? 1 : 0 } }
+          }
+          if (sql === USER_SQL.upsertPreferences) {
+            prefs.set(String(v[0]), {
+              user_id: String(v[0]),
+              preferences_json: String(v[1]),
+              updated_at: String(v[2]),
+            })
+            return { meta: { changes: 1 } }
+          }
+          if (sql === USER_SQL.upsertCv) {
+            cvs.set(String(v[0]), {
+              user_id: String(v[0]),
+              filename: (v[1] as string | null) ?? null,
+              profile_json: String(v[2]),
+              extracted_text: (v[3] as string | null) ?? null,
+              updated_at: String(v[4]),
+            })
+            return { meta: { changes: 1 } }
+          }
+          if (sql === USER_SQL.deleteCv) {
+            const had = cvs.delete(String(v[0]))
+            return { meta: { changes: had ? 1 : 0 } }
+          }
+          throw new Error(`Unexpected run SQL: ${sql}`)
+        },
+        first: async <T>() => {
+          if (sql === AUTH_SQL.getSessionUser) {
+            const s = sessions.get(String(v[0]))
+            if (!s) return null
+            const u = users.get(s.user_id)
+            if (!u) return null
+            return { ...u, expires_at: s.expires_at } as T
+          }
+          if (sql === USER_SQL.getReview) {
+            return (reviews.get(`${v[0]}\u0000${v[1]}`) ?? null) as T | null
+          }
+          if (sql === USER_SQL.getPreferences) {
+            return (prefs.get(String(v[0])) ?? null) as T | null
+          }
+          if (sql === USER_SQL.getCv) {
+            return (cvs.get(String(v[0])) ?? null) as T | null
+          }
+          throw new Error(`Unexpected first SQL: ${sql}`)
+        },
+        all: async <T>() => {
+          if (sql === USER_SQL.listReviews) {
+            const found = [...reviews.values()]
+              .filter((r) => r.user_id === String(v[0]))
+              .sort((a, b) => a.job_id.localeCompare(b.job_id))
+            return { results: found as T[] }
+          }
+          throw new Error(`Unexpected all SQL: ${sql}`)
+        },
+      }),
+    }),
+  }
+
+  async function addSession(userId: string, email: string, rawToken: string) {
+    users.set(userId, { id: userId, email, name: email, avatar_url: null })
+    const hash = await hex(new TextEncoder().encode(rawToken))
+    sessions.set(hash, {
+      session_hash: hash,
+      user_id: userId,
+      expires_at: '2099-01-01T00:00:00.000Z',
+    })
+    return `${SESSION_COOKIE}=${rawToken}`
+  }
+
+  return { db, addSession }
+}
+
+test('multi-user tenant isolation, DELETE review, and batch POST /api/jobs/reviews/sync', async () => {
+  const store = multiUserDb()
+  const cookieA = await store.addSession('google:alice', 'alice@test', 'tok-a')
+  const cookieB = await store.addSession('google:bob', 'bob@test', 'tok-b')
+  const e = env(store.db)
+
+  // Alice saves a review and preferences
+  assert.equal(
+    (
+      await call(e, 'reviews/ad-100', {
+        method: 'PUT',
+        body: JSON.stringify({ status: 'applied', note: 'Alice private note' }),
+        headers: { Cookie: cookieA },
+        origin: 'https://site.test',
+      })
+    ).status,
+    200,
+  )
+  assert.equal(
+    (
+      await call(e, 'preferences', {
+        method: 'PUT',
+        body: JSON.stringify({
+          stack: ['Python', 'DuckDB'],
+          place: 'Stockholm',
+        }),
+        headers: { Cookie: cookieA },
+        origin: 'https://site.test',
+      })
+    ).status,
+    200,
+  )
+
+  // Bob cannot see Alice's reviews or preferences
+  const bobReviews = await (
+    await call(e, 'reviews', { headers: { Cookie: cookieB } })
+  ).json()
+  assert.deepEqual(bobReviews, { reviews: {} })
+  assert.equal(
+    (await call(e, 'reviews/ad-100', { headers: { Cookie: cookieB } })).status,
+    404,
+  )
+  const bobPrefs = await (
+    await call(e, 'preferences', { headers: { Cookie: cookieB } })
+  ).json()
+  assert.equal(bobPrefs.preferences, null)
+
+  // Bob deletes ad-100 -> Alice's ad-100 must remain untouched
+  assert.equal(
+    (
+      await call(e, 'reviews/ad-100', {
+        method: 'DELETE',
+        headers: { Cookie: cookieB },
+        origin: 'https://site.test',
+      })
+    ).status,
+    200,
+  )
+  const aliceStillHas = await (
+    await call(e, 'reviews/ad-100', { headers: { Cookie: cookieA } })
+  ).json()
+  assert.equal(aliceStillHas.status, 'applied')
+  assert.equal(aliceStillHas.note, 'Alice private note')
+
+  // Alice deletes her own review -> now 404
+  assert.equal(
+    (
+      await call(e, 'reviews/ad-100', {
+        method: 'DELETE',
+        headers: { Cookie: cookieA },
+        origin: 'https://site.test',
+      })
+    ).status,
+    200,
+  )
+  assert.equal(
+    (await call(e, 'reviews/ad-100', { headers: { Cookie: cookieA } })).status,
+    404,
+  )
+
+  // Batch sync: latest updated_at wins; >200 items rejected
+  const sync1 = await (
+    await call(e, 'reviews/sync', {
+      method: 'POST',
+      headers: { Cookie: cookieB },
+      origin: 'https://site.test',
+      body: JSON.stringify({
+        reviews: [
+          {
+            job_id: 'ad-200',
+            status: 'interesting',
+            note: 'newer',
+            updated_at: '2026-12-09T12:00:00.000Z',
+          },
+        ],
+      }),
+    })
+  ).json()
+  assert.equal(sync1.synced, 1)
+  assert.equal(sync1.reviews['ad-200'].status, 'interesting')
+
+  // Older timestamp does not overwrite newer entry
+  const sync2 = await (
+    await call(e, 'reviews/sync', {
+      method: 'POST',
+      headers: { Cookie: cookieB },
+      origin: 'https://site.test',
+      body: JSON.stringify({
+        reviews: [
+          {
+            job_id: 'ad-200',
+            status: 'pass',
+            note: 'stale',
+            updated_at: '2026-12-08T00:00:00.000Z',
+          },
+        ],
+      }),
+    })
+  ).json()
+  assert.equal(sync2.synced, 0)
+  assert.equal(sync2.reviews['ad-200'].status, 'interesting')
+
+  // Over 200 items -> 400
+  const tooMany = Array.from({ length: 201 }, (_, i) => ({
+    job_id: `ad-${i}`,
+    status: 'interesting',
+  }))
+  assert.equal(
+    (
+      await call(e, 'reviews/sync', {
+        method: 'POST',
+        headers: { Cookie: cookieB },
+        origin: 'https://site.test',
+        body: JSON.stringify({ reviews: tooMany }),
+      })
+    ).status,
+    400,
+  )
+})
+
+test('PUT/GET/DELETE /api/jobs/cv enforces session auth, 32 KB limit, store_text flag, and tenant isolation', async () => {
+  const store = multiUserDb()
+  const cookieA = await store.addSession('google:alice', 'alice@test', 'cv-a')
+  const cookieB = await store.addSession('google:bob', 'bob@test', 'cv-b')
+  const e = env(store.db)
+
+  // Unauthenticated -> 401
+  assert.equal((await call(e, 'cv')).status, 401)
+
+  // Save profile without raw text (privacy default)
+  const putRes = await call(e, 'cv', {
+    method: 'PUT',
+    headers: { Cookie: cookieA },
+    origin: 'https://site.test',
+    body: JSON.stringify({
+      filename: 'alice-cv.pdf',
+      profile: {
+        skills: ['Python', 'SQL', 'dbt'],
+        roles: ['data_engineer'],
+        experience_level: 'junior',
+        preferred_locations: ['Stockholm'],
+        work_mode: 'hybrid',
+      },
+      store_text: false,
+      extracted_text: 'should not be persisted',
+    }),
+  })
+  assert.equal(putRes.status, 200)
+  const putBody = (await putRes.json()) as { has_text: boolean }
+  assert.equal(putBody.has_text, false)
+
+  // Alice reads her CV back; Bob sees null
+  const aliceCv = (await (
+    await call(e, 'cv', { headers: { Cookie: cookieA } })
+  ).json()) as {
+    cv: { filename: string; has_text: boolean; profile: { skills: string[] } }
+  }
+  assert.equal(aliceCv.cv.filename, 'alice-cv.pdf')
+  assert.equal(aliceCv.cv.has_text, false)
+  assert.deepEqual(aliceCv.cv.profile.skills, ['Python', 'SQL', 'dbt'])
+
+  const bobCv = (await (
+    await call(e, 'cv', { headers: { Cookie: cookieB } })
+  ).json()) as { cv: unknown }
+  assert.equal(bobCv.cv, null)
+
+  // Oversized payload (>32 KB) -> 400
+  const huge = await call(e, 'cv', {
+    method: 'PUT',
+    headers: { Cookie: cookieA },
+    origin: 'https://site.test',
+    body: JSON.stringify({
+      profile: { skills: ['Python'] },
+      store_text: true,
+      extracted_text: 'x'.repeat(35_000),
+    }),
+  })
+  assert.equal(huge.status, 400)
+
+  // Delete CV -> now null
+  assert.equal(
+    (
+      await call(e, 'cv', {
+        method: 'DELETE',
+        headers: { Cookie: cookieA },
+        origin: 'https://site.test',
+      })
+    ).status,
+    200,
+  )
+  const afterDel = (await (
+    await call(e, 'cv', { headers: { Cookie: cookieA } })
+  ).json()) as { cv: unknown }
+  assert.equal(afterDel.cv, null)
 })

@@ -41,7 +41,7 @@ export const GROUP_DIM_LABELS: Record<GroupDim, [string, string]> = {
 }
 
 /** Standard SNI 2025 section labels in [English, Swedish]; falls back to SCB register text. */
-const SNI_SECTIONS: Record<string, [string, string]> = {
+export const SNI_SECTIONS: Record<string, [string, string]> = {
   A: ['Agriculture & forestry', 'Jordbruk och skogsbruk'],
   B: ['Mining & quarrying', 'Utvinning av mineral'],
   C: ['Manufacturing & industry', 'Tillverkning och industri'],

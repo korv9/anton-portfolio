@@ -56,10 +56,16 @@ read once a day. The export runs only when every dbt test passed.
 - Full remote is JobTech's workplace model "Distansarbete" where JobSearch gives it (the daily
   sweep sets it on every held ad), else full-remote wording in the text. Hybrid is on site.
 - Watch employers (`?tab=upcoming`): see below.
-- Operations and owner tools (`?tab=about`, `?tab=about&owner`, `Sections.tsx`, `Owner.tsx`): shows
-  the last fetch and publication timestamps (`status.json` `pipeline.last_fetch`) and the 7-day
-  UTC run table (`status.json` `runs`). Adding `&owner` (or having a stored token) opens the
-  **Owner tools** disclosure to save or forget `JOB_ASSIST_TOKEN` in `localStorage`.
+- Account, CV matching & operations (`?tab=profile`, `ProfileView.tsx`, `AccountCard.tsx`, `CvPanel.tsx`, `Sections.tsx`):
+  guests save marks, preferences and CV profiles in `localStorage`; signing in with Google (`GET /api/auth/google/login`,
+  PKCE OAuth 2.0 with `HttpOnly` `__Host-session` cookie) syncs local marks via `POST /api/jobs/reviews/sync`
+  and persists per-user reviews (`user_job_reviews`), preferences (`user_preferences`) and structured CV profiles
+  (`user_cvs` via `GET/PUT/DELETE /api/jobs/cv`) in D1 (`0004_multi_user_accounts.sql`). Client-side CV parsing
+  (`cvParser.ts`, synced from `platform/seeds/technology_patterns.csv` via `scripts/sync_taxonomy.mjs`) and
+  explainable 0–100% matching (`cvMatch.ts`) run locally in the browser; raw CV text is optional and off by default,
+  and `DELETE /api/auth/account` permanently removes the account and all D1 rows via `ON DELETE CASCADE`.
+  Also shows the last fetch/publication timestamps and 7-day UTC run table (`status.json`). Legacy
+  `Authorization: Bearer <JOB_ASSIST_TOKEN>` remains supported in `worker/jobs.ts` via `resolveActor()`.
 
 ## Ingestion, duplicates and removal
 
@@ -454,13 +460,26 @@ supplier, after a median 27 days (quartiles 7 and 71), counted from the publicat
   raised the AUC from 0.877 and is the largest weight; the TED features did not change it.
 - Career boards (`ats.py`, `ats_adapters.py`, `ats_discover.py`): Teamtailor (RSS + custom domains),
   Greenhouse, Lever, Ashby (`?includeCompensation=true`), SmartRecruiters, Recruitee, Workable,
-  Personio, Varbi, Workday CXS, Jobylon, Breezy HR and ReachMee public feeds. Postings strip HTML
-  and redact contact PII (`job_content.redact`) before storing `description`, `department`,
-  `employment_type`, `workplace_model`, `application_deadline` and `compensation`; `int_ad_skills`
-  and `export.py` extract skills and facts from both title and redacted description while keeping
-  `links.json` compact (`brief <= 280` chars). `ats_discover.py` validates probed URLs and redirects
-  against SSRF (blocking loopback, private, link-local and metadata IPs) and inspects career-page
-  HTML for RSS, JSON-LD and known ATS markers; `dim_organisation` carries normalized `domain`.
+  Personio, Varbi, Workday CXS, Jobylon, Breezy HR, ReachMee and public schema.org `JobPosting`
+  (`jsonld_career_page`) feeds. Postings strip HTML and redact contact PII (`job_content.redact`)
+  before storing `description`, `department`, `employment_type`, `workplace_model`,
+  `application_deadline` and `compensation`; `int_ad_skills` and `export.py` extract skills and
+  facts from both title and redacted description while keeping `links.json` compact (`brief <= 280`
+  chars).
+  - **Prioritized full-organisation discovery (`ats_discover.py`):** maintains a stateful queue across
+    all organisations in `dim_organisation`, ad stores and TED awards in
+    `warehouse/raw/_state/ats_discover_state.json` (Priority 1: orgs with ads/observed URLs or seeds;
+    Priority 2: TED award winners or high hiring signals; Priority 3: remaining orgs by size/revenue)
+    with revisit windows (`30d` for `no_board`, `90d` for `found` unless a board returns `404`/`410`)
+    and configurable batch size (`--max-orgs` / `ATS_DISCOVER_MAX_ORGS`, default `500`, plus
+    `--discover-only` for catch-up sweeps). Each organisation runs a three-step SSRF-validated,
+    `robots.txt`-respecting detector: observed ad URLs → company domain & internal career pages
+    (ATS embeds, RSS, JSON-LD `JobPosting`) → normalized slug probing fallback.
+  - **High-scale conditional polling (`ats.py`):** stores `ETag` and `Last-Modified` per board in
+    `warehouse/raw/_state/board_state.json`, sending `If-None-Match` / `If-Modified-Since` so
+    `304 Not Modified` boards reuse cached positions without re-parsing. Default capacity is
+    `--max-boards 3000` with tightened Tier 0 (`percent >= 70`, `horizons.7d >= 45`,
+    `horizons.14d >= 55`, or `verified_reference`/`strong_inferred` contract matches).
   All Swedish ATS roles are kept in `mart_canonical_jobs` with `data_it: bool` (`links.py` supports
   `--all-ssyk` / `JOB_LINKS_SCOPE=all`, defaulting to Data/IT).
 - TED (`ted.py`): contract award notices (`notice-type=can-standard`; corrections and contract

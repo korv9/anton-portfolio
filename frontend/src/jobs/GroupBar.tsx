@@ -13,7 +13,8 @@ import {
   type GroupOption,
 } from './grouping'
 import { num } from './labels'
-import { LEVELS, WORKS, type Facet, type Query } from './query'
+import { CONTRACT_GROUP_DIMS, EMPLOYER_GROUP_DIMS } from './mapBricks'
+import { LEVELS, WORKS, type Facet, type MapMode, type Query } from './query'
 import {
   ALL_SWEDEN,
   DEFAULT_PLACE,
@@ -69,8 +70,24 @@ export default function GroupBar({
   const [collapsed, setCollapsed] = useState(false)
   const [showAllSkills, setShowAllSkills] = useState(false)
 
+  const mapMode: MapMode =
+    query.map === 'contracts'
+      ? 'contracts'
+      : query.map === 'employers'
+        ? 'employers'
+        : 'ads'
   const dim = resolveGroupDim(query.group)
   const sub = resolveSubgroupDim(query.sub, dim)
+  const activeContractDim = CONTRACT_GROUP_DIMS.some(
+    (d) => d.key === query.group,
+  )
+    ? query.group
+    : 'industry'
+  const activeEmployerDim = EMPLOYER_GROUP_DIMS.some(
+    (d) => d.key === query.group,
+  )
+    ? query.group
+    : 'industry'
   const activeSkills = useMemo(() => stackOf(query.skill), [query.skill])
   const activeSkillSet = useMemo(() => new Set(activeSkills), [activeSkills])
 
@@ -91,6 +108,22 @@ export default function GroupBar({
       .sort((a, b) => b[1] - a[1])
       .slice(0, 14)
   }, [counts])
+
+  const setMapMode = (next: MapMode) => {
+    onQuery(
+      {
+        ...query,
+        map: next === 'ads' ? '' : next,
+        group: '',
+        sub: '',
+        groups: '',
+        focus: '',
+        sort: '',
+        gsort: '',
+      },
+      true,
+    )
+  }
 
   const setGroup = (next: GroupDim) => {
     const nextSub =
@@ -171,7 +204,7 @@ export default function GroupBar({
     >
       <div className="jm-ed-section">
         <div className="jm-ed-head-row">
-          <h2 className="jm-ed-heading">{l('GROUP BY', 'GRUPPERA')}</h2>
+          <h2 className="jm-ed-heading">{l('MAP', 'KARTA')}</h2>
           <button
             type="button"
             className="jm-ed-collapse"
@@ -182,24 +215,102 @@ export default function GroupBar({
           </button>
         </div>
         <div
+          className="jm-ed-inline"
+          role="group"
+          aria-label={l('Map view', 'Kartvy')}
+        >
+          {(
+            [
+              ['ads', ['Ads', 'Annonser']],
+              ['contracts', ['Contracts', 'Kontrakt']],
+              ['employers', ['Employers', 'Arbetsgivare']],
+            ] as [MapMode, [string, string]][]
+          ).map(([mode, label]) => {
+            const active = mapMode === mode
+            return (
+              <button
+                key={mode}
+                type="button"
+                aria-pressed={active}
+                className={active ? 'jm-ed-word is-active' : 'jm-ed-word'}
+                onClick={() => setMapMode(mode)}
+              >
+                {l(...label)}
+              </button>
+            )
+          })}
+        </div>
+      </div>
+
+      <div className="jm-ed-section">
+        <h2 className="jm-ed-heading">{l('GROUP BY', 'GRUPPERA')}</h2>
+        <div
           className="jm-ed-list"
           role="group"
           aria-label={l('Group by', 'Gruppera efter')}
         >
-          {DIM_ORDER.filter((d) => GROUP_DIMS.includes(d)).map((d) => {
-            const active = dim === d
-            return (
-              <button
-                key={d}
-                type="button"
-                aria-pressed={active}
-                className={active ? 'jm-ed-item is-active' : 'jm-ed-item'}
-                onClick={() => setGroup(d)}
-              >
-                {l(...GROUP_DIM_LABELS[d])}
-              </button>
-            )
-          })}
+          {mapMode === 'ads'
+            ? DIM_ORDER.filter((d) => GROUP_DIMS.includes(d)).map((d) => {
+                const active = dim === d
+                return (
+                  <button
+                    key={d}
+                    type="button"
+                    aria-pressed={active}
+                    className={active ? 'jm-ed-item is-active' : 'jm-ed-item'}
+                    onClick={() => setGroup(d)}
+                  >
+                    {l(...GROUP_DIM_LABELS[d])}
+                  </button>
+                )
+              })
+            : mapMode === 'contracts'
+              ? CONTRACT_GROUP_DIMS.map((d) => {
+                  const active = activeContractDim === d.key
+                  return (
+                    <button
+                      key={d.key}
+                      type="button"
+                      aria-pressed={active}
+                      className={active ? 'jm-ed-item is-active' : 'jm-ed-item'}
+                      onClick={() =>
+                        onQuery(
+                          {
+                            ...query,
+                            group: d.key === 'industry' ? '' : d.key,
+                            focus: '',
+                          },
+                          true,
+                        )
+                      }
+                    >
+                      {l(...d.label)}
+                    </button>
+                  )
+                })
+              : EMPLOYER_GROUP_DIMS.map((d) => {
+                  const active = activeEmployerDim === d.key
+                  return (
+                    <button
+                      key={d.key}
+                      type="button"
+                      aria-pressed={active}
+                      className={active ? 'jm-ed-item is-active' : 'jm-ed-item'}
+                      onClick={() =>
+                        onQuery(
+                          {
+                            ...query,
+                            group: d.key === 'industry' ? '' : d.key,
+                            focus: '',
+                          },
+                          true,
+                        )
+                      }
+                    >
+                      {l(...d.label)}
+                    </button>
+                  )
+                })}
         </div>
       </div>
 
@@ -235,7 +346,11 @@ export default function GroupBar({
               )
             }
           >
-            {l('End date', 'Slutdatum')}
+            {mapMode === 'contracts'
+              ? l('Value', 'Värde')
+              : mapMode === 'employers'
+                ? l('Employees', 'Anställda')
+                : l('End date', 'Slutdatum')}
           </button>
           <button
             type="button"
@@ -253,7 +368,11 @@ export default function GroupBar({
               )
             }
           >
-            {l('Upload date', 'Publicerad')}
+            {mapMode === 'contracts'
+              ? l('Newest', 'Nyast')
+              : mapMode === 'employers'
+                ? l('Contracts', 'Kontrakt')
+                : l('Upload date', 'Publicerad')}
           </button>
           <button
             type="button"
@@ -339,86 +458,100 @@ export default function GroupBar({
           </select>
         </div>
 
-        <div className="jm-ed-group">
-          <span className="jm-ed-label">{l('Seniority', 'Senioritet')}</span>
-          <div className="jm-ed-inline">
-            <button
-              type="button"
-              aria-pressed={!query.level}
-              className={!query.level ? 'jm-ed-word is-active' : 'jm-ed-word'}
-              onClick={() => onQuery({ ...query, level: '' }, true)}
-            >
-              {l('Any', 'Alla')}
-            </button>
-            {LEVELS.map((lv) => {
-              const active = query.level === lv
-              return (
+        {mapMode === 'ads' && (
+          <>
+            <div className="jm-ed-group">
+              <span className="jm-ed-label">
+                {l('Seniority', 'Senioritet')}
+              </span>
+              <div className="jm-ed-inline">
                 <button
-                  key={lv}
                   type="button"
-                  aria-pressed={active}
-                  className={active ? 'jm-ed-word is-active' : 'jm-ed-word'}
-                  onClick={() =>
-                    onQuery({ ...query, level: active ? '' : lv }, true)
+                  aria-pressed={!query.level}
+                  className={
+                    !query.level ? 'jm-ed-word is-active' : 'jm-ed-word'
                   }
+                  onClick={() => onQuery({ ...query, level: '' }, true)}
                 >
-                  {l(...LEVEL_SHORT[lv])}
+                  {l('Any', 'Alla')}
                 </button>
-              )
-            })}
-          </div>
-        </div>
+                {LEVELS.map((lv) => {
+                  const active = query.level === lv
+                  return (
+                    <button
+                      key={lv}
+                      type="button"
+                      aria-pressed={active}
+                      className={active ? 'jm-ed-word is-active' : 'jm-ed-word'}
+                      onClick={() =>
+                        onQuery({ ...query, level: active ? '' : lv }, true)
+                      }
+                    >
+                      {l(...LEVEL_SHORT[lv])}
+                    </button>
+                  )
+                })}
+              </div>
+            </div>
 
-        <div className="jm-ed-group">
-          <span className="jm-ed-label">{l('Work form', 'Arbetsform')}</span>
-          <div className="jm-ed-inline">
-            <button
-              type="button"
-              aria-pressed={!query.work}
-              className={!query.work ? 'jm-ed-word is-active' : 'jm-ed-word'}
-              onClick={() => onQuery({ ...query, work: '' }, true)}
-            >
-              {l('Any', 'Alla')}
-            </button>
-            {WORKS.map((w) => {
-              const active = query.work === w
-              return (
+            <div className="jm-ed-group">
+              <span className="jm-ed-label">
+                {l('Work form', 'Arbetsform')}
+              </span>
+              <div className="jm-ed-inline">
                 <button
-                  key={w}
                   type="button"
-                  aria-pressed={active}
-                  className={active ? 'jm-ed-word is-active' : 'jm-ed-word'}
-                  onClick={() =>
-                    onQuery({ ...query, work: active ? '' : w }, true)
+                  aria-pressed={!query.work}
+                  className={
+                    !query.work ? 'jm-ed-word is-active' : 'jm-ed-word'
                   }
+                  onClick={() => onQuery({ ...query, work: '' }, true)}
                 >
-                  {l(...WORK_SHORT[w])}
+                  {l('Any', 'Alla')}
                 </button>
-              )
-            })}
-          </div>
-        </div>
+                {WORKS.map((w) => {
+                  const active = query.work === w
+                  return (
+                    <button
+                      key={w}
+                      type="button"
+                      aria-pressed={active}
+                      className={active ? 'jm-ed-word is-active' : 'jm-ed-word'}
+                      onClick={() =>
+                        onQuery({ ...query, work: active ? '' : w }, true)
+                      }
+                    >
+                      {l(...WORK_SHORT[w])}
+                    </button>
+                  )
+                })}
+              </div>
+            </div>
 
-        <div className="jm-ed-group">
-          <button
-            type="button"
-            aria-pressed={query.no_clearance === '1'}
-            className={
-              query.no_clearance === '1' ? 'jm-ed-word is-active' : 'jm-ed-word'
-            }
-            onClick={() =>
-              onQuery(
-                {
-                  ...query,
-                  no_clearance: query.no_clearance === '1' ? '' : '1',
-                },
-                true,
-              )
-            }
-          >
-            {l('No security clearance', 'Utan säkerhetsprövning')}
-          </button>
-        </div>
+            <div className="jm-ed-group">
+              <button
+                type="button"
+                aria-pressed={query.no_clearance === '1'}
+                className={
+                  query.no_clearance === '1'
+                    ? 'jm-ed-word is-active'
+                    : 'jm-ed-word'
+                }
+                onClick={() =>
+                  onQuery(
+                    {
+                      ...query,
+                      no_clearance: query.no_clearance === '1' ? '' : '1',
+                    },
+                    true,
+                  )
+                }
+              >
+                {l('No security clearance', 'Utan säkerhetsprövning')}
+              </button>
+            </div>
+          </>
+        )}
 
         {allSkills.length > 0 && (
           <div className="jm-ed-group">
@@ -460,7 +593,11 @@ export default function GroupBar({
       <div className="jm-ed-footer">
         <span className="jm-ed-count">
           {num(totalShown === totalFiltered ? totalFiltered : totalShown)}{' '}
-          {l('ads', 'annonser')}
+          {mapMode === 'contracts'
+            ? l('contracts', 'kontrakt')
+            : mapMode === 'employers'
+              ? l('employers', 'arbetsgivare')
+              : l('ads', 'annonser')}
         </span>
         <div className="jm-ed-footer-links">
           {hasFilters && (

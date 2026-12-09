@@ -65,12 +65,14 @@ Two gates in `platform/helpers/validation/dq_gate.py` run before the upload:
 in `warehouse/.<tree>-pulled.json` (git-ignored). When a stored file changed in the bucket after
 this machine last pulled it, push refuses a local copy that also changed and names the key.
 Folders listed in `LOCAL_ONLY` in `platform/helpers/storage/warehouse_store.py` are never pushed.
-Incremental checkpoints (`warehouse/raw/_state/checkpoints.json`) and append-only source run logs
-(`warehouse/raw/_state/source_runs.jsonl`) are managed by `platform/helpers/storage/checkpoints.py`,
-committed atomically only after raw writes succeed, and synced with R2 under `_state`. Optional
-budget-gated web discovery (`platform/bronze/job_assistant/web_discovery.py`) stays disabled unless
-`WEB_DISCOVERY_PROVIDER` and `WEB_DISCOVERY_API_KEY` are configured, enforcing per-run and monthly
-query caps via `checkpoints`.
+Incremental checkpoints (`warehouse/raw/_state/checkpoints.json`), append-only source run logs
+(`warehouse/raw/_state/source_runs.jsonl`), full-organisation ATS discovery state
+(`warehouse/raw/_state/ats_discover_state.json`) and per-board HTTP conditional polling state
+(`warehouse/raw/_state/board_state.json` for `ETag` / `If-Modified-Since` → `304 Not Modified`) are
+synced with R2 under `_state`. `ats.py` runs with `--max-boards 3000 --max-orgs ${ATS_DISCOVER_MAX_ORGS:-500}`
+and supports `--discover-only --max-orgs N` for catch-up sweeps. Optional budget-gated web discovery
+(`platform/bronze/job_assistant/web_discovery.py`) stays disabled unless `WEB_DISCOVERY_PROVIDER` and
+`WEB_DISCOVERY_API_KEY` are configured, enforcing per-run and monthly query caps via `checkpoints`.
 
 ## Medallion layers
 
