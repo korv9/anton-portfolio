@@ -11,20 +11,16 @@
  * EEA likewise, and one whose notice gives no place is left out unless asked for. The role filter
  * reads the roles the procurement's own text names (a reading, not a vacancy).
  */
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
 import { l } from '../i18n'
-import { https } from './data'
-import type { Award, Organisation, Organisations } from './model'
+import JobMapCanvas from './JobMapCanvas'
+import type { BrickGroup } from './mapBricks'
+import type { Award, ExpTone, Organisation, Organisations } from './model'
 import type { Query } from './query'
 import { countyOf, type Profile } from './scope'
 import { profileName } from './ScopeBar'
 
-const SHOWN = 100
-const KIND: Record<NonNullable<Award['kind']>, [string, string]> = {
-  framework: ['Framework agreement', 'Ramavtal'],
-  signed: ['Signed contract', 'Undertecknat avtal'],
-  award: ['Award', 'Tilldelning'],
-}
+const SHOWN = 400
 
 type Props = {
   orgs: Organisations
@@ -112,14 +108,13 @@ export default function AwardsFeed({
   onEmployer,
 }: Props) {
   const mine = new Set(stack)
-  const [unknown, setUnknown] = useState(false)
   const county = countyOf(query.place, counties)
   const rows = Object.entries(orgs.organisations)
     .flatMap(([id, o]) => o.awards.map((a) => ({ id, o, a })))
     .filter(
       ({ a }) =>
         a.published >= since &&
-        inCounty(a, county, unknown) &&
+        inCounty(a, county, false) &&
         (!query.role || (a.roles ?? []).some(([r]) => r === query.role)),
     )
     .map((r) => ({
@@ -134,137 +129,90 @@ export default function AwardsFeed({
         x.a.publication_number.localeCompare(y.a.publication_number) ||
         x.o.name.localeCompare(y.o.name, 'sv'),
     )
-  const c = orgs.ted_coverage
+  const [focusedGroup, setFocusedGroup] = useState<string | null>(null)
+  const emptyChosen = useMemo(() => new Set<string>(), [])
+  const shownRows = rows.slice(0, SHOWN)
+  const isSingle = (a: Award) =>
+    a.intensity === 'high' || (a.kind !== 'framework' && a.winners === 1)
+  const brickLookup = new Map<string, string>()
+  const brickGroups: BrickGroup[] = [
+    {
+      key: 'single',
+      label: l('Single-winner contracts', 'Ensam-vinnare kontrakt'),
+      tone: 'junior' as ExpTone,
+      items: shownRows.filter(({ a }) => isSingle(a)),
+    },
+    {
+      key: 'framework',
+      label: l('Framework & multi-winner', 'Ramavtal & flera vinnare'),
+      tone: 'mid' as ExpTone,
+      items: shownRows.filter(({ a }) => !isSingle(a)),
+    },
+  ]
+    .filter((s) => s.items.length > 0)
+    .map((sec) => ({
+      key: sec.key,
+      label: sec.label,
+      count: sec.items.length,
+      items: sec.items.map(({ id, o, a, inNotice }) => {
+        const brickId = `${a.publication_number}-${id}`
+        brickLookup.set(brickId, id)
+        const valueM =
+          a.value != null && a.value >= 1_000_000
+            ? `${Math.round(a.value / 1_000_000)}`
+            : null
+        const skillTags = (stack.length ? inNotice : (a.skills ?? []))
+          .slice(0, 3)
+          .map((s) => s.skill)
+        const roleTags =
+          skillTags.length > 0
+            ? skillTags
+            : (a.roles ?? [])
+                .slice(0, 2)
+                .map(([r]) => profileName(r as Profile))
+        return {
+          id: brickId,
+          title: a.title ?? l('Untitled procurement', 'Upphandling utan titel'),
+          subtitle: `${o.name} · ${a.buyer ?? '–'} · ${placeText(a)} · ${dates(a)}`,
+          tone: sec.tone,
+          skills: roleTags.map((s, i) => ({ name: s, matched: i < 2 })),
+          badge: valueM
+            ? { num: valueM, unit: 'M' }
+            : {
+                num:
+                  a.winners === 1
+                    ? '1w'
+                    : a.kind === 'framework'
+                      ? 'FW'
+                      : 'TED',
+                unit: '',
+              },
+          kind: 'contract' as const,
+        }
+      }),
+    }))
+
+  if (rows.length === 0) {
+    return (
+      <p className="ja-empty" role="status">
+        {l('No award matches.', 'Ingen tilldelning matchar.')}
+      </p>
+    )
+  }
+
   return (
-    <div className="ja-card">
-      {county && (
-        <label className="ja-check">
-          <input
-            type="checkbox"
-            checked={unknown}
-            onChange={(e) => setUnknown(e.target.checked)}
-          />{' '}
-          {l(
-            'Include contracts whose place of performance is not stated',
-            'Ta med kontrakt utan angiven utförandeort',
-          )}
-        </label>
-      )}
-      {rows.length === 0 && (
-        <p className="ja-empty" role="status">
-          {l('No award matches.', 'Ingen tilldelning matchar.')}
-        </p>
-      )}
-      <ol className="ja-awards-feed">
-        {rows.slice(0, SHOWN).map(({ id, o, a, inNotice, inAds }) => {
-          const tedUrl = https(
-            a.url ??
-              `https://ted.europa.eu/en/notice/-/detail/${encodeURIComponent(a.publication_number)}`,
-          )
-          const highIntensity =
-            a.intensity === 'high' ||
-            (a.kind !== 'framework' && a.winners === 1)
-          return (
-            <li key={`${a.publication_number}-${id}`} className="ja-award-item">
-              <div className="ja-watch-row-top">
-                <strong>
-                  {a.title ??
-                    l('Untitled procurement', 'Upphandling utan titel')}
-                </strong>
-                <span className="ja-award-meta">
-                  {highIntensity && (
-                    <span className="ja-accent-num">
-                      {l('Single winner', 'Ensam vinnare')}
-                    </span>
-                  )}
-                  {a.kind && (
-                    <span className="ja-muted">{l(...KIND[a.kind])}</span>
-                  )}
-                  {tedUrl ? (
-                    <a href={tedUrl} rel="noreferrer" target="_blank">
-                      TED {a.publication_number}
-                    </a>
-                  ) : (
-                    <span>TED {a.publication_number}</span>
-                  )}
-                </span>
-              </div>
-              <p className="ja-award-sub">
-                <button
-                  type="button"
-                  className="ja-employer-link"
-                  onClick={() => onEmployer(id)}
-                >
-                  {o.name}
-                </button>
-                {a.winners != null &&
-                  a.winners > 1 &&
-                  l(
-                    ` (one of ${a.winners} winners)`,
-                    ` (en av ${a.winners} vinnare)`,
-                  )}
-                {' · '}
-                {l('Buyer', 'Köpare')}: {a.buyer ?? '–'}
-              </p>
-              <p className="ja-muted">
-                {l('Performed', 'Utförs')}: {placeText(a)} · {dates(a)}
-                {a.value != null &&
-                  a.currency &&
-                  ` · ${Math.round(a.value).toLocaleString('sv-SE')} ${a.currency}`}
-              </p>
-              {a.source === 'search' && (
-                <p className="ja-muted">
-                  {l(
-                    "From TED's search answer: lots and winners not verified in the notice",
-                    'Från TED:s sökning: delkontrakt och vinnare ej verifierade i meddelandet',
-                  )}
-                </p>
-              )}
-              {(a.roles ?? []).length > 0 && (
-                <p className="ja-muted">
-                  {l(
-                    'Could need (reading of the procurement, not a vacancy)',
-                    'Kan behöva (tolkning av upphandlingen, inte en ledig tjänst)',
-                  )}
-                  :{' '}
-                  {(a.roles ?? [])
-                    .map(([r, w]) => `${profileName(r as Profile)} (”${w}”)`)
-                    .join(', ')}
-                </p>
-              )}
-              {(stack.length ? inNotice : (a.skills ?? [])).length > 0 && (
-                <p className="ja-muted">
-                  {l('In notice', 'I underlaget')}:{' '}
-                  {(stack.length ? inNotice : (a.skills ?? []))
-                    .map((s) => `${s.skill} (”${s.matched}”)`)
-                    .join(', ')}
-                </p>
-              )}
-              {(stack.length ? inAds : (o.skills?.asked ?? []).slice(0, 6))
-                .length > 0 && (
-                <p className="ja-muted">
-                  {l('In supplier ads', 'I leverantörens annonser')}:{' '}
-                  {(stack.length ? inAds : (o.skills?.asked ?? []).slice(0, 6))
-                    .map(([s, n]) => `${s} (${n})`)
-                    .join(' · ')}{' '}
-                  · {openText(o, stack)}
-                </p>
-              )}
-            </li>
-          )
-        })}
-      </ol>
-      <details className="ja-method-fold">
-        <summary className="ja-label">
-          {l('About public contracts', 'Om offentliga kontrakt')}
-        </summary>
-        <p className="ja-muted">
-          {l(
-            `Contract awards to Swedish suppliers in TED (IT services and software), newest first.${c ? ` ${c.eforms} of ${c.notices} notices have their lots and winners read from the notice itself.` : ''}`,
-            `Tilldelningar till svenska leverantörer i TED (IT-tjänster och programvara), nyast först.${c ? ` ${c.eforms} av ${c.notices} meddelanden har delkontrakt och vinnare lästa ur meddelandet.` : ''}`,
-          )}
-        </p>
-      </details>
-    </div>
+    <JobMapCanvas
+      groups={[]}
+      brickGroups={brickGroups}
+      chosenSet={emptyChosen}
+      hasPopup={false}
+      focusedGroupKey={focusedGroup}
+      onOpenCard={(brickId) => {
+        const orgId = brickLookup.get(brickId)
+        if (orgId) onEmployer(orgId)
+      }}
+      onCloseCard={() => setFocusedGroup(null)}
+      onFocusGroup={(k) => setFocusedGroup((cur) => (cur === k ? null : k))}
+    />
   )
 }

@@ -7,11 +7,10 @@ import { useJsTheme } from '../jobs/theme'
 import './header.css'
 
 type JobsTab =
-  'overview' | '' | 'map' | 'employers' | 'upcoming' | 'market' | 'profile'
+  'overview' | 'map' | 'employers' | 'upcoming' | 'market' | 'profile'
 
 const JOBS_VIEWS: [JobsTab, [string, string]][] = [
   ['overview', ['Overview', 'Översikt']],
-  ['', ['Ads', 'Annonser']],
   ['map', ['Map', 'Karta']],
   ['employers', ['Employers', 'Arbetsgivare']],
   ['upcoming', ['Upcoming', 'Kommande']],
@@ -37,8 +36,13 @@ function activeJobsTab(params: URLSearchParams): JobsTab {
   if (tabParam === 'upcoming') return 'upcoming'
   if (tabParam === 'market') return 'market'
   if (tabParam === 'profile' || tabParam === 'about') return 'profile'
-  if (tabParam === 'map' || params.get('view') === 'map') return 'map'
-  if (tabParam === 'ads' || hasDirectAdsIntent) return ''
+  if (
+    tabParam === 'map' ||
+    params.get('view') === 'map' ||
+    tabParam === 'ads' ||
+    hasDirectAdsIntent
+  )
+    return 'map'
   return 'overview'
 }
 
@@ -71,11 +75,7 @@ export default function SiteHeader({ route }: { route: Route }) {
 
   const goJobsTab = (t: JobsTab) => {
     const p = new URLSearchParams(route.params)
-    if (t === '') {
-      p.set('tab', 'ads')
-      p.delete('view')
-      p.delete('focus')
-    } else if (t === 'map') {
+    if (t === 'map') {
       p.set('tab', 'ads')
       p.set('view', 'map')
     } else {

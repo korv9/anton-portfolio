@@ -1,20 +1,25 @@
 /**
- * Upcoming jobs in a clean 2-column white-card split:
- *   Left card: Verified Data/IT positions open on employers' own career boards.
- *   Right card: Model-scored employers likely to post a new Data/IT ad within 60 days.
+ * Zoomable jobBricks canvas space for Upcoming:
+ *   mode === 'jobs': Verified career-board positions grouped by role family, color-coded by freshness.
+ *   mode === 'signals': Model-scored hiring signals grouped by probability tier (70%+ green, 45-69% amber, <45% neutral).
  */
+import { useMemo, useState } from 'react'
 import { l } from '../i18n'
 import { https } from './data'
+import JobMapCanvas from './JobMapCanvas'
+import type { BrickGroup } from './mapBricks'
 import {
   ROLE_NAMES,
   type Employers,
+  type ExpTone,
   type Organisations,
   type Signals,
 } from './model'
-import type { Query } from './query'
+import { daysBetween, type Query } from './query'
 import { ALL_SWEDEN, inPlace, inProfile, placeOf } from './scope'
 
 type Props = {
+  mode: 'jobs' | 'signals'
   query: Query
   orgs: Organisations
   signals: Signals | null
@@ -24,13 +29,14 @@ type Props = {
   onEmployer: (number: string) => void
 }
 
-const SHOWN = 100
+const SHOWN = 400
 const prettyRole = (r: string) =>
   ROLE_NAMES[r]
     ? l(...ROLE_NAMES[r])
     : r.replace(/_/g, ' ').replace(/\b\w/g, (ch) => ch.toUpperCase())
 
 export default function WatchJobs({
+  mode,
   query,
   orgs,
   signals,
@@ -39,175 +45,198 @@ export default function WatchJobs({
   since,
   onEmployer,
 }: Props) {
+  const [focusedGroup, setFocusedGroup] = useState<string | null>(null)
+  const emptyChosen = useMemo(() => new Set<string>(), [])
   const whole = placeOf(query.place) === ALL_SWEDEN
-  const positions = Object.entries(orgs.organisations)
-    .flatMap(([id, o]) => (o.positions ?? []).map((p) => ({ id, o, p })))
-    .filter(
-      ({ p }) => inProfile(p.role, query.role) && (p.first_seen ?? '') >= since,
-    )
-    .filter(({ p }) =>
-      p.municipality ? inPlace(p.municipality, p.county, query.place) : whole,
-    )
-    .sort((a, b) => (b.p.first_seen ?? '').localeCompare(a.p.first_seen ?? ''))
+  const refDay = orgs.generated_at.slice(0, 10)
 
-  const scored = signals?.gate.passed ? Object.entries(signals.employers) : []
-  const leads = scored
-    .map(([id, s]) => {
-      const e = employers?.employers[id]
-      const places = (e?.municipalities ?? []).filter(([m]) =>
-        inPlace(m, counties.get(m) ?? null, query.place),
+  const jobCanvas = useMemo(() => {
+    if (mode !== 'jobs')
+      return {
+        groups: [] as BrickGroup[],
+        links: new Map<string, { url: string | null; orgId: string }>(),
+      }
+    const positions = Object.entries(orgs.organisations)
+      .flatMap(([id, o]) => (o.positions ?? []).map((p) => ({ id, o, p })))
+      .filter(
+        ({ p }) =>
+          inProfile(p.role, query.role) && (p.first_seen ?? '') >= since,
       )
-      const roles = (e?.roles ?? []).filter(([r]) => inProfile(r, query.role))
-      return { id, s, places, roles }
-    })
-    .filter((x) => x.places.length && x.roles.length)
-    .sort(
-      (a, b) =>
-        b.s.percent - a.s.percent || a.s.name.localeCompare(b.s.name, 'sv'),
+      .filter(({ p }) =>
+        p.municipality ? inPlace(p.municipality, p.county, query.place) : whole,
+      )
+      .sort((a, b) =>
+        (b.p.first_seen ?? '').localeCompare(a.p.first_seen ?? ''),
+      )
+      .slice(0, SHOWN)
+
+    const links = new Map<string, { url: string | null; orgId: string }>()
+    const byRole = new Map<string, typeof positions>()
+    for (const item of positions) {
+      const k = item.p.role || 'other'
+      const list = byRole.get(k)
+      if (list) list.push(item)
+      else byRole.set(k, [item])
+    }
+    const groups: BrickGroup[] = [...byRole.entries()]
+      .sort((a, b) => b[1].length - a[1].length)
+      .map(([roleKey, items]) => ({
+        key: roleKey,
+        label: prettyRole(roleKey),
+        count: items.length,
+        items: items.map(({ id, o, p }) => {
+          const url = https(p.url)
+          const brickId = `pos:${p.url}`
+          links.set(brickId, { url: url ?? null, orgId: id })
+          const age = daysBetween(p.first_seen, refDay)
+          const tone: ExpTone =
+            age != null && age <= 7
+              ? 'junior'
+              : age != null && age <= 30
+                ? 'mid'
+                : 'none'
+          const place = p.municipality
+            ? p.municipality
+            : (p.location ?? l('Sweden', 'Sverige'))
+          return {
+            id: brickId,
+            title: p.title,
+            subtitle: `${o.name} · ${place}`,
+            tone,
+            skills: (o.skills?.asked ?? []).slice(0, 3).map(([s], i) => ({
+              name: s,
+              matched: i < 2,
+            })),
+            badge:
+              age != null && age >= 0
+                ? { num: String(age), unit: 'd' }
+                : { num: 'ATS', unit: '' },
+            kind: 'employer' as const,
+          }
+        }),
+      }))
+    return { groups, links }
+  }, [mode, orgs, query.role, query.place, since, whole, refDay])
+
+  const signalGroups = useMemo<BrickGroup[]>(() => {
+    if (mode !== 'signals' || !signals?.gate.passed) return []
+    const leads = Object.entries(signals.employers)
+      .map(([id, s]) => {
+        const e = employers?.employers[id]
+        const places = (e?.municipalities ?? []).filter(([m]) =>
+          inPlace(m, counties.get(m) ?? null, query.place),
+        )
+        const roles = (e?.roles ?? []).filter(([r]) => inProfile(r, query.role))
+        return { id, s, places, roles }
+      })
+      .filter((x) => x.places.length && x.roles.length)
+      .sort(
+        (a, b) =>
+          b.s.percent - a.s.percent || a.s.name.localeCompare(b.s.name, 'sv'),
+      )
+      .slice(0, SHOWN)
+
+    const tiers = [
+      {
+        key: 'high',
+        label: l('High probability (70%+)', 'Hög sannolikhet (70%+)'),
+        tone: 'junior' as ExpTone,
+        items: leads.filter((x) => x.s.percent >= 70),
+      },
+      {
+        key: 'mid',
+        label: l('Strong signal (45–69%)', 'Stark signal (45–69%)'),
+        tone: 'mid' as ExpTone,
+        items: leads.filter((x) => x.s.percent >= 45 && x.s.percent < 70),
+      },
+      {
+        key: 'watch',
+        label: l('Watchlist (<45%)', 'Bevakning (<45%)'),
+        tone: 'none' as ExpTone,
+        items: leads.filter((x) => x.s.percent < 45),
+      },
+    ].filter((t) => t.items.length > 0)
+
+    return tiers.map((tier) => ({
+      key: tier.key,
+      label: tier.label,
+      count: tier.items.length,
+      items: tier.items.map(({ id, s, places, roles }) => ({
+        id,
+        title: s.name,
+        subtitle: [
+          places
+            .slice(0, 2)
+            .map(([m]) => m)
+            .join(', '),
+          `${s.open} ${l('open now', 'öppna nu')}`,
+        ]
+          .filter(Boolean)
+          .join(' · '),
+        tone: tier.tone,
+        skills: roles.slice(0, 3).map(([r], i) => ({
+          name: prettyRole(r),
+          matched: i < 2,
+        })),
+        badge: { num: String(s.percent), unit: '%' },
+        kind: 'employer' as const,
+      })),
+    }))
+  }, [mode, signals, employers, counties, query.place, query.role])
+
+  if (mode === 'jobs') {
+    if (jobCanvas.groups.length === 0) {
+      return (
+        <p className="ja-empty" role="status">
+          {l(
+            'No career-board position matches.',
+            'Ingen karriärsidestjänst matchar.',
+          )}
+        </p>
+      )
+    }
+    return (
+      <JobMapCanvas
+        groups={[]}
+        brickGroups={jobCanvas.groups}
+        chosenSet={emptyChosen}
+        hasPopup={false}
+        focusedGroupKey={focusedGroup}
+        onOpenCard={(brickId) => {
+          const hit = jobCanvas.links.get(brickId)
+          if (hit?.url) window.open(hit.url, '_blank', 'noopener,noreferrer')
+          else if (hit) onEmployer(hit.orgId)
+        }}
+        onCloseCard={() => setFocusedGroup(null)}
+        onFocusGroup={(k) => setFocusedGroup((cur) => (cur === k ? null : k))}
+      />
     )
+  }
 
+  if (!signals?.gate.passed) {
+    return (
+      <p className="ja-empty" role="status">
+        {l('No forecast today.', 'Ingen prognos i dag.')}
+      </p>
+    )
+  }
+  if (signalGroups.length === 0) {
+    return (
+      <p className="ja-empty" role="status">
+        {l('No hiring signal matches.', 'Ingen rekryteringssignal matchar.')}
+      </p>
+    )
+  }
   return (
-    <div className="ja-ov-split">
-      {/* Left white card: Verified career-board positions */}
-      <section className="ja-card" aria-labelledby="ja-boards-head">
-        <div className="ja-card-head">
-          <h3 id="ja-boards-head">
-            {l(
-              'Open on career boards (verified)',
-              'Öppna på karriärsidor (verifierade)',
-            )}{' '}
-            <span className="ja-count">{positions.length}</span>
-          </h3>
-        </div>
-        {positions.length === 0 ? (
-          <p className="ja-empty" role="status">
-            {l('No position matches.', 'Ingen tjänst matchar.')}
-          </p>
-        ) : (
-          <ul className="ja-watch-cards">
-            {positions.slice(0, SHOWN).map(({ id, o, p }) => {
-              const url = https(p.url)
-              return (
-                <li key={p.url} className="ja-watch-row">
-                  <div className="ja-watch-row-top">
-                    {url ? (
-                      <a
-                        className="ja-ov-link"
-                        href={url}
-                        rel="noreferrer"
-                        target="_blank"
-                      >
-                        {p.title} ↗
-                      </a>
-                    ) : (
-                      <strong>{p.title}</strong>
-                    )}
-                    <button
-                      type="button"
-                      className="ja-employer-link"
-                      onClick={() => onEmployer(id)}
-                    >
-                      {o.name}
-                    </button>
-                  </div>
-                  <p className="ja-muted">
-                    {p.municipality
-                      ? `${p.municipality}, ${p.county}`
-                      : l(
-                          `Place not stated (${p.location ?? '–'})`,
-                          `Ort ej angiven (${p.location ?? '–'})`,
-                        )}{' '}
-                    ·{' '}
-                    {l(
-                      `first seen ${p.first_seen}`,
-                      `först sedd ${p.first_seen}`,
-                    )}{' '}
-                    · {l('source: its career board', 'källa: dess karriärsida')}
-                  </p>
-                </li>
-              )
-            })}
-          </ul>
-        )}
-        <details className="ja-method-fold">
-          <summary className="ja-label">
-            {l('About career-board positions', 'Om karriärsidor')}
-          </summary>
-          <p className="ja-muted">
-            {l(
-              `Positions first seen since ${since} on employers' own career boards (read ${orgs.sources.career_board ?? '–'}).`,
-              `Tjänster först sedda sedan ${since} på arbetsgivarnas egna karriärsidor (lästa ${orgs.sources.career_board ?? '–'}).`,
-            )}
-          </p>
-        </details>
-      </section>
-
-      {/* Right white card: Model hiring signals */}
-      <section className="ja-card" aria-labelledby="ja-signals-head">
-        <div className="ja-card-head">
-          <h3 id="ja-signals-head">
-            {l('Signs of hiring (model)', 'Signaler om rekrytering (modell)')}{' '}
-            <span className="ja-count">{leads.length}</span>
-          </h3>
-        </div>
-        {!signals?.gate.passed ? (
-          <p className="ja-empty" role="status">
-            {l('No forecast today.', 'Ingen prognos i dag.')}
-          </p>
-        ) : leads.length === 0 ? (
-          <p className="ja-empty" role="status">
-            {l('No signal matches.', 'Ingen signal matchar.')}
-          </p>
-        ) : (
-          <ul className="ja-watch-cards">
-            {leads.slice(0, SHOWN).map(({ id, s, places, roles }) => (
-              <li key={id} className="ja-watch-row">
-                <div className="ja-watch-row-top">
-                  <button
-                    type="button"
-                    className="ja-ov-link"
-                    onClick={() => onEmployer(id)}
-                  >
-                    {s.name}
-                  </button>
-                  <span className="ja-accent-num">
-                    {l(`model: ${s.percent} %`, `modell: ${s.percent} %`)}
-                  </span>
-                </div>
-                {s.reasons && s.reasons.length > 0 && (
-                  <p className="ja-muted">
-                    {l('Why now', 'Varför nu')}: {s.reasons.join(' · ')}
-                  </p>
-                )}
-                <p className="ja-muted">
-                  {places
-                    .slice(0, 3)
-                    .map(([m, n]) => `${m} (${n})`)
-                    .join(', ')}{' '}
-                  · {s.open} {l('open now', 'öppna nu')} ·{' '}
-                  {roles
-                    .slice(0, 3)
-                    .map(([r, n]) => `${prettyRole(r)} (${n})`)
-                    .join(', ')}
-                </p>
-              </li>
-            ))}
-          </ul>
-        )}
-        {signals?.gate.passed && (
-          <details className="ja-method-fold">
-            <summary className="ja-label">
-              {l('About the model', 'Om modellen')}
-            </summary>
-            <p className="ja-muted">
-              {l(
-                `Model from ${signals.origin}: chance of a new Data/IT ad on Platsbanken within 60 days based on the employer's recent ads.`,
-                `Modell från ${signals.origin}: chans för en ny Data/IT-annons på Platsbanken inom 60 dagar baserat på arbetsgivarens senaste annonser.`,
-              )}
-            </p>
-          </details>
-        )}
-      </section>
-    </div>
+    <JobMapCanvas
+      groups={[]}
+      brickGroups={signalGroups}
+      chosenSet={emptyChosen}
+      hasPopup={false}
+      focusedGroupKey={focusedGroup}
+      onOpenCard={(orgId) => onEmployer(orgId)}
+      onCloseCard={() => setFocusedGroup(null)}
+      onFocusGroup={(k) => setFocusedGroup((cur) => (cur === k ? null : k))}
+    />
   )
 }
