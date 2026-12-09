@@ -103,12 +103,12 @@ export async function board(
   if (!o.fail?.ads) {
     if (hash === '#jobbricks' || hash === '#jobs')
       await expect(page.locator('.ja-overview')).toBeVisible()
-    else if (hash.includes('view=map'))
-      await expect(page.locator('.jm-root')).toBeVisible()
-    else if (!hash.includes('tab='))
-      await expect(page.locator('a.ja-item').first()).toBeVisible()
+    else if (hash.includes('ad='))
+      await expect(page.locator('.jm-detail-overlay')).toBeVisible()
+    else if (!hash.includes('tab=') || hash.includes('view=map'))
+      await expect(page.locator('.jm-ed-count')).toBeVisible()
   }
 }
-/** A view or list tab button, e.g. tab(page, 'Ads'). */
+/** A view or list tab button, e.g. tab(page, 'Map'). */
 export const tab = (page: Page, name: string) =>
   page.getByRole('button', { name: new RegExp(`^${name}(\\s|$)`) })
