@@ -2,17 +2,25 @@ version: 2
 
 models:
   - name: int_market_ads
-    description: Ads and vacancies per month, occupation group, county and archive, each ad counted once across overlapping archives.
+    description: >
+      Ads and vacancies per month, occupation group, county and archive, each ad counted once
+      across overlapping archives. The occupation columns are null for ads the archive gives no
+      occupation field or group (empty objects in the 2020 and 2021 archives); they stay in the
+      totals, and gold counts them as an unknown field.
     data_tests:
       - unique_combination:
           arguments:
             columns: [month, field_id, field, group_id, ssyk, occupation_group, region, archive]
+            nullable: [field_id, field, group_id, ssyk, occupation_group]
   - name: int_market_conditions
     description: Ads per month and occupation field by employment type, working hours and experience, each ad counted once, labels conformed.
     data_tests:
       - unique_combination:
           arguments:
             columns: [month, field_id, employment_type, working_hours, experience_required]
+            # Null for ads without an occupation field (as in int_market_ads), and where the ad
+            # does not say whether experience is required (the 2020 archive writes null).
+            nullable: [field_id, experience_required]
   - name: int_market_periods
     description: One row with the latest year and its last complete month, for year-to-date comparisons.
     data_tests:
