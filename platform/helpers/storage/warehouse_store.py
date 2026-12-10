@@ -189,9 +189,16 @@ def push_tree(s3, bucket: str, name: str, sub: str = "", prune: bool = False,
             if digest != pulled[key]:
                 conflicts.append(key)
             return 0
-        s3.upload_file(str(path), bucket, key, ExtraArgs={"Metadata": {"sha256": digest}})
+        # Hash and upload one copy: a step that outlives its cancelled job may still append to
+        # the file (a fetch log), and the stored bytes must be the ones the metadata names.
+        with tempfile.TemporaryDirectory() as tmp:
+            snapshot = Path(tmp) / path.name
+            shutil.copyfile(path, snapshot)
+            digest = sha256(snapshot)
+            s3.upload_file(str(snapshot), bucket, key, ExtraArgs={"Metadata": {"sha256": digest}})
+            size = snapshot.stat().st_size
         seen[key] = digest
-        return path.stat().st_size
+        return size
 
     try:
         with ThreadPoolExecutor(max_workers=8) as pool:
@@ -301,16 +308,30 @@ def pull_tree(s3, bucket: str, name: str, sub: str = "") -> int:
         target.parent.mkdir(parents=True, exist_ok=True)
         temporary = target.with_name(target.name + ".tmp")
         try:
-            s3.download_file(bucket, key, str(temporary))
-            if temporary.stat().st_size != size or (meta and meta["sha256"]
-                                                    and sha256(temporary) != meta["sha256"]):
-                raise ValueError(f"Stored {name} file failed integrity check: {key}")
+            # One GET: its body, length and SHA-256 metadata belong to the same stored version,
+            # even when the object was replaced after the listing or the HEAD above.
+            got = s3.get_object(Bucket=bucket, Key=key)
+            expected = got.get("Metadata", {}).get("sha256")
+            digest = hashlib.sha256()
+            with temporary.open("wb") as handle:
+                for block in got["Body"].iter_chunks(CHUNK):
+                    handle.write(block)
+                    digest.update(block)
+            received = temporary.stat().st_size
+            if received != got["ContentLength"]:
+                raise ValueError(f"Stored {name} file failed integrity check (size mismatch: "
+                                 f"{received} bytes received, {got['ContentLength']} stored; "
+                                 f"local copy kept): {key}")
+            if expected and digest.hexdigest() != expected:
+                raise ValueError(f"Stored {name} file failed integrity check (SHA-256 mismatch: "
+                                 f"content {digest.hexdigest()}, metadata {expected}; "
+                                 f"local copy kept): {key}")
             os.replace(temporary, target)
         finally:
             temporary.unlink(missing_ok=True)
         # Only once the local copy is the stored one: a failed download must not vouch for it.
-        if meta and meta["sha256"]:
-            seen[key] = meta["sha256"]
+        if expected:
+            seen[key] = expected
         return 1
 
     seen: dict[str, str] = {}
