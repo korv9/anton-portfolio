@@ -682,7 +682,9 @@ def run(
     day = day or date.today().isoformat()
     today_date = date.fromisoformat(day)
     folder = rawstore.RAW / SOURCE
-    if not discover_only and (folder / "positions" / f"{day}.jsonl.gz").exists():
+    # Boards are read once a day; the organisation sweep runs on every call that has a budget.
+    read_today = (folder / "positions" / f"{day}.jsonl.gz").exists()
+    if read_today and not discover_only and max_orgs <= 0:
         return {"day": day, "skipped": "already read today"}
     http = http or rawstore.session()
     ads = load_ads(store_dir() / "ads.json")
@@ -724,9 +726,10 @@ def run(
                     "employer": entry.get("name"),
                     "sources": ["discovered"],
                 })
-        if discover_only:
+        if discover_only or read_today:
             found_count = sum(1 for e in disc_state.values() if e.get("board"))
-            return {"day": day, "discover_only": True, "orgs_tracked": len(disc_state), "boards_discovered": found_count}
+            result = {"day": day, "orgs_tracked": len(disc_state), "boards_discovered": found_count}
+            return {**result, "discover_only": True} if discover_only else {**result, "skipped": "already read today"}
     elif max_probes:
         add_discovered(found, ads, today_date, max_probes)
         if discover_only:

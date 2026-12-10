@@ -100,7 +100,7 @@ change through Terraform, not the dashboard.
      (Settings → Secrets and variables → Actions → Variables);
    - the site build reads `https://data.antonernstsson.com/manifests/current.json`
      (`PRODUCTION_MANIFEST` in `frontend/src/dataSource.ts`).
-5. **Scheduled refreshes.** `refresh-job-assistant.yml` every two hours at :07 (`7 */2 * * *`)
+5. **Scheduled refreshes.** `refresh-job-assistant.yml` every hour at :07 (`7 * * * *`)
    and `refresh-jobs.yml` daily at 04:23 (UTC). Each publishes a validated R2 group (job-assistant, jobs). They run in the
    `anton-portfolio` environment, whose secrets hold the R2 credentials, and can also be run by
    hand from the Actions tab. Every other subject runs by hand with *Run subjects*

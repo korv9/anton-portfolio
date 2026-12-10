@@ -49,7 +49,7 @@ redundancy notices (varsel) and EU TED contract awards. Product details:
 
 The data platform is Python, dbt Core and DuckDB in `bronze/`, `silver/` and `gold/` layers, and
 Gold reads only from Silver (CI enforces it with `import-linter` and an architecture test). GitHub
-Actions refreshes the job ads every two hours and the slower sources daily or weekly.
+Actions refreshes the job ads every hour and the slower sources daily or weekly.
 
 Nothing is published before it passes dbt schema and relationship tests, a JSON Schema contract
 for every delivered file, a row-drop anomaly gate and per-domain checks. A release is written to

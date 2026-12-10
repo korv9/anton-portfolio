@@ -57,7 +57,7 @@ export const PROJECTS: ProjectEntry[] = [
     ),
     built: t(
       'En Python-, dbt- och DuckDB-pipeline som körs varannan timme via GitHub Actions: läser JobStream, JobAd Links, karriärsidor, TED-upphandlingar och Bolagsverkets årsredovisningar, testar datakvaliteten och publicerar till Cloudflare R2 och D1.',
-      'A Python, dbt and DuckDB pipeline running every two hours via GitHub Actions: ingests JobStream, JobAd Links, career boards, TED contract awards and Bolagsverket annual reports, runs dbt quality tests and publishes to Cloudflare R2 and D1.',
+      'A Python, dbt and DuckDB pipeline running every hour via GitHub Actions: ingests JobStream, JobAd Links, career boards, TED contract awards and Bolagsverket annual reports, runs dbt quality tests and publishes to Cloudflare R2 and D1.',
     ),
     result: t(
       'En granskningslista där passformen visas som antal matchade tekniker utan procentsats, verkliga teknikandelar per roll och ort, arbetsgivarpaneler och en marknads- och driftvy.',
