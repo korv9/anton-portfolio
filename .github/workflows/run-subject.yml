@@ -21,6 +21,12 @@ on:
         description: Logical paths whose row drop is intended, comma-separated (PORTFOLIO_ALLOW_ROW_DROP)
         type: string
         default: ''
+      ats-max-orgs:
+        description: >-
+          Organisations the ATS discovery sweep may try (ATS_DISCOVER_MAX_ORGS). A backfill of
+          job_assistant sets e.g. 8000; the sweep saves its progress, so a stopped run resumes.
+        type: string
+        default: ''
 
 permissions:
   contents: read
@@ -48,4 +54,5 @@ jobs:
       timeout-minutes: ${{ fromJSON(inputs.timeout-minutes) }}
       with-needs: true
       allow-row-drop: ${{ inputs.allow-row-drop }}
+      ats-max-orgs: ${{ inputs.ats-max-orgs }}
       workers-ai: true

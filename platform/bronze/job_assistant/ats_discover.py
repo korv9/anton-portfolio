@@ -637,9 +637,13 @@ def sweep_organisations(
                 "name": cand.get("name") or num,
             }
             processed += 1
+            # A long backfill keeps its progress if the job is stopped.
+            if processed % 25 == 0:
+                _save_state(state)
     except Throttled as host:
         print(f"board discovery: {host} throttled after {processed} orgs; the rest wait", flush=True)
-    _save_state(state)
+    finally:
+        _save_state(state)
     return state
 
 

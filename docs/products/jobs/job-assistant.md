@@ -9,14 +9,14 @@ hired. The CV matching it started with was removed on 2026-12-01.
 
 | Layer                | What                                                                                                                                                                                                                                                                                                                                            | Where                                                                                    |
 | -------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------- |
-| Sources              | JobTech JobSearch and JobStream (every two hours), JobAd Links (daily), JobTech's archives (yearly and quarterly), SCB's company register and Bolagsverket's annual reports (weekly bulk files), Arbetsförmedlingen's varsel statistics (monthly), employers' career boards (daily), TED contract awards (monthly), JSearch (daily, with a key) | `platform/bronze/job_assistant/`                                                         |
+| Sources              | JobTech JobSearch and JobStream (hourly), JobAd Links (daily), JobTech's archives (yearly and quarterly), SCB's company register and Bolagsverket's annual reports (weekly bulk files), Arbetsförmedlingen's varsel statistics (monthly), employers' career boards (daily), TED contract awards (monthly), JSearch (daily, with a key) | `platform/bronze/job_assistant/`                                                         |
 | Raw                  | Every answer with its provenance line; the ad store, the run log and the derived files below                                                                                                                                                                                                                                                    | `warehouse/raw/job_assistant/`                                                           |
 | Bronze, silver, gold | Ads, ad events, runs, the Links snapshots and their tie to the store                                                                                                                                                                                                                                                                            | `platform/{bronze,silver,gold}/job_assistant/`                                           |
 | Delivery             | `job-assistant/{ads,status,texts-remaining,time-to-close,features,employers,links,signals,organisations}.json`, checked, released as the group `job-assistant`                                                                                                                                                                                                | `export.py`, `features.py`, `signals.py`, `organisations.py`, `platform/configs/delivery/job-assistant.json` |
 | Owner records        | The owner's marks (saved, applied, closed)                                                                                                                                                                                                                                                                                                      | Worker and D1                                                                            |
 
 The subject `job_assistant` in `platform/orchestration/pipeline.yml` runs from
-`.github/workflows/refresh-job-assistant.yml` every two hours; the optional sources inside it are
+`.github/workflows/refresh-job-assistant.yml` every hour; the optional sources inside it are
 read once a day. The export runs only when every dbt test passed.
 
 ## The board
@@ -69,7 +69,7 @@ read once a day. The export runs only when every dbt test passed.
 
 ## Ingestion, duplicates and removal
 
-`platform/bronze/job_assistant/ads.py` is scheduled every two hours in `refresh-job-assistant.yml`, as the
+`platform/bronze/job_assistant/ads.py` is scheduled every hour in `refresh-job-assistant.yml`, as the
 `job_assistant` subject of `platform/orchestration/pipeline.yml`. The first run reads every current Data/IT ad
 from JobSearch, one publication day at a time over the last 190 days, longer than an ad stays
 open, with the client in `platform/bronze/jobtech/ingest_jobs.py`. JobStream's snapshot is not used: it ignores the
@@ -193,8 +193,8 @@ top-level rows, so the row-drop gate cannot fire for this group ([pipeline](../.
 export's own checks are the guard. `runs.jsonl` keeps one row per run, which is the
 record for the seven days of scheduled operation after the merge.
 
-The cron is `7 */2 * * *` (every two hours), though GitHub does not start every scheduled run on
-time. Earlier when running hourly (`7 * * * *`), the ten runs from 2026-10-23 23:04 to 2026-10-25
+The cron is `7 * * * *` (every hour), though GitHub does not start every scheduled run on
+time. In an earlier hourly period, the ten runs from 2026-10-23 23:04 to 2026-10-25
 11:12 UTC began 2.4 to 5.7 hours apart, each created hours after its slot. They did not wait in
 the `data-refresh` concurrency queue: each run was created and started in the same second, and no
 other refresh was running at those times. The data heartbeat (`41 * * * *`, its own concurrency
@@ -471,7 +471,8 @@ supplier, after a median 27 days (quartiles 7 and 71), counted from the publicat
     `warehouse/raw/_state/ats_discover_state.json` (Priority 1: orgs with ads/observed URLs or seeds;
     Priority 2: TED award winners or high hiring signals; Priority 3: remaining orgs by size/revenue)
     with revisit windows (`30d` for `no_board`, `90d` for `found` unless a board returns `404`/`410`)
-    and configurable batch size (`--max-orgs` / `ATS_DISCOVER_MAX_ORGS`, default `500`, plus
+    and configurable batch size (`--max-orgs` / `ATS_DISCOVER_MAX_ORGS`, default `50` per hourly run, larger in a backfill through
+    `run-subject.yml`'s `ats-max-orgs`, plus
     `--discover-only` for catch-up sweeps). Each organisation runs a three-step SSRF-validated,
     `robots.txt`-respecting detector: observed ad URLs → company domain & internal career pages
     (ATS embeds, RSS, JSON-LD `JobPosting`) → normalized slug probing fallback.
@@ -616,7 +617,7 @@ lookup read by the board, the employer panel and Watch employers:
 ### Robustness
 
 - The optional sources (`jsearch.py`, `ats.py`, `ted.py`, `ted_results.py`, `links.py`) are read once a day although the
-  subject runs every two hours. A failure is written to `raw/<source>/status.json` and the step exits 3,
+  subject runs every hour. A failure is written to `raw/<source>/status.json` and the step exits 3,
   which `pipeline.yml` tolerates (`ok_exit`), so the ad board still publishes.
 - Their staging models read through `raw_or_empty`: a source that has never answered gives
   empty models, not a failed build.
@@ -682,4 +683,4 @@ builds and exports without publishing and uploads the files as an artifact.
   Bolagsverket bulk annual reports (`annual_reports.py`), industry varsel (`varsel.py`), Watch
   employers (`?tab=upcoming`, ATS boards + `ats_discover.py`, TED eForms awards via
   `ted_results.py`, hiring signals `signals.py`), unified `organisations.json`
-  (`organisations.py`), and 2-hourly GitHub Actions refresh (`7 */2 * * *`, Airflow retired).
+  (`organisations.py`), and hourly GitHub Actions refresh (`7 * * * *`, Airflow retired).

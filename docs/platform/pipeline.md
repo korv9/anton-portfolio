@@ -69,8 +69,9 @@ Incremental checkpoints (`warehouse/raw/_state/checkpoints.json`), append-only s
 (`warehouse/raw/_state/source_runs.jsonl`), full-organisation ATS discovery state
 (`warehouse/raw/_state/ats_discover_state.json`) and per-board HTTP conditional polling state
 (`warehouse/raw/_state/board_state.json` for `ETag` / `If-Modified-Since` → `304 Not Modified`) are
-synced with R2 under `_state`. `ats.py` runs with `--max-boards 3000 --max-orgs ${ATS_DISCOVER_MAX_ORGS:-500}`
-and supports `--discover-only --max-orgs N` for catch-up sweeps. Optional budget-gated web discovery
+synced with R2 under `_state`. `ats.py` runs with `--max-boards 3000 --max-orgs ${ATS_DISCOVER_MAX_ORGS:-50}`: boards are read once a day,
+and every hourly run sweeps up to 50 due organisations. A backfill runs `run-subject.yml` for
+`job_assistant` with a larger `ats-max-orgs`; `--discover-only --max-orgs N` sweeps without reading boards. Optional budget-gated web discovery
 (`platform/bronze/job_assistant/web_discovery.py`) stays disabled unless `WEB_DISCOVERY_PROVIDER` and
 `WEB_DISCOVERY_API_KEY` are configured, enforcing per-run and monthly query caps via `checkpoints`.
 
@@ -90,7 +91,7 @@ Times are UTC.
 
 | Subject | Workflow | Schedule | Group |
 |---|---|---|---|
-| `job_assistant` | `refresh-job-assistant.yml` | every two hours at :07 | job-assistant |
+| `job_assistant` | `refresh-job-assistant.yml` | every hour at :07 | job-assistant |
 | `market` | `refresh-jobs.yml` | daily 04:23 | jobs |
 | `jobs_analysis` | `refresh-job-analysis.yml` | by hand | jobs-analysis |
 

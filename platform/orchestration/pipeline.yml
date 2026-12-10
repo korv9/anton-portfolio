@@ -55,7 +55,7 @@ groups:
 
 subjects:
   job_assistant:
-    schedule: '7 */2 * * *'
+    schedule: '7 * * * *'
     sla: {fresh_within: 8h}
     write: {raw: {merge: [path]}, warehouse: overwrite, delivery: versioned}
     group: job-assistant
@@ -79,8 +79,9 @@ subjects:
         ok_exit: [3]
         optional: true
       # The open positions on employers' own career boards: conditional polling up to 3,000 boards
-      # with prioritized full-organisation ATS discovery sweep (ats.py / ats_discover.py).
-      - ingest: python platform/bronze/job_assistant/ats.py --max-boards 3000 --max-orgs ${ATS_DISCOVER_MAX_ORGS:-500}
+      # with prioritized full-organisation ATS discovery sweep (ats.py / ats_discover.py). Boards are
+      # read once a day; each run sweeps up to 50 due organisations, a backfill more (run-subject.yml).
+      - ingest: python platform/bronze/job_assistant/ats.py --max-boards 3000 --max-orgs ${ATS_DISCOVER_MAX_ORGS:-50}
         ok_exit: [3]
         optional: true
       # Swedish public IT contract awards from TED, per month (ted.py).

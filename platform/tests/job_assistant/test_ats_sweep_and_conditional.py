@@ -174,3 +174,22 @@ def test_priority_orgs_reads_ted_organisations_keyed_by_ref(tmp_path, monkeypatc
     }), encoding="utf-8")
     _, ted_orgs = ats._priority_orgs(date(2026, 12, 9))
     assert ted_orgs == {"5560125790"}
+
+
+def test_sweep_runs_after_boards_were_read_today(tmp_path, monkeypatch):
+    # The boards are read once a day; a later run with a budget still sweeps organisations.
+    monkeypatch.setattr(rawstore, "RAW", tmp_path)
+    (tmp_path / ats.SOURCE / "positions").mkdir(parents=True)
+    (tmp_path / ats.SOURCE / "positions" / "2026-12-10.jsonl.gz").write_bytes(b"")
+    for name, value in {"load_ads": {}, "latest_links": [], "searched": [], "hand_list": {},
+                        "web_candidates": [], "found_boards": {}, "collect_org_candidates": []}.items():
+        monkeypatch.setattr(ats, name, lambda *a, value=value, **k: value)
+    swept = []
+    monkeypatch.setattr(ats, "sweep_organisations",
+                        lambda *a, **k: swept.append(k["max_orgs"]) or {"5560125790": {"board": "teamtailor/x"}})
+    monkeypatch.setattr(ats, "read_board_conditional", lambda *a, **k: pytest.fail("boards read twice"))
+    assert ats.run(http=object(), day="2026-12-10")["skipped"] == "already read today"
+    assert swept == []
+    result = ats.run(http=object(), day="2026-12-10", max_orgs=50)
+    assert swept == [50]
+    assert result["skipped"] == "already read today" and result["boards_discovered"] == 1

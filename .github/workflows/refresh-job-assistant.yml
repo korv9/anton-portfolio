@@ -1,6 +1,6 @@
 name: Refresh the job assistant
 
-# Every two hours; GitHub may start a scheduled run late (docs/products/jobs/job-assistant.md, Monitoring). The
+# Every hour; GitHub may start a scheduled run late (docs/products/jobs/job-assistant.md, Monitoring). The
 # job_assistant subject of platform/orchestration/pipeline.yml:
 #  - restores warehouse/raw/job_assistant from R2 (the ad store, its cursor and the run log);
 #  - reads every Data/IT ad created, changed or removed in JobStream since the cursor;
@@ -14,7 +14,7 @@ name: Refresh the job assistant
 
 on:
   schedule:
-    - cron: '7 */2 * * *'
+    - cron: '7 * * * *'
   workflow_dispatch:
     inputs:
       allow-row-drop:

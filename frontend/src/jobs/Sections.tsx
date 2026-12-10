@@ -77,7 +77,7 @@ function Freshness({
       {median != null &&
         ' ' +
           l(
-            `Median delay from an ad's change at the source to publication, last day: ${Math.round(median)} min (scheduled runs every two hours).`,
+            `Median delay from an ad's change at the source to publication, last day: ${Math.round(median)} min (scheduled runs every hour).`,
             `Mediantid från att en annons ändras hos källan till publicering, senaste dygnet: ${Math.round(median)} min (schemalagd körning varannan timme).`,
           )}
       {runs &&
