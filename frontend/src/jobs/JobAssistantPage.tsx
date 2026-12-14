@@ -226,19 +226,26 @@ export default function JobAssistantPage({ route }: { route: Route }) {
     () => listGroupOptions(filteredRows, 'industry', 'size', employers, orgs),
     [filteredRows, employers, orgs],
   )
-  const industryFiltered = useMemo(
-    () =>
-      query.industry
-        ? filterByGroups(
-            filteredRows,
-            'industry',
-            [query.industry],
-            employers,
-            orgs,
-          )
-        : filteredRows,
-    [filteredRows, query.industry, employers, orgs],
-  )
+  const industryFiltered = useMemo(() => {
+    let base = query.industry
+      ? filterByGroups(
+          filteredRows,
+          'industry',
+          [query.industry],
+          employers,
+          orgs,
+        )
+      : filteredRows
+    if (query.has_contract === '1' && orgs) {
+      base = base.filter(
+        (r) =>
+          Boolean(r.ad.organisation_number) &&
+          (orgs.organisations[r.ad.organisation_number!]?.awards?.length ?? 0) >
+            0,
+      )
+    }
+    return base
+  }, [filteredRows, query.industry, query.has_contract, employers, orgs])
   const groupOptions = useMemo(
     () =>
       listGroupOptions(industryFiltered, groupDim, groupSort, employers, orgs),

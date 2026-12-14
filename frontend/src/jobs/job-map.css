@@ -1884,13 +1884,40 @@
 
 @media (max-width: 959px) {
   .jm-editorial-rail {
-    position: relative;
-    top: 0;
+    position: fixed;
+    top: var(--header-h, 76px);
     left: 0;
-    bottom: auto;
+    right: 0;
+    bottom: 0;
     width: 100%;
-    padding: 12px 0 18px;
-    gap: 18px;
+    padding: 20px 18px calc(32px + env(safe-area-inset-bottom, 0px));
+    gap: 22px;
+    background: var(--js-bg, #1a1512);
+    z-index: 45;
     pointer-events: auto;
+  }
+
+  .jm-editorial-rail::before {
+    display: none;
+  }
+
+  .jm-editorial-collapsed {
+    position: fixed;
+    top: calc(var(--header-h, 76px) + 10px);
+    left: 14px;
+    z-index: 35;
+  }
+
+  .jm-editorial-collapsed .jm-ed-word,
+  .jm-editorial-collapsed .jm-ed-link {
+    display: inline-flex;
+    align-items: center;
+    min-height: 40px;
+    padding: 8px 14px;
+    background: #231e1b;
+    color: #f5f2ed;
+    font-weight: 600;
+    border-radius: 0;
+    box-shadow: 0 4px 16px rgba(0, 0, 0, 0.4);
   }
 }

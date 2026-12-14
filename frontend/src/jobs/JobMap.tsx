@@ -7,6 +7,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { l } from '../i18n'
 import type { AdGroup, GroupDim } from './grouping'
 import BrickLightbox from './BrickLightbox'
+import BrickSurface from './BrickSurface'
 import JobMapCanvas from './JobMapCanvas'
 import JobMapFocus from './JobMapFocus'
 import JobMapLightbox from './JobMapLightbox'
@@ -56,14 +57,14 @@ export default function JobMap({
   const [isMobile, setIsMobile] = useState(
     () =>
       typeof matchMedia !== 'undefined' &&
-      matchMedia('(max-width: 760px)').matches,
+      matchMedia('(max-width: 959px)').matches,
   )
   const localRef = useRef<HTMLDivElement>(null)
   const containerRef = mapRef ?? localRef
 
   useEffect(() => {
     if (typeof matchMedia === 'undefined') return
-    const mq = matchMedia('(max-width: 760px)')
+    const mq = matchMedia('(max-width: 959px)')
     const onChange = () => setIsMobile(mq.matches)
     onChange()
     mq.addEventListener('change', onChange)
@@ -128,55 +129,16 @@ export default function JobMap({
           chosenSet={chosenSet}
         />
       ) : isMobile ? (
-        <ul
-          className="jm-mobile-index"
-          aria-label={l('Job ad groups', 'Annonsgrupper')}
-        >
-          {groups.map((g) => (
-            <li key={g.key} data-group-key={g.key} data-group-count={g.count}>
-              <button
-                type="button"
-                className="jm-mobile-group-btn"
-                onClick={() => onFocus(g.key)}
-              >
-                <span className="jm-mobile-group-top">
-                  <span className="jm-group-name">{g.label}</span>
-                  <span className="jm-group-count">{num(g.count)}</span>
-                </span>
-                <span className="jm-strip" aria-hidden="true">
-                  {g.tones.junior > 0 && (
-                    <span
-                      className="jm-strip-seg"
-                      data-exp="junior"
-                      style={{ width: `${(g.tones.junior / g.count) * 100}%` }}
-                    />
-                  )}
-                  {g.tones.mid > 0 && (
-                    <span
-                      className="jm-strip-seg"
-                      data-exp="mid"
-                      style={{ width: `${(g.tones.mid / g.count) * 100}%` }}
-                    />
-                  )}
-                  {g.tones.senior > 0 && (
-                    <span
-                      className="jm-strip-seg"
-                      data-exp="senior"
-                      style={{ width: `${(g.tones.senior / g.count) * 100}%` }}
-                    />
-                  )}
-                  {g.tones.none > 0 && (
-                    <span
-                      className="jm-strip-seg"
-                      data-exp="none"
-                      style={{ width: `${(g.tones.none / g.count) * 100}%` }}
-                    />
-                  )}
-                </span>
-              </button>
-            </li>
-          ))}
-        </ul>
+        <BrickSurface
+          groups={groups}
+          brickGroups={brickGroups}
+          chosenSet={chosenSet}
+          focusedGroupKey={focusKey || null}
+          onOpenCard={(id) => setPreviewId(id)}
+          onCloseCard={() => setPreviewId(null)}
+          onFocusGroup={onFocus}
+          empty={empty}
+        />
       ) : (
         <>
           <JobMapCanvas

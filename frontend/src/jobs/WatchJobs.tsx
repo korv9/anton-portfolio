@@ -6,7 +6,7 @@
 import { useMemo, useState } from 'react'
 import { l } from '../i18n'
 import { https } from './data'
-import JobMapCanvas from './JobMapCanvas'
+import BrickSurface from './BrickSurface'
 import type { BrickGroup } from './mapBricks'
 import {
   ROLE_NAMES,
@@ -185,22 +185,10 @@ export default function WatchJobs({
   }, [mode, signals, employers, counties, query.place, query.role])
 
   if (mode === 'jobs') {
-    if (jobCanvas.groups.length === 0) {
-      return (
-        <p className="ja-empty" role="status">
-          {l(
-            'No career-board position matches.',
-            'Ingen karriärsidestjänst matchar.',
-          )}
-        </p>
-      )
-    }
     return (
-      <JobMapCanvas
-        groups={[]}
+      <BrickSurface
         brickGroups={jobCanvas.groups}
         chosenSet={emptyChosen}
-        hasPopup={false}
         focusedGroupKey={focusedGroup}
         onOpenCard={(brickId) => {
           const hit = jobCanvas.links.get(brickId)
@@ -209,34 +197,35 @@ export default function WatchJobs({
         }}
         onCloseCard={() => setFocusedGroup(null)}
         onFocusGroup={(k) => setFocusedGroup((cur) => (cur === k ? null : k))}
+        empty={l(
+          'No career-board position matches.',
+          'Ingen karriärsidestjänst matchar.',
+        )}
       />
     )
   }
 
   if (!signals?.gate.passed) {
     return (
-      <p className="ja-empty" role="status">
-        {l('No forecast today.', 'Ingen prognos i dag.')}
-      </p>
-    )
-  }
-  if (signalGroups.length === 0) {
-    return (
-      <p className="ja-empty" role="status">
-        {l('No hiring signal matches.', 'Ingen rekryteringssignal matchar.')}
-      </p>
+      <div className="jb-empty-stage">
+        <p className="ja-empty" role="status">
+          {l('No forecast today.', 'Ingen prognos i dag.')}
+        </p>
+      </div>
     )
   }
   return (
-    <JobMapCanvas
-      groups={[]}
+    <BrickSurface
       brickGroups={signalGroups}
       chosenSet={emptyChosen}
-      hasPopup={false}
       focusedGroupKey={focusedGroup}
       onOpenCard={(orgId) => onEmployer(orgId)}
       onCloseCard={() => setFocusedGroup(null)}
       onFocusGroup={(k) => setFocusedGroup((cur) => (cur === k ? null : k))}
+      empty={l(
+        'No hiring signal matches.',
+        'Ingen rekryteringssignal matchar.',
+      )}
     />
   )
 }

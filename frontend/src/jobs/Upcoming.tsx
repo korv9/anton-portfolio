@@ -190,30 +190,26 @@ export default function Upcoming({
         <div className="jb-rail-main">
           <TeamSignals since={since} onEmployer={onEmployer} />
         </div>
+      ) : view === 'jobs' || view === 'signals' ? (
+        <WatchJobs
+          mode={view}
+          query={query}
+          orgs={orgs}
+          signals={signals}
+          employers={employers}
+          counties={counties}
+          since={since}
+          onEmployer={onEmployer}
+        />
       ) : (
-        <div className="jb-canvas-stage">
-          {view === 'jobs' || view === 'signals' ? (
-            <WatchJobs
-              mode={view}
-              query={query}
-              orgs={orgs}
-              signals={signals}
-              employers={employers}
-              counties={counties}
-              since={since}
-              onEmployer={onEmployer}
-            />
-          ) : (
-            <AwardsFeed
-              orgs={orgs}
-              stack={stackOf(query.stack)}
-              query={query}
-              counties={counties}
-              since={since}
-              onEmployer={onEmployer}
-            />
-          )}
-        </div>
+        <AwardsFeed
+          orgs={orgs}
+          stack={stackOf(query.stack)}
+          query={query}
+          counties={counties}
+          since={since}
+          onEmployer={onEmployer}
+        />
       )}
     </section>
   )

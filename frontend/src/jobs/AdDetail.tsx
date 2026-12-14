@@ -5,10 +5,13 @@
  * technology is a button that filters the board on it.
  */
 import { l } from '../i18n'
+import { loaded, useJson } from '../useJson'
+import BrickCard from './BrickCard'
 import type { CvMatchResult } from './cvMatch'
 import { https, workModeOf, type Mine, type Row, type WorkMode } from './data'
 import AdText from './AdText'
 import { day, expLabel, expTone, left } from './labels'
+import type { Employers, Organisations } from './model'
 import { daysBetween } from './query'
 import { stackFit } from './stack'
 import { evaluateTechnicalFit } from './techMatch'
@@ -75,6 +78,20 @@ export default function AdDetail({
   cvMatch,
 }: Props) {
   const { ad, mine } = row
+  const orgsFile = loaded(
+    useJson<Organisations>('job-assistant/organisations.json'),
+  )
+  const employersFile = loaded(
+    useJson<Employers>('job-assistant/employers.json'),
+  )
+  const orgNum = ad.organisation_number ?? undefined
+  const orgInfo = orgNum ? orgsFile?.organisations[orgNum] : undefined
+  const empInfo = orgNum ? employersFile?.employers[orgNum] : undefined
+  const latestFin = empInfo?.years
+    ?.slice()
+    .reverse()
+    .find((y) => y.revenue != null || y.employees != null || y.profit != null)
+  const recentAwards = (orgInfo?.awards ?? []).slice(0, 3)
   const source = https(ad.source_url)
   const apply = https(ad.application_url) ?? source
   const place = [ad.municipality, ad.region].filter(Boolean).join(', ')
@@ -342,6 +359,125 @@ export default function AdDetail({
                 </li>
               ))}
             </ul>
+          </section>
+        )}
+        {orgNum && (orgInfo || empInfo) && (
+          <section
+            className="ja-ad-employer-bricks"
+            aria-label={l('Employer & contracts', 'Arbetsgivare & kontrakt')}
+          >
+            <div className="ja-card-head">
+              <h3 className="ja-label">
+                {l(
+                  'Employer & public contracts',
+                  'Arbetsgivare & offentliga kontrakt',
+                )}
+              </h3>
+              <button
+                type="button"
+                className="btn-text"
+                onClick={() => onEmployer(orgNum)}
+              >
+                {l('Full dossier →', 'Full bolagsbild →')}
+              </button>
+            </div>
+            {orgInfo?.insolvency_warning && (
+              <p className="ja-stale" role="status">
+                {l(
+                  'Bolagsverket reports deregistration or ongoing insolvency/restructuring.',
+                  'Bolagsverket anger avregistrering eller pågående avveckling/omstrukturering.',
+                )}
+              </p>
+            )}
+            <div className="ja-ad-health-strip">
+              <div
+                className="ja-ad-health-brick"
+                data-brick={
+                  orgInfo?.intermediary || empInfo?.intermediary
+                    ? 'mid'
+                    : 'junior'
+                }
+              >
+                <span className="ja-label">{l('Type', 'Typ')}</span>
+                <strong>
+                  {orgInfo?.intermediary || empInfo?.intermediary
+                    ? l('Consultancy / staffing', 'Konsult / bemanning')
+                    : orgInfo?.sector === 'public'
+                      ? l('Public sector', 'Offentlig sektor')
+                      : l('Direct employer', 'Direkt arbetsgivare')}
+                </strong>
+              </div>
+              {latestFin?.employees != null && (
+                <div className="ja-ad-health-brick" data-brick="none">
+                  <span className="ja-label">
+                    {l('Employees', 'Anställda')} (
+                    {latestFin.year_end.slice(0, 4)})
+                  </span>
+                  <strong>
+                    {Math.round(latestFin.employees).toLocaleString('sv-SE')}
+                  </strong>
+                </div>
+              )}
+              {latestFin?.revenue != null && (
+                <div className="ja-ad-health-brick" data-brick="mid">
+                  <span className="ja-label">{l('Revenue', 'Omsättning')}</span>
+                  <strong>
+                    {(latestFin.revenue / 1e6).toLocaleString('sv-SE', {
+                      maximumFractionDigits: 1,
+                    })}{' '}
+                    {l('MSEK', 'mkr')}
+                  </strong>
+                </div>
+              )}
+              {latestFin?.profit != null && (
+                <div
+                  className="ja-ad-health-brick"
+                  data-brick={latestFin.profit < 0 ? 'senior' : 'junior'}
+                >
+                  <span className="ja-label">{l('Profit', 'Resultat')}</span>
+                  <strong>
+                    {(latestFin.profit / 1e6).toLocaleString('sv-SE', {
+                      maximumFractionDigits: 1,
+                    })}{' '}
+                    {l('MSEK', 'mkr')}
+                  </strong>
+                </div>
+              )}
+            </div>
+            {recentAwards.length > 0 && (
+              <ul className="jb-brick-wall">
+                {recentAwards.map((a) => {
+                  const tedUrl = https(
+                    a.url ??
+                      `https://ted.europa.eu/en/notice/-/detail/${encodeURIComponent(a.publication_number)}`,
+                  )
+                  const valueM =
+                    a.value != null && a.value >= 1_000_000
+                      ? `${Math.round(a.value / 1_000_000)}`
+                      : null
+                  const single =
+                    a.intensity === 'high' ||
+                    (a.kind !== 'framework' && a.winners === 1)
+                  return (
+                    <li key={a.publication_number}>
+                      <BrickCard
+                        tone={single ? 'junior' : 'mid'}
+                        title={
+                          a.title ??
+                          l('Public IT contract', 'Offentligt IT-kontrakt')
+                        }
+                        subtitle={`${a.buyer ?? '–'} · ${a.published}`}
+                        tags={(a.skills ?? []).slice(0, 3).map((s) => s.skill)}
+                        metric={valueM ?? (single ? '1w' : 'TED')}
+                        metricUnit={valueM ? 'M' : undefined}
+                        href={tedUrl ?? undefined}
+                        external={Boolean(tedUrl)}
+                      />
+                    </li>
+                  )
+                })}
+              </ul>
+            )}
           </section>
         )}
       </div>

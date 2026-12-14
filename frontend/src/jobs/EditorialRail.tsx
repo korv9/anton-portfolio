@@ -27,7 +27,11 @@ export function EditorialRail({
   ariaLabel,
   children,
 }: RailProps) {
-  const [collapsed, setCollapsed] = useState(false)
+  const [collapsed, setCollapsed] = useState(() =>
+    typeof window !== 'undefined'
+      ? window.matchMedia('(max-width: 959px)').matches
+      : false,
+  )
 
   if (collapsed) {
     return (
@@ -38,7 +42,7 @@ export function EditorialRail({
           onClick={() => setCollapsed(false)}
           aria-expanded="false"
         >
-          {l('Filters', 'Filter')}
+          {title} · {l('Filters', 'Filter')}
         </button>
       </div>
     )
