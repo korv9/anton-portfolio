@@ -19,6 +19,7 @@ export const GROUP_DIMS = [
   'industry',
   'role',
   'seniority',
+  'contract',
   'employer_type',
   'employer',
 ] as const
@@ -36,6 +37,7 @@ export const GROUP_DIM_LABELS: Record<GroupDim, [string, string]> = {
   industry: ['Employer industry', 'Arbetsgivarens bransch'],
   role: ['Role family', 'Rollfamilj'],
   seniority: ['Seniority', 'Erfarenhetsnivå'],
+  contract: ['Public contract', 'Offentligt kontrakt'],
   employer_type: ['Employer type', 'Arbetsgivartyp'],
   employer: ['Employer', 'Arbetsgivare'],
 }
@@ -248,6 +250,36 @@ export function classifyRow(
 
   if (dim === 'role') {
     return inferRoleFamily(row)
+  }
+
+  if (dim === 'contract') {
+    const awards = org?.awards ?? []
+    if (!awards.length) {
+      return {
+        key: MISSING_GROUP,
+        label: l('No public contract', 'Inget offentligt kontrakt'),
+      }
+    }
+    const rowSkills = new Set(row.features ?? [])
+    const rowRole = row.facts?.role ? profileOf(row.facts.role) : ''
+    const best =
+      awards.find(
+        (a) =>
+          (rowRole && (a.roles ?? []).some(([r]) => r === rowRole)) ||
+          (a.skills ?? []).some((s) => rowSkills.has(s.skill)),
+      ) ?? awards[0]
+    const rawTitle = (
+      best.title ||
+      best.buyer ||
+      best.publication_number
+    ).trim()
+    const shortTitle =
+      rawTitle.length > 42 ? `${rawTitle.slice(0, 40).trimEnd()}…` : rawTitle
+    const winner = org?.name ?? row.ad.employer
+    return {
+      key: `${best.publication_number}::${orgNum}`,
+      label: winner ? `${shortTitle} (${winner})` : shortTitle,
+    }
   }
 
   if (dim === 'employer_type') {

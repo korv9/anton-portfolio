@@ -1326,10 +1326,122 @@
   color: #8f867d;
 }
 
-@media (max-width: 960px) {
+.jb-mobile-surface {
+  padding: 60px 4px 56px;
+  display: grid;
+  gap: 20px;
+}
+
+.jb-mobile-surface-bar {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 14px;
+}
+
+.jb-mobile-mode-btn {
+  position: fixed;
+  top: calc(var(--header-h, 76px) + 10px);
+  right: 14px;
+  z-index: 36;
+  min-height: 40px;
+  padding: 8px 14px;
+  border: 0;
+  border-radius: 0;
+  background: #231e1b;
+  color: #8dd6b8;
+  font-family: var(--font);
+  font-size: 0.88rem;
+  font-weight: 600;
+  cursor: pointer;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.45);
+}
+
+.jb-empty-stage {
+  padding: 84px 16px;
+  text-align: center;
+}
+
+/* Employer health + public contracts bricks inside AdDetail */
+.ja-ad-employer-bricks {
+  display: grid;
+  gap: 12px;
+  margin-bottom: 20px;
+}
+
+.ja-ad-health-strip {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
+  gap: 6px;
+}
+
+.ja-ad-health-brick {
+  display: grid;
+  gap: 4px;
+  padding: 12px 14px;
+  border-radius: 0;
+  background: #231e1b;
+}
+
+.ja-ad-health-brick[data-brick='junior'] {
+  background: #1b2922;
+}
+
+.ja-ad-health-brick[data-brick='mid'] {
+  background: #2a2219;
+}
+
+.ja-ad-health-brick[data-brick='senior'] {
+  background: #2c1d1d;
+}
+
+.ja-ad-health-brick strong {
+  font-family: var(--font);
+  font-size: 1rem;
+  font-weight: 700;
+  color: #f5f2ed;
+}
+
+@media (max-width: 959px) {
   .jb-rail-main {
     padding-left: 0;
-    padding-top: 48px;
+    padding-top: 56px;
+  }
+
+  .jb-dossier-stage {
+    padding: 8px 0 48px;
+  }
+
+  [data-js-theme='dark'] .ja-dossier,
+  [data-js-theme='dark'] .ja-detail {
+    border-left: 0;
+    padding: 8px 0 40px;
+  }
+
+  [data-js-theme='dark'] .ja-detail-rail,
+  [data-js-theme='dark'] .ja-detail aside {
+    border-left: 0;
+    padding: 16px 0 0;
+  }
+
+  .jb-brick-wall,
+  .jb-brick-wall-wide {
+    grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  }
+}
+
+@media (max-width: 639px) {
+  .jb-brick-wall,
+  .jb-brick-wall-wide {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  [data-js-theme='dark'] .ja-dossier-stats {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  [data-js-theme='dark'] .ja-market .feature {
+    padding: 16px 14px;
   }
 }
 

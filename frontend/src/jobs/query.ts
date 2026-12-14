@@ -50,6 +50,7 @@ export const GROUP_VALUES = [
   'industry',
   'role',
   'seniority',
+  'contract',
   'employer_type',
   'employer',
 ] as const
@@ -104,6 +105,8 @@ export type Query = {
   work: string
   /** '1' to exclude ads requiring security clearance or citizenship. */
   no_clearance: string
+  /** '1' to restrict to ads whose employer has won a public TED IT contract. */
+  has_contract: string
   /** Days back the watch views look: 30, 90 or 365. */
   days: string
   /** Published within last N Europe/Stockholm calendar days: '1' (Today), '7', '30'. */
@@ -150,6 +153,7 @@ export const DEFAULT_QUERY: Query = {
   org: '',
   work: '',
   no_clearance: '',
+  has_contract: '',
   days: '',
   pub: '',
   match: '',
@@ -166,6 +170,7 @@ const CLOSED: Partial<Record<keyof Query, readonly string[]>> = {
   hire: HIRES,
   work: WORKS,
   no_clearance: CLEARANCES,
+  has_contract: CLEARANCES,
   days: PERIODS,
   view: VIEWS,
   map: MAP_MODES,
@@ -247,6 +252,7 @@ export const isFiltered = (q: Query) =>
   Boolean(q.org) ||
   Boolean(q.groups) ||
   Boolean(q.industry) ||
+  Boolean(q.has_contract) ||
   Boolean(q.pub) ||
   Boolean(q.match) ||
   FACETS.some((f) => q[f] !== DEFAULT_QUERY[f])

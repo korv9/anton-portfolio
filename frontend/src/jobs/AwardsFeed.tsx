@@ -13,7 +13,7 @@
  */
 import { useMemo, useState } from 'react'
 import { l } from '../i18n'
-import JobMapCanvas from './JobMapCanvas'
+import BrickSurface from './BrickSurface'
 import type { BrickGroup } from './mapBricks'
 import type { Award, ExpTone, Organisation, Organisations } from './model'
 import type { Query } from './query'
@@ -192,20 +192,10 @@ export default function AwardsFeed({
       }),
     }))
 
-  if (rows.length === 0) {
-    return (
-      <p className="ja-empty" role="status">
-        {l('No award matches.', 'Ingen tilldelning matchar.')}
-      </p>
-    )
-  }
-
   return (
-    <JobMapCanvas
-      groups={[]}
+    <BrickSurface
       brickGroups={brickGroups}
       chosenSet={emptyChosen}
-      hasPopup={false}
       focusedGroupKey={focusedGroup}
       onOpenCard={(brickId) => {
         const orgId = brickLookup.get(brickId)
@@ -213,6 +203,7 @@ export default function AwardsFeed({
       }}
       onCloseCard={() => setFocusedGroup(null)}
       onFocusGroup={(k) => setFocusedGroup((cur) => (cur === k ? null : k))}
+      empty={l('No award matches.', 'Ingen tilldelning matchar.')}
     />
   )
 }

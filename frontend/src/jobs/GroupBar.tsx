@@ -42,6 +42,7 @@ const WORK_SHORT: Record<string, [string, string]> = {
 const DIM_ORDER: GroupDim[] = [
   'role',
   'seniority',
+  'contract',
   'industry',
   'employer',
   'employer_type',
@@ -68,7 +69,11 @@ export default function GroupBar({
   totalShown,
   counts,
 }: Props) {
-  const [collapsed, setCollapsed] = useState(false)
+  const [collapsed, setCollapsed] = useState(() =>
+    typeof window !== 'undefined'
+      ? window.matchMedia('(max-width: 959px)').matches
+      : false,
+  )
   const [showAllSkills, setShowAllSkills] = useState(false)
 
   const mapMode: MapMode =
@@ -159,6 +164,7 @@ export default function GroupBar({
     query.work ||
     query.skill ||
     query.no_clearance ||
+    query.has_contract ||
     query.org ||
     query.q,
   )
@@ -174,6 +180,7 @@ export default function GroupBar({
         work: '',
         skill: '',
         no_clearance: '',
+        has_contract: '',
         org: '',
         q: '',
         groups: '',
@@ -553,26 +560,49 @@ export default function GroupBar({
             </div>
 
             <div className="jm-ed-group">
-              <button
-                type="button"
-                aria-pressed={query.no_clearance === '1'}
-                className={
-                  query.no_clearance === '1'
-                    ? 'jm-ed-word is-active'
-                    : 'jm-ed-word'
-                }
-                onClick={() =>
-                  onQuery(
-                    {
-                      ...query,
-                      no_clearance: query.no_clearance === '1' ? '' : '1',
-                    },
-                    true,
-                  )
-                }
-              >
-                {l('No security clearance', 'Utan säkerhetsprövning')}
-              </button>
+              <div className="jm-ed-inline">
+                <button
+                  type="button"
+                  aria-pressed={query.has_contract === '1'}
+                  className={
+                    query.has_contract === '1'
+                      ? 'jm-ed-word is-active'
+                      : 'jm-ed-word'
+                  }
+                  onClick={() =>
+                    onQuery(
+                      {
+                        ...query,
+                        has_contract: query.has_contract === '1' ? '' : '1',
+                        focus: '',
+                      },
+                      true,
+                    )
+                  }
+                >
+                  {l('Won public contract', 'Vunnit offentligt kontrakt')}
+                </button>
+                <button
+                  type="button"
+                  aria-pressed={query.no_clearance === '1'}
+                  className={
+                    query.no_clearance === '1'
+                      ? 'jm-ed-word is-active'
+                      : 'jm-ed-word'
+                  }
+                  onClick={() =>
+                    onQuery(
+                      {
+                        ...query,
+                        no_clearance: query.no_clearance === '1' ? '' : '1',
+                      },
+                      true,
+                    )
+                  }
+                >
+                  {l('No security clearance', 'Utan säkerhetsprövning')}
+                </button>
+              </div>
             </div>
           </>
         )}

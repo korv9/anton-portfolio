@@ -16,7 +16,7 @@ import {
 } from './EditorialRail'
 import EmployerDossier from './EmployerDossier'
 import { SNI_SECTIONS } from './grouping'
-import JobMapCanvas from './JobMapCanvas'
+import BrickSurface from './BrickSurface'
 import type { BrickGroup } from './mapBricks'
 import type { Employers, ExpTone, Organisations, Signals } from './model'
 
@@ -478,29 +478,18 @@ export default function EmployersView({
         </RailSection>
       </EditorialRail>
 
-      <div className="jb-canvas-stage">
-        {brickGroups.length === 0 ? (
-          <p className="ja-empty" role="status">
-            {l(
-              'No employer matches your filters.',
-              'Inget bolag matchar filtren.',
-            )}
-          </p>
-        ) : (
-          <JobMapCanvas
-            groups={[]}
-            brickGroups={brickGroups}
-            chosenSet={emptyChosen}
-            hasPopup={false}
-            focusedGroupKey={focusedGroup}
-            onOpenCard={(orgNum) => onSelectOrg(orgNum)}
-            onCloseCard={() => setFocusedGroup(null)}
-            onFocusGroup={(k) =>
-              setFocusedGroup((cur) => (cur === k ? null : k))
-            }
-          />
+      <BrickSurface
+        brickGroups={brickGroups}
+        chosenSet={emptyChosen}
+        focusedGroupKey={focusedGroup}
+        onOpenCard={(orgNum) => onSelectOrg(orgNum)}
+        onCloseCard={() => setFocusedGroup(null)}
+        onFocusGroup={(k) => setFocusedGroup((cur) => (cur === k ? null : k))}
+        empty={l(
+          'No employer matches your filters.',
+          'Inget bolag matchar filtren.',
         )}
-      </div>
+      />
     </div>
   )
 }
