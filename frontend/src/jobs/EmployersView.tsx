@@ -336,7 +336,9 @@ export default function EmployersView({
           orgsFile={orgsFile ?? undefined}
           signal={signalsFile?.employers[selectedOrg]}
           openAds={openAdsForOrg}
+          allRows={rows}
           onOpenAd={onOpenAd}
+          onSelectOrg={onSelectOrg}
           onSkill={onSkill}
           onBack={onClearOrg ?? onBack}
         />

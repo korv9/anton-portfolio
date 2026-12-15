@@ -1,0 +1,348 @@
+/* ==========================================================================
+   jobBricks Design System v4 — Warm Espresso tokens & reusable brick primitives
+   Shared across About me, Overview, Map, Employers, Upcoming & Architecture/ER.
+   ========================================================================== */
+
+:root {
+  --jb-bg: #1a1512;
+  --jb-ink: #f4f2ed;
+  --jb-ink-2: #cbc3ba;
+  --jb-muted: #7a7169;
+  /* Exact Map canvas brick fills (JobMapCanvas.tsx OVERVIEW_DARK_FILL) */
+  --jb-brick-none: #26211d;
+  --jb-brick-junior: #23352c;
+  --jb-brick-mid: #382c1f;
+  --jb-brick-senior: #3a2425;
+  /* Exact Map canvas badge colors (JobMapCanvas.tsx BADGE_COLOR_DARK) */
+  --jb-accent-junior: #8dd6b8;
+  --jb-accent-junior-unit: #679e88;
+  --jb-accent-mid: #e0a96d;
+  --jb-accent-mid-unit: #a88052;
+  --jb-accent-senior: #f28b82;
+  --jb-accent-senior-unit: #b86b65;
+  /* Exact Map canvas skill colors */
+  --jb-tag-hi: #60a5fa;
+  --jb-tag-lo: #ece6df;
+  --jb-radius: 0px;
+  --jb-gap: 6px;
+}
+
+/* ---------- Brick Card (.jb-card) ---------- */
+.jb-card {
+  appearance: none;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 14px;
+  width: 100%;
+  min-height: 118px;
+  padding: 15px 18px 14px;
+  border: 0;
+  border-radius: var(--jb-radius);
+  background: var(--jb-brick-none);
+  color: var(--jb-ink);
+  font-family: var(--font);
+  text-align: start;
+  text-decoration: none;
+  cursor: pointer;
+  transition:
+    background-color 0.14s ease,
+    transform 0.14s ease,
+    box-shadow 0.14s ease;
+}
+
+.jb-card[data-brick='junior'] {
+  background: var(--jb-brick-junior);
+}
+.jb-card[data-brick='mid'] {
+  background: var(--jb-brick-mid);
+}
+.jb-card[data-brick='senior'] {
+  background: var(--jb-brick-senior);
+}
+
+.jb-card:hover {
+  box-shadow: inset 0 0 0 1.5px rgba(245, 242, 237, 0.85);
+  transform: translateY(-1px);
+}
+
+.jb-card:focus-visible {
+  outline: 2px solid var(--jb-accent-junior);
+  outline-offset: 2px;
+}
+
+.jb-card-top {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.jb-card-title {
+  font-size: 1.08rem;
+  font-weight: 700;
+  line-height: 1.2;
+  letter-spacing: -0.02em;
+  color: var(--jb-ink);
+  text-shadow: 0 1.5px 4px rgba(0, 0, 0, 0.55);
+}
+
+.jb-card-sub {
+  font-size: 0.84rem;
+  font-weight: 500;
+  color: var(--jb-ink-2);
+  line-height: 1.3;
+}
+
+.jb-card-bottom {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 12px;
+  min-width: 0;
+}
+
+.jb-card-left {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.jb-card-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  font-family: var(--font);
+  font-size: 0.88rem;
+  font-weight: 600;
+  line-height: 1.25;
+}
+
+.jb-tag-hi {
+  color: var(--jb-tag-hi);
+}
+
+.jb-tag-lo {
+  color: var(--jb-tag-lo);
+}
+
+.jb-card-meta {
+  font-family: var(--font-mono);
+  font-size: 0.74rem;
+  color: var(--jb-muted);
+  line-height: 1.3;
+}
+
+.jb-card-metric {
+  flex-shrink: 0;
+  font-family: var(--font);
+  font-size: 1.55rem;
+  font-weight: 600;
+  line-height: 0.95;
+  letter-spacing: -0.03em;
+  color: var(--jb-muted);
+  white-space: nowrap;
+}
+
+.jb-card-metric[data-tone='junior'] {
+  color: var(--jb-accent-junior);
+}
+.jb-card-metric[data-tone='mid'] {
+  color: var(--jb-accent-mid);
+}
+.jb-card-metric[data-tone='senior'] {
+  color: var(--jb-accent-senior);
+}
+
+.jb-card-metric[data-tone='junior'] .jb-card-unit {
+  color: var(--jb-accent-junior-unit);
+}
+.jb-card-metric[data-tone='mid'] .jb-card-unit {
+  color: var(--jb-accent-mid-unit);
+}
+.jb-card-metric[data-tone='senior'] .jb-card-unit {
+  color: var(--jb-accent-senior-unit);
+}
+
+.jb-card-unit {
+  font-size: 0.88rem;
+  font-weight: 600;
+  margin-left: 2px;
+}
+
+/* ---------- Map-style Brick Cluster (.jb-cluster) ---------- */
+.jb-cluster {
+  display: grid;
+  gap: 10px;
+  align-content: start;
+}
+
+.jb-cluster-head {
+  margin: 0;
+  font-family: var(--font);
+  font-size: clamp(1.12rem, 1.45vw, 1.4rem);
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  line-height: 1.1;
+  color: var(--jb-ink);
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+}
+
+.jb-cluster-count {
+  font-family: var(--font-mono);
+  font-size: 0.82rem;
+  font-weight: 500;
+  color: var(--jb-muted);
+}
+
+.jb-brick-rows {
+  display: grid;
+  gap: var(--jb-gap);
+}
+
+.jb-brick-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--jb-gap);
+}
+
+.jb-brick-row > .jb-card {
+  width: clamp(270px, 24vw, 316px);
+  min-height: 124px;
+}
+
+/* Exact Map running-bond stagger on alternating rows */
+.jb-brick-row-stagger {
+  padding-left: clamp(72px, 11vw, 148px);
+}
+
+/* ---------- Brick Detail Modal (.jb-modal) ---------- */
+.jb-modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 80;
+  display: grid;
+  place-items: center;
+  padding: 20px;
+  background: rgba(16, 12, 10, 0.74);
+  backdrop-filter: blur(4px);
+}
+
+.jb-modal {
+  width: min(640px, 100%);
+  max-height: 85vh;
+  overflow-y: auto;
+  display: grid;
+  gap: 18px;
+  padding: clamp(22px, 3vw, 32px);
+  background: var(--jb-brick-none);
+  color: var(--jb-ink);
+  border-radius: var(--jb-radius);
+  box-shadow: 0 24px 64px rgba(0, 0, 0, 0.65);
+}
+
+.jb-modal[data-brick='junior'] {
+  background: var(--jb-brick-junior);
+}
+.jb-modal[data-brick='mid'] {
+  background: var(--jb-brick-mid);
+}
+.jb-modal[data-brick='senior'] {
+  background: var(--jb-brick-senior);
+}
+
+.jb-modal-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.jb-modal-title {
+  margin: 0;
+  font-size: clamp(1.3rem, 2.2vw, 1.7rem);
+  font-weight: 700;
+  letter-spacing: -0.025em;
+  color: var(--jb-ink);
+}
+
+.jb-modal-sub {
+  margin: 4px 0 0;
+  font-size: 0.94rem;
+  color: var(--jb-ink-2);
+}
+
+.jb-modal-period {
+  font-family: var(--font-mono);
+  color: var(--jb-accent-junior);
+}
+
+.jb-modal-close {
+  appearance: none;
+  border: 0;
+  border-radius: var(--jb-radius);
+  background: rgba(245, 242, 237, 0.08);
+  color: var(--jb-ink);
+  width: 36px;
+  height: 36px;
+  font-size: 1.4rem;
+  line-height: 1;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.jb-modal-close:hover {
+  background: rgba(245, 242, 237, 0.16);
+}
+
+.jb-modal-summary {
+  margin: 0;
+  font-size: 1.02rem;
+  line-height: 1.58;
+  color: #e4ddd5;
+}
+
+.jb-modal-parts {
+  display: grid;
+  gap: 14px;
+}
+
+.jb-modal-part-title {
+  margin: 0 0 4px;
+  font-family: var(--font-mono);
+  font-size: 0.78rem;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--jb-ink);
+}
+
+.jb-modal-part-text {
+  margin: 0;
+  font-size: 0.95rem;
+  line-height: 1.55;
+  color: var(--jb-ink-2);
+}
+
+.jb-modal-tech {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 12px;
+  margin: 0;
+  padding-top: 6px;
+  font-family: var(--font-mono);
+  font-size: 0.84rem;
+  font-weight: 500;
+}
+
+@media (max-width: 760px) {
+  .jb-brick-row > .jb-card {
+    width: 100%;
+    min-height: 112px;
+  }
+  .jb-brick-row-stagger {
+    padding-left: 18px;
+  }
+}

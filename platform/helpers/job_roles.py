@@ -21,12 +21,12 @@ ROLE_PATTERNS = (
     ("fullstack", r"full.?stack"),
     ("frontend", r"front.?end|react|ux.?utvecklare|webbutvecklare"),
     ("security", r"cyber.?security|it[- ]?säkerhet|informationssäkerhet|security.?engineer|soc[- ]?analyst|pentest|appsec|devsecops"),
-    ("devops_cloud", r"\bdevops\b|\bsre\b|site reliability|cloud.?engineer|platform.?engineer|infrastruktur|systemadministratör|sysadmin|nätverkstekniker|network.?engineer"),
+    ("devops_cloud", r"\bdevops\b|\bsre\b|site reliability|cloud.?engineer|cloud.?specialist|platform.?engineer|infrastruktur|systemadministratör|sysadmin|nätverkstekniker|network.?engineer|drifttekniker"),
     ("qa_test", r"\bqa\b|quality assurance|test.?engineer|testingenjör|testautomatiser|testledare|\btestare\b|kvalitetssäkr"),
     ("embedded", r"\bembedded\b|inbyggda system|firmware|\bfpga\b|\bplc\b"),
     ("architecture", r"lösningsarkitekt|solution.?architect|enterprise.?architect|it[- ]?arkitekt|systemarkitekt|cloud.?architect"),
-    ("it_management", r"projektledare|project.?manager|product.?owner|produktägare|scrum.?master|agile.?coach|systemförvaltare|applikationsförvaltare|engineering.?manager|it[- ]?chef"),
-    ("it_support", r"supporttekniker|helpdesk|servicedesk|service.?desk|it[- ]?tekniker|datatekniker|it[- ]?support|teknisk support"),
+    ("it_management", r"projektledare|project.?manager|product.?owner|produktägare|scrum.?master|agile.?coach|systemförvaltare|applikationsförvaltare|engineering.?manager|it[- ]?chef|kravanalytiker|verksamhetsutvecklare"),
+    ("it_support", r"supporttekniker|helpdesk|servicedesk|service.?desk|it[- ]?tekniker|datatekniker|it[- ]?support|teknisk support|systemspecialist|applikationsspecialist|it[- ]?specialist"),
 )
 # The board's role profiles (the role filter, Upcoming roles and contracts use these keys) and the
 # role categories each covers. A generic developer title is a systems developer ("software").
@@ -138,14 +138,25 @@ def role(headline: str, text: str, python: str | None = None) -> tuple[str, bool
             return "python_backend", True
         if from_title and re.search(GENERIC_DEV, headline or "", re.I):
             return "software", True
+    # Secondary skill-signature fallback on body text when neither title nor intro names a role.
+    body = text or ""
+    if re.search(r"\b(?:databricks|pyspark|snowflake|apache\s+airflow|delta\s+lake)\b", body, re.I):
+        return "data_engineering", False
+    if re.search(r"\bpower\s*bi\b", body, re.I) and re.search(r"\b(?:dax|qlik|tableau|power\s+query)\b", body, re.I):
+        return "bi", False
+    if re.search(r"\bkubernetes\b", body, re.I) and re.search(r"\b(?:terraform|helm|ansible|argocd)\b", body, re.I):
+        return "devops_cloud", False
     return "other", False
 
 
 CPV_ROLE_PREFIXES = (
     ("data_engineer", ("7231", "7232", "7230")),
     ("bi_developer", ("7221248", "4848")),
+    ("security", ("7221273", "72611")),
+    ("devops_cloud", ("7250", "7225", "7270", "7261")),
+    ("it_management", ("72224", "72221")),
     ("frontend_developer", ("72413", "72415", "7242")),
-    ("systems_developer", ("72262", "72212", "7223", "7224")),
+    ("systems_developer", ("72262", "72212", "7223", "7224", "7220", "4800")),
 )
 
 

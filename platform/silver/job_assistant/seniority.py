@@ -33,7 +33,7 @@ AGENT = "job-assistant-seniority"
 CAP = 3500
 MODEL = "@cf/google/gemma-4-26b-a4b-it"
 GEMMA_IN, GEMMA_OUT = 9091 / 1e6, 27273 / 1e6
-PER_RUN = 150
+PER_RUN = 300
 TEXT_CHARS = 1200
 
 LEVELS = frozenset({"graduate", "junior", "mid", "senior", "unclear"})

@@ -257,220 +257,13 @@
   font-weight: 500;
   line-height: 1.38;
   letter-spacing: -0.025em;
-  color: #f5f2ed;
+  color: var(--jb-ink);
 }
 .home-clusters {
   display: flex;
   flex-wrap: wrap;
   align-items: flex-start;
   gap: clamp(44px, 5vw, 72px) clamp(36px, 5vw, 84px);
-}
-.home-cluster {
-  display: grid;
-  gap: 10px;
-}
-.home-cluster-head {
-  margin: 0;
-  font-family: var(--font);
-  font-size: clamp(1.15rem, 1.5vw, 1.45rem);
-  font-weight: 700;
-  letter-spacing: -0.02em;
-  line-height: 1.1;
-  color: #f5f2ed;
-  display: flex;
-  align-items: baseline;
-  gap: 8px;
-}
-.home-brick-rows {
-  display: grid;
-  gap: 6px;
-}
-.home-brick-row {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-}
-/* Exact Map running-bond stagger: row 2 shifts half a brick right */
-.home-brick-row-stagger {
-  padding-left: clamp(72px, 11vw, 148px);
-}
-/* Exact Map brick proportions: wide, low, borderless, sharp corners */
-.home-brick {
-  appearance: none;
-  display: flex;
-  flex-direction: column;
-  justify-content: space-between;
-  gap: 14px;
-  width: clamp(270px, 24vw, 316px);
-  min-height: 124px;
-  padding: 15px 18px 14px;
-  border: 0;
-  border-radius: 0;
-  background: #231e1b;
-  color: #f5f2ed;
-  font-family: var(--font);
-  text-align: left;
-  text-decoration: none;
-  cursor: pointer;
-  transition:
-    background-color 140ms ease,
-    transform 140ms ease,
-    box-shadow 140ms ease;
-}
-.home-brick[data-brick='junior'] {
-  background: #1b2922;
-}
-.home-brick[data-brick='mid'] {
-  background: #2a2219;
-}
-.home-brick[data-brick='senior'] {
-  background: #2c1d1d;
-}
-.home-brick:hover {
-  box-shadow: inset 0 0 0 1.5px rgba(245, 242, 237, 0.85);
-  transform: translateY(-1px);
-}
-.home-brick:focus-visible {
-  outline: 2px solid #8dd6b8;
-  outline-offset: 2px;
-}
-.home-brick-top {
-  display: grid;
-  gap: 3px;
-}
-.home-brick-title {
-  margin: 0;
-  font-family: var(--font);
-  font-size: 1.12rem;
-  font-weight: 700;
-  letter-spacing: -0.02em;
-  line-height: 1.18;
-  color: #f5f2ed;
-  text-shadow: 0 1.5px 4px rgba(0, 0, 0, 0.55);
-}
-.home-brick-sub {
-  margin: 0;
-  font-size: 0.84rem;
-  font-weight: 500;
-  color: #cbc3ba;
-}
-.home-brick-bottom {
-  display: flex;
-  align-items: flex-end;
-  justify-content: space-between;
-  gap: 10px;
-}
-.home-brick-badge {
-  display: inline-flex;
-  align-items: baseline;
-  gap: 4px;
-  font-family: var(--font);
-  white-space: nowrap;
-}
-.home-badge-num {
-  font-size: 1.45rem;
-  font-weight: 600;
-  letter-spacing: -0.03em;
-  line-height: 1;
-  color: #9e948a;
-}
-.home-badge-unit {
-  font-size: 0.9rem;
-  font-weight: 600;
-  color: #8dd6b8;
-}
-.home-brick[data-brick='junior'] .home-badge-num {
-  color: #8dd6b8;
-}
-.home-brick[data-brick='mid'] .home-badge-num {
-  color: #e6b87a;
-}
-.home-brick[data-brick='senior'] .home-badge-num {
-  color: #e69595;
-}
-
-/* Lightbox modal when clicking an Experience / Education brick */
-.home-modal-backdrop {
-  position: fixed;
-  inset: 0;
-  z-index: 80;
-  display: grid;
-  place-items: center;
-  padding: 20px;
-  background: rgba(16, 12, 10, 0.72);
-  backdrop-filter: blur(4px);
-}
-.home-modal {
-  width: min(640px, 100%);
-  max-height: 85vh;
-  overflow-y: auto;
-  display: grid;
-  gap: 18px;
-  padding: clamp(22px, 3vw, 32px);
-  background: #231e1b;
-  color: #f5f2ed;
-  border-radius: 0;
-  box-shadow: 0 24px 64px rgba(0, 0, 0, 0.65);
-}
-.home-modal[data-brick='junior'] {
-  background: #1b2922;
-}
-.home-modal[data-brick='mid'] {
-  background: #2a2219;
-}
-.home-modal[data-brick='senior'] {
-  background: #2c1d1d;
-}
-.home-modal-head {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 16px;
-}
-.home-modal-title {
-  margin: 0;
-  font-size: clamp(1.35rem, 2.2vw, 1.75rem);
-  font-weight: 700;
-  letter-spacing: -0.025em;
-  color: #f5f2ed;
-}
-.home-modal-sub {
-  margin: 4px 0 0;
-  font-size: 0.94rem;
-  color: #cbc3ba;
-}
-.home-modal-period {
-  font-family: var(--font-mono);
-  color: #8dd6b8;
-}
-.home-modal-close {
-  appearance: none;
-  border: 0;
-  border-radius: 0;
-  background: rgba(245, 242, 237, 0.08);
-  color: #f5f2ed;
-  width: 36px;
-  height: 36px;
-  font-size: 1.4rem;
-  line-height: 1;
-  cursor: pointer;
-  flex-shrink: 0;
-}
-.home-modal-close:hover {
-  background: rgba(245, 242, 237, 0.16);
-}
-.home-modal-summary {
-  margin: 0;
-  font-size: 1.02rem;
-  line-height: 1.58;
-  color: #e4ddd5;
-}
-.home-modal-parts {
-  display: grid;
-  gap: 14px;
-}
-.home-modal-tech {
-  padding-top: 6px;
 }
 .home-job-org {
   margin: 0;
@@ -616,7 +409,7 @@
     animation-timeline: scroll(root block);
     animation-range: 0px 70vh;
   }
-  :is(.home-title, .home-brick, .home-cta-link) {
+  :is(.home-title, .jb-cluster, .home-cta-link) {
     animation: home-column-enter linear both;
     animation-timeline: view();
     animation-range: entry 0% entry 220px;
@@ -668,7 +461,7 @@
   }
   .home-mark,
   .home-hero-dock,
-  :is(.home-title, .home-brick, .home-cta-link) {
+  :is(.home-title, .jb-cluster, .home-cta-link) {
     animation: none;
   }
 }

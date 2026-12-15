@@ -11,6 +11,7 @@ import './styles.css'
 import './pages.css'
 import './design-system.css'
 import './tokens.css'
+import './ui/bricks/bricks.css'
 
 // Cloudflare Web Analytics: cookieless page views, on only when the build sets the site token
 // (VITE_CF_BEACON_TOKEN, a Workers Builds variable; see docs/platform/deploy.md).

@@ -142,7 +142,10 @@ def build(db, now: datetime) -> dict:
             "url": NOTICE.format(r["publication_number"]), "first_observed": iso(r["first_observed"]),
             # Where it is performed (not where buyer or supplier sit), and the roles its text reads as.
             "place": performed(r["places"]),
-            "roles": contract_roles(f"{r['notice_title'] or ''} {r['notice_text'] or ''}")})
+            "roles": contract_roles(
+                f"{r['notice_title'] or ''} {r['notice_text'] or ''}",
+                cpv_codes=r.get("cpv_codes"),
+            )})
     positions = career_positions(db)
     matches = contract_matches_by_org(db)
     asked: dict[str, list] = {}

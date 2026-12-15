@@ -57,7 +57,12 @@ NOT_A_NAME = frozenset("""work talent specialist manager partner team engineerin
     hr it cloud azure microsoft google life""".split())
 NEGATED = r'inget krav|inte ett krav|krävs inte|not required|not a requirement|no .{0,20}required'
 # A heading that introduces requirements: "Krav:", "Vi söker dig som har:", "We believe you have:".
-REQUIRED_HEADING = r'^\s*(?:krav|skallkrav|kvalifikationer|qualifications|requirements|must.have)\s*:?\s*$|(?:du|som|you)\s+(?:har|have)\s*:\s*$'
+REQUIRED_HEADING = (
+    r'^\s*(?:krav|skallkrav|kvalifikationer|qualifications|requirements|must.have|'
+    r'vem\s+är\s+du|din\s+profil|om\s+dig|vi\s+söker\s+dig\s+som|who\s+you\s+are|'
+    r'your\s+profile|what\s+you\s+bring)\s*[:?]?\s*$'
+    r'|(?:du|som|you)\s+(?:har|have|bring)\s*:\s*$'
+)
 # Spoken languages other than the Swedish and English rule below, named as a skill to have.
 LANGUAGES = (r'\b(?:spanska|spanish|tyska|german|franska|french|finska|finnish|norska|norwegian|danska|danish|'
              r'arabiska|arabic|polska|polish|italienska|italian|ryska|russian|kinesiska|chinese|mandarin|'
@@ -199,6 +204,7 @@ _WORKPLACE_MAP = {'distansarbete': 'remote', 'hybridarbete': 'hybrid', 'arbete p
 _HYBRID_WORK = (r'\b(?:hybridarbete|hybrid-?modell|hybridarbetsplats|hybridupplägg|hybridkontor)\b'
                 r'|\bhybrid\b(?!-?\s*(?:cloud|moln|it\b|infra\w*|miljö\w*|network\w*|nätverk\w*|architect\w*|arkitektur\w*|platform\w*|plattform\w*|system\w*|data\b))'
                 r'|(?:delvis|partly|partially)\s+(?:på\s+distans|hemifrån|remote)'
+                r'|\b(?:flexibel\s+arbetsplats|möjlighet\s+till\s+(?:visst\s+)?distansarbete|arbeta\s+delvis\s+hemifrån|flexible\s+working\s+arrangements?)\b'
                 r'|(?:\d+(?:\s*[-–]\s*\d+)?|en|två|tre|fyra|one|two|three|four)\s+(?:dagar?\s+(?:i\s+veckan|per\s+vecka)|days?\s+(?:a|per)\s+week)\s+(?:på\s+(?:kontor\w*|plats|distans)|hemifrån|remote|on[- ]?site|in[- ]?office)'
                 r'|distans(?:arbete)?\s*[:–-]\s*(?:upp\s+till\s+)?[1-9]\d?\s*%')
 _REMOTE_WORK = (r'helt (?:på distans|hemifrån|remote)|(?<![–-])\b100\s*%\s*(?:på\s+)?(?:distans|remote)(?!\s*:\s*[1-9]\d?\s*%)'
@@ -206,6 +212,7 @@ _REMOTE_WORK = (r'helt (?:på distans|hemifrån|remote)|(?<![–-])\b100\s*%\s*(
                 r'|distansanställning|\bis an? (?:\w+ )?remote (?:position|role|job)\b|work from anywhere')
 _NOT_REMOTE = r'delvis|hybrid|dagar? i veckan|days? (?:a|per) week|ibland|partly|partial|\b(?:not|inte|ej|ingen|no)\b'
 _ONSITE_WORK = (r'\barbete\s+på\s+plats\b|\barbetet\s+(?:utförs|sker|görs)\s+(?:huvudsakligen\s+)?på\s+plats\b'
+                r'|\bpå\s+plats\s+(?:i\s+våra\s+lokaler|på\s+(?:vårt\s+)?kontor)\b'
                 r'|(?:endast|uteslutande|helt|100\s*%)\s+på\s+(?:plats|kontor\w*)|(?:100\s*%\s*|fully\s+|strictly\s+)on[- ]?site\b'
                 r'|(?:ingen|inte|ej)\s+(?:möjlighet\s+till\s+)?distans|no\s+remote\s+(?:work|option)|remote\s+work\s+is\s+not\b')
 
@@ -266,12 +273,14 @@ def work_mode(text, workplace=None):
 
 
 _TEAM_SIGNAL = (
-    r'\b(?:bygga\s+upp|skala\s+upp|starta\s+upp|etablera|forma|utöka)\s+'
+    r'\b(?:bygga\s+upp|skala\s+upp|starta\s+upp|etablera|forma|utöka|förstärka|växa)\s+'
     r'(?:ett\s+nytt\s+|ett\s+växande\s+|vårt\s+|en\s+ny\s+)?'
-    r'(?:[\w-]+\s+){0,3}?(?:data-?team|bi-?team|utvecklingsteam|team|avdelning|dataplattform)\b'
+    r'(?:[\w-]+\s+){0,3}?(?:data-?team|bi-?team|utvecklingsteam|tech-?team|team|avdelning|dataplattform|ai-?satsning)\b'
+    r'|\b(?:nyinrättad\s+roll|ny\s+roll\s+(?:hos\s+oss|i\s+teamet)|vi\s+(?:växer|expanderar)\s+(?:och\s+söker|kraftigt|snabbt)|storsatsar\s+på)\b'
     r'|\b(?:rekrytera|anställa)\s+(?:[\w-]+\s+){0,3}?(?:utvecklare|data\s+engineers?|analytiker|ingenjörer|teamet|ett\s+team)\b'
-    r'|\b(?:build\s+out|build\s+up|scale\s+up|establish|hire\s+and\s+grow|grow\s+and\s+lead)\s+'
-    r'(?:a\s+new\s+|our\s+|the\s+)?(?:[\w-]+\s+){0,3}?(?:team|engineering\s+org|data\s+platform)\b'
+    r'|\b(?:build\s+out|build\s+up|scale\s+up|scaling|expanding|establish|hire\s+and\s+grow|grow\s+and\s+lead)\s+'
+    r'(?:a\s+new\s+|our\s+|the\s+)?(?:[\w-]+\s+){0,3}?(?:team|engineering\s+org|data\s+platform|data\s+team)\b'
+    r'|\b(?:newly\s+created\s+role|greenfield\s+(?:project|platform|initiative))\b'
 )
 _TEAM_NOISE = r'\b(?:tillsammans\s+med|grow\s+with|build\s+alignment|build\s+frameworks|utvecklingsstandard)\b'
 
@@ -298,7 +307,7 @@ def requirements(text, ad, skills=None):
         # A line that ends in a colon may be longer ("Det är ett plus om du har erfarenhet inom något av följande:").
         short_heading = ((len(line) < 65 and not re.search(r'[.!?]', line))
                          or (len(line) < 90 and line.rstrip().endswith(':')))
-        if short_heading and (line.rstrip().endswith(':') or re.fullmatch(r'\s*(?:krav|skallkrav|kvalifikationer|qualifications|requirements|must.have|meriterande|preferred)\s*', line, re.I)):
+        if short_heading and (line.rstrip().endswith(':') or re.fullmatch(r'\s*(?:krav|skallkrav|kvalifikationer|qualifications|requirements|must.have|meriterande|preferred|vem\s+är\s+du|din\s+profil|om\s+dig|who\s+you\s+are|your\s+profile|what\s+you\s+bring)\s*\??\s*', line, re.I)):
             heading = ('preferred' if re.search(PREFERRED, line, re.I) else
                        'required' if re.search(REQUIRED_HEADING, line, re.I) else None)
         for sentence in _SENTENCE_SPLIT.split(line):

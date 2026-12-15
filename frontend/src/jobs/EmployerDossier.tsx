@@ -22,6 +22,7 @@ import {
   type Signals,
 } from './model'
 import { Awards } from './OrgSources'
+import { analyzeTechTeam } from './techTeamSignal'
 
 const SECTORS: Record<string, [string, string]> = {
   public: ['Public sector', 'Offentlig sektor'],
@@ -48,7 +49,9 @@ type Props = {
   orgsFile?: Organisations
   signal?: Signals['employers'][string]
   openAds: Row[]
+  allRows?: Row[]
   onOpenAd: (id: string) => void
+  onSelectOrg?: (orgNumber: string) => void
   onSkill: (name: string) => void
   onBack?: () => void
 }
@@ -80,9 +83,12 @@ export default function EmployerDossier({
   org,
   emp,
   employersFile,
+  orgsFile,
   signal,
   openAds,
+  allRows = [],
   onOpenAd,
+  onSelectOrg,
   onSkill,
   onBack,
 }: Props) {
@@ -112,6 +118,32 @@ export default function EmployerDossier({
   )
   const topMonth = emp ? Math.max(...emp.months, 1) : 1
   const lastMonth = employersFile?.months.at(-1)
+
+  const techTeam = useMemo(
+    () =>
+      analyzeTechTeam({
+        orgNumber,
+        name,
+        sector,
+        isConsultancy,
+        emp,
+        org,
+        orgsFile,
+        allRows,
+        openAdsCount: openAds.length,
+      }),
+    [
+      orgNumber,
+      name,
+      sector,
+      isConsultancy,
+      emp,
+      org,
+      orgsFile,
+      allRows,
+      openAds.length,
+    ],
+  )
 
   const openSummary = [
     pbOpen > 0
@@ -306,6 +338,114 @@ export default function EmployerDossier({
               </div>
             )}
           </dl>
+
+          {/* Internal tech team vs. Consultants signal */}
+          <section
+            className="ja-dossier-tech-team"
+            aria-labelledby="ja-tech-team-title"
+          >
+            <h3 id="ja-tech-team-title" className="ja-label">
+              {l(
+                'Internal tech team vs. consultants',
+                'Internt tech-team vs. konsulter',
+              )}
+            </h3>
+            <ul className="jb-brick-wall">
+              <li>
+                <BrickCard
+                  tone={techTeam.tone}
+                  title={
+                    techTeam.status === 'consultancy'
+                      ? l(
+                          'Consultancy / staffing firm',
+                          'Konsult- eller bemanningsbolag',
+                        )
+                      : techTeam.status === 'internal'
+                        ? l(
+                            'Likely internal tech team',
+                            'Troligen internt tech-team',
+                          )
+                        : techTeam.status === 'small'
+                          ? l(
+                              'Small or occasional tech hiring',
+                              'Litet eller sällan eget tech-team',
+                            )
+                          : l(
+                              'No direct tech ads recorded',
+                              'Inga egna techannonser registrerade',
+                            )
+                  }
+                  subtitle={
+                    techTeam.status === 'external_or_none'
+                      ? techTeam.isPrivateOrNonProfit
+                        ? l(
+                            '0 Data/IT ads (2021–2026). Likely outsourced or in sister companies; private/union orgs are outside public TED tenders.',
+                            '0 Data/IT-annonser (2021–2026). Troligen konsulter eller systerbolag; privata/ideella org. syns ej i offentliga TED-upphandlingar.',
+                          )
+                        : l(
+                            '0 Data/IT ads (2021–2026). Check IT vendors below for contracted consultancy delivery.',
+                            '0 Data/IT-annonser (2021–2026). Se upphandlade IT-leverantörer nedan.',
+                          )
+                      : l(
+                          `${techTeam.historicalTotal} Data/IT ads across ${techTeam.activeYears} yrs · ${techTeam.openTotal} open now`,
+                          `${techTeam.historicalTotal} Data/IT-annonser under ${techTeam.activeYears} år · ${techTeam.openTotal} öppna nu`,
+                        )
+                  }
+                  tags={
+                    techTeam.topRoles.length > 0
+                      ? techTeam.topRoles
+                          .slice(0, 3)
+                          .map(([r]) => prettyRole(r))
+                      : techTeam.buyerVendors.length > 0
+                        ? [
+                            l(
+                              `${techTeam.buyerVendors.length} IT vendors (TED)`,
+                              `${techTeam.buyerVendors.length} IT-leverantörer (TED)`,
+                            ),
+                          ]
+                        : undefined
+                  }
+                  metric={String(techTeam.historicalTotal)}
+                  metricUnit={l('ads', 'ann.')}
+                />
+              </li>
+
+              {techTeam.buyerVendors.slice(0, 5).map((v) => (
+                <li key={v.orgNumber}>
+                  <BrickCard
+                    tone="mid"
+                    title={v.name}
+                    subtitle={
+                      v.latestTitle ||
+                      l('Won public IT tender', 'Vann offentlig IT-upphandling')
+                    }
+                    tags={[l('TED vendor', 'TED-leverantör')]}
+                    metric={String(v.contracts)}
+                    metricUnit={l('won', 'vunna')}
+                    onClick={
+                      onSelectOrg ? () => onSelectOrg(v.orgNumber) : undefined
+                    }
+                  />
+                </li>
+              ))}
+
+              {techTeam.consultancyMentions.map((r) => (
+                <li key={`mention-${r.ad.id}`}>
+                  <BrickCard
+                    tone="mid"
+                    title={r.ad.headline}
+                    subtitle={l(
+                      `Consultancy ad via ${r.ad.employer ?? 'intermediary'}`,
+                      `Konsultannons via ${r.ad.employer ?? 'konsultbolag'}`,
+                    )}
+                    tags={r.features?.slice(0, 3)}
+                    metric="↗"
+                    onClick={() => onOpenAd(r.ad.id)}
+                  />
+                </li>
+              ))}
+            </ul>
+          </section>
 
           {emp && employersFile && (
             <div className="ja-company-charts">

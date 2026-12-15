@@ -1542,7 +1542,8 @@ export default function JobMapCanvas({
         if (d && d.id === e.pointerId) {
           const dx = e.clientX - d.sx
           const dy = e.clientY - d.sy
-          if (!d.moved && Math.hypot(dx, dy) >= DRAG_THRESHOLD) {
+          const threshold = e.pointerType === 'touch' ? 12 : DRAG_THRESHOLD
+          if (!d.moved && Math.hypot(dx, dy) >= threshold) {
             d.moved = true
             wrapRef.current?.classList.add('is-dragging')
             wrapRef.current?.setPointerCapture(e.pointerId)
