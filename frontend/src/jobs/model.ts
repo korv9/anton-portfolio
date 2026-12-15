@@ -251,6 +251,10 @@ export type Award = {
   }
   /** Role profiles its title and descriptions read as, with the words found: a reading, not a vacancy. */
   roles?: [string, string][]
+  /** AI-classified IT procurement domain (Workers AI ted_nlp.py), when available. */
+  category?: string
+  /** AI-classified delivery model (consultancy, managed_service, product_license, mixed), when available. */
+  delivery_model?: string
 }
 /** A Data/IT position open on an employer's own career board on the latest day read. */
 export type Position = {

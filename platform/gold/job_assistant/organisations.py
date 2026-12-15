@@ -49,6 +49,7 @@ from gold.job_assistant.export_texts import iso, rows  # noqa: E402
 from gold.job_assistant.places import matcher, performed  # noqa: E402
 from helpers.core import db as warehouse_db  # noqa: E402
 from helpers.job_roles import contract_roles, role  # noqa: E402
+from silver.job_assistant.ted_nlp import load_ted_nlp  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[3]
 OUT = ROOT / "frontend/public/data/job-assistant"
@@ -113,14 +114,24 @@ def contract_matches_by_org(db) -> dict[str, list[dict]]:
 
 
 def build(db, now: datetime) -> dict:
+    ted_nlp = load_ted_nlp()
     awards: dict[str, list] = {}
     for r in rows(db, f"""
             select * from gold.fct_org_ted_awards
             qualify row_number() over (partition by organisation_number
                                        order by published_date desc, publication_number desc) <= {AWARDS}
             order by organisation_number, published_date desc, publication_number desc"""):
-        awards.setdefault(r["organisation_number"], []).append({
-            "publication_number": r["publication_number"],
+        pub_num = r["publication_number"]
+        nlp = ted_nlp.get(pub_num) or {}
+        det_roles = contract_roles(
+            f"{r['notice_title'] or ''} {r['notice_text'] or ''}",
+            cpv_codes=r.get("cpv_codes"),
+        )
+        if not det_roles and nlp.get("roles"):
+            quote = nlp.get("quote") or "AI"
+            det_roles = [[rk, quote] for rk in nlp["roles"][:3]]
+        award_entry = {
+            "publication_number": pub_num,
             "published": iso(r["published_date"]), "decided": iso(r["winner_decision_date"]),
             "signed": iso(r["contract_signed_date"]), "buyer": r["buyer_name"],
             "buyer_number": r["buyer_organisation_number"], "lots": r["lots_won"],
@@ -139,13 +150,16 @@ def build(db, now: datetime) -> dict:
             ),
             "lot_titles": [{"id": x["lot_id"], "title": x["title"]} for x in (r["lots"] or [])],
             "skills": [{"skill": x["skill"], "matched": x["matched"]} for x in (r["notice_skills"] or [])],
-            "url": NOTICE.format(r["publication_number"]), "first_observed": iso(r["first_observed"]),
+            "url": NOTICE.format(pub_num), "first_observed": iso(r["first_observed"]),
             # Where it is performed (not where buyer or supplier sit), and the roles its text reads as.
             "place": performed(r["places"]),
-            "roles": contract_roles(
-                f"{r['notice_title'] or ''} {r['notice_text'] or ''}",
-                cpv_codes=r.get("cpv_codes"),
-            )})
+            "roles": det_roles,
+        }
+        if nlp.get("category"):
+            award_entry["category"] = nlp["category"]
+        if nlp.get("delivery_model") and nlp["delivery_model"] != "unclear":
+            award_entry["delivery_model"] = nlp["delivery_model"]
+        awards.setdefault(r["organisation_number"], []).append(award_entry)
     positions = career_positions(db)
     matches = contract_matches_by_org(db)
     asked: dict[str, list] = {}
