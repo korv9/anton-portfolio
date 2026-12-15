@@ -4,22 +4,38 @@
  *   profile: About with the contact links, then experience above education beside platform and projects;
  *   the way on to the projects hub.
  */
+.home-shell {
+  background: #1a1512;
+  color: #f5f2ed;
+}
 .home {
   position: relative;
   isolation: isolate;
   padding-inline: var(--gutter);
+  background: #1a1512;
+  color: #f5f2ed;
 }
 .home-screen {
   padding-block: var(--sp-section);
 }
 .home-title {
-  margin: 0 0 var(--sp-5);
-  font-size: var(--display-l);
+  margin: 0 0 18px;
+  font-family: var(--font);
+  font-size: clamp(1.45rem, 2.2vw, 2rem);
   font-weight: 700;
-  letter-spacing: -0.045em;
-  line-height: 1;
+  letter-spacing: -0.03em;
+  line-height: 1.08;
   text-align: center;
-  color: var(--ink);
+  color: #f5f2ed;
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+}
+.home-section-count {
+  font-family: var(--font-mono);
+  font-size: 0.9rem;
+  font-weight: 500;
+  color: #8f867d;
 }
 .home-name,
 .home-title,
@@ -27,26 +43,39 @@
 .home-job-org,
 .home-job-org-small,
 .home-job-part {
-  color: var(--ink);
+  color: #f5f2ed;
 }
 .home-job-text,
 .home-about-text {
-  color: var(--home-body);
+  color: #cbc3ba;
 }
-/* Contact links in crisp ink, shifting to Field Emerald on hover. */
+.home-sep {
+  color: #8f867d;
+  font-weight: 400;
+}
+/* Contact links as crisp borderless brick actions shifting to #8dd6b8. */
 .home-contact :is(a, .cv-trigger:not(.language-toggle)) {
-  color: var(--ink);
-  text-decoration-color: var(--line-strong);
+  color: #f5f2ed;
+  text-decoration: none;
+  padding: 0 14px;
+  background: rgba(245, 242, 237, 0.06);
+  border-radius: 0;
+  font-family: var(--font-mono);
+  font-size: 0.84rem;
+  font-weight: 500;
   transition:
-    color var(--dur) var(--ease),
-    text-decoration-color var(--dur) var(--ease);
+    background-color 140ms ease,
+    color 140ms ease;
 }
 .home-contact :is(a, .cv-trigger:not(.language-toggle)):hover {
-  color: var(--accent);
-  text-decoration-color: var(--accent);
+  background: #1b2922;
+  color: #8dd6b8;
 }
 .home-contact .home-links .language-toggle {
-  color: var(--muted);
+  color: #a89f95;
+  text-decoration: none;
+  font-family: var(--font-mono);
+  font-size: 0.84rem;
 }
 
 /* ---------- Identity ---------- */
@@ -59,6 +88,58 @@
   min-height: 100svh;
   padding-block: var(--sp-6);
   text-align: center;
+}
+.home-hero-dock {
+  position: absolute;
+  bottom: 28px;
+  left: 50%;
+  translate: -50% 0;
+  z-index: 2;
+  display: inline-flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+  max-width: calc(100vw - 2 * var(--gutter));
+}
+.home-hero-dock :is(a, .cv-trigger) {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4em;
+  min-height: 40px;
+  padding: 0 16px;
+  background: #231e1b;
+  color: #cbc3ba;
+  border: 0;
+  border-radius: 0;
+  font-family: var(--font-mono);
+  font-size: 0.82rem;
+  font-weight: 500;
+  letter-spacing: 0.02em;
+  text-decoration: none;
+  cursor: pointer;
+  white-space: nowrap;
+  transition:
+    background-color 140ms ease,
+    color 140ms ease,
+    transform 140ms ease;
+}
+.home-hero-dock :is(a, .cv-trigger):hover {
+  background: #2d2520;
+  color: #f5f2ed;
+  transform: translateY(-1px);
+}
+.home-hero-dock .home-hero-action-primary {
+  background: #1b2922;
+  color: #8dd6b8;
+  font-weight: 600;
+}
+.home-hero-dock .home-hero-action-primary:hover {
+  background: #22352c;
+  color: #f5f2ed;
+}
+.home-hero-dock :is(a, .cv-trigger):focus-visible {
+  outline: 2px solid #8dd6b8;
+  outline-offset: 2px;
 }
 .home-backdrop-foreground {
   z-index: 3;
@@ -80,10 +161,11 @@
   width: 100%;
   height: auto;
   overflow: visible;
-  filter: drop-shadow(0 6px 12px rgb(18 23 20 / 0.08));
+  color: #f5f2ed;
+  filter: invert(1) brightness(0.95) drop-shadow(0 6px 16px rgb(0 0 0 / 0.45));
   animation: home-signature-wipe 1.3s cubic-bezier(0.6, 0, 0.3, 1) 0.5s both;
 }
-/* The name sits 8 px into the signature; a glow of the page keeps it clear of the points. */
+/* The name sits 8 px into the signature; a warm espresso glow keeps it clear of the points. */
 .home-byline {
   position: absolute;
   top: calc(100% - 8px);
@@ -108,25 +190,26 @@
   margin-left: -310px;
   background: radial-gradient(
     closest-side,
-    rgb(247 248 249 / 0.94) 0%,
-    rgb(247 248 249 / 0.72) 55%,
-    rgb(247 248 249 / 0) 100%
+    rgb(26 21 18 / 0.94) 0%,
+    rgb(26 21 18 / 0.72) 55%,
+    rgb(26 21 18 / 0) 100%
   );
 }
 .home-name {
   margin: 0;
-  color: var(--ink-identity);
+  color: #f5f2ed;
   font-family: var(--font);
   font-size: 64px;
   font-weight: 750;
   letter-spacing: -0.045em;
   line-height: 1;
   text-transform: uppercase;
+  text-shadow: 0 4px 18px rgba(0, 0, 0, 0.55);
   animation: home-rise 0.7s var(--ease) 1.5s both;
 }
 .home-role {
   margin: 0;
-  color: var(--muted);
+  color: #a89f95;
   font-family: var(--font-mono);
   font-size: 16px;
   letter-spacing: 0.22em;
@@ -154,166 +237,331 @@
     animation: none;
   }
 }
-/* ---------- Profile: About, then experience above education beside the cluster maps ---------- */
+/* ---------- Profile: airy Overview intro + Map-style brick clusters ---------- */
 .home-profile {
   grid-column: 1 / -1;
   display: grid;
-  grid-template-columns: minmax(0, 600px) minmax(0, 1fr);
-  gap: var(--sp-7) clamp(var(--sp-6), 6vw, 120px);
+  grid-template-columns: minmax(0, 1fr);
+  gap: clamp(56px, 7vw, 96px);
+  max-width: 1280px;
+  margin: 0 auto;
 }
-/* About on the left with the contact box under it, experience below; at the right edge Platform
-   and projects with education below, beside both. */
-.home-profile .home-about {
-  grid-column: 1;
-  grid-row: 1;
-  width: min(100%, 760px);
-}
-.home-profile .home-experience {
-  grid-row: 2;
-}
-.home-side {
-  grid-column: 2;
-  grid-row: 1 / span 2;
-  justify-self: end;
+.home-intro {
   display: grid;
-  align-content: start;
-  gap: var(--sp-7);
-  width: min(100%, 560px);
+  gap: 24px;
+  max-width: 780px;
 }
-.home-platform {
-  padding: clamp(24px, 3vw, 36px);
-  border-radius: 12px;
-  background: var(--js-bg, #101214);
-  border: 1px solid var(--js-divider, #343b3f);
-  color: var(--js-text, #f4f2ed);
-  box-shadow: 0 20px 44px rgba(16, 18, 20, 0.16);
-}
-.home-platform-eyebrow {
-  margin: 0 0 10px;
-  font-size: 13px;
+.home-about-lead {
+  margin: 0;
+  font-size: clamp(1.55rem, 2.5vw, 2.2rem);
   font-weight: 500;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  color: var(--js-accent, #83e6bc);
+  line-height: 1.38;
+  letter-spacing: -0.025em;
+  color: #f5f2ed;
 }
-.home-platform .home-platform-title {
-  margin: 0 0 14px;
-  color: var(--js-text, #f4f2ed);
-  font-size: clamp(1.85rem, 3vw, 2.5rem);
-  font-weight: 600;
-  letter-spacing: -0.035em;
-  line-height: 1.08;
+.home-clusters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: clamp(44px, 5vw, 72px) clamp(36px, 5vw, 84px);
 }
-.home-platform-text {
-  margin: 0 0 16px;
-  color: var(--js-text-secondary, #c0c7ca);
-  font-size: 16px;
-  line-height: 1.5;
-  max-width: 42ch;
+.home-cluster {
+  display: grid;
+  gap: 10px;
 }
-.home-platform-link {
-  margin: 22px 0 0;
-}
-.home-platform .js-btn-primary {
-  display: inline-flex;
-  align-items: center;
+.home-cluster-head {
+  margin: 0;
+  font-family: var(--font);
+  font-size: clamp(1.15rem, 1.5vw, 1.45rem);
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  line-height: 1.1;
+  color: #f5f2ed;
+  display: flex;
+  align-items: baseline;
   gap: 8px;
-  min-height: 44px;
-  padding: 0 20px;
-  border-radius: 8px;
-  background: var(--js-accent, #83e6bc);
-  color: var(--js-on-accent, #10241b);
-  font-size: 14px;
-  font-weight: 600;
-  line-height: 1.3;
-  text-decoration: none;
-  transition: background 180ms ease-out;
 }
-.home-platform .js-btn-primary:hover {
-  background: var(--js-accent-hover, #a1efcf);
+.home-brick-rows {
+  display: grid;
+  gap: 6px;
 }
-.home-platform .js-btn-primary:focus-visible {
-  outline: 2px solid var(--js-focus, #f4f2ed);
-  outline-offset: 3px;
+.home-brick-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
 }
-.home-experience {
-  grid-column: 1;
+/* Exact Map running-bond stagger: row 2 shifts half a brick right */
+.home-brick-row-stagger {
+  padding-left: clamp(72px, 11vw, 148px);
 }
-.home-profile .home-title {
+/* Exact Map brick proportions: wide, low, borderless, sharp corners */
+.home-brick {
+  appearance: none;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 14px;
+  width: clamp(270px, 24vw, 316px);
+  min-height: 124px;
+  padding: 15px 18px 14px;
+  border: 0;
+  border-radius: 0;
+  background: #231e1b;
+  color: #f5f2ed;
+  font-family: var(--font);
   text-align: left;
+  text-decoration: none;
+  cursor: pointer;
+  transition:
+    background-color 140ms ease,
+    transform 140ms ease,
+    box-shadow 140ms ease;
+}
+.home-brick[data-brick='junior'] {
+  background: #1b2922;
+}
+.home-brick[data-brick='mid'] {
+  background: #2a2219;
+}
+.home-brick[data-brick='senior'] {
+  background: #2c1d1d;
+}
+.home-brick:hover {
+  box-shadow: inset 0 0 0 1.5px rgba(245, 242, 237, 0.85);
+  transform: translateY(-1px);
+}
+.home-brick:focus-visible {
+  outline: 2px solid #8dd6b8;
+  outline-offset: 2px;
+}
+.home-brick-top {
+  display: grid;
+  gap: 3px;
+}
+.home-brick-title {
+  margin: 0;
+  font-family: var(--font);
+  font-size: 1.12rem;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  line-height: 1.18;
+  color: #f5f2ed;
+  text-shadow: 0 1.5px 4px rgba(0, 0, 0, 0.55);
+}
+.home-brick-sub {
+  margin: 0;
+  font-size: 0.84rem;
+  font-weight: 500;
+  color: #cbc3ba;
+}
+.home-brick-bottom {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 10px;
+}
+.home-brick-badge {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 4px;
+  font-family: var(--font);
+  white-space: nowrap;
+}
+.home-badge-num {
+  font-size: 1.45rem;
+  font-weight: 600;
+  letter-spacing: -0.03em;
+  line-height: 1;
+  color: #9e948a;
+}
+.home-badge-unit {
+  font-size: 0.9rem;
+  font-weight: 600;
+  color: #8dd6b8;
+}
+.home-brick[data-brick='junior'] .home-badge-num {
+  color: #8dd6b8;
+}
+.home-brick[data-brick='mid'] .home-badge-num {
+  color: #e6b87a;
+}
+.home-brick[data-brick='senior'] .home-badge-num {
+  color: #e69595;
 }
 
-.home-jobs {
+/* Lightbox modal when clicking an Experience / Education brick */
+.home-modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 80;
   display: grid;
-  gap: var(--sp-3);
-  margin: 0;
-  padding: 0;
-  list-style: none;
+  place-items: center;
+  padding: 20px;
+  background: rgba(16, 12, 10, 0.72);
+  backdrop-filter: blur(4px);
 }
-.home-job {
-  padding-block: 0 var(--sp-5);
+.home-modal {
+  width: min(640px, 100%);
+  max-height: 85vh;
+  overflow-y: auto;
+  display: grid;
+  gap: 18px;
+  padding: clamp(22px, 3vw, 32px);
+  background: #231e1b;
+  color: #f5f2ed;
+  border-radius: 0;
+  box-shadow: 0 24px 64px rgba(0, 0, 0, 0.65);
+}
+.home-modal[data-brick='junior'] {
+  background: #1b2922;
+}
+.home-modal[data-brick='mid'] {
+  background: #2a2219;
+}
+.home-modal[data-brick='senior'] {
+  background: #2c1d1d;
+}
+.home-modal-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+}
+.home-modal-title {
+  margin: 0;
+  font-size: clamp(1.35rem, 2.2vw, 1.75rem);
+  font-weight: 700;
+  letter-spacing: -0.025em;
+  color: #f5f2ed;
+}
+.home-modal-sub {
+  margin: 4px 0 0;
+  font-size: 0.94rem;
+  color: #cbc3ba;
+}
+.home-modal-period {
+  font-family: var(--font-mono);
+  color: #8dd6b8;
+}
+.home-modal-close {
+  appearance: none;
+  border: 0;
+  border-radius: 0;
+  background: rgba(245, 242, 237, 0.08);
+  color: #f5f2ed;
+  width: 36px;
+  height: 36px;
+  font-size: 1.4rem;
+  line-height: 1;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+.home-modal-close:hover {
+  background: rgba(245, 242, 237, 0.16);
+}
+.home-modal-summary {
+  margin: 0;
+  font-size: 1.02rem;
+  line-height: 1.58;
+  color: #e4ddd5;
+}
+.home-modal-parts {
+  display: grid;
+  gap: 14px;
+}
+.home-modal-tech {
+  padding-top: 6px;
 }
 .home-job-org {
   margin: 0;
-  font-size: var(--h3);
-  font-weight: var(--weight-heading);
+  font-size: 1.15rem;
+  font-weight: 700;
   letter-spacing: -0.02em;
+  color: #f5f2ed;
+  text-shadow: 0 2px 10px rgba(0, 0, 0, 0.45);
 }
 .home-job-head {
   display: flex;
   flex-wrap: wrap;
   justify-content: space-between;
   align-items: baseline;
-  gap: 0 var(--sp-4);
+  gap: 4px var(--sp-4);
 }
 .home-job-period {
   margin: 0;
-  color: var(--muted);
-  font-size: var(--fs-sm);
+  color: #e6c28b;
+  font-family: var(--font-mono);
+  font-size: 0.85rem;
+  font-weight: 600;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
+.home-brick[data-brick='junior'] .home-job-period {
+  color: #8dd6b8;
+}
+.home-brick[data-brick='senior'] .home-job-period {
+  color: #e5989b;
+}
+.home-brick[data-brick='none'] .home-job-period {
+  color: #a89f95;
+}
 .home-job-org-small {
   margin: 0;
-  font-weight: var(--weight-heading);
+  font-size: 1.05rem;
+  font-weight: 700;
+  color: #f5f2ed;
 }
 .home-job-org a {
   color: inherit;
   text-underline-offset: 0.2em;
 }
 .home-job-role {
-  margin: var(--sp-1) 0 var(--sp-3);
-  color: var(--muted);
+  margin: 0;
+  color: #a89f95;
+  font-size: 0.92rem;
 }
 .home-job-parts {
   display: grid;
-  gap: 18px;
+  gap: 14px;
+  margin-top: 4px;
 }
 .home-job-parts .home-job-text {
   margin: 0;
 }
 .home-job-part {
   margin: 0 0 4px;
-  font-size: 14px;
+  font-size: 0.9rem;
   font-weight: 700;
   letter-spacing: -0.01em;
+  color: #f5f2ed;
 }
 .home-job-text {
-  margin: 0 0 var(--sp-3);
-  color: var(--home-body);
-  line-height: 1.5;
+  margin: 0;
+  color: #cbc3ba;
+  line-height: 1.55;
+  font-size: 0.95rem;
 }
 .home-about-text {
   max-width: var(--layout-reading);
-  margin: 0 0 var(--sp-3);
-  color: var(--home-body);
-  font-size: 1.0625rem;
-  line-height: 1.5;
+  margin: 0 0 14px;
+  color: #cbc3ba;
+  font-size: 1.04rem;
+  line-height: 1.6;
 }
 .home-job-tech {
-  margin: var(--sp-3) 0 0;
-  color: var(--muted);
-  font-size: var(--fs-sm);
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 12px;
+  margin: 8px 0 0;
+  font-family: var(--font-mono);
+  font-size: 0.84rem;
+  font-weight: 500;
+}
+.home-tech-hi {
+  color: #7fb2ff;
+}
+.home-tech-lo {
+  color: #d8d0c7;
 }
 .home-profile .home-about-text {
   max-width: none;
@@ -362,19 +610,13 @@
   }
   /* The name recedes as the page leaves the first screen; each heading, paragraph and entry
      glides in on its own as it enters, so a long column reads as a sequence, not a block. */
-  .home-mark {
+  .home-mark,
+  .home-hero-dock {
     animation: home-mark-recede linear both;
     animation-timeline: scroll(root block);
     animation-range: 0px 70vh;
   }
-  :is(
-    .home-title,
-    .home-about-text,
-    .home-contact,
-    .home-job,
-    .home-platform-link,
-    .home-cta-link
-  ) {
+  :is(.home-title, .home-brick, .home-cta-link) {
     animation: home-column-enter linear both;
     animation-timeline: view();
     animation-range: entry 0% entry 220px;
@@ -425,14 +667,8 @@
     display: none;
   }
   .home-mark,
-  :is(
-    .home-title,
-    .home-about-text,
-    .home-contact,
-    .home-job,
-    .home-platform-link,
-    .home-cta-link
-  ) {
+  .home-hero-dock,
+  :is(.home-title, .home-brick, .home-cta-link) {
     animation: none;
   }
 }
@@ -447,55 +683,58 @@
   position: relative;
   z-index: 1;
   justify-self: start;
-  color: var(--ink);
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45em;
+  padding: 18px 26px;
+  background: #1b2922;
+  color: #f5f2ed;
+  font-family: var(--font-display);
   font-size: var(--display-l);
-  font-weight: 750;
-  letter-spacing: -0.045em;
+  font-weight: 700;
+  letter-spacing: -0.04em;
   line-height: 1;
-  text-decoration: underline;
-  text-decoration-thickness: 2px;
-  text-decoration-color: transparent;
-  text-underline-offset: 0.15em;
+  text-decoration: none;
   text-transform: uppercase;
   white-space: nowrap;
-  transition: text-decoration-color var(--dur) var(--ease);
+  text-shadow: 0 2px 6px rgba(0, 0, 0, 0.55);
+  transition:
+    background-color 150ms ease,
+    color 150ms ease,
+    transform 150ms ease;
 }
 .home-cta-link:hover {
-  color: var(--accent);
-  text-decoration-color: var(--accent);
+  background: #22352c;
+  color: #5ec28f;
+  transform: translateY(-1px);
 }
 .home-cta-link:focus-visible {
-  outline: 2px solid var(--focus);
-  outline-offset: 6px;
+  outline: 2px solid #5ec28f;
+  outline-offset: 4px;
 }
 
 @media (max-width: 760px) {
   .home-mark {
     width: 260px;
   }
+  .home-hero-dock {
+    bottom: 20px;
+    gap: 6px;
+  }
+  .home-hero-dock :is(a, .cv-trigger) {
+    padding: 0 12px;
+    font-size: 0.78rem;
+  }
   .home [id] {
     scroll-margin-top: 150px;
   }
-  .home-profile,
-  .home-jobs {
-    grid-template-columns: minmax(0, 1fr);
+  .home-brick-row-stagger {
+    padding-left: 18px;
   }
-  .home-side {
-    grid-column: 1;
-    justify-self: stretch;
-    width: auto;
-  }
-  /* One column: About, then Platform and projects with education, then experience. */
-  .home-profile .home-about,
-  .home-profile .home-experience,
-  .home-side {
-    grid-row: auto;
-  }
-  .home-side {
-    order: 1;
-  }
-  .home-profile .home-experience {
-    order: 2;
+  .home-brick {
+    width: 100%;
+    min-height: 112px;
+    padding: 14px 16px;
   }
   .home-name {
     font-size: 30px;
@@ -505,6 +744,10 @@
   }
   .home-title,
   .home-cta-link {
-    font-size: clamp(2rem, 10vw, 3rem);
+    font-size: clamp(1.75rem, 8.5vw, 2.75rem);
+  }
+  .home-cta-link {
+    padding: 14px 18px;
+    white-space: normal;
   }
 }

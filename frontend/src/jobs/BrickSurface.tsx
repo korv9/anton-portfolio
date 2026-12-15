@@ -53,7 +53,7 @@ export default function BrickSurface({
   empty,
 }: Props) {
   const isMobile = useIsMobile()
-  const [forceCanvas, setForceCanvas] = useState(false)
+  const [useCanvas, setUseCanvas] = useState(true)
   const [mobileLimit, setMobileLimit] = useState(80)
 
   const hasData = brickGroups ? brickGroups.length > 0 : groups.length > 0
@@ -67,17 +67,17 @@ export default function BrickSurface({
     )
   }
 
-  // Desktop always renders the 120fps zoomable canvas; mobile can opt in via toggle.
-  if (!isMobile || forceCanvas) {
+  // Both desktop and mobile open in the 120fps zoomable brick-space by default; mobile can switch to list.
+  if (!isMobile || useCanvas) {
     return (
       <div className="jb-canvas-stage">
         {isMobile && (
           <button
             type="button"
             className="jb-mobile-mode-btn"
-            onClick={() => setForceCanvas(false)}
+            onClick={() => setUseCanvas(false)}
           >
-            {l('← Brick list', '← Brick-lista')}
+            {l('Brick list', 'Brick-lista')}
           </button>
         )}
         <JobMapCanvas
@@ -109,7 +109,7 @@ export default function BrickSurface({
         <button
           type="button"
           className="jm-ed-word"
-          onClick={() => setForceCanvas(true)}
+          onClick={() => setUseCanvas(true)}
         >
           {l('Interactive map ↗', 'Interaktiv karta ↗')}
         </button>

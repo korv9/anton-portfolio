@@ -1,7 +1,9 @@
 import { useEffect, useRef } from 'react'
 import { l } from '../i18n'
+import { profile } from '../content'
 import { setHashParams, type Route } from '../router'
 import Signature from '../home/Signature'
+import { CvButton } from './CvViewer'
 import LanguageToggle from './LanguageToggle'
 import { useJsTheme } from '../jobs/theme'
 import './header.css'
@@ -168,6 +170,7 @@ export default function SiteHeader({ route }: { route: Route }) {
       >
         {route.page !== 'jobbricks' && <a href="#jobbricks">jobBricks</a>}
         <a href="#om-mig">{l('About me', 'Om mig')}</a>
+        {profile.cv && <CvButton label="CV" />}
         <a href="https://github.com/korv9" target="_blank" rel="noreferrer">
           GitHub ↗
         </a>

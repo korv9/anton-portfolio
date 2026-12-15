@@ -5,26 +5,22 @@
 type Bilingual = { sv: string; en: string }
 const t = (sv: string, en: string): Bilingual => ({ sv, en })
 
-/** About, in the first person: who I am, one concrete example, and the roles I am looking for. */
+/** About, in the first person: short, airy and direct. */
 export const ABOUT: Bilingual[] = [
   t(
-    'Jag tycker om att ta en fråga, gräva i datan och bygga något som går att använda. I mitt examensarbete analyserade jag IT-supportärenden för att hitta problem som hela tiden kom tillbaka.',
-    'I like taking a question, digging through the data and building something people can use. For my degree project, I looked through IT support tickets to find problems that kept coming back.',
-  ),
-  t(
-    'Den här sidan är platsen där jag testar egna idéer. Jag söker nu en junior roll inom data engineering, mjukvaruutveckling eller tillämpad AI.',
-    'This site is where I try out ideas of my own. I’m currently looking for a junior role in data engineering, software development or applied AI.',
+    'Jag gillar att ta en fråga, gräva i datan och bygga något som faktiskt går att använda. Nu söker jag en junior roll inom data engineering, mjukvaruutveckling eller tillämpad AI.',
+    'I like taking a question, digging through the data and building something people can use. I’m currently looking for a junior role in data engineering, software development or applied AI.',
   ),
 ]
 
-/** Featured project directly after About under Selected work: near-black preview into Job Search. */
+/** Featured project directly after About under Selected work. */
 export const FEATURED_PROJECT = {
   eyebrow: t('Utvalt arbete', 'Selected work'),
   title: t('jobBricks', 'jobBricks'),
   paragraphs: [
     t(
-      'När jag började leta efter min nästa roll undrade jag ständigt vilka jobb som faktiskt använde verktygen jag kan, och vilka som hade dykt upp sedan sist. Jag byggde jobBricks för att svara på båda frågorna på samma ställe.',
-      'When I started looking for my next role, I kept asking which jobs actually used the tools I knew, and which ones had appeared since I last looked. I built jobBricks to answer both questions in one place.',
+      'En daglig datapipeline som samlar svenska techannonser, Bolagsverket-ekonomi och vunna EU-upphandlingar i en interaktiv karta med CV-matchning.',
+      'A daily data pipeline bringing together Swedish tech job ads, Bolagsverket financials and won EU public tenders in an interactive brick map with CV matching.',
     ),
   ],
   cta: t('Utforska jobBricks', 'Explore jobBricks'),

@@ -12,7 +12,7 @@ import './cv-viewer.css'
 
 const CvContext = createContext<((trigger: HTMLElement) => void) | null>(null)
 
-export function CvButton() {
+export function CvButton({ label }: { label?: string } = {}) {
   const open = useContext(CvContext)
   return (
     <button
@@ -22,7 +22,7 @@ export function CvButton() {
       aria-label={l('View CV', 'Visa CV')}
       onClick={(event) => open?.(event.currentTarget)}
     >
-      {l('View CV', 'Visa CV')}
+      {label ?? l('View CV', 'Visa CV')}
     </button>
   )
 }
