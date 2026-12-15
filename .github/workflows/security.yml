@@ -43,9 +43,10 @@ jobs:
       - name: Audit the CPU PyTorch release
         run: |
           python - <<'PY' > "$RUNNER_TEMP/torch-audit.txt"
-          import re
+          import re, tomllib
           from pathlib import Path
-          source = Path('platform/requirements-ml.in').read_text()
+          ml = tomllib.loads(Path('pyproject.toml').read_text())['project']['optional-dependencies']['ml']
+          source = '\n'.join(ml)
           version = re.search(r'/torch-([0-9.]+)%2Bcpu-', source).group(1)
           print(f'torch=={version}')
           PY

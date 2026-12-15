@@ -4,6 +4,7 @@
  */
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { l } from '../i18n'
+import { RailLegend, type LegendItem } from './EditorialRail'
 import {
   GROUP_DIMS,
   GROUP_DIM_LABELS,
@@ -211,14 +212,38 @@ export default function GroupBar({
       <div className="jm-editorial-collapsed">
         <button
           type="button"
-          className="jm-ed-link"
+          className="jm-ed-word jm-ed-word-strong"
           onClick={() => setCollapsed(false)}
+          aria-expanded="false"
         >
-          {l('Controls →', 'Kontroller →')}
+          {l('MAP', 'KARTA')} · {l('Filters', 'Filter')}
         </button>
       </div>
     )
   }
+
+  const legendItems: LegendItem[] =
+    mapMode === 'contracts'
+      ? [
+          {
+            tone: 'junior',
+            label: l('Verified hiring link', 'Verifierad anställningskoppling'),
+          },
+          {
+            tone: 'mid',
+            label: l('Contract award (TED)', 'Tilldelat kontrakt (TED)'),
+          },
+          {
+            tone: 'none',
+            label: l('Other / older', 'Övrigt / äldre'),
+          },
+        ]
+      : [
+          { tone: 'junior', label: l('Junior / New grad', 'Junior / Nyex') },
+          { tone: 'mid', label: l('Mid-level (3–4y)', 'Medel (3–4 år)') },
+          { tone: 'senior', label: l('Senior (5+y)', 'Senior (5+ år)') },
+          { tone: 'none', label: l('Not specified', 'Ej angivet') },
+        ]
 
   return (
     <aside
@@ -230,8 +255,9 @@ export default function GroupBar({
           <h2 className="jm-ed-heading">{l('MAP', 'KARTA')}</h2>
           <button
             type="button"
-            className="jm-ed-collapse"
+            className="jm-ed-hide"
             onClick={() => setCollapsed(true)}
+            aria-expanded="true"
             aria-label={l('Hide controls', 'Dölj kontroller')}
           >
             {l('Hide', 'Dölj')}
@@ -246,7 +272,6 @@ export default function GroupBar({
             [
               ['ads', ['Ads', 'Annonser']],
               ['contracts', ['Contracts', 'Kontrakt']],
-              ['employers', ['Employers', 'Arbetsgivare']],
             ] as [MapMode, [string, string]][]
           ).map(([mode, label]) => {
             const active = mapMode === mode
@@ -263,6 +288,7 @@ export default function GroupBar({
             )
           })}
         </div>
+        <RailLegend items={legendItems} />
         <div className="jm-ed-group">
           <span className="jm-ed-label">{l('Search', 'Sök')}</span>
           <input

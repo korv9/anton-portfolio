@@ -2,7 +2,7 @@
  * Employers view: floating EditorialRail on the left + grouped jobBricks wall on the right.
  * Clicking any employer brick opens its full tabbed Company Dossier with a clear Back link.
  */
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { l } from '../i18n'
 import { loaded, useJson } from '../useJson'
 import type { Row } from './data'
@@ -10,6 +10,7 @@ import {
   EditorialRail,
   RailField,
   RailInline,
+  RailLegend,
   RailList,
   RailOption,
   RailSection,
@@ -56,6 +57,27 @@ const fmtEmployees = (n: number) =>
     ? `${(n / 1000).toFixed(n >= 10000 ? 0 : 1)}k`
     : String(Math.round(n))
 
+const EMP_STATE_KEY = 'jobbricks-employers-filters'
+
+type SavedEmpState = {
+  q?: string
+  groupBy?: EmpGroup
+  sortBy?: EmpSort
+  typeFilter?: EmpTypeFilter
+  cityFilter?: string
+  onlyOpen?: boolean
+  onlyContracts?: boolean
+}
+
+function readEmpState(): SavedEmpState {
+  try {
+    const raw = sessionStorage.getItem(EMP_STATE_KEY)
+    return raw ? (JSON.parse(raw) as SavedEmpState) : {}
+  } catch {
+    return {}
+  }
+}
+
 export default function EmployersView({
   selectedOrg,
   rows,
@@ -73,15 +95,41 @@ export default function EmployersView({
   )
   const signalsFile = loaded(useJson<Signals>('job-assistant/signals.json'))
 
-  const [q, setQ] = useState('')
-  const [groupBy, setGroupBy] = useState<EmpGroup>('activity')
-  const [sortBy, setSortBy] = useState<EmpSort>('open')
-  const [typeFilter, setTypeFilter] = useState<EmpTypeFilter>('')
-  const [cityFilter, setCityFilter] = useState('')
-  const [onlyOpen, setOnlyOpen] = useState(false)
-  const [onlyContracts, setOnlyContracts] = useState(false)
+  const initial = useMemo(readEmpState, [])
+  const [q, setQ] = useState(initial.q ?? '')
+  const [groupBy, setGroupBy] = useState<EmpGroup>(
+    initial.groupBy ?? 'activity',
+  )
+  const [sortBy, setSortBy] = useState<EmpSort>(initial.sortBy ?? 'open')
+  const [typeFilter, setTypeFilter] = useState<EmpTypeFilter>(
+    initial.typeFilter ?? '',
+  )
+  const [cityFilter, setCityFilter] = useState(initial.cityFilter ?? '')
+  const [onlyOpen, setOnlyOpen] = useState(Boolean(initial.onlyOpen))
+  const [onlyContracts, setOnlyContracts] = useState(
+    Boolean(initial.onlyContracts),
+  )
   const [focusedGroup, setFocusedGroup] = useState<string | null>(null)
   const emptyChosen = useMemo(() => new Set<string>(), [])
+
+  useEffect(() => {
+    try {
+      sessionStorage.setItem(
+        EMP_STATE_KEY,
+        JSON.stringify({
+          q,
+          groupBy,
+          sortBy,
+          typeFilter,
+          cityFilter,
+          onlyOpen,
+          onlyContracts,
+        }),
+      )
+    } catch {
+      // ignore storage errors in private browsing
+    }
+  }, [q, groupBy, sortBy, typeFilter, cityFilter, onlyOpen, onlyContracts])
 
   const allEntries = useMemo<EmployerEntry[]>(() => {
     const map = new Map<string, EmployerEntry>()
@@ -351,7 +399,14 @@ export default function EmployersView({
       <EditorialRail
         title={l('Employers', 'Arbetsgivare')}
         ariaLabel={l('Employer filters', 'Arbetsgivarfilter')}
-        footer={`${filtered.length.toLocaleString()} ${l('employers', 'bolag')}`}
+        footer={
+          filtered.length > 600
+            ? l(
+                `Showing 600 of ${filtered.length.toLocaleString()} employers`,
+                `Visar 600 av ${filtered.length.toLocaleString()} bolag`,
+              )
+            : `${filtered.length.toLocaleString()} ${l('employers', 'bolag')}`
+        }
         onReset={
           hasFilters
             ? () => {
@@ -364,6 +419,30 @@ export default function EmployersView({
             : undefined
         }
       >
+        <RailLegend
+          items={[
+            {
+              tone: 'junior',
+              label: l('3+ open / 70%+ signal', '3+ öppna / 70%+ signal'),
+            },
+            {
+              tone: 'mid',
+              label: l(
+                'Consultancy or TED contracts',
+                'Konsult eller TED-kontrakt',
+              ),
+            },
+            {
+              tone: 'senior',
+              label: l('Insolvency warning', 'Obeståndsvarning'),
+            },
+            {
+              tone: 'none',
+              label: l('Other employers', 'Övriga bolag'),
+            },
+          ]}
+        />
+
         <RailField label={l('Search', 'Sök')}>
           <input
             type="search"

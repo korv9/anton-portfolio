@@ -119,6 +119,24 @@ export function RailField({
   )
 }
 
+export type LegendItem = {
+  tone: 'junior' | 'mid' | 'senior' | 'none'
+  label: string
+}
+
+export function RailLegend({ items }: { items: LegendItem[] }) {
+  return (
+    <ul className="jm-ed-legend" aria-label={l('Color key', 'Färgförklaring')}>
+      {items.map((item) => (
+        <li key={item.label} className="jm-ed-legend-item">
+          <span className={`jm-ed-swatch is-${item.tone}`} aria-hidden="true" />
+          <span>{item.label}</span>
+        </li>
+      ))}
+    </ul>
+  )
+}
+
 export function RailOption({
   active,
   onClick,

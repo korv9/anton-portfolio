@@ -12,6 +12,8 @@ import {
   useState,
 } from 'react'
 import { l } from '../i18n'
+import type { Delivered } from './data'
+import Sections from './Sections'
 import './architecture-er.css'
 
 type LayerKey = 'bronze' | 'silver' | 'gold' | 'publish'
@@ -462,7 +464,7 @@ type EdgePath = {
   ly: number
 }
 
-export default function ArchitectureView() {
+export default function ArchitectureView({ data }: { data?: Delivered }) {
   const boardRef = useRef<HTMLDivElement>(null)
   const cardRefs = useRef<Map<string, HTMLElement>>(new Map())
   const [paths, setPaths] = useState<EdgePath[]>([])
@@ -737,6 +739,14 @@ export default function ArchitectureView() {
           })}
         </div>
       </div>
+      {data && (
+        <details className="ja-card ja-status-fold">
+          <summary className="ja-label">
+            {l('Live pipeline status', 'Live driftstatus')}
+          </summary>
+          <Sections data={data} />
+        </details>
+      )}
     </section>
   )
 }

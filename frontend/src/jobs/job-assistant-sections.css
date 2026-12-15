@@ -459,9 +459,10 @@
   align-content: start;
   gap: var(--sp-3);
   padding: clamp(var(--sp-5), 2.8vw, var(--sp-6));
-  border-radius: 10px;
+  border-radius: 0;
   background: var(--sheet);
-  box-shadow: 0 2px 14px rgba(17, 19, 21, 0.045);
+  border: 1px solid rgba(245, 242, 237, 0.08);
+  box-shadow: none;
 }
 .ja-card-head h2 {
   margin: 0;
@@ -871,10 +872,9 @@
 [data-js-theme='dark'] .ja-dossier {
   background: transparent;
   border: 0;
-  border-left: 1px solid rgba(245, 242, 237, 0.08);
   border-radius: 0;
   box-shadow: none;
-  padding: 8px 8px 44px 32px;
+  padding: 8px 0 44px;
 }
 
 [data-js-theme='dark'] .ja-dossier-head h2 {
@@ -1840,7 +1840,7 @@
   align-items: center;
   gap: 6px;
   padding: 4px 10px;
-  border-radius: 999px;
+  border-radius: 0;
   background: var(--js-surface-hover, #2d2520);
   color: var(--js-text, #f5f2ed);
   font-size: 0.85rem;
@@ -1876,7 +1876,7 @@
 .ja-cv-add-skill input {
   flex: 1;
   padding: 6px 10px;
-  border-radius: 6px;
+  border-radius: 0;
   border: 1px solid var(--js-control-border, #5c5048);
   background: transparent;
   color: inherit;
@@ -1950,4 +1950,65 @@
 
 [data-js-theme='light'] .ja-cv-match-gaps {
   color: #b45309;
+}
+
+/* Sharp 0px jobBricks consistency for Profile & compact rail color legend */
+.ja-profile .ja-card,
+.ja-status-fold,
+.ja-google-btn,
+.ja-dossier {
+  border-radius: 0;
+}
+
+[data-js-theme='dark'] .ja-profile .ja-card,
+[data-js-theme='dark'] .ja-status-fold {
+  background: #221d1a;
+  border: 1px solid rgba(245, 242, 237, 0.08);
+  box-shadow: none;
+}
+
+.jm-ed-legend {
+  display: grid;
+  gap: 5px;
+  margin: 4px 0 2px;
+  padding: 0;
+  list-style: none;
+}
+
+.jm-ed-legend-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-family: var(--font);
+  font-size: 0.72rem;
+  line-height: 1.25;
+  color: var(--js-muted, #9d948d);
+}
+
+.jm-ed-swatch {
+  display: inline-block;
+  width: 14px;
+  height: 8px;
+  border-radius: 0;
+  flex-shrink: 0;
+}
+
+.jm-ed-swatch.is-junior {
+  background: #1e3328;
+  border-left: 2px solid #8dd6b8;
+}
+
+.jm-ed-swatch.is-mid {
+  background: #352b1b;
+  border-left: 2px solid #e0a96d;
+}
+
+.jm-ed-swatch.is-senior {
+  background: #321d1e;
+  border-left: 2px solid #d99595;
+}
+
+.jm-ed-swatch.is-none {
+  background: #26211e;
+  border-left: 2px solid #9d948d;
 }
