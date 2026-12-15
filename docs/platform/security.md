@@ -47,19 +47,19 @@ must be revoked, not added to the baseline.
 
 ## Updating Python locks
 
-The locks target Python 3.12 on Linux, matching GitHub Actions. Keep the small input
-files as the dependency declarations. The ML input includes the base
-requirements so their locks resolve the complete environment. The ML input pins
-one CPU PyTorch wheel by URL and SHA-256; check its version and hash against the
-official PyTorch CPU index before changing it.
+The locks target Python 3.12 on Linux, matching GitHub Actions. Direct Python
+dependencies are declared in `pyproject.toml` (`dependencies` and
+`[project.optional-dependencies]` for `dev`, `ml`, and `security`). The `ml`
+extra pins one CPU PyTorch wheel by URL and SHA-256; check its version and hash
+against the official PyTorch CPU index before changing it.
 
-Regenerate after changing an input or when addressing an advisory:
+Regenerate after changing `pyproject.toml` or when addressing an advisory:
 
 ```sh
-uv pip compile platform/requirements.txt --upgrade --python-version 3.12 --python-platform linux --generate-hashes --no-emit-index-url -o platform/requirements-ci.lock
-uv pip compile platform/requirements-ml.in --upgrade --python-version 3.12 --python-platform linux --generate-hashes --no-emit-index-url -o platform/requirements-ml.lock
-uv pip compile platform/requirements-dev.in -c platform/requirements-ci.lock --upgrade --python-version 3.12 --python-platform linux --generate-hashes --no-emit-index-url -o platform/requirements-dev.lock
-uv pip compile platform/requirements-security.in --upgrade --python-version 3.12 --python-platform linux --generate-hashes --no-emit-index-url -o platform/requirements-security.lock
+uv pip compile pyproject.toml --upgrade --python-version 3.12 --python-platform linux --generate-hashes --no-emit-index-url -o platform/requirements-ci.lock
+uv pip compile pyproject.toml --extra ml --upgrade --python-version 3.12 --python-platform linux --generate-hashes --no-emit-index-url -o platform/requirements-ml.lock
+uv pip compile pyproject.toml --extra dev -c platform/requirements-ci.lock --upgrade --python-version 3.12 --python-platform linux --generate-hashes --no-emit-index-url -o platform/requirements-dev.lock
+uv pip compile pyproject.toml --extra security --upgrade --python-version 3.12 --python-platform linux --generate-hashes --no-emit-index-url -o platform/requirements-security.lock
 ```
 
 Install the security tools with

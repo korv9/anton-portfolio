@@ -11,9 +11,11 @@ import {
   EditorialRail,
   RailField,
   RailInline,
+  RailLegend,
   RailList,
   RailOption,
   RailSection,
+  type LegendItem,
 } from './EditorialRail'
 import type { Employers, Organisations, Signals } from './model'
 import { PERIODS, type Query } from './query'
@@ -87,6 +89,55 @@ export default function Upcoming({
     (query.days && query.days !== '90'),
   )
 
+  const legendItems: LegendItem[] =
+    view === 'jobs'
+      ? [
+          {
+            tone: 'junior',
+            label: l('Seen ≤ 7 days ago', 'Sedd ≤ 7 dagar sedan'),
+          },
+          {
+            tone: 'mid',
+            label: l('Seen 8–30 days ago', 'Sedd 8–30 dagar sedan'),
+          },
+          { tone: 'none', label: l('Older (> 30 days)', 'Äldre (> 30 dagar)') },
+        ]
+      : view === 'signals'
+        ? [
+            {
+              tone: 'junior',
+              label: l('High chance (70%+)', 'Hög chans (70%+)'),
+            },
+            { tone: 'mid', label: l('Medium (45–69%)', 'Medel (45–69%)') },
+            { tone: 'none', label: l('Lower (< 45%)', 'Lägre (< 45%)') },
+          ]
+        : view === 'contracts'
+          ? [
+              {
+                tone: 'junior',
+                label: l('Matches your stack', 'Matchar din stack'),
+              },
+              {
+                tone: 'mid',
+                label: l('Recent TED award', 'Nytt TED-kontrakt'),
+              },
+              { tone: 'none', label: l('Other award', 'Övrigt kontrakt') },
+            ]
+          : [
+              {
+                tone: 'junior',
+                label: l('New (≤ 14 days)', 'Ny (≤ 14 dagar)'),
+              },
+              {
+                tone: 'mid',
+                label: l('Recent (15–45 days)', 'Nyligen (15–45 dagar)'),
+              },
+              {
+                tone: 'none',
+                label: l('Older (> 45 days)', 'Äldre (> 45 dagar)'),
+              },
+            ]
+
   return (
     <section
       className="ja-upcoming jb-rail-layout"
@@ -123,6 +174,7 @@ export default function Upcoming({
               </RailOption>
             ))}
           </RailList>
+          <RailLegend items={legendItems} />
         </RailSection>
 
         <RailSection title={l('Period', 'Period')}>
@@ -187,9 +239,7 @@ export default function Upcoming({
       </EditorialRail>
 
       {view === 'team' ? (
-        <div className="jb-rail-main">
-          <TeamSignals since={since} onEmployer={onEmployer} />
-        </div>
+        <TeamSignals since={since} onEmployer={onEmployer} />
       ) : view === 'jobs' || view === 'signals' ? (
         <WatchJobs
           mode={view}

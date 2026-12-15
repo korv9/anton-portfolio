@@ -135,8 +135,8 @@ subjects:
       - export: python platform/gold/job_assistant/organisations.py
 
   market:
-    schedule: '23 4 * * *'
-    sla: {fresh_within: 36h}
+    schedule: on demand
+    sla: {fresh_within: 90d}
     write: {raw: {merge: [path]}, warehouse: overwrite, delivery: versioned}
     group: jobs
     lane: jobtech

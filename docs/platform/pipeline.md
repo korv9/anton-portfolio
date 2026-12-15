@@ -92,8 +92,8 @@ Times are UTC.
 | Subject | Workflow | Schedule | Group |
 |---|---|---|---|
 | `job_assistant` | `refresh-job-assistant.yml` | every hour at :07 | job-assistant |
-| `market` | `refresh-jobs.yml` | daily 04:23 | jobs |
-| `jobs_analysis` | `refresh-job-analysis.yml` | by hand | jobs-analysis |
+| `market` | `run-subject.yml` | on demand | jobs |
+| `jobs_analysis` | `run-subject.yml` | manual | jobs-analysis |
 
 The `home` group holds the start page's backdrop. No subject builds it; it is republished from
 the restored copy.
@@ -119,8 +119,8 @@ stored raw files. The data workflows share the concurrency group `data-refresh`,
 write the same raw manifests or R2 keys at once. A failed or timed-out run opens an issue
 labelled `data-pipeline-failure`, or comments on the open one; the next successful run closes it.
 
-- `refresh-jobs.yml` and `refresh-job-assistant.yml` call `data-subject.yml` with their subjects
-  and keep only their schedule and lock. The called job builds and exports, stores the raw files
+- `refresh-job-assistant.yml` calls `data-subject.yml` with its subject
+  and keeps only its schedule and lock. The called job builds and exports, stores the raw files
   whatever the build did, and publishes only if every subject came through.
 - A source that fails leaves its subject on the raw files earlier runs stored. The run prints a
   `::warning::`, the ingestion status records the error, and the SLA alarm fires if it lasts.

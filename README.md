@@ -2,7 +2,7 @@
 
 Live site: **[antonernstsson.com](https://antonernstsson.com)** · Product: **[antonernstsson.com/#jobbricks](https://antonernstsson.com/#jobbricks)**
 
-I am a junior data engineer in Linköping, Sweden (AI Developer, JENSEN Yrkeshögskola, June 2026), looking for a junior role in data engineering, software development, or applied AI.
+I am a junior data engineer in Stockholm, Sweden (AI Developer, JENSEN Yrkeshögskola, June 2026), looking for a junior role in data engineering, software development, or applied AI.
 
 This repository contains both my portfolio site and **jobBricks**, an end-to-end data product covering open Data/IT jobs in Sweden, employer financials, career boards, and won EU public IT contracts.
 

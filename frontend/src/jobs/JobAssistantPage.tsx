@@ -641,7 +641,7 @@ export default function JobAssistantPage({ route }: { route: Route }) {
           onBack={() => history.back()}
         />
       ) : tab === 'architecture' ? (
-        <ArchitectureView />
+        <ArchitectureView data={data} />
       ) : tab === 'profile' ? (
         <ProfileView
           data={data}

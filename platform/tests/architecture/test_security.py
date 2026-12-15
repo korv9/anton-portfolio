@@ -31,22 +31,26 @@ def test_remote_actions_are_pinned_to_commits():
 
 
 def test_python_locks_match_the_declared_direct_dependencies():
+    import tomllib
+
+    project = tomllib.loads((ROOT / 'pyproject.toml').read_text(encoding='utf-8'))['project']
+    base = project['dependencies']
+    extras = project['optional-dependencies']
     platform = ROOT / 'platform'
     inputs = {
-        'ci': ['requirements.txt'],
-        'ml': ['requirements.txt', 'requirements-ml.in'],
-        'security': ['requirements-security.in'],
-        'dev': ['requirements-dev.in'],
+        'ci': base,
+        'ml': [*base, *extras['ml']],
+        'security': extras['security'],
+        'dev': extras['dev'],
     }
-    for name, paths in inputs.items():
-        lock = (platform / f'requirements-{name}.lock').read_text()
+    for name, specs in inputs.items():
+        lock = (platform / f'requirements-{name}.lock').read_text(encoding='utf-8')
         locked = dict(re.findall(r'^([\w.-]+)==([^\s\\]+)', lock, re.M))
-        for path in paths:
-            source = (platform / path).read_text()
-            for package, version in re.findall(r'^([\w.-]+)==([^\s#]+)', source, re.M):
-                assert locked.get(package.lower().replace('_', '-')) == version, (name, package)
-            for wheel in re.findall(r'^torch @ (\S+)', source, re.M):
-                assert f'torch @ {wheel}' in lock
+        source = '\n'.join(specs)
+        for package, version in re.findall(r'^([\w.-]+)==([^\s#]+)', source, re.M):
+            assert locked.get(package.lower().replace('_', '-')) == version, (name, package)
+        for wheel in re.findall(r'^torch @ (\S+)', source, re.M):
+            assert f'torch @ {wheel}' in lock
 
 
 def test_policy_rejects_missing_headers_and_script_relaxations():

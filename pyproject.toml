@@ -9,8 +9,35 @@ name = "portfolio-platform"
 version = "0.1.0"
 description = "The data platform behind antonernstsson.com: raw store, warehouse and releases."
 requires-python = ">=3.12"
-# Runtime pins live in platform/requirements-*.lock; nothing is resolved from here.
-dependencies = []
+# Single source of truth for direct Python dependencies; hashed CI locks live in
+# platform/requirements-{ci,dev,ml,security}.lock and are verified by test_security.py.
+dependencies = [
+    "dbt-core==1.12.6",
+    "dbt-duckdb==1.11.0",
+    "duckdb==2.0.0",
+    "requests==2.34.2",
+    "pytest==9.1.1",
+    "pandas==3.1.0",
+    "pyarrow==25.0.1",
+    "PyYAML==6.0.3",
+    "boto3==1.43.120",
+    "openpyxl==3.1.5",
+    "jsonschema==4.26.0",
+    "scikit-learn==1.9.1",
+    "setuptools==84.2.1",
+]
+
+[project.optional-dependencies]
+dev = [
+    "import-linter",
+]
+ml = [
+    "torch @ https://download-r2.pytorch.org/whl/cpu/torch-2.14.1%2Bcpu-cp312-cp312-manylinux_2_28_x86_64.whl#sha256=5a6363570c753812540a05eb82380e329469cbe668643e88111414c12627711f",
+    "transformers==5.17.0",
+]
+security = [
+    "pip-audit==2.10.1",
+]
 
 # platform/ is the import root: helpers (shared code), bronze, silver, gold and orchestration.
 [tool.setuptools.packages.find]

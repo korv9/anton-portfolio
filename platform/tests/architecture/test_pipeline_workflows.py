@@ -19,9 +19,7 @@ PIPELINE = yaml.safe_load((ROOT / "platform/orchestration/pipeline.yml").read_te
 SUBJECTS, GROUPS = PIPELINE["subjects"], PIPELINE["groups"]
 PHASES = ("ingest", "dbt", "export")
 # Workflow, the subjects it runs, and the delivery group it publishes.
-REFRESHERS = {"refresh-jobs.yml": (["market"], "jobs"),
-              "refresh-job-analysis.yml": (["jobs_analysis"], "jobs-analysis"),
-              "refresh-job-assistant.yml": (["job_assistant"], "job-assistant")}
+REFRESHERS = {"refresh-job-assistant.yml": (["job_assistant"], "job-assistant")}
 DATA_WORKFLOWS = [*REFRESHERS, "build-warehouse.yml", "run-subject.yml"]
 
 
@@ -129,7 +127,7 @@ def test_no_group_or_subject_uses_the_unversioned_uploader():
 
 
 def test_raw_pushes_wait_for_a_successful_restore():
-    for filename in ("refresh-jobs.yml", "build-warehouse.yml"):
+    for filename in ("refresh-job-assistant.yml", "build-warehouse.yml"):
         setup = next(step for step in steps(filename) if step.get("uses") == "./.github/actions/data-setup")
         assert setup["id"] == "setup" and setup["with"]["pull"], f"{filename}: restore needs an outcome id"
         pushes = cli(filename, "push")

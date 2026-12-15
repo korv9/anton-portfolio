@@ -100,10 +100,10 @@ change through Terraform, not the dashboard.
      (Settings → Secrets and variables → Actions → Variables);
    - the site build reads `https://data.antonernstsson.com/manifests/current.json`
      (`PRODUCTION_MANIFEST` in `frontend/src/dataSource.ts`).
-5. **Scheduled refreshes.** `refresh-job-assistant.yml` every hour at :07 (`7 * * * *`)
-   and `refresh-jobs.yml` daily at 04:23 (UTC). Each publishes a validated R2 group (job-assistant, jobs). They run in the
+5. **Scheduled refresh.** `refresh-job-assistant.yml` runs every hour at :07 (`7 * * * *`)
+   and publishes the validated `job-assistant` R2 group. It runs in the
    `anton-portfolio` environment, whose secrets hold the R2 credentials, and can also be run by
-   hand from the Actions tab. Every other subject runs by hand with *Run subjects*
+   hand from the Actions tab. Every other subject (`market`, `jobs_analysis`) runs by hand with *Run subjects*
    (`run-subject.yml`); *Build, store and publish the warehouse* is the full rebuild, by hand only.
 6. **Refresh secrets.** Settings → Environments → `anton-portfolio` → Secrets:
    `R2_ACCOUNT_ID`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `R2_BUCKET` (an R2 API token

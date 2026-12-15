@@ -5,12 +5,12 @@
 import { useState } from 'react'
 import { l } from '../i18n'
 import AccountCard from './AccountCard'
+import BrickCard from './BrickCard'
 import CvPanel from './CvPanel'
 import type { CvProfile, StoredCv } from './cvParser'
 import type { Delivered, Mine, Records, Row } from './data'
 import { deadlines } from './ics'
-import { day } from './labels'
-import Sections from './Sections'
+import { day, expTone } from './labels'
 import StackPicker from './StackPicker'
 import type { AuthState } from './useAuth'
 
@@ -55,7 +55,6 @@ export default function ProfileView({
   onAccountDeleted,
   available,
   unsynced,
-  ownerOpen,
 }: Props) {
   const [bucket, setBucket] = useState<Mine>('saved')
   const byBucket = {
@@ -141,25 +140,19 @@ export default function ProfileView({
               )}
             </p>
           ) : (
-            <ul className="ja-card-list">
+            <ul className="jb-brick-wall">
               {activeRows.map((r) => (
                 <li key={r.ad.id}>
-                  <button
-                    type="button"
-                    className="ja-card-row"
+                  <BrickCard
+                    tone={expTone(r.facts)}
+                    title={r.ad.headline}
+                    subtitle={[r.ad.employer, r.ad.municipality]
+                      .filter(Boolean)
+                      .join(' · ')}
+                    tags={r.features?.slice(0, 3)}
+                    metric={day(r.ad.application_deadline) || '↗'}
                     onClick={() => onOpenAd(r.ad.id)}
-                  >
-                    <span className="ja-card-row-main">
-                      <strong>{r.ad.headline}</strong>
-                      <span className="ja-muted">
-                        {r.ad.employer}
-                        {r.ad.municipality ? ` · ${r.ad.municipality}` : ''}
-                      </span>
-                    </span>
-                    <span className="ja-card-row-meta">
-                      {day(r.ad.application_deadline)}
-                    </span>
-                  </button>
+                  />
                 </li>
               ))}
             </ul>
@@ -169,13 +162,24 @@ export default function ProfileView({
         <section className="ja-card" aria-labelledby="ja-profile-stack">
           <div className="ja-card-head">
             <h2 id="ja-profile-stack">
-              {l('My tech stack', 'Min tech-stack')}
+              {l('Quick map stack', 'Snabb tech-stack för kartan')}
             </h2>
+            {cv && cv.profile.skills.length > 0 && (
+              <button
+                type="button"
+                className="btn-text"
+                onClick={() =>
+                  onStack([...new Set([...stack, ...cv.profile.skills])])
+                }
+              >
+                {l('Copy from CV', 'Kopiera från CV')}
+              </button>
+            )}
           </div>
           <p className="ja-muted">
             {l(
-              'Pick the technologies you know. Ads sort by match and highlight what you already have.',
-              'Välj teknikerna du kan. Annonser sorteras efter matchning och markerar vad du redan kan.',
+              'Highlights matching skills on the Map even without a CV uploaded. Your CV profile above drives full 0–100% CV match scoring.',
+              'Markerar matchande tekniker på kartan även utan uppladdat CV. Din CV-profil ovan styr den fulla 0–100%-matchningen.',
             )}
           </p>
           <StackPicker
@@ -187,13 +191,6 @@ export default function ProfileView({
           />
         </section>
       </div>
-
-      <details className="ja-card ja-status-fold" open={ownerOpen || undefined}>
-        <summary className="ja-label">
-          {l('Pipeline status', 'Driftstatus')}
-        </summary>
-        <Sections data={data} />
-      </details>
     </div>
   )
 }
