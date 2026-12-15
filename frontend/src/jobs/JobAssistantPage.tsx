@@ -12,7 +12,7 @@ import { setHashParams, type Route } from '../router'
 import AdDetail from './AdDetail'
 import { Notes } from './Bar'
 import Filters, { FilterControls, activeFilterCount, type Tab } from './Filters'
-import Market, { MARKET_VIEW } from './Market'
+import ArchitectureView from './ArchitectureView'
 import JobMap from './JobMap'
 import GroupBar from './GroupBar'
 import JobBackdrop from './JobBackdrop'
@@ -203,8 +203,8 @@ export default function JobAssistantPage({ route }: { route: Route }) {
         ? 'employers'
         : tabParam === 'upcoming'
           ? 'upcoming'
-          : tabParam === 'market'
-            ? 'market'
+          : tabParam === 'architecture' || tabParam === 'market'
+            ? 'architecture'
             : tabParam === 'profile' || tabParam === 'about'
               ? 'profile'
               : tabParam === 'ads' || hasDirectAdsIntent
@@ -369,8 +369,6 @@ export default function JobAssistantPage({ route }: { route: Route }) {
     setMoved(true)
     const p = queryParams(route.params, q, defaultList)
     if (!keepTab) p.set('tab', 'ads')
-    if (p.get('tab') !== 'market')
-      for (const k of Object.keys(MARKET_VIEW)) p.delete(k)
     if (p.get('tab') !== 'upcoming') p.delete('days')
     if (p.get('tab') !== 'profile') p.delete('owner')
     if (q.list !== query.list) p.delete('ad')
@@ -465,7 +463,6 @@ export default function JobAssistantPage({ route }: { route: Route }) {
     else p.set('tab', t)
     p.delete('ad')
     if (t !== 'employers') p.delete('org')
-    if (t !== 'market') for (const k of Object.keys(MARKET_VIEW)) p.delete(k)
     if (t !== 'upcoming') p.delete('days')
     if (t !== 'profile') p.delete('owner')
     if (t === 'overview') {
@@ -643,8 +640,8 @@ export default function JobAssistantPage({ route }: { route: Route }) {
           onSkill={(skill) => setQuery({ ...query, skill, list: 'all' }, true)}
           onBack={() => history.back()}
         />
-      ) : tab === 'market' ? (
-        <Market route={route} />
+      ) : tab === 'architecture' ? (
+        <ArchitectureView />
       ) : tab === 'profile' ? (
         <ProfileView
           data={data}

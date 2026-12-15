@@ -36,7 +36,7 @@ import time
 import xml.etree.ElementTree as ET
 from datetime import datetime, timezone
 
-from bronze.job_assistant.ads import write_atomic  # noqa: E402
+from bronze.job_assistant._store import write_atomic  # noqa: E402
 from helpers.storage import ingest_run, rawstore  # noqa: E402
 
 SOURCE = "ted"
