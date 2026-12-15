@@ -20,6 +20,12 @@ import {
   type Bilingual,
 } from './orbitContent'
 import LanguageToggle from '../site/LanguageToggle'
+import {
+  Brick,
+  BrickCluster,
+  BrickModal,
+  type BrickModalData,
+} from '../ui/bricks'
 import Signature from './Signature'
 import './home.css'
 
@@ -95,28 +101,9 @@ function Contact() {
   )
 }
 
-type BrickModal = {
-  tone: 'junior' | 'mid' | 'senior' | 'none'
-  title: string
-  subtitle: string
-  period: string
-  parts?: { heading: string; text: string }[]
-  summary?: string
-  tech?: string[]
-}
-
-/** About (airy Overview intro), then Map-style brick clusters with clickable brick details. */
+/** About (airy Overview intro), then Map-style brick clusters powered by ui/bricks. */
 function Profile() {
-  const [openBrick, setOpenBrick] = useState<BrickModal | null>(null)
-
-  useEffect(() => {
-    if (!openBrick) return
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setOpenBrick(null)
-    }
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
-  }, [openBrick])
+  const [openBrick, setOpenBrick] = useState<BrickModalData | null>(null)
 
   return (
     <section
@@ -131,63 +118,42 @@ function Profile() {
 
       {/* Map-style brick clusters in open space */}
       <div className="home-clusters">
-        {/* Cluster 1: Experience (3 bricks — 2 on row 1, 1 staggered on row 2) */}
-        <div className="home-cluster" id="erfarenhet">
-          <h2 className="home-cluster-head">
-            {l('Experience', 'Erfarenhet')}{' '}
-            <span className="home-section-count">{EXPERIENCE.length + 1}</span>
-          </h2>
-          <div className="home-brick-rows">
-            <div className="home-brick-row">
-              {EXPERIENCE.map((job) => (
-                <button
-                  key={job.org}
-                  type="button"
-                  className="home-brick"
-                  data-brick="mid"
-                  onClick={() =>
-                    setOpenBrick({
-                      tone: 'mid',
-                      title: job.role,
-                      subtitle: `${job.org} · ${b(job.kind)}`,
-                      period: b(job.period),
-                      parts: job.parts.map((p) => ({
-                        heading: b(p.heading),
-                        text: b(p.text),
-                      })),
-                      tech: job.tech,
-                    })
-                  }
-                >
-                  <div className="home-brick-top">
-                    <h3 className="home-brick-title">{job.role}</h3>
-                    <p className="home-brick-sub">{job.org}</p>
-                  </div>
-                  <div className="home-brick-bottom">
-                    <span className="home-job-tech">
-                      {job.tech.slice(0, 3).map((tech, i) => (
-                        <span
-                          key={tech}
-                          className={i < 2 ? 'home-tech-hi' : 'home-tech-lo'}
-                        >
-                          {tech}
-                        </span>
-                      ))}
-                    </span>
-                    <span className="home-brick-badge">
-                      <span className="home-badge-num">
-                        {job.org === 'Avtalat' ? '2026' : '25–26'}
-                      </span>
-                    </span>
-                  </div>
-                </button>
-              ))}
-            </div>
-            <div className="home-brick-row home-brick-row-stagger">
-              <button
-                type="button"
-                className="home-brick"
-                data-brick="none"
+        <BrickCluster
+          id="erfarenhet"
+          title={l('Experience', 'Erfarenhet')}
+          count={EXPERIENCE.length + 1}
+          rows={[
+            EXPERIENCE.map((job) => (
+              <Brick
+                key={job.org}
+                tone="mid"
+                title={job.role}
+                subtitle={job.org}
+                tags={job.tech.slice(0, 3)}
+                metric={job.org === 'Avtalat' ? '2026' : '25–26'}
+                onClick={() =>
+                  setOpenBrick({
+                    tone: 'mid',
+                    title: job.role,
+                    subtitle: `${job.org} · ${b(job.kind)}`,
+                    period: b(job.period),
+                    parts: job.parts.map((p) => ({
+                      heading: b(p.heading),
+                      text: b(p.text),
+                    })),
+                    tech: job.tech,
+                  })
+                }
+              />
+            )),
+            [
+              <Brick
+                key={ADDITIONAL.org}
+                tone="none"
+                title={b(ADDITIONAL.role)}
+                subtitle={ADDITIONAL.org}
+                tags={[l('Operations', 'Drift & QA')]}
+                metric="22–25"
                 onClick={() =>
                   setOpenBrick({
                     tone: 'none',
@@ -197,40 +163,25 @@ function Profile() {
                     summary: b(ADDITIONAL.text),
                   })
                 }
-              >
-                <div className="home-brick-top">
-                  <h3 className="home-brick-title">{b(ADDITIONAL.role)}</h3>
-                  <p className="home-brick-sub">{ADDITIONAL.org}</p>
-                </div>
-                <div className="home-brick-bottom">
-                  <span className="home-job-tech">
-                    <span className="home-tech-lo">
-                      {l('Operations', 'Drift & QA')}
-                    </span>
-                  </span>
-                  <span className="home-brick-badge">
-                    <span className="home-badge-num">22–25</span>
-                  </span>
-                </div>
-              </button>
-            </div>
-          </div>
-        </div>
+              />,
+            ],
+          ]}
+        />
 
-        {/* Cluster 2: Education (3 bricks — 2 on row 1, 1 staggered on row 2) */}
-        <div className="home-cluster" id="utbildning">
-          <h2 className="home-cluster-head">
-            {l('Education', 'Utbildning')}{' '}
-            <span className="home-section-count">{EDUCATION.length + 2}</span>
-          </h2>
-          <div className="home-brick-rows">
-            <div className="home-brick-row">
-              {EDUCATION.map((e) => (
-                <button
+        <BrickCluster
+          id="utbildning"
+          title={l('Education', 'Utbildning')}
+          count={EDUCATION.length + 2}
+          rows={[
+            [
+              ...EDUCATION.map((e) => (
+                <Brick
                   key={e.school}
-                  type="button"
-                  className="home-brick"
-                  data-brick="junior"
+                  tone="junior"
+                  title={b(e.title)}
+                  subtitle={e.school}
+                  tags={['Python', 'AI', 'Fullstack']}
+                  metric="24–26"
                   onClick={() =>
                     setOpenBrick({
                       tone: 'junior',
@@ -241,28 +192,15 @@ function Profile() {
                       tech: ['Python', 'Machine Learning', 'Fullstack', 'SQL'],
                     })
                   }
-                >
-                  <div className="home-brick-top">
-                    <h3 className="home-brick-title">{b(e.title)}</h3>
-                    <p className="home-brick-sub">{e.school}</p>
-                  </div>
-                  <div className="home-brick-bottom">
-                    <span className="home-job-tech">
-                      <span className="home-tech-hi">Python</span>
-                      <span className="home-tech-hi">AI</span>
-                      <span className="home-tech-lo">Fullstack</span>
-                    </span>
-                    <span className="home-brick-badge">
-                      <span className="home-badge-num">24–26</span>
-                    </span>
-                  </div>
-                </button>
-              ))}
-
-              <button
-                type="button"
-                className="home-brick"
-                data-brick="senior"
+                />
+              )),
+              <Brick
+                key="thesis"
+                tone="senior"
+                title={l('Degree project · NLP', 'Examensarbete · NLP')}
+                subtitle={b(THESIS.kind)}
+                tags={THESIS.tech.slice(0, 3)}
+                metric="2026"
                 onClick={() =>
                   setOpenBrick({
                     tone: 'senior',
@@ -276,35 +214,16 @@ function Profile() {
                     tech: THESIS.tech,
                   })
                 }
-              >
-                <div className="home-brick-top">
-                  <h3 className="home-brick-title">
-                    {l('Degree project · NLP', 'Examensarbete · NLP')}
-                  </h3>
-                  <p className="home-brick-sub">{b(THESIS.kind)}</p>
-                </div>
-                <div className="home-brick-bottom">
-                  <span className="home-job-tech">
-                    {THESIS.tech.slice(0, 3).map((tech, i) => (
-                      <span
-                        key={tech}
-                        className={i < 2 ? 'home-tech-hi' : 'home-tech-lo'}
-                      >
-                        {tech}
-                      </span>
-                    ))}
-                  </span>
-                  <span className="home-brick-badge">
-                    <span className="home-badge-num">2026</span>
-                  </span>
-                </div>
-              </button>
-            </div>
-            <div className="home-brick-row home-brick-row-stagger">
-              <button
-                type="button"
-                className="home-brick"
-                data-brick="none"
+              />,
+            ],
+            [
+              <Brick
+                key={ADDITIONAL_EDUCATION.school}
+                tone="none"
+                title={l('Social Work', 'Socionomprogrammet')}
+                subtitle={ADDITIONAL_EDUCATION.school}
+                tags={[l('Social science', 'Samhällsvetenskap')]}
+                metric="21–22"
                 onClick={() =>
                   setOpenBrick({
                     tone: 'none',
@@ -314,130 +233,36 @@ function Profile() {
                     summary: b(ADDITIONAL_EDUCATION.text),
                   })
                 }
-              >
-                <div className="home-brick-top">
-                  <h3 className="home-brick-title">
-                    {l('Social Work', 'Socionomprogrammet')}
-                  </h3>
-                  <p className="home-brick-sub">
-                    {ADDITIONAL_EDUCATION.school}
-                  </p>
-                </div>
-                <div className="home-brick-bottom">
-                  <span className="home-job-tech">
-                    <span className="home-tech-lo">
-                      {l('Social science', 'Samhällsvetenskap')}
-                    </span>
-                  </span>
-                  <span className="home-brick-badge">
-                    <span className="home-badge-num">21–22</span>
-                  </span>
-                </div>
-              </button>
-            </div>
-          </div>
-        </div>
+              />,
+            ],
+          ]}
+        />
 
-        {/* Cluster 3: Selected work (1 green hero brick linking straight to #jobbricks) */}
-        <div className="home-cluster" id="featured-project">
-          <h2 className="home-cluster-head">
-            {b(FEATURED_PROJECT.eyebrow)}{' '}
-            <span className="home-section-count">1</span>
-          </h2>
-          <div className="home-brick-rows">
-            <div className="home-brick-row">
-              <a
-                className="home-brick home-brick-link"
-                data-brick="junior"
+        <BrickCluster
+          id="featured-project"
+          title={b(FEATURED_PROJECT.eyebrow)}
+          count={1}
+          rows={[
+            [
+              <Brick
+                key="jobbricks"
+                tone="junior"
+                title={b(FEATURED_PROJECT.title)}
+                subtitle={l(
+                  'Swedish tech jobs, company financials & EU tenders',
+                  'Svenska techjobb, bolagsdata & EU-upphandlingar',
+                )}
+                tags={['DuckDB', 'dbt', 'React']}
+                metric="2 500+"
+                metricUnit="→"
                 href="#jobbricks"
-              >
-                <div className="home-brick-top">
-                  <h3 className="home-brick-title">
-                    {b(FEATURED_PROJECT.title)}
-                  </h3>
-                  <p className="home-brick-sub">
-                    {l(
-                      'Swedish tech jobs, company financials & EU tenders',
-                      'Svenska techjobb, bolagsdata & EU-upphandlingar',
-                    )}
-                  </p>
-                </div>
-                <div className="home-brick-bottom">
-                  <span className="home-job-tech">
-                    <span className="home-tech-hi">DuckDB</span>
-                    <span className="home-tech-hi">dbt</span>
-                    <span className="home-tech-lo">React</span>
-                  </span>
-                  <span className="home-brick-badge">
-                    <span className="home-badge-num">2 500+</span>
-                    <span className="home-badge-unit">→</span>
-                  </span>
-                </div>
-              </a>
-            </div>
-          </div>
-        </div>
+              />,
+            ],
+          ]}
+        />
       </div>
 
-      {/* Lightbox when clicking any Experience / Education brick */}
-      {openBrick && (
-        <div
-          className="home-modal-backdrop"
-          role="dialog"
-          aria-modal="true"
-          aria-label={openBrick.title}
-          onClick={() => setOpenBrick(null)}
-        >
-          <div
-            className="home-modal"
-            data-brick={openBrick.tone}
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="home-modal-head">
-              <div>
-                <h3 className="home-modal-title">{openBrick.title}</h3>
-                <p className="home-modal-sub">
-                  {openBrick.subtitle} <span className="home-sep">·</span>{' '}
-                  <span className="home-modal-period">{openBrick.period}</span>
-                </p>
-              </div>
-              <button
-                type="button"
-                className="home-modal-close"
-                aria-label={l('Close', 'Stäng')}
-                onClick={() => setOpenBrick(null)}
-              >
-                ×
-              </button>
-            </div>
-            {openBrick.summary && (
-              <p className="home-modal-summary">{openBrick.summary}</p>
-            )}
-            {openBrick.parts && (
-              <div className="home-modal-parts">
-                {openBrick.parts.map((p) => (
-                  <div key={p.heading}>
-                    <h4 className="home-job-part">{p.heading}</h4>
-                    <p className="home-job-text">{p.text}</p>
-                  </div>
-                ))}
-              </div>
-            )}
-            {openBrick.tech && openBrick.tech.length > 0 && (
-              <p className="home-job-tech home-modal-tech">
-                {openBrick.tech.map((tech, i) => (
-                  <span
-                    key={tech}
-                    className={i < 3 ? 'home-tech-hi' : 'home-tech-lo'}
-                  >
-                    {tech}
-                  </span>
-                ))}
-              </p>
-            )}
-          </div>
-        </div>
-      )}
+      <BrickModal data={openBrick} onClose={() => setOpenBrick(null)} />
     </section>
   )
 }

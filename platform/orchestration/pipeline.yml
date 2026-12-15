@@ -81,7 +81,7 @@ subjects:
       # The open positions on employers' own career boards: conditional polling up to 3,000 boards
       # with prioritized full-organisation ATS discovery sweep (ats.py / ats_discover.py). Boards are
       # read once a day; each run sweeps up to 50 due organisations, a backfill more (run-subject.yml).
-      - ingest: python platform/bronze/job_assistant/ats.py --max-boards 3000 --max-orgs ${ATS_DISCOVER_MAX_ORGS:-50}
+      - ingest: python platform/bronze/job_assistant/ats.py --max-boards 3000 --max-orgs ${ATS_DISCOVER_MAX_ORGS:-250}
         ok_exit: [3]
         optional: true
       # Swedish public IT contract awards from TED, per month (ted.py).
@@ -104,7 +104,7 @@ subjects:
       # Bolagsverket's free weekly bulk files (annual_reports.py, at most 2 GB of new files a run).
       - ingest: python platform/bronze/job_assistant/register.py
         optional: true
-      - ingest: python platform/bronze/job_assistant/annual_reports.py
+      - ingest: python platform/bronze/job_assistant/annual_reports.py --from-year 2023
         optional: true
       # Notices of redundancy per SNI 2025 section and month (varsel.py), once a month.
       - ingest: python platform/bronze/job_assistant/varsel.py

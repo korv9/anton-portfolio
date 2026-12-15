@@ -149,29 +149,7 @@ export default function JobMap({
             onOpenCard={(id) => setPreviewId(id)}
             onCloseCard={() => setPreviewId(null)}
             onFocusGroup={brickGroups ? () => {} : onFocus}
-          >
-            {previewRow && (
-              <JobMapLightbox
-                row={previewRow}
-                chosenSet={chosenSet}
-                onClose={() => setPreviewId(null)}
-                onOpenInList={(id) => {
-                  setPreviewId(null)
-                  onOpenInList(id)
-                }}
-                onMark={onMark}
-              />
-            )}
-            {previewBrick && (
-              <BrickLightbox
-                item={previewBrick}
-                chosenSet={chosenSet}
-                onClose={() => setPreviewId(null)}
-                onEmployer={(orgNum) => onEmployer?.(orgNum)}
-                onFilterEmployerAds={(orgNum) => onFilterEmployerAds?.(orgNum)}
-              />
-            )}
-          </JobMapCanvas>
+          />
           {/* Screen-reader & keyboard group index (visually hidden so the map stays completely clean) */}
           <div
             className="jm-group-strip visually-hidden"
@@ -226,6 +204,27 @@ export default function JobMap({
             })}
           </div>
         </>
+      )}
+      {previewRow && (
+        <JobMapLightbox
+          row={previewRow}
+          chosenSet={chosenSet}
+          onClose={() => setPreviewId(null)}
+          onOpenInList={(id) => {
+            setPreviewId(null)
+            onOpenInList(id)
+          }}
+          onMark={onMark}
+        />
+      )}
+      {previewBrick && (
+        <BrickLightbox
+          item={previewBrick}
+          chosenSet={chosenSet}
+          onClose={() => setPreviewId(null)}
+          onEmployer={(orgNum) => onEmployer?.(orgNum)}
+          onFilterEmployerAds={(orgNum) => onFilterEmployerAds?.(orgNum)}
+        />
       )}
     </div>
   )
