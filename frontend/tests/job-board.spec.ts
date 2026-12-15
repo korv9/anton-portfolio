@@ -79,8 +79,8 @@ test('saved jobs are found again whatever the role and place', async ({
   await board(page, '#jobbricks?place=Solna&role=bi_developer')
   await page.getByRole('button', { name: /^Profile/ }).click()
   await page.getByRole('button', { name: /^Applied / }).click()
-  await expect(page.locator('.jb-brick-wall .jb-brick')).toHaveCount(1)
-  await expect(page.locator('.jb-brick-wall .jb-brick')).toContainText(
+  await expect(page.locator('.jb-brick-wall .jb-card')).toHaveCount(1)
+  await expect(page.locator('.jb-brick-wall .jb-card')).toContainText(
     'Data Engineer 1',
   )
 })
