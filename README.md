@@ -1,89 +1,96 @@
-# Anton Ernstsson · Portfolio
+# Anton Ernstsson · jobBricks & Portfolio
 
-I'm a junior data engineer in Linköping, Sweden. I graduated as an AI Developer from JENSEN
-Yrkeshögskola in June 2026 and I'm looking for a junior role in data engineering, software
-development or applied AI.
+Live site: **[antonernstsson.com](https://antonernstsson.com)** · Product: **[antonernstsson.com/#jobbricks](https://antonernstsson.com/#jobbricks)**
 
-This repository is my portfolio site and the project I show on it: **jobBricks**, a live search
-over every open Data/IT job in Sweden, built end to end on my own data platform.
+I am a junior data engineer in Linköping, Sweden (AI Developer, JENSEN Yrkeshögskola, June 2026), looking for a junior role in data engineering, software development, or applied AI.
 
-**Site: [antonernstsson.com](https://antonernstsson.com)** ·
-**Demo: [jobBricks](https://antonernstsson.com/#jobbricks)** ·
-**[CV (PDF)](frontend/public/cv/Anton_Ernstsson_CV_final.pdf)** ·
-**[LinkedIn](https://www.linkedin.com/in/anton-ernstsson)** ·
-**[anton.ernstson@gmail.com](mailto:anton.ernstson@gmail.com)**
+This repository contains both my portfolio site and **jobBricks**, an end-to-end data product covering open Data/IT jobs in Sweden, employer financials, career boards, and won EU public IT contracts.
 
-## About me
+---
 
-I like taking a question, digging through the data and building something people can use, from
-the ingestion job to the screen someone reads it on.
+## Product Views (`#jobbricks`)
 
-| Where | Role | What I did |
-|---|---|---|
-| Avtalat, Jan–Jun 2026 | Analytics Engineer (internship) | Extended a Freshservice ETL pipeline in Azure Databricks (PySpark, Spark SQL), built Power BI reports and semantic models with DirectQuery and DAX, and ran a reproducible NLP analysis of 21,633 incident records |
-| Fora AB, Nov 2025–Jan 2026 | Data Engineer (internship) | Built Python, PySpark and Spark SQL pipelines loading 80,000+ Freshservice records into an Azure Databricks lakehouse, with incremental Bronze/Silver/Gold processing and a Gold-layer star schema |
-| JENSEN Yrkeshögskola, 2024–2026 | AI Developer (YH) | Degree project: finding recurring IT problems with NLP, clustering 16,811 incidents into 121 groups with sentence-transformers, UMAP and HDBSCAN |
+| View | Route | What it does |
+| --- | --- | --- |
+| **Overview** | `#jobbricks` | Quick entry point with stack matching and editorial chapters over the live job map. |
+| **Map** | `#jobbricks?tab=ads&view=map` | Zoomable 2D Canvas brick-space (desktop + mobile pinch-to-zoom) across **Ads**, **Contracts**, and **Employers**, grouped by role, seniority, industry, employer, employer type, or won public contract. |
+| **Employers** | `#jobbricks?tab=employers` | Company dossiers with Bolagsverket financials, industry layoffs (Varsel), hiring history (2021–2026), and an **Internal tech team vs. consultants** signal (direct hiring history, public TED IT vendors, and consultancy ad mentions). |
+| **Upcoming** | `#jobbricks?tab=upcoming` | Hiring-outlook signals combining won EU IT contracts, verified ATS career boards, and historical hiring cadence. |
+| **ER & Pipeline** | `#jobbricks?tab=architecture` | Interactive Bronze → Silver → Gold → Publish & D1 entity-relationship diagram listing all tables, PK/FK columns, and dynamic SVG relation arrows. |
+| **Profile & CV** | `#jobbricks?tab=profile` | Google OAuth 2.0 (PKCE) login, synced saved jobs/notes/filters in Cloudflare D1, client-side PDF/text CV parsing, explainable 0–100 % CV matching, and one-click GDPR account/CV deletion. |
 
-**Tools I use:** Python, SQL, PySpark, Azure Databricks, dbt, DuckDB, Power BI, React,
-TypeScript, Cloudflare Workers, GitHub Actions, Terraform.
+---
 
-## The demo: jobBricks
+## Data Sources
 
-When I started looking for my next role, I kept asking which jobs actually used the tools I
-knew, and which ones had appeared since I last looked. jobBricks answers both in one place, and I
-use it every day in my own search.
+All ingestion runs incrementally with checkpoints, conditional HTTP (`ETag` / `304 Not Modified`), and per-source failure isolation:
 
-| View | What it does |
-|---|---|
-| New jobs matching your stack | Pick your technologies, place and time window and see the ads published since you last looked, deduplicated across sources |
-| List and map | Browse every matching ad as a list or on an interactive canvas map grouped by industry, role, seniority or employer, and open any ad as a structured reader |
-| Employer facts | Every ad shows its employer's industry, annual-report figures, hiring history, direct career-board openings and public IT contract awards |
-| Market | Weekly, monthly and yearly Data/IT demand and skill trends |
+| Source | Cadence | What it provides |
+| --- | --- | --- |
+| **JobStream & JobSearch** (Arbetsförmedlingen / JobTech) | Hourly | Open & historical Swedish Data/IT ads, lifecycle events (open, edit, remove), structured skills and deadlines. |
+| **JobAd Links** (JobTech) | Daily | External job-board listings (studentjob, career sites, etc.) deduplicated against Platsbanken. |
+| **Direct ATS Career Boards** (3,000+ boards, 13 adapters) | Hourly / tiered | Positions straight from company career pages (Teamtailor, Workday, Greenhouse, Lever, Ashby, Varbi, ReachMee, JSON-LD, etc.). |
+| **SCB Company Register** | Daily | Legal name, sector, SNI industry code, headquarters municipality, and domain for 9,200+ organisations. |
+| **Bolagsverket Annual Reports** (iXBRL bulk, 2023–2026) | Daily (2 GB cap/run) | Net turnover, profit, average employees, and insolvency flags per fiscal year. |
+| **Arbetsförmedlingen Varsel** | Monthly / daily check | Industry-level layoff notices by SNI section. |
+| **EU TED / eForms** (CPV 72 & 48, Swedish buyers) | Daily | Awarded public IT contracts, buyer org numbers, winning suppliers, values, CPV roles, and extracted skills. |
 
-Ads come from Arbetsförmedlingen (JobStream, JobSearch, JobAd Links and the archives), JSearch and
-employers' own career boards, enriched with SCB's company register, Bolagsverket's annual reports,
-redundancy notices (varsel) and EU TED contract awards. Product details:
-[docs/products/jobs/README.md](docs/products/jobs/README.md).
+---
 
-### How it is built
+## Data Platform & Architecture
 
-The data platform is Python, dbt Core and DuckDB in `bronze/`, `silver/` and `gold/` layers, and
-Gold reads only from Silver (CI enforces it with `import-linter` and an architecture test). GitHub
-Actions refreshes the job ads every hour and the slower sources daily or weekly.
-
-Nothing is published before it passes dbt schema and relationship tests, a JSON Schema contract
-for every delivered file, a row-drop anomaly gate and per-domain checks. A release is written to
-content-addressed paths in Cloudflare R2 and switched on with an atomic manifest swap. Recruiter
-names, e-mails and phone numbers are removed from the ad text first, with rules and a Swedish
-BERT NER model.
-
-The site is a React and TypeScript single-page app served by a Cloudflare Worker, with Cloudflare
-D1 for my private shortlist and Terraform for the Cloudflare and GitHub setup.
-
-More: [the pipeline guide](docs/platform/pipeline.md) and
-[the R2 delivery contract](docs/platform/r2-delivery-contract.md).
-
-## Run it locally
-
-```bash
-npm ci
-npm run data:restore    # download the active data releases from R2 into frontend/public/data (Python 3)
-npm run dev             # http://127.0.0.1:5173
-npm run verify:quick    # TypeScript, Prettier, unit tests, Knip
-PYTHONPATH=platform pytest  # the Python platform and architecture tests
+```text
+Bronze (Python ingestors)  ──►  Silver (DuckDB + dbt + Gemma fallback)  ──►  Gold (Star schema + 275 dbt tests)  ──►  Publish (Atomic R2 snapshot)
+                                                                                                                               │
+                                                                          Cloudflare Worker + D1 (OAuth PKCE, reviews, CVs) ◄──┴──► React / Vite UI
 ```
 
-The data is not stored in Git: the site reads versioned releases from Cloudflare R2, and
-`npm run data:restore` fetches the active ones for local development. See
-[the development workflow](docs/platform/development.md).
+- **Entity resolution:** Every ad, career board, annual report, and EU tender is resolved to a 10-digit Swedish `organisation_number` in `dim_organisation`, keeping every view consistent.
+- **Rules first, AI as cached fallback:** Deterministic rules extract 140+ technologies, experience ranges, required/preferred skills, work mode, and roles. Only ads left unspecified are classified by Gemma on Cloudflare Workers AI (cached by text hash inside a daily free-tier neuron budget).
+- **Quality gate & atomic delivery:** Every release runs 275 dbt tests plus strict JSON Schema validation (`additionalProperties: false`). Only when all checks pass does `manifests/current.json` flip atomically to the new versioned R2 snapshot.
+- **Zero always-on warehouse cost:** DuckDB builds run in GitHub Actions; static compressed JSON artifacts serve from Cloudflare R2; user state runs on Cloudflare Workers + D1.
 
-## Repository map
+---
 
-| Folder | What it holds |
-|---|---|
-| [`frontend/`](frontend/README.md) | The portfolio site and jobBricks (React + TypeScript), with Playwright and unit tests |
-| [`platform/`](platform/README.md) | The data platform behind jobBricks (`orchestration/`, `bronze/`, `silver/`, `gold/`, `helpers/`, `schemas/`, `configs/`, `tests/`) |
-| `worker/` | Cloudflare Worker: static files and the jobBricks shortlist and preferences API (D1) |
-| [`scripts/`](scripts/README.md) | Verification, preflight and workspace tooling |
-| [`infra/`](infra/README.md) | Terraform for Cloudflare (R2, D1, custom domains) and GitHub |
-| [`docs/`](docs/README.md) | Product, platform and design documentation |
+## Repository Structure
+
+```text
+frontend/     React 19 + TypeScript + Vite SPA (home/, jobs/, site/, ui/bricks/)
+worker/       Cloudflare Worker API: Google OAuth PKCE, D1 reviews/preferences/CVs, rate limits
+platform/     Python + DuckDB + dbt Medallion warehouse (bronze/, silver/, gold/, helpers/, orchestration/, tests/)
+infra/        Terraform (Cloudflare R2/D1/domains/CORS + GitHub branch protection & environments)
+scripts/      Local verification, security-header checks, taxonomy sync, and live site health checks
+docs/         Architecture, delivery contracts, security, deploy, and Design System v4 specs
+```
+
+---
+
+## Local Development & Verification
+
+### Frontend & Worker
+
+```sh
+npm install
+npm run dev           # Local Vite dev server at http://127.0.0.1:5173
+npm run format:check  # Prettier check across frontend, tests, and worker
+npm run check         # TypeScript typecheck (frontend, tests, worker)
+npm run test:unit     # Unit tests (CV match, job logic, Worker OAuth & D1 tenant isolation)
+npm run build         # Production Vite bundle -> dist/
+```
+
+### Data Platform (Python / DuckDB / dbt)
+
+```sh
+pip install -e .
+pytest platform/tests/ -q
+dbt build --project-dir platform --profiles-dir platform --select tag:job_assistant --indirect-selection buildable
+```
+
+---
+
+## Security, Privacy & Documentation
+
+- **No secrets in git:** API tokens, OAuth client secrets, and R2 keys live exclusively in GitHub Secrets and Cloudflare Worker Secrets; `security.yml` runs secret scanning and dependency audits on every PR.
+- **PII redaction:** Personal names and contact details are stripped from ad text before leaving the raw layer.
+- **GDPR controls:** CV PDF parsing runs locally in the browser; storing raw CV text is opt-in; deleting a CV or account removes all rows immediately (`ON DELETE CASCADE` in D1).
+- **Further reading:** See [docs/README.md](docs/README.md), [docs/site/design-system.md](docs/site/design-system.md), [docs/platform/pipeline.md](docs/platform/pipeline.md), [docs/platform/security.md](docs/platform/security.md), and [docs/platform/deploy.md](docs/platform/deploy.md).

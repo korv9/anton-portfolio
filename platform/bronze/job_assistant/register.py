@@ -16,7 +16,7 @@ import io
 import zipfile
 from datetime import datetime, timezone
 
-from bronze.job_assistant.ads import load_ads, store_dir, write_atomic  # noqa: E402
+from bronze.job_assistant._store import load_ads, store_dir, write_atomic  # noqa: E402
 from bronze.job_assistant import history  # noqa: E402
 from helpers.storage import ingest_run, rawstore  # noqa: E402
 

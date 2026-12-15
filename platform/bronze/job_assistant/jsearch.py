@@ -21,7 +21,7 @@ import re
 import sys
 from datetime import date, datetime, timezone
 
-from bronze.job_assistant.ads import load_ads, store_dir, write_atomic  # noqa: E402
+from bronze.job_assistant._store import load_ads, store_dir, write_atomic  # noqa: E402
 from bronze.job_assistant.history import legal  # noqa: E402
 from helpers.core.config import load_env  # noqa: E402
 from helpers.core.io import write_jsonl_gz  # noqa: E402

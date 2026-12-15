@@ -34,7 +34,7 @@ import xml.etree.ElementTree as ET
 import zipfile
 from datetime import date, datetime, timedelta, timezone
 
-from bronze.job_assistant.ads import store_dir, write_atomic  # noqa: E402
+from bronze.job_assistant._store import store_dir, write_atomic  # noqa: E402
 from helpers.core.config import load_env  # noqa: E402
 from helpers.storage import ingest_run, rawstore  # noqa: E402
 

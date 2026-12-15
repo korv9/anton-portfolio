@@ -37,7 +37,7 @@ from urllib.parse import unquote
 from xml.etree import ElementTree
 
 from bronze.job_assistant import ats_adapters, history  # noqa: E402
-from bronze.job_assistant.ads import load_ads, store_dir, write_atomic  # noqa: E402
+from bronze.job_assistant._store import load_ads, store_dir, write_atomic  # noqa: E402
 from bronze.job_assistant.ats_discover import (  # noqa: E402
     DEFAULT_MAX_ORGS,
     collect_org_candidates,

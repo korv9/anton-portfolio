@@ -9,14 +9,14 @@ import { useJsTheme } from '../jobs/theme'
 import './header.css'
 
 type JobsTab =
-  'overview' | 'map' | 'employers' | 'upcoming' | 'market' | 'profile'
+  'overview' | 'map' | 'employers' | 'upcoming' | 'architecture' | 'profile'
 
 const JOBS_VIEWS: [JobsTab, [string, string]][] = [
   ['overview', ['Overview', 'Översikt']],
   ['map', ['Map', 'Karta']],
   ['employers', ['Employers', 'Arbetsgivare']],
   ['upcoming', ['Upcoming', 'Kommande']],
-  ['market', ['Market', 'Marknad']],
+  ['architecture', ['ER & Pipeline', 'ER & Pipeline']],
   ['profile', ['Profile', 'Profil']],
 ]
 
@@ -36,7 +36,8 @@ function activeJobsTab(params: URLSearchParams): JobsTab {
   if (tabParam === 'overview') return 'overview'
   if (tabParam === 'employers') return 'employers'
   if (tabParam === 'upcoming') return 'upcoming'
-  if (tabParam === 'market') return 'market'
+  if (tabParam === 'architecture' || tabParam === 'market')
+    return 'architecture'
   if (tabParam === 'profile' || tabParam === 'about') return 'profile'
   if (
     tabParam === 'map' ||

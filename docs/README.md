@@ -11,9 +11,7 @@ The repository overview is in the [root README](../README.md). Folder guides:
 
 | Document | Covers |
 |---|---|
-| [jobs/README.md](products/jobs/README.md) | Job search product overview, Medallion architecture, sources and validation |
-| [jobs/job-assistant.md](products/jobs/job-assistant.md) | The job search: ingestion, technologies, employers, names, delivery |
-| [jobs/job-market.md](products/jobs/job-market.md) | Every JobTech ad since 2020: archives and the daily stream |
+| [jobs/job-assistant.md](products/jobs/job-assistant.md) | jobBricks: ingestion, technologies, employers, contracts, accounts, CV matching, delivery |
 
 ## Platform (`platform/`)
 
@@ -33,7 +31,7 @@ The repository overview is in the [root README](../README.md). Folder guides:
 | Document | Covers |
 |---|---|
 | [site-structure.md](site/site-structure.md) | Pages, navigation and routing |
-| [design-system.md](site/design-system.md) | The visual direction, tokens, chart forms and the site-wide checks |
+| [design-system.md](site/design-system.md) | jobBricks Design System v4: Warm Espresso tokens, brick anatomy and site-wide checks |
 
 ## Agents (`agents/`)
 

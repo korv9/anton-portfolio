@@ -17,7 +17,7 @@ from datetime import date
 from urllib.parse import urlparse
 
 from bronze.job_assistant import ats, ats_discover
-from bronze.job_assistant.ads import write_atomic
+from bronze.job_assistant._store import write_atomic
 from helpers.core import db as warehouse_db
 from helpers.core.config import DATABASE, load_env
 from helpers.storage import ingest_run, rawstore

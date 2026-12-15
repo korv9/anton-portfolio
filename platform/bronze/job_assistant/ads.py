@@ -39,12 +39,17 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
-from helpers.core.io import write_json  # noqa: E402
 from helpers.storage import checkpoints, rawstore  # noqa: E402
+from bronze.job_assistant._store import (  # noqa: E402
+    SOURCE,
+    load_ads,
+    save_ads,
+    store_dir,
+    write_atomic,
+)
 from bronze.jobtech.ingest_jobs import API as SEARCH_URL, fetch_search  # noqa: E402
 from helpers.job_content import public_text, public_url, redact  # noqa: E402
 
-SOURCE = "job_assistant"
 STREAM_URL = "https://jobstream.api.jobtechdev.se"
 IT_FIELD = "apaJ_2ja_LuF"  # JobTech's occupation field Data/IT
 LOCAL = ZoneInfo("Europe/Stockholm")
@@ -54,23 +59,6 @@ ATTEMPTS = 4
 BOOTSTRAP_DAYS = 190
 SPACING = 61  # seconds between JobStream requests; its rate limit is one a minute
 pause = time.sleep
-
-
-def store_dir() -> Path:
-    return rawstore.RAW / SOURCE
-
-
-def write_atomic(path: Path, value: object) -> None:
-    write_json(path, value, indent=1, sort_keys=True, allow_nan=False, atomic=True)
-
-
-def load_ads(path: Path) -> dict:
-    """The store by ad id; on disk it is a JSON array sorted by id, so dbt reads one row per ad."""
-    return {r["id"]: r for r in json.loads(path.read_text(encoding="utf-8"))} if path.exists() else {}
-
-
-def save_ads(path: Path, ads: dict) -> None:
-    write_atomic(path, [ads[k] for k in sorted(ads)])
 
 
 def fold(text: str) -> str:

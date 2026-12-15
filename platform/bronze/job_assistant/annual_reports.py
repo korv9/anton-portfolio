@@ -24,7 +24,9 @@ import zipfile
 from datetime import datetime, timezone
 from pathlib import Path
 
-from bronze.job_assistant.ads import store_dir, write_atomic  # noqa: E402
+import requests
+
+from bronze.job_assistant._store import store_dir, write_atomic  # noqa: E402
 from bronze.job_assistant.companies import archive_figures  # noqa: E402
 from bronze.job_assistant.register import followed  # noqa: E402
 from helpers.storage import rawstore  # noqa: E402
@@ -81,25 +83,38 @@ def main() -> None:
         f for f in listing(http)
         if state["read"].get(f[0]) != f[1] and (year := key_year(f[0])) is not None and year >= args.from_year
     ]
-    budget, used, done = args.gigabytes * 1e9, 0, 0
+    budget, used, done, failed = args.gigabytes * 1e9, 0, 0, 0
     for key, etag, size in todo:
         if budget and used + size > budget and done:
             break
-        with tempfile.TemporaryDirectory() as folder:
-            local = Path(folder) / "bulk.zip"
-            with http.get(f"{BASE}/{key}", stream=True, timeout=(30, 600)) as r, local.open("wb") as out:
-                r.raise_for_status()
-                for chunk in r.iter_content(1 << 20):
-                    out.write(chunk)
-            for number, periods in read(local, wanted).items():
-                for end, figures in periods.items():
-                    state["companies"].setdefault(number, {})[end] = {**figures, "file": key}
+        ok = False
+        for attempt in range(2):
+            try:
+                with tempfile.TemporaryDirectory() as folder:
+                    local = Path(folder) / "bulk.zip"
+                    with http.get(f"{BASE}/{key}", stream=True, timeout=(30, 300)) as r, local.open("wb") as out:
+                        r.raise_for_status()
+                        for chunk in r.iter_content(1 << 20):
+                            out.write(chunk)
+                    for number, periods in read(local, wanted).items():
+                        for end, figures in periods.items():
+                            state["companies"].setdefault(number, {})[end] = {**figures, "file": key}
+                ok = True
+                break
+            except (requests.RequestException, zipfile.BadZipFile, OSError) as exc:
+                if attempt == 0:
+                    print(f"{key}: transient download error ({exc}), retrying once", flush=True)
+                else:
+                    print(f"{key}: skipped after retry ({exc})", flush=True)
+                    failed += 1
+        if not ok:
+            continue
         state["read"][key] = etag
         state.update(schema_version=1, source=BASE, updated_at=datetime.now(timezone.utc).isoformat(timespec="seconds"))
         write_atomic(path, state)
         used, done = used + size, done + 1
         print(f"{key}: read ({used / 1e9:.1f} GB this run)", flush=True)
-    print(f"annual reports: {done} files read, {len(todo) - done} left, {len(state['companies'])} employers with figures")
+    print(f"annual reports: {done} files read, {failed} failed, {len(todo) - done} left, {len(state['companies'])} employers with figures")
 
 
 if __name__ == "__main__":

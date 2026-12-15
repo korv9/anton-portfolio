@@ -35,7 +35,7 @@ from xml.etree import ElementTree
 import requests
 
 from bronze.job_assistant import ats_adapters  # noqa: E402
-from bronze.job_assistant.ads import write_atomic  # noqa: E402
+from bronze.job_assistant._store import write_atomic  # noqa: E402
 from helpers.storage import rawstore  # noqa: E402
 
 PAUSE = 0.2  # seconds between probes per host
@@ -608,7 +608,7 @@ def sweep_organisations(
     resolve_dns: bool = True,
 ) -> dict[str, dict]:
     """Incrementally sweep due organisations in priority order using 3-step detection."""
-    http = http or requests.Session()
+    http = http or rawstore.session()
     state = _load_state()
     queue = build_org_queue(candidates, known_orgs, state, today, failed_orgs=failed_orgs)
     robots_cache: dict[str, RobotFileParser | None] = {}
@@ -649,7 +649,7 @@ def sweep_organisations(
 
 def discover(employers: dict[str, str], known: set[str], today: date, max_probes: int, http=None) -> dict:
     """Backwards-compatible entry point: employers (org_number -> name), known org set, max_probes."""
-    http = http or requests.Session()
+    http = http or rawstore.session()
     state = _load_state()
     due = [
         n for n in sorted(employers)
