@@ -314,6 +314,43 @@
   cursor: grab;
   user-select: none;
   touch-action: none;
+  transition:
+    opacity 130ms ease-out,
+    transform 160ms ease-out;
+}
+
+/* Optimistic pre-motion: starts the instant a filter is clicked, masking heavy recomputation */
+.ja[data-filtering='true'] .jm-stage,
+.ja[data-filtering='true'] .jb-canvas-stage {
+  opacity: 0.72;
+  transform: scale(0.992);
+}
+
+.ja[data-filtering='true']::after {
+  content: '';
+  position: fixed;
+  top: var(--header-h, 76px);
+  left: 0;
+  right: 0;
+  height: 2px;
+  z-index: 60;
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    #8dd6b8 50%,
+    transparent 100%
+  );
+  animation: jb-filter-sweep 0.55s ease-in-out infinite;
+  pointer-events: none;
+}
+
+@keyframes jb-filter-sweep {
+  from {
+    transform: translateX(-60%);
+  }
+  to {
+    transform: translateX(60%);
+  }
 }
 
 .jm-stage.is-dragging {

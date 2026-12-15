@@ -2,7 +2,7 @@
  * Airy, borderless editorial left-rail controls for the Jobs Map view — matching Overview's
  * clean typographic aesthetic (GROUP BY / FILTER BY) floating directly over #1a1512.
  */
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { l } from '../i18n'
 import {
   GROUP_DIMS,
@@ -106,6 +106,20 @@ export default function GroupBar({
   }, [counts])
 
   const visibleSkills = showAllSkills ? allSkills : allSkills.slice(0, 18)
+
+  const [searchInput, setSearchInput] = useState(query.q)
+  const queryRef = useRef(query)
+  queryRef.current = query
+  useEffect(() => {
+    setSearchInput(query.q)
+  }, [query.q])
+  useEffect(() => {
+    if (searchInput === queryRef.current.q) return
+    const t = setTimeout(() => {
+      onQuery({ ...queryRef.current, q: searchInput, focus: '' }, false)
+    }, 150)
+    return () => clearTimeout(t)
+  }, [searchInput, onQuery])
 
   const topPlaces = useMemo(() => {
     if (!counts?.place) return []
@@ -254,10 +268,8 @@ export default function GroupBar({
           <input
             type="search"
             className="jm-ed-select"
-            value={query.q}
-            onChange={(e) =>
-              onQuery({ ...query, q: e.target.value, focus: '' }, false)
-            }
+            value={searchInput}
+            onChange={(e) => setSearchInput(e.target.value)}
             placeholder={
               mapMode === 'contracts'
                 ? l(

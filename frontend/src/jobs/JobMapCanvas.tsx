@@ -417,17 +417,13 @@ function layoutScene(
   }
 }
 
-function drawTruncated(
+function truncateToWidth(
   ctx: CanvasRenderingContext2D,
   text: string,
-  x: number,
-  y: number,
   maxW: number,
-) {
-  if (ctx.measureText(text).width <= maxW) {
-    ctx.fillText(text, x, y)
-    return
-  }
+): string {
+  if (!text) return ''
+  if (ctx.measureText(text).width <= maxW) return text
   let lo = 0
   let hi = text.length
   while (lo < hi) {
@@ -435,7 +431,96 @@ function drawTruncated(
     if (ctx.measureText(text.slice(0, mid) + '…').width <= maxW) lo = mid
     else hi = mid - 1
   }
-  ctx.fillText(text.slice(0, lo) + '…', x, y)
+  return text.slice(0, lo) + '…'
+}
+
+type CachedCardText = {
+  titleFont: string
+  titleLines: string[]
+  titleFirstOffset: number
+  titleLineH: number
+  titleBottomOffset: number
+  subtitleText: string
+  badgeUnitW: number
+  badgeNumW: number
+  skills: { text: string; offsetX: number; matched: boolean }[]
+}
+
+const FONT_FAMILY = '"Space Grotesk", system-ui, sans-serif'
+const TITLE_TRIES: { size: number; maxLines: number; lineH: number }[] = [
+  { size: 23, maxLines: 1, lineH: 26 },
+  { size: 22, maxLines: 2, lineH: 25 },
+  { size: 19, maxLines: 2, lineH: 22 },
+  { size: 17, maxLines: 2, lineH: 20 },
+  { size: 15, maxLines: 3, lineH: 18 },
+  { size: 13, maxLines: 3, lineH: 16 },
+]
+
+function computeCardText(
+  ctx: CanvasRenderingContext2D,
+  c: CardBox,
+): CachedCardText {
+  const maxW = c.w - 36
+  let chosen = TITLE_TRIES[TITLE_TRIES.length - 1]
+  let lines: string[] = [c.title]
+  for (const t of TITLE_TRIES) {
+    ctx.font = `700 ${t.size}px ${FONT_FAMILY}`
+    const wrapped = wrapTokens(ctx, c.title, maxW)
+    lines = wrapped
+    chosen = t
+    if (wrapped.length <= t.maxLines) break
+  }
+  const titleFont = `700 ${chosen.size}px ${FONT_FAMILY}`
+  const titleFirstOffset =
+    lines.length === 1 ? 38 : lines.length === 2 ? 32 : 26
+  const titleBottomOffset = titleFirstOffset + (lines.length - 1) * chosen.lineH
+
+  ctx.font = `500 15px ${FONT_FAMILY}`
+  const subtitleText = truncateToWidth(ctx, c.subtitle, maxW)
+
+  let badgeUnitW = 0
+  let badgeTotalW = 0
+  if (c.yearsBadge.unit) {
+    ctx.font = `600 18px ${FONT_FAMILY}`
+    badgeUnitW = ctx.measureText(c.yearsBadge.unit).width
+    badgeTotalW += badgeUnitW + 2
+  }
+  ctx.font = `600 40px ${FONT_FAMILY}`
+  const badgeNumW = ctx.measureText(c.yearsBadge.num).width
+  badgeTotalW += badgeNumW
+
+  const skills: CachedCardText['skills'] = []
+  if (c.skills.length > 0) {
+    ctx.font = `600 18px ${FONT_FAMILY}`
+    let tx = 18
+    const maxTx = c.w - 18 - badgeTotalW - 14
+    for (const sk of c.skills) {
+      const sw = ctx.measureText(sk.name).width
+      if (tx + sw > maxTx && tx > 18) break
+      if (tx + sw > maxTx) {
+        skills.push({
+          text: truncateToWidth(ctx, sk.name, Math.max(24, maxTx - tx)),
+          offsetX: tx,
+          matched: sk.matched,
+        })
+        break
+      }
+      skills.push({ text: sk.name, offsetX: tx, matched: sk.matched })
+      tx += sw + 16
+    }
+  }
+
+  return {
+    titleFont,
+    titleLines: lines,
+    titleFirstOffset,
+    titleLineH: chosen.lineH,
+    titleBottomOffset,
+    subtitleText,
+    badgeUnitW,
+    badgeNumW,
+    skills,
+  }
 }
 
 function wrapTokens(
@@ -475,39 +560,6 @@ function wrapTokens(
   }
   if (current) lines.push(current)
   return lines
-}
-
-function drawTitleWrapped(
-  ctx: CanvasRenderingContext2D,
-  text: string,
-  x: number,
-  topY: number,
-  maxW: number,
-): number {
-  const family = '"Space Grotesk", system-ui, sans-serif'
-  const tries: { size: number; maxLines: number; lineH: number }[] = [
-    { size: 23, maxLines: 1, lineH: 26 },
-    { size: 22, maxLines: 2, lineH: 25 },
-    { size: 19, maxLines: 2, lineH: 22 },
-    { size: 17, maxLines: 2, lineH: 20 },
-    { size: 15, maxLines: 3, lineH: 18 },
-    { size: 13, maxLines: 3, lineH: 16 },
-  ]
-  let chosen = tries[tries.length - 1]
-  let lines: string[] = [text]
-  for (const t of tries) {
-    ctx.font = `700 ${t.size}px ${family}`
-    const wrapped = wrapTokens(ctx, text, maxW)
-    lines = wrapped
-    chosen = t
-    if (wrapped.length <= t.maxLines) break
-  }
-  ctx.font = `700 ${chosen.size}px ${family}`
-  const firstY = topY + (lines.length === 1 ? 38 : lines.length === 2 ? 32 : 26)
-  for (let i = 0; i < lines.length; i++) {
-    ctx.fillText(lines[i], x, firstY + i * chosen.lineH, maxW)
-  }
-  return firstY + (lines.length - 1) * chosen.lineH
 }
 
 type Props = {
@@ -573,21 +625,52 @@ export default function JobMapCanvas({
     oy: number
     moved: boolean
   } | null>(null)
+  const pointersRef = useRef<Map<number, { x: number; y: number }>>(new Map())
+  const pinchRef = useRef<{
+    dist: number
+    mx: number
+    my: number
+    cam: Cam
+  } | null>(null)
 
   const scene = useMemo(
     () => layoutScene(groups, chosenSet, overviewMode, brickGroups),
     [groups, chosenSet, overviewMode, brickGroups],
   )
+  const cardTextCacheRef = useRef<Map<string, CachedCardText>>(new Map())
+  const headWidthCacheRef = useRef<
+    Map<string, { full100: number; label100: number }>
+  >(new Map())
+  const hoverCheckAtRef = useRef(0)
+  useEffect(() => {
+    cardTextCacheRef.current.clear()
+    headWidthCacheRef.current.clear()
+  }, [scene])
+  const groupMatchedMap = useMemo(() => {
+    const m = new Map<string, number>()
+    for (const g of scene.groups) {
+      if (hasStack && evalMap) {
+        let count = 0
+        for (const c of g.cards) {
+          if (evalMap.get(c.id)?.eligible) count++
+        }
+        m.set(g.key, count)
+      } else {
+        m.set(g.key, g.count)
+      }
+    }
+    return m
+  }, [scene, hasStack, evalMap])
 
   const draw = useCallback(() => {
     rafRef.current = 0
     const canvas = canvasRef.current
     const wrap = wrapRef.current
     if (!canvas || !wrap) return
-    const dpr = Math.min(window.devicePixelRatio || 1, 2)
     const cw = wrap.clientWidth
     const ch = wrap.clientHeight
     if (!cw || !ch) return
+    const dpr = Math.min(window.devicePixelRatio || 1, cw < 840 ? 1.5 : 2)
     if (
       canvas.width !== Math.round(cw * dpr) ||
       canvas.height !== Math.round(ch * dpr)
@@ -630,7 +713,12 @@ export default function JobMapCanvas({
 
     const { x: camX, y: camY, scale } = camRef.current
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
-    ctx.clearRect(0, 0, cw, ch)
+    if (isDark) {
+      ctx.fillStyle = '#1a1512'
+      ctx.fillRect(0, 0, cw, ch)
+    } else {
+      ctx.clearRect(0, 0, cw, ch)
+    }
 
     // Visible world bounds for instant viewport culling (expanded slightly while parting)
     const padWorld = pushVal > 0 ? 440 / scale : 0
@@ -646,8 +734,8 @@ export default function JobMapCanvas({
     ctx.translate(camX, camY)
     ctx.scale(scale, scale)
 
-    const showDetails = scale >= 0.22
-    const showMeta = scale >= 0.32
+    const showDetails = scale >= 0.34
+    const showMeta = scale >= 0.46
     const hoveredId = hoveredRef.current
     const isAnimating = Boolean(anim)
     const cardFill = isDark ? OVERVIEW_DARK_FILL : CARD_FILL
@@ -657,20 +745,22 @@ export default function JobMapCanvas({
     const subColor = isDark ? '#c0c7ca' : '#374151'
     const hoverStroke = isDark ? '#f4f2ed' : '#111315'
     const orgColor = isDark ? '#cbc3ba' : '#4b5563'
+    const cardTextCache = cardTextCacheRef.current
+    const headWidthCache = headWidthCacheRef.current
+    const visibleCards: {
+      c: CardBox
+      cx: number
+      cy: number
+      alpha: number
+      isSelected: boolean
+      isHover: boolean
+    }[] = []
 
     const isDesktop = cw >= 840
     const exposedMinX = isDesktop ? 450 : 0
     const exposedMaxY = isDesktop ? ch : ch * 0.56
     let visibleMatchCount = 0
     const exposedIds: string[] = []
-
-    if (isDark) {
-      ctx.save()
-      ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
-      ctx.fillStyle = '#1a1512'
-      ctx.fillRect(0, 0, cw, ch)
-      ctx.restore()
-    }
 
     // Smoothly fade & shrink out cards removed by filtering
     if (anim && anim.exiting.length > 0) {
@@ -711,13 +801,7 @@ export default function JobMapCanvas({
       )
       if (!isAnimating && !groupVisible) continue
 
-      const groupMatched =
-        hasStack && evalMap
-          ? g.cards.reduce(
-              (acc, c) => acc + (evalMap.get(c.id)?.eligible ? 1 : 0),
-              0,
-            )
-          : g.count
+      const groupMatched = groupMatchedMap.get(g.key) ?? g.count
       const groupDimmed =
         Boolean(focusedGroupKey && focusedGroupKey !== g.key) ||
         Boolean(hasStack && evalMap && groupMatched === 0)
@@ -737,8 +821,18 @@ export default function JobMapCanvas({
           Math.round((isDesktop ? 13 : 16) / scale),
         )
         if (overviewMode) headPx = Math.round((isDesktop ? 16 : 14) / scale)
-        ctx.font = `700 ${headPx}px "Space Grotesk", "DM Sans", system-ui, sans-serif`
-        const rawW = ctx.measureText(`${g.label} ${countLabel}`).width
+        const cacheKey = `${g.key}\0${countLabel}`
+        let hw = headWidthCache.get(cacheKey)
+        if (!hw) {
+          ctx.font =
+            '700 100px "Space Grotesk", "DM Sans", system-ui, sans-serif'
+          hw = {
+            full100: ctx.measureText(`${g.label} ${countLabel}`).width,
+            label100: ctx.measureText(g.label).width,
+          }
+          headWidthCache.set(cacheKey, hw)
+        }
+        const rawW = (hw.full100 * headPx) / 100
         const maxHeadW = Math.max(g.w * 1.05, 520)
         if (rawW > maxHeadW && rawW > 0) {
           headPx = Math.max(30, Math.floor((headPx * maxHeadW) / rawW))
@@ -754,7 +848,7 @@ export default function JobMapCanvas({
         ctx.textBaseline = 'alphabetic'
         const headY = overviewMode ? g.y - Math.round(headPx * 0.35) : g.y + 84
         ctx.fillText(g.label, g.x, headY)
-        const titleW = ctx.measureText(g.label).width
+        const titleW = (hw.label100 * headPx) / 100
         ctx.font = `600 ${countPx}px "IBM Plex Mono", monospace`
         ctx.fillStyle =
           (hasStack && evalMap && groupMatched > 0) || showOverviewHead
@@ -779,7 +873,9 @@ export default function JobMapCanvas({
         ctx.globalAlpha = 1
       }
 
-      // Draw only cards inside the visible viewport (interpolated when regrouping & parted radially on popup)
+      // Pass 1: Draw card backgrounds only (with state-change deduplication)
+      let lastFill = ''
+      let lastAlpha = 1
       for (const c of g.cards) {
         const prevPos = anim ? anim.from.get(c.id) : undefined
         let cx = c.x
@@ -803,17 +899,18 @@ export default function JobMapCanvas({
         const isSelected = selectedAdId === c.id
         const isHover = !isAnimating && pushVal === 0 && hoveredId === c.id
 
-        // Track exposed cards and exposed matches for "Go to a match" and test introspection
-        const sx1 = camX + cx * scale
-        const sy1 = camY + cy * scale
-        const sx2 = sx1 + c.w * scale
-        const sy2 = sy1 + c.h * scale
-        const inExposed = isDesktop
-          ? sx2 > exposedMinX && sx1 < cw && sy2 > 64 && sy1 < exposedMaxY
-          : sx1 >= -10 && sx2 <= cw + 10 && sy2 > 80 && sy1 < exposedMaxY
-        if (inExposed) {
-          if (exposedIds.length < 12) exposedIds.push(c.id)
-          if (ev?.eligible) visibleMatchCount++
+        if (overviewMode) {
+          const sx1 = camX + cx * scale
+          const sy1 = camY + cy * scale
+          const sx2 = sx1 + c.w * scale
+          const sy2 = sy1 + c.h * scale
+          const inExposed = isDesktop
+            ? sx2 > exposedMinX && sx1 < cw && sy2 > 64 && sy1 < exposedMaxY
+            : sx1 >= -10 && sx2 <= cw + 10 && sy2 > 80 && sy1 < exposedMaxY
+          if (inExposed) {
+            if (exposedIds.length < 12) exposedIds.push(c.id)
+            if (ev?.eligible) visibleMatchCount++
+          }
         }
 
         const baseAlpha = overviewMode
@@ -828,103 +925,199 @@ export default function JobMapCanvas({
               ? 0.3
               : 1
         const enterAlpha = anim && !prevPos ? ease : 1
-        ctx.globalAlpha =
+        const cardAlpha =
           (pushVal > 0.001 ? baseAlpha * (1 - 0.32 * pushVal) : baseAlpha) *
           enterAlpha
+        if (cardAlpha !== lastAlpha) {
+          ctx.globalAlpha = cardAlpha
+          lastAlpha = cardAlpha
+        }
+
+        const bg = cardFill[c.tone].bg
+        if (bg !== lastFill) {
+          ctx.fillStyle = bg
+          lastFill = bg
+        }
 
         if (overviewMode) {
-          // Zoomed-out seniority-colored overview mosaic: always preserves muted seniority colors.
-          const colors = cardFill[c.tone]
           const enterScale = anim && !prevPos ? 0.86 + 0.14 * ease : 1
           const w = c.w * enterScale
           const h = c.h * enterScale
-          const x = cx + (c.w - w) / 2
-          const y = cy + (c.h - h) / 2
-          ctx.fillStyle = colors.bg
-          ctx.fillRect(x, y, w, h)
+          ctx.fillRect(cx + (c.w - w) / 2, cy + (c.h - h) / 2, w, h)
         } else {
-          // Regular Map tab: sharp, borderless jobBricks cards (title, employer, bottom-left skills, big bottom-right years badge)
-          const colors = cardFill[c.tone]
-          ctx.fillStyle = colors.bg
           ctx.fillRect(cx, cy, c.w, c.h)
-          if (isSelected || isHover) {
-            ctx.strokeStyle = hoverStroke
-            ctx.lineWidth = isSelected
-              ? Math.max(4, 2 / scale)
-              : Math.max(3, 1.5 / scale)
-            ctx.strokeRect(cx, cy, c.w, c.h)
+          if (showDetails || isSelected || isHover) {
+            visibleCards.push({
+              c,
+              cx,
+              cy,
+              alpha: cardAlpha,
+              isSelected,
+              isHover,
+            })
+          }
+        }
+      }
+      if (lastAlpha !== 1) ctx.globalAlpha = 1
+    }
+
+    // Pass 2 & 3: Layer-batched text & hover borders on visible cards (minimizes ctx.font changes!)
+    if (!overviewMode && visibleCards.length > 0) {
+      for (const v of visibleCards) {
+        if (v.isSelected || v.isHover) {
+          ctx.globalAlpha = v.alpha
+          ctx.strokeStyle = hoverStroke
+          ctx.lineWidth = v.isSelected
+            ? Math.max(4, 2 / scale)
+            : Math.max(3, 1.5 / scale)
+          ctx.strokeRect(v.cx, v.cy, v.c.w, v.c.h)
+        }
+      }
+
+      if (showDetails && visibleCards.length <= 240) {
+        const layouts: CachedCardText[] = new Array(visibleCards.length)
+        for (let i = 0; i < visibleCards.length; i++) {
+          const c = visibleCards[i].c
+          let layout = cardTextCache.get(c.id)
+          if (!layout) {
+            layout = computeCardText(ctx, c)
+            cardTextCache.set(c.id, layout)
+          }
+          layouts[i] = layout
+        }
+
+        ctx.textBaseline = 'alphabetic'
+        let lastFont = ''
+        let lastAlpha = -1
+
+        // Titles (crisp offset shadow + foreground)
+        if (isDark) {
+          ctx.fillStyle = 'rgba(0, 0, 0, 0.52)'
+          for (let i = 0; i < visibleCards.length; i++) {
+            const v = visibleCards[i]
+            const layout = layouts[i]
+            if (v.alpha !== lastAlpha) {
+              ctx.globalAlpha = v.alpha
+              lastAlpha = v.alpha
+            }
+            if (layout.titleFont !== lastFont) {
+              ctx.font = layout.titleFont
+              lastFont = layout.titleFont
+            }
+            const firstY = v.cy + layout.titleFirstOffset + 1.5
+            for (let li = 0; li < layout.titleLines.length; li++) {
+              ctx.fillText(
+                layout.titleLines[li],
+                v.cx + 18,
+                firstY + li * layout.titleLineH,
+              )
+            }
+          }
+        }
+
+        ctx.fillStyle = titleColor
+        for (let i = 0; i < visibleCards.length; i++) {
+          const v = visibleCards[i]
+          const layout = layouts[i]
+          if (v.alpha !== lastAlpha) {
+            ctx.globalAlpha = v.alpha
+            lastAlpha = v.alpha
+          }
+          if (layout.titleFont !== lastFont) {
+            ctx.font = layout.titleFont
+            lastFont = layout.titleFont
+          }
+          const firstY = v.cy + layout.titleFirstOffset
+          for (let li = 0; li < layout.titleLines.length; li++) {
+            ctx.fillText(
+              layout.titleLines[li],
+              v.cx + 18,
+              firstY + li * layout.titleLineH,
+            )
+          }
+        }
+
+        if (showMeta && visibleCards.length <= 150) {
+          // Subtitles — single font & single fillStyle!
+          ctx.font = `500 15px ${FONT_FAMILY}`
+          ctx.fillStyle = orgColor
+          for (let i = 0; i < visibleCards.length; i++) {
+            const v = visibleCards[i]
+            const layout = layouts[i]
+            if (v.alpha !== lastAlpha) {
+              ctx.globalAlpha = v.alpha
+              lastAlpha = v.alpha
+            }
+            const orgY = Math.min(
+              v.cy + v.c.h - 48,
+              v.cy + layout.titleBottomOffset + 22,
+            )
+            ctx.fillText(layout.subtitleText, v.cx + 18, orgY)
           }
 
-          let titleBottomY = cy + 38
-          if (showDetails) {
-            ctx.save()
-            ctx.textBaseline = 'alphabetic'
-            ctx.fillStyle = titleColor
-            if (isDark) {
-              ctx.shadowColor = 'rgba(0, 0, 0, 0.58)'
-              ctx.shadowBlur = 4
-              ctx.shadowOffsetX = 0
-              ctx.shadowOffsetY = 1.5
+          const badgeMap = isDark ? BADGE_COLOR_DARK : BADGE_COLOR_LIGHT
+
+          // Badge units — single font!
+          ctx.font = `600 18px ${FONT_FAMILY}`
+          for (let i = 0; i < visibleCards.length; i++) {
+            const v = visibleCards[i]
+            if (!v.c.yearsBadge.unit) continue
+            const layout = layouts[i]
+            if (v.alpha !== lastAlpha) {
+              ctx.globalAlpha = v.alpha
+              lastAlpha = v.alpha
             }
-            titleBottomY = drawTitleWrapped(ctx, c.title, cx + 18, cy, c.w - 36)
-            ctx.restore()
+            ctx.fillStyle = badgeMap[v.c.tone].unit
+            ctx.fillText(
+              v.c.yearsBadge.unit,
+              v.cx + v.c.w - 18 - layout.badgeUnitW,
+              v.cy + v.c.h - 20,
+            )
           }
-          if (showMeta) {
-            // Employer / subtitle right below title (adapts smoothly to 1-line vs 2-line titles)
-            const orgY = Math.min(cy + c.h - 48, titleBottomY + 22)
-            ctx.font = '500 15px "Space Grotesk", system-ui, sans-serif'
-            ctx.fillStyle = orgColor
-            drawTruncated(ctx, c.subtitle, cx + 18, orgY, c.w - 36)
 
-            // Big bottom-right years badge (e.g. 0–2y, 2–4y, 5+y, —)
-            const badgePalette = (
-              isDark ? BADGE_COLOR_DARK : BADGE_COLOR_LIGHT
-            )[c.tone]
-            const bottomY = cy + c.h - 20
-            let badgeRightX = cx + c.w - 18
-            let badgeTotalW = 0
-            if (c.yearsBadge.unit) {
-              ctx.font = '600 18px "Space Grotesk", system-ui, sans-serif'
-              const uw = ctx.measureText(c.yearsBadge.unit).width
-              ctx.fillStyle = badgePalette.unit
-              ctx.fillText(c.yearsBadge.unit, badgeRightX - uw, bottomY)
-              badgeRightX -= uw + 2
-              badgeTotalW += uw + 2
+          // Badge numbers — single font!
+          ctx.font = `600 40px ${FONT_FAMILY}`
+          for (let i = 0; i < visibleCards.length; i++) {
+            const v = visibleCards[i]
+            const layout = layouts[i]
+            if (v.alpha !== lastAlpha) {
+              ctx.globalAlpha = v.alpha
+              lastAlpha = v.alpha
             }
-            ctx.font = '600 40px "Space Grotesk", system-ui, sans-serif'
-            const nw = ctx.measureText(c.yearsBadge.num).width
-            ctx.fillStyle = badgePalette.num
-            ctx.fillText(c.yearsBadge.num, badgeRightX - nw, bottomY)
-            badgeTotalW += nw
+            const rightX =
+              v.cx +
+              v.c.w -
+              18 -
+              (v.c.yearsBadge.unit ? layout.badgeUnitW + 2 : 0)
+            ctx.fillStyle = badgeMap[v.c.tone].num
+            ctx.fillText(
+              v.c.yearsBadge.num,
+              rightX - layout.badgeNumW,
+              v.cy + v.c.h - 20,
+            )
+          }
 
-            // Bottom-left technology list (sky-blue for matched skills, crisp warm off-white for others)
-            if (c.skills.length > 0) {
-              ctx.font = '600 18px "Space Grotesk", system-ui, sans-serif'
-              let tx = cx + 18
-              const maxTx = cx + c.w - 18 - badgeTotalW - 14
-              for (const sk of c.skills) {
-                const sw = ctx.measureText(sk.name).width
-                if (tx + sw > maxTx && tx > cx + 18) break
-                ctx.fillStyle = sk.matched
-                  ? isDark
-                    ? '#60a5fa'
-                    : '#2563eb'
-                  : isDark
-                    ? '#ece6df'
-                    : '#1f242b'
-                if (tx + sw > maxTx) {
-                  drawTruncated(
-                    ctx,
-                    sk.name,
-                    tx,
-                    bottomY,
-                    Math.max(24, maxTx - tx),
-                  )
-                  break
-                }
-                ctx.fillText(sk.name, tx, bottomY)
-                tx += sw + 16
+          // Skills — single font!
+          ctx.font = `600 18px ${FONT_FAMILY}`
+          const matchedCol = isDark ? '#60a5fa' : '#2563eb'
+          const plainCol = isDark ? '#ece6df' : '#1f242b'
+          let lastSkillCol = ''
+          for (let i = 0; i < visibleCards.length; i++) {
+            const v = visibleCards[i]
+            const layout = layouts[i]
+            if (layout.skills.length === 0) continue
+            if (v.alpha !== lastAlpha) {
+              ctx.globalAlpha = v.alpha
+              lastAlpha = v.alpha
+            }
+            const bottomY = v.cy + v.c.h - 20
+            for (const sk of layout.skills) {
+              const col = sk.matched ? matchedCol : plainCol
+              if (col !== lastSkillCol) {
+                ctx.fillStyle = col
+                lastSkillCol = col
               }
+              ctx.fillText(sk.text, v.cx + sk.offsetX, bottomY)
             }
           }
         }
@@ -945,6 +1138,7 @@ export default function JobMapCanvas({
     }
   }, [
     scene,
+    groupMatchedMap,
     isDark,
     evalMap,
     hasStack,
@@ -1235,24 +1429,70 @@ export default function JobMapCanvas({
     return null
   }
 
+  const zoomBy = useCallback(
+    (factor: number) => {
+      const wrap = wrapRef.current
+      if (!wrap) return
+      const rect = wrap.getBoundingClientRect()
+      const px = rect.width / 2
+      const py = rect.height / 2
+      const prev = camRef.current
+      if (animRef.current) animRef.current.camUserMoved = true
+      const nextScale = Math.max(
+        MIN_SCALE,
+        Math.min(MAX_SCALE, prev.scale * factor),
+      )
+      const ratio = nextScale / prev.scale
+      camRef.current = {
+        scale: nextScale,
+        x: px - (px - prev.x) * ratio,
+        y: py - (py - prev.y) * ratio,
+      }
+      scheduleDraw()
+    },
+    [scheduleDraw],
+  )
+
   return (
     <div
       ref={wrapRef}
       className="jm-stage"
       onPointerDown={(e) => {
-        if (overviewMode || e.button !== 0) return
+        if (overviewMode || (e.pointerType === 'mouse' && e.button !== 0))
+          return
         if (
           e.target instanceof Element &&
           (e.target.closest('.nm-panel') ||
             e.target.closest('.nm-chapter-card') ||
             e.target.closest('.nm-filters-popover') ||
             e.target.closest('.nm-top-bar') ||
-            e.target.closest('.nm-modal'))
+            e.target.closest('.nm-modal') ||
+            e.target.closest('.jb-zoom-controls') ||
+            e.target.closest('.jb-mobile-mode-btn') ||
+            e.target.closest('.jm-editorial-rail') ||
+            e.target.closest('.jm-editorial-collapsed'))
         ) {
           return
         }
-        if (overviewMode) {
-          // On Overview, exposed cards are clickable without hijacking native page scroll
+        pointersRef.current.set(e.pointerId, { x: e.clientX, y: e.clientY })
+        if (pointersRef.current.size === 2) {
+          // Enter 2-finger pinch-to-zoom & pan
+          dragRef.current = null
+          const pts = Array.from(pointersRef.current.values())
+          const dist = Math.max(
+            1,
+            Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y),
+          )
+          pinchRef.current = {
+            dist,
+            mx: (pts[0].x + pts[1].x) / 2,
+            my: (pts[0].y + pts[1].y) / 2,
+            cam: { ...camRef.current },
+          }
+          wrapRef.current?.classList.add('is-dragging')
+          return
+        }
+        if (pointersRef.current.size === 1) {
           dragRef.current = {
             id: e.pointerId,
             sx: e.clientX,
@@ -1261,45 +1501,67 @@ export default function JobMapCanvas({
             oy: camRef.current.y,
             moved: false,
           }
-          return
-        }
-        dragRef.current = {
-          id: e.pointerId,
-          sx: e.clientX,
-          sy: e.clientY,
-          ox: camRef.current.x,
-          oy: camRef.current.y,
-          moved: false,
         }
       }}
       onPointerMove={(e) => {
         if (overviewMode) return
+        if (pointersRef.current.has(e.pointerId)) {
+          pointersRef.current.set(e.pointerId, { x: e.clientX, y: e.clientY })
+        }
+        const pinch = pinchRef.current
+        if (pinch && pointersRef.current.size >= 2) {
+          const wrap = wrapRef.current
+          if (!wrap) return
+          const rect = wrap.getBoundingClientRect()
+          const pts = Array.from(pointersRef.current.values())
+          const dist = Math.max(
+            1,
+            Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y),
+          )
+          const mx = (pts[0].x + pts[1].x) / 2
+          const my = (pts[0].y + pts[1].y) / 2
+          const startPx = pinch.mx - rect.left
+          const startPy = pinch.my - rect.top
+          const curPx = mx - rect.left
+          const curPy = my - rect.top
+          if (animRef.current) animRef.current.camUserMoved = true
+          const nextScale = Math.max(
+            MIN_SCALE,
+            Math.min(MAX_SCALE, pinch.cam.scale * (dist / pinch.dist)),
+          )
+          const ratio = nextScale / pinch.cam.scale
+          camRef.current = {
+            scale: nextScale,
+            x: curPx - (startPx - pinch.cam.x) * ratio,
+            y: curPy - (startPy - pinch.cam.y) * ratio,
+          }
+          scheduleDraw()
+          return
+        }
         const d = dragRef.current
         if (d && d.id === e.pointerId) {
           const dx = e.clientX - d.sx
           const dy = e.clientY - d.sy
           if (!d.moved && Math.hypot(dx, dy) >= DRAG_THRESHOLD) {
             d.moved = true
-            if (!overviewMode) {
-              wrapRef.current?.classList.add('is-dragging')
-              wrapRef.current?.setPointerCapture(e.pointerId)
-            }
+            wrapRef.current?.classList.add('is-dragging')
+            wrapRef.current?.setPointerCapture(e.pointerId)
           }
-          if (d.moved && !overviewMode) {
+          if (d.moved) {
             if (animRef.current) animRef.current.camUserMoved = true
             camRef.current = { ...camRef.current, x: d.ox + dx, y: d.oy + dy }
             scheduleDraw()
           }
           return
         }
+        if (e.pointerType !== 'mouse') return
+        const now = performance.now()
+        if (now - hoverCheckAtRef.current < 32) return
+        hoverCheckAtRef.current = now
         const hit = hitTest(e.clientX, e.clientY)
         const nextHover = hit?.type === 'card' ? hit.id : null
         if (wrapRef.current) {
-          wrapRef.current.style.cursor = hit
-            ? 'pointer'
-            : overviewMode
-              ? 'default'
-              : 'grab'
+          wrapRef.current.style.cursor = hit ? 'pointer' : 'grab'
         }
         if (nextHover !== hoveredRef.current) {
           hoveredRef.current = nextHover
@@ -1308,6 +1570,27 @@ export default function JobMapCanvas({
       }}
       onPointerUp={(e) => {
         if (overviewMode) return
+        pointersRef.current.delete(e.pointerId)
+        if (pinchRef.current) {
+          if (pointersRef.current.size < 2) {
+            pinchRef.current = null
+            wrapRef.current?.classList.remove('is-dragging')
+            if (pointersRef.current.size === 1) {
+              const [[remId, remPos]] = Array.from(
+                pointersRef.current.entries(),
+              )
+              dragRef.current = {
+                id: remId,
+                sx: remPos.x,
+                sy: remPos.y,
+                ox: camRef.current.x,
+                oy: camRef.current.y,
+                moved: true,
+              }
+            }
+          }
+          return
+        }
         const d = dragRef.current
         if (!d || d.id !== e.pointerId) return
         const wasMoved = d.moved
@@ -1317,6 +1600,10 @@ export default function JobMapCanvas({
           wrapRef.current.releasePointerCapture(e.pointerId)
         }
         if (!wasMoved) {
+          if (e.pointerType !== 'mouse') return
+          const now = performance.now()
+          if (now - hoverCheckAtRef.current < 32) return
+          hoverCheckAtRef.current = now
           const hit = hitTest(e.clientX, e.clientY)
           if (hit?.type === 'card') {
             onOpenCard(hit.id)
@@ -1327,7 +1614,9 @@ export default function JobMapCanvas({
           }
         }
       }}
-      onPointerCancel={() => {
+      onPointerCancel={(e) => {
+        pointersRef.current.delete(e.pointerId)
+        if (pointersRef.current.size < 2) pinchRef.current = null
         dragRef.current = null
         wrapRef.current?.classList.remove('is-dragging')
       }}
@@ -1338,6 +1627,34 @@ export default function JobMapCanvas({
       )}
     >
       <canvas ref={canvasRef} className="jm-canvas" />
+      {!overviewMode && (
+        <div
+          className="jb-zoom-controls"
+          aria-label={l('Zoom controls', 'Zoomkontroller')}
+        >
+          <button
+            type="button"
+            aria-label={l('Zoom in', 'Zooma in')}
+            onClick={() => zoomBy(1.45)}
+          >
+            +
+          </button>
+          <button
+            type="button"
+            aria-label={l('Zoom out', 'Zooma ut')}
+            onClick={() => zoomBy(1 / 1.45)}
+          >
+            −
+          </button>
+          <button
+            type="button"
+            aria-label={l('Fit all', 'Visa allt')}
+            onClick={() => fit()}
+          >
+            {l('Fit', 'Allt')}
+          </button>
+        </div>
+      )}
       {children}
     </div>
   )

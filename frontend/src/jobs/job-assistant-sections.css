@@ -1279,9 +1279,48 @@
   background: var(--js-bg, #1a1512);
 }
 
-.jb-canvas-stage .jm-canvas-wrap {
+.jb-canvas-stage .jm-canvas-wrap,
+.jb-canvas-stage .jm-stage {
   width: 100%;
   height: 100%;
+  margin-left: 0;
+  min-height: 0;
+  border-top: 0;
+}
+
+.jb-zoom-controls {
+  position: fixed;
+  right: 14px;
+  bottom: calc(16px + env(safe-area-inset-bottom, 0px));
+  z-index: 34;
+  display: none;
+  gap: 4px;
+}
+
+.jb-zoom-controls button {
+  min-width: 40px;
+  min-height: 40px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 0;
+  background: #231e1b;
+  color: #f5f2ed;
+  font-family: var(--font-mono);
+  font-size: 0.9rem;
+  font-weight: 600;
+  cursor: pointer;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.45);
+}
+
+.jb-zoom-controls button:active {
+  background: #1b2922;
+  color: #8dd6b8;
+}
+
+@media (max-width: 959px) {
+  .jb-zoom-controls {
+    display: inline-flex;
+  }
 }
 
 .jb-rail-main {
@@ -1450,11 +1489,23 @@
    ========================================================================== */
 .jb-brick-wall {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(290px, 1fr));
   gap: 8px;
   margin: 0;
   padding: 0;
   list-style: none;
+}
+
+.ja-company-charts {
+  align-items: stretch;
+}
+
+.ja-company-charts > * {
+  margin: 0;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
 }
 
 .jb-brick-wall-wide {

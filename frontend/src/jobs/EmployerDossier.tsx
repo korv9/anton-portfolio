@@ -53,6 +53,28 @@ type Props = {
   onBack?: () => void
 }
 
+const compactExpBadge = (facts: Row['facts']) => {
+  const raw = expLabel(facts)
+  const cleaned = raw.replace(/\s*(?:yrs?|år)\b/i, '').trim()
+  if (/\d/.test(cleaned)) return { num: cleaned, unit: 'y' as const }
+  if (/new grad|nyex/i.test(raw))
+    return { num: l('Grad', 'Nyex'), unit: undefined }
+  if (/junior/i.test(raw)) return { num: 'Jr', unit: undefined }
+  if (/senior/i.test(raw)) return { num: 'Sr', unit: undefined }
+  return { num: '—', unit: undefined }
+}
+
+const adSubtitle = (r: Row) => {
+  const parts = [r.ad.municipality ?? l('Sweden', 'Sverige')]
+  if (r.ad.application_deadline) parts.push(day(r.ad.application_deadline))
+  return parts.join(' · ')
+}
+
+const positionTag = (role: string | null | undefined) => {
+  if (!role || role === 'other') return l('Career board', 'Karriärsida')
+  return prettyRole(role)
+}
+
 export default function EmployerDossier({
   orgNumber,
   org,
@@ -73,7 +95,15 @@ export default function EmployerDossier({
   const sector = org?.sector ?? emp?.sector ?? 'other'
   const isConsultancy = Boolean(org?.intermediary ?? emp?.intermediary)
   const awards = org?.awards ?? []
-  const positions = org?.positions ?? []
+  const rawPositions = org?.positions ?? []
+  const positions = useMemo(() => {
+    const adTitles = new Set(
+      openAds.map((r) => r.ad.headline.trim().toLowerCase()),
+    )
+    return rawPositions.filter(
+      (p) => !adTitles.has(p.title.trim().toLowerCase()),
+    )
+  }, [rawPositions, openAds])
   const pbOpen = org?.open?.ads ?? emp?.open ?? openAds.length
   const elsewhereOpen = org?.open?.elsewhere ?? 0
   const hasFinancials = Boolean(
@@ -366,25 +396,16 @@ export default function EmployerDossier({
               <ul className="jb-brick-wall">
                 {openAds.slice(0, 8).map((r) => {
                   const tone = expTone(r.facts)
-                  const exp = expLabel(r.facts)
-                  const shortExp = exp
-                    .replace(/\s*(?:yrs?|år)\b/i, '')
-                    .replace(/^not specified$|^ej angivet$/i, '–')
-                  const hasY = /\d/.test(shortExp)
+                  const badge = compactExpBadge(r.facts)
                   return (
                     <li key={r.ad.id}>
                       <BrickCard
                         tone={tone}
                         title={r.ad.headline}
-                        subtitle={[
-                          r.ad.municipality ?? l('Sweden', 'Sverige'),
-                          day(r.ad.application_deadline),
-                        ]
-                          .filter(Boolean)
-                          .join(' · ')}
+                        subtitle={adSubtitle(r)}
                         tags={r.features?.slice(0, 3)}
-                        metric={shortExp}
-                        metricUnit={hasY ? 'y' : undefined}
+                        metric={badge.num}
+                        metricUnit={badge.unit}
                         onClick={() => onOpenAd(r.ad.id)}
                       />
                     </li>
@@ -399,7 +420,7 @@ export default function EmployerDossier({
                         subtitle={
                           p.location ?? l('Career board', 'Karriärsida')
                         }
-                        tags={[prettyRole(p.role)]}
+                        tags={[positionTag(p.role)]}
                         metric="↗"
                         href={p.url}
                         external
@@ -425,25 +446,16 @@ export default function EmployerDossier({
             <ul className="jb-brick-wall">
               {openAds.map((r) => {
                 const tone = expTone(r.facts)
-                const exp = expLabel(r.facts)
-                const shortExp = exp
-                  .replace(/\s*(?:yrs?|år)\b/i, '')
-                  .replace(/^not specified$|^ej angivet$/i, '–')
-                const hasY = /\d/.test(shortExp)
+                const badge = compactExpBadge(r.facts)
                 return (
                   <li key={r.ad.id}>
                     <BrickCard
                       tone={tone}
                       title={r.ad.headline}
-                      subtitle={[
-                        r.ad.municipality ?? l('Sweden', 'Sverige'),
-                        day(r.ad.application_deadline),
-                      ]
-                        .filter(Boolean)
-                        .join(' · ')}
+                      subtitle={adSubtitle(r)}
                       tags={r.features?.slice(0, 3)}
-                      metric={shortExp}
-                      metricUnit={hasY ? 'y' : undefined}
+                      metric={badge.num}
+                      metricUnit={badge.unit}
                       onClick={() => onOpenAd(r.ad.id)}
                     />
                   </li>
@@ -455,7 +467,7 @@ export default function EmployerDossier({
                     tone="junior"
                     title={p.title}
                     subtitle={p.location ?? l('Career board', 'Karriärsida')}
-                    tags={[prettyRole(p.role)]}
+                    tags={[positionTag(p.role)]}
                     metric="↗"
                     href={p.url}
                     external

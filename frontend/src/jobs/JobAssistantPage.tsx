@@ -6,7 +6,7 @@
  * address, so a link shares the view and the back button closes an ad. Marks (saved, applied,
  * closed) are kept on this device, and in the owner store with the owner token.
  */
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useDeferredValue, useEffect, useMemo, useRef, useState } from 'react'
 import { l } from '../i18n'
 import { setHashParams, type Route } from '../router'
 import AdDetail from './AdDetail'
@@ -211,32 +211,34 @@ export default function JobAssistantPage({ route }: { route: Route }) {
                 ? ''
                 : 'overview'
   const adId = route.params.get('ad')
+  const deferredQuery = useDeferredValue(query)
+  const isFilterPending = query !== deferredQuery
   const filteredRows = useMemo(
-    () => searchRows(all, query, day),
-    [all, query, day],
+    () => searchRows(all, deferredQuery, day),
+    [all, deferredQuery, day],
   )
-  const groupDim = resolveGroupDim(query.group)
-  const subDim = resolveSubgroupDim(query.sub, groupDim)
-  const groupSort = resolveGroupSort(query.gsort)
+  const groupDim = resolveGroupDim(deferredQuery.group)
+  const subDim = resolveSubgroupDim(deferredQuery.sub, groupDim)
+  const groupSort = resolveGroupSort(deferredQuery.gsort)
   const selectedGroupKeys = useMemo(
-    () => selectedGroupsOf(query.groups),
-    [query.groups],
+    () => selectedGroupsOf(deferredQuery.groups),
+    [deferredQuery.groups],
   )
   const industryOptions = useMemo(
     () => listGroupOptions(filteredRows, 'industry', 'size', employers, orgs),
     [filteredRows, employers, orgs],
   )
   const industryFiltered = useMemo(() => {
-    let base = query.industry
+    let base = deferredQuery.industry
       ? filterByGroups(
           filteredRows,
           'industry',
-          [query.industry],
+          [deferredQuery.industry],
           employers,
           orgs,
         )
       : filteredRows
-    if (query.has_contract === '1' && orgs) {
+    if (deferredQuery.has_contract === '1' && orgs) {
       base = base.filter(
         (r) =>
           Boolean(r.ad.organisation_number) &&
@@ -245,7 +247,13 @@ export default function JobAssistantPage({ route }: { route: Route }) {
       )
     }
     return base
-  }, [filteredRows, query.industry, query.has_contract, employers, orgs])
+  }, [
+    filteredRows,
+    deferredQuery.industry,
+    deferredQuery.has_contract,
+    employers,
+    orgs,
+  ])
   const groupOptions = useMemo(
     () =>
       listGroupOptions(industryFiltered, groupDim, groupSort, employers, orgs),
@@ -295,36 +303,42 @@ export default function JobAssistantPage({ route }: { route: Route }) {
     [query.stack, query.skill],
   )
   const chosenSkillSet = useMemo(() => new Set(chosenSkills), [chosenSkills])
-  const lists = useMemo(() => listCounts(all, query), [all, query])
-  const counts = useMemo(() => facetCounts(all, query), [all, query])
+  const lists = useMemo(
+    () => listCounts(all, deferredQuery),
+    [all, deferredQuery],
+  )
+  const counts = useMemo(
+    () => facetCounts(all, deferredQuery),
+    [all, deferredQuery],
+  )
   const counties = useMemo(() => countiesOf(all), [all])
   const contractMapData = useMemo(
     () =>
-      isMap && query.map === 'contracts'
+      isMap && deferredQuery.map === 'contracts'
         ? buildContractGroups(
             orgs,
             employers,
-            query,
+            deferredQuery,
             counties,
             day,
             chosenSkillSet,
           )
         : null,
-    [isMap, query, orgs, employers, counties, day, chosenSkillSet],
+    [isMap, deferredQuery, orgs, employers, counties, day, chosenSkillSet],
   )
   const employerMapData = useMemo(
     () =>
-      isMap && query.map === 'employers'
+      isMap && deferredQuery.map === 'employers'
         ? buildEmployerGroups(
             employers,
             orgs,
             signals,
-            query,
+            deferredQuery,
             counties,
             chosenSkillSet,
           )
         : null,
-    [isMap, query, employers, orgs, signals, counties, chosenSkillSet],
+    [isMap, deferredQuery, employers, orgs, signals, counties, chosenSkillSet],
   )
   const customBrickData = contractMapData ?? employerMapData
   const featureKinds = useMemo(
@@ -528,6 +542,7 @@ export default function JobAssistantPage({ route }: { route: Route }) {
       className={tab === 'overview' ? 'ja ja-is-overview' : 'ja ds-container'}
       data-moved={moved || undefined}
       data-map-locked={lockMap || undefined}
+      data-filtering={isFilterPending ? 'true' : undefined}
     >
       {!isMap && tab !== 'overview' && <JobBackdrop />}
       {showSubbar && (
