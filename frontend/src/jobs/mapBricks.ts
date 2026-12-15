@@ -72,15 +72,34 @@ export type BrickGroup = {
 }
 
 export type ContractGroupDim =
-  'industry' | 'kind' | 'employer' | 'buyer' | 'role'
+  'industry' | 'category' | 'kind' | 'employer' | 'buyer' | 'role'
 
 export type EmployerGroupDim = 'industry' | 'size' | 'employer_type' | 'place'
+
+const CONTRACT_CATEGORIES: Record<string, [string, string]> = {
+  data_bi: ['Data & BI', 'Data & BI'],
+  cloud_infra: ['Cloud & Infra', 'Moln & Infra'],
+  app_web: ['App & System Dev', 'System- & webbutveckling'],
+  cybersecurity: ['Cybersecurity', 'Cybersäkerhet'],
+  ai_ml: ['AI & Automation', 'AI & Automation'],
+  erp_license: ['ERP & SaaS Licenses', 'ERP & Licenser'],
+  hardware_network: ['Hardware & Network', 'Hårdvara & Nätverk'],
+  it_general: ['General IT', 'Övrig IT'],
+}
+
+const DELIVERY_LABELS: Record<string, [string, string]> = {
+  consultancy: ['Consultancy', 'Konsultresurs'],
+  managed_service: ['Managed service', 'Drift & förvaltning'],
+  product_license: ['Product / license', 'Produkt / licens'],
+  mixed: ['Mixed delivery', 'Blandad leverans'],
+}
 
 export const CONTRACT_GROUP_DIMS: {
   key: ContractGroupDim
   label: [string, string]
 }[] = [
   { key: 'industry', label: ['Supplier industry', 'Leverantörsbransch'] },
+  { key: 'category', label: ['Contract domain (AI)', 'Avtalsområde (AI)'] },
   { key: 'kind', label: ['Contract type', 'Avtalstyp'] },
   { key: 'employer', label: ['Winning supplier', 'Vinnande leverantör'] },
   { key: 'buyer', label: ['Public buyer', 'Upphandlare'] },
@@ -244,7 +263,25 @@ export function buildContractGroups(
             ? l('Framework', 'Ramavtal')
             : l('Award', 'Tilldelning')
 
-      const subtitle = [o.name, a.buyer, kindTag].filter(Boolean).join(' · ')
+      const catLabel =
+        a.category && CONTRACT_CATEGORIES[a.category]
+          ? l(...CONTRACT_CATEGORIES[a.category])
+          : null
+      const delivLabel =
+        a.delivery_model && DELIVERY_LABELS[a.delivery_model]
+          ? l(...DELIVERY_LABELS[a.delivery_model])
+          : null
+      const subtitle = [o.name, a.buyer, delivLabel ?? kindTag]
+        .filter(Boolean)
+        .join(' · ')
+
+      const brickSkills = ordered.map((name) => ({
+        name,
+        matched: matchedSet.has(name),
+      }))
+      if (catLabel && brickSkills.length < 3) {
+        brickSkills.unshift({ name: catLabel, matched: true })
+      }
 
       const item: BrickItem = {
         id,
@@ -253,10 +290,7 @@ export function buildContractGroups(
           l('Public IT procurement', 'Offentlig IT-upphandling'),
         subtitle,
         tone: contractTone(a),
-        skills: ordered.map((name) => ({
-          name,
-          matched: matchedSet.has(name),
-        })),
+        skills: brickSkills.slice(0, 3),
         badge,
         kind: 'contract',
         contract: {
@@ -271,7 +305,10 @@ export function buildContractGroups(
 
       let groupKey = ind.key
       let groupLabel = ind.label
-      if (dim === 'kind') {
+      if (dim === 'category') {
+        groupKey = a.category || MISSING_GROUP
+        groupLabel = catLabel || notSpecifiedLabel()
+      } else if (dim === 'kind') {
         const kb = contractKindBucket(a)
         groupKey = kb.key
         groupLabel = kb.label
