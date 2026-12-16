@@ -434,7 +434,10 @@ def source_intelligence(db, now: datetime) -> dict:
         item = {k: v for k, v in r.items() if k != "overlap_matrix_json"}
         item["overlap_matrix"] = json.loads(r.get("overlap_matrix_json") or "{}")
         sources.append(item)
-    gaps = rows(db, "select * from gold.mart_market_coverage_gaps")
+    gaps = [
+        r for r in rows(db, "select * from gold.mart_market_coverage_gaps")
+        if str(r.get("dimension_key") or "").strip()
+    ]
     return {
         "schema_version": 1,
         "generated_at": now.isoformat(timespec="seconds"),

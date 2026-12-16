@@ -5,8 +5,8 @@
 with canonical_open as (
     select
         c.canonical_job_id,
-        coalesce(c.region, 'Okänt län') as region,
-        coalesce(o.section_code || ' — ' || o.section_text, 'Okänd bransch') as sni_section,
+        coalesce(nullif(trim(c.region), ''), 'Okänt län') as region,
+        coalesce(nullif(trim(o.section_code), '') || ' — ' || nullif(trim(o.section_text), ''), 'Okänd bransch') as sni_section,
         c.canonical_source,
         c.data_it
     from {{ ref('mart_canonical_jobs') }} as c
@@ -16,9 +16,9 @@ with canonical_open as (
 official_ref as (
     select
         a.ad_id,
-        coalesce(a.region, 'Okänt län') as region,
-        coalesce(o.section_code || ' — ' || o.section_text, 'Okänd bransch') as sni_section,
-        coalesce(a.occupation, 'Okänt yrke') as occupation
+        coalesce(nullif(trim(a.region), ''), 'Okänt län') as region,
+        coalesce(nullif(trim(o.section_code), '') || ' — ' || nullif(trim(o.section_text), ''), 'Okänd bransch') as sni_section,
+        coalesce(nullif(trim(a.occupation), ''), 'Okänt yrke') as occupation
     from {{ ref('int_job_assistant_ads') }} as a
     left join {{ ref('dim_organisation') }} as o using (organisation_number)
     where a.is_open and a.duplicate_of is null
@@ -91,5 +91,5 @@ select
         ) as integer
     ) as gap_rank
 from unioned
-where dimension_key is not null
+where dimension_key is not null and length(trim(dimension_key)) > 0
 order by dimension_type, gap_rank
