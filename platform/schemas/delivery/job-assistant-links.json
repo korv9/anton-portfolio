@@ -22,6 +22,7 @@
         "properties": {
           "link_id": {"type": "string", "minLength": 1},
           "source_kind": {"type": "string", "enum": ["job_links", "ats", "jsearch"]},
+          "review_aliases": {"type": "array", "uniqueItems": true, "items": {"type": "string", "pattern": "^links-[0-9A-Za-z_-]{1,74}$"}},
           "headline": {"type": ["string", "null"]},
           "employer": {"type": ["string", "null"]},
           "organisation_number": {"type": ["string", "null"]},

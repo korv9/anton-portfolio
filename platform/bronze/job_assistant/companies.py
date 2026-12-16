@@ -27,11 +27,13 @@ import argparse
 import hashlib
 import io
 import json
+import math
 import os
 import re
 import time
 import xml.etree.ElementTree as ET
 import zipfile
+import zlib
 from datetime import date, datetime, timedelta, timezone
 
 from bronze.job_assistant._store import store_dir, write_atomic  # noqa: E402
@@ -46,6 +48,7 @@ PAUSE = 60 / 55  # seconds between calls: under the 60 a minute the API allows
 MAX_CALLS = 300
 REFRESH_DAYS = 30
 FIGURES = {"Nettoomsattning": "revenue", "AretsResultat": "profit", "MedelantaletAnstallda": "employees"}
+MAX_REPORT_BYTES = 64 * 1024 * 1024
 
 
 def now() -> str:
@@ -57,13 +60,18 @@ def number(text: str, fmt: str, scale: str | None, sign: str | None) -> float:
     raw = re.sub(r"[\s   ]", "", text)
     comma_decimal = bool(re.search(r"comma(decimal)?$|numspacecomma|numdotcomma|num-comma-decimal", fmt or "", re.I))
     raw = raw.replace(".", "").replace(",", ".") if comma_decimal else raw.replace(",", "")
-    value = float(raw or 0) * 10 ** int(scale or 0)
+    value = float(raw) * 10.0 ** int(scale or 0)
+    if not math.isfinite(value):
+        raise ValueError("nonfinite annual report figure")
     return -value if sign == "-" else value
 
 
 def figures(xhtml: bytes) -> dict[str, dict]:
     """{period end: {revenue, profit, employees}} from an iXBRL annual report, plain contexts only."""
-    root = ET.fromstring(xhtml)
+    return _figures(ET.fromstring(xhtml))
+
+
+def _figures(root: ET.Element) -> dict[str, dict]:
     periods = {}
     for ctx in root.iter():
         if not ctx.tag.endswith("}context"):
@@ -91,10 +99,17 @@ def archive_figures(archive: bytes) -> dict[str, dict]:
     auditor's report, which carries none."""
     out: dict[str, dict] = {}
     with zipfile.ZipFile(io.BytesIO(archive)) as z:
-        for name in z.namelist():
-            if name.lower().endswith((".xhtml", ".html", ".htm")):
-                for end, values in figures(z.read(name)).items():
-                    out.setdefault(end, {}).update(values)
+        members = [m for m in z.infolist() if m.filename.lower().endswith((".xhtml", ".html", ".htm"))]
+        if not members or sum(m.file_size for m in members) > MAX_REPORT_BYTES:
+            raise ValueError("missing or oversized iXBRL report")
+        has_context = False
+        for member in members:
+            root = ET.fromstring(z.read(member))
+            has_context = has_context or any(node.tag.endswith("}context") for node in root.iter())
+            for end, values in _figures(root).items():
+                out.setdefault(end, {}).update(values)
+        if not has_context:
+            raise ValueError("report archive has no iXBRL contexts")
     return out
 
 
@@ -111,6 +126,8 @@ class Client:
                                timeout=30)
             r.raise_for_status()
             body = r.json()
+            if not isinstance(body, dict) or not isinstance(body.get("access_token"), str) or not body["access_token"].strip():
+                raise ValueError("missing Bolagsverket token")
             self.token, self.expires = body["access_token"], time.time() + float(body.get("expires_in", 300))
         return {"Authorization": f"Bearer {self.token}"}
 
@@ -130,8 +147,9 @@ class Client:
 
 
 def check(org: dict) -> None:
-    if not isinstance(org.get("organisationer"), list):
-        raise ValueError("/organisationer answered without an organisationer list")
+    entries = org.get("organisationer") if isinstance(org, dict) else None
+    if not isinstance(entries, list) or not entries or not isinstance(entries[0], dict) or not entries[0]:
+        raise ValueError("/organisationer answered without an organisation record")
 
 
 def parse_organisation(org: dict, url: str) -> dict:
@@ -181,22 +199,25 @@ def organisation(client: Client, number: str) -> dict:
     url = f"{client.base}/organisationer"
     body = client.call("POST", "/organisationer", {"identitetsbeteckning": number}).json()
     check(body)
-    org = (body["organisationer"] or [{}])[0]
-    return parse_organisation(org, url)
+    entry = parse_organisation(body["organisationer"][0], url)
+    if not any(entry[k] for k in ("legal_name", "trade_names", "sni", "form", "form_code", "deregistered_date")):
+        raise ValueError("unrecognised organisation record")
+    return entry
 
 
 def reports(client: Client, number: str, known: dict) -> dict:
     """The digital annual reports by document id; a report read before is kept as it was."""
     listing = client.call("POST", "/dokumentlista", {"identitetsbeteckning": number}).json()
-    if not isinstance(listing.get("dokument"), list):
+    if not isinstance(listing, dict) or not isinstance(listing.get("dokument"), list):
         raise ValueError("/dokumentlista answered without a dokument list")
-    out = {}
+    out = dict(known)
     for doc in listing["dokument"]:
         doc_id = str(doc.get("dokumentId") or "")
-        if not doc_id or str(doc.get("filformat") or "").lower() == "pdf":
+        if not doc_id:
+            raise ValueError("missing document id")
+        if str(doc.get("filformat") or "").lower() == "pdf":
             continue
         if doc_id in known:
-            out[doc_id] = known[doc_id]
             continue
         archive = client.call("GET", f"/dokument/{doc_id}").content
         out[doc_id] = {"url": f"{client.base}/dokument/{doc_id}", "fetched_at": now(),
@@ -227,7 +248,7 @@ def smoke(env: str, number: str) -> None:
         docs = docs_raw.get("dokument") if isinstance(docs_raw.get("dokument"), list) else []
         docs_status = "ok"
     except Exception as error:
-        docs_status = f"{type(error).__name__}: {str(error)[:120]}"
+        docs_status = type(error).__name__
     summary = {
         "env": env,
         "parsed": parsed,
@@ -251,9 +272,10 @@ def main() -> None:
         return
     from bronze.job_assistant import history
     path = store_dir() / "companies.json"
-    cache = ingest_run.read_status(path).get("companies") or {}
+    cache = json.loads(path.read_text(encoding="utf-8"))["companies"] if path.exists() else {}
+    snapshot = {"schema_version": 1, "source": "Bolagsverket, värdefulla datamängder v1", "companies": cache}
     numbers = sorted(history.employers(str(date.today() - timedelta(days=365))), key=lambda n: n in cache)
-    client, stale = Client(args.env), str(datetime.now(timezone.utc) - timedelta(days=REFRESH_DAYS))
+    client, stale = Client(args.env), (datetime.now(timezone.utc) - timedelta(days=REFRESH_DAYS)).isoformat()
     done = 0
     try:
         for number in numbers:
@@ -264,12 +286,17 @@ def main() -> None:
             entry["reports"] = reports(client, number, old.get("reports", {})) if number[0] != "2" else {}
             cache[number] = entry
             done += 1
+            # The pipeline wall-clock limit can interrupt a run before MAX_CALLS.
+            if done % 10 == 0:
+                write_atomic(path, snapshot)
     except StopIteration:
         pass
-    except OSError as error:  # requests' errors are OSErrors: the API is down or refused; try next run
-        print(f"companies: stopped ({type(error).__name__}: {str(error)[:200]})", flush=True)
+    except (OSError, ValueError, OverflowError, ET.ParseError, zipfile.BadZipFile, zlib.error) as error:
+        print(f"companies: stopped ({type(error).__name__}), keeping completed records", flush=True)
+        raise SystemExit(ingest_run.DEGRADED) from error
     finally:
-        write_atomic(path, {"schema_version": 1, "source": "Bolagsverket, värdefulla datamängder v1", "companies": cache})
+        if done % 10:
+            write_atomic(path, snapshot)
     print(f"companies: {done} organisations refreshed in {client.calls} calls, {len(cache)} known")
 
 

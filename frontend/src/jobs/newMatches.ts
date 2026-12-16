@@ -438,11 +438,3 @@ export function matchReason(row: Row, stack: string[]): string {
   }
   return parts.join(' · ')
 }
-
-/** Concise source attribution label for cards, e.g. "Platsbanken · Teamtailor" or "Teamtailor". */
-export function sourceSummary(row: Row): string {
-  const labels = [
-    ...new Set((row.sources ?? [defaultSource(row)]).map((s) => s.label)),
-  ]
-  return labels.join(' · ')
-}

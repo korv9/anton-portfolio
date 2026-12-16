@@ -15,9 +15,9 @@ hired. The CV matching it started with was removed on 2026-12-01.
 | Delivery             | `job-assistant/{ads,status,texts-remaining,time-to-close,features,employers,links,signals,organisations}.json`, checked, released as the group `job-assistant`                                                                                                                                                                                                | `export.py`, `features.py`, `signals.py`, `organisations.py`, `platform/configs/delivery/job-assistant.json` |
 | Owner records        | The owner's marks (saved, applied, closed)                                                                                                                                                                                                                                                                                                      | Worker and D1                                                                            |
 
-The subject `job_assistant` in `platform/orchestration/pipeline.yml` runs from
-`.github/workflows/refresh-job-assistant.yml` every hour; the optional sources inside it are
-read once a day. The export runs only when every dbt test passed.
+The hourly `job_assistant` build reads stored secondary data. A separate `job_enrichment`
+run every six hours updates those inputs. Both use the same writer lock. See the
+[pipeline guide](../../platform/pipeline.md) for budgets, failure handling and recovery.
 
 ## The board
 
@@ -186,21 +186,28 @@ Without `JOB_ASSIST_TOKEN` the public board still runs and marks stay in `localS
 
 ## Monitoring
 
-The run is a subject in `platform/orchestration/pipeline.yml` with `sla.fresh_within: 8h`, so the existing
-data heartbeat opens an issue when it stops, or when the active release's `published_at` is older
-than that. A release with unchanged bytes keeps its publication time. The ad files hold no
-top-level rows, so the row-drop gate cannot fire for this group ([pipeline](../../platform/pipeline.md)); the
-export's own checks are the guard. `runs.jsonl` keeps one row per run, which is the
-record for the seven days of scheduled operation after the merge.
+The heartbeat checks successful ingestion, active publication and the JobStream cursor in the
+verified release against eight hours. Identical releases retain their original publication time.
+The reconciliation gate counts keyed collections including ads and links. A loss over 30% from
+at least 100 rows blocks publication. Inspect source status and the export checks before retrying.
+The ten scheduled job runs in the week ending 15 December 2026 at 20:39 UTC had nine gaps
+over eight hours. The heartbeat also ran infrequently. The reason for the gaps is unknown.
 
-The cron is `7 * * * *` (every hour), though GitHub does not start every scheduled run on
-time. In an earlier hourly period, the ten runs from 2026-10-23 23:04 to 2026-10-25
-11:12 UTC began 2.4 to 5.7 hours apart, each created hours after its slot. They did not wait in
-the `data-refresh` concurrency queue: each run was created and started in the same second, and no
-other refresh was running at those times. The data heartbeat (`41 * * * *`, its own concurrency
-group) ran just as sparsely, every 2.4 to 5.6 hours. The cause is GitHub's scheduler, which delays
-and drops scheduled runs under load, so a separate concurrency group would not help. The SLA is
-8 hours for that reason, and the page calls the ads stale after 8 hours.
+### Saved jobs across releases
+
+D1 keys reviews by user and displayed job ID. Platsbanken uses the ad ID. The client prefixes
+external IDs with `links-`, including ATS and JSearch IDs. ATS derives its ID from the URL.
+The preferred source can change when a higher-priority match appears or disappears. A title
+edit can change grouping and a URL edit can change the ATS ID. Closing a job can remove it
+from the view while its review remains stored.
+
+The export supplies `review_aliases` for unambiguous strong matches such as a shared requisition
+or application URL. The client can reuse a single saved key for reads and edits. It leaves
+conflicting saves separate. Fuzzy matches and IDs missing from the current input remain unresolved.
+Before changing identifiers, build a shadow history keyed by source and external ID with first-seen
+dates. Compare merges and splits across releases, review conflicts, then trial dual reads per user.
+Keep writes on the original key until statuses, notes and counts reconcile. Disable alias lookup
+to roll back. No D1 rewrite is part of this change.
 
 ## Test plan
 
@@ -303,8 +310,8 @@ All free, without an account:
   register (Bolagsverket's weekly `scb_bulkfil.zip`), named from SCB's `sni-2025.xlsx`.
 - `annual_reports.py`: net turnover, the year's result and average employees per financial year,
   read from the digitally filed annual reports in Bolagsverket's weekly bulk files (iXBRL, from
-  2020; about 140 GB in all). By default it reads the folders from 2025, at most 2 GB of new files
-  a run; `--from-year` reaches further back.
+  2020). The enrichment run selects years from 2023 and limits each batch to four files,
+  300 seconds and 0.5 GB, including failed transfers. Older years need an explicit `--from-year`.
 - `varsel.py`: people concerned by notices of redundancy per SNI 2025 section and month, from
   Arbetsförmedlingen's monthly national series. It is the industry's figure, and the panel says
   so: varsel per employer is not open data.
@@ -471,7 +478,7 @@ supplier, after a median 27 days (quartiles 7 and 71), counted from the publicat
     `warehouse/raw/_state/ats_discover_state.json` (Priority 1: orgs with ads/observed URLs or seeds;
     Priority 2: TED award winners or high hiring signals; Priority 3: remaining orgs by size/revenue)
     with revisit windows (`30d` for `no_board`, `90d` for `found` unless a board returns `404`/`410`)
-    and configurable batch size (`--max-orgs` / `ATS_DISCOVER_MAX_ORGS`, default `50` per hourly run, larger in a backfill through
+    and configurable batch size (`--max-orgs` / `ATS_DISCOVER_MAX_ORGS`, default 50 per enrichment run, larger through
     `run-subject.yml`'s `ats-max-orgs`, plus
     `--discover-only` for catch-up sweeps). Each organisation runs a three-step SSRF-validated,
     `robots.txt`-respecting detector: observed ad URLs → company domain & internal career pages
@@ -616,13 +623,13 @@ lookup read by the board, the employer panel and Watch employers:
 
 ### Robustness
 
-- The optional sources (`jsearch.py`, `ats.py`, `ted.py`, `ted_results.py`, `links.py`) are read once a day although the
-  subject runs every hour. A failure is written to `raw/<source>/status.json` and the step exits 3,
-  which `pipeline.yml` tolerates (`ok_exit`), so the ad board still publishes.
-- Their staging models read through `raw_or_empty`: a source that has never answered gives
-  empty models, not a failed build.
-- TED checks every month's notice count against `totalNoticeCount` and keeps the exact query
-  and pages in the provenance line. A failed career board is a `failed` row of the day.
+- Secondary sources update independently of publication. A failed refresh records a warning.
+  A verified older snapshot remains usable. Staging uses `raw_or_empty` for absent optional inputs.
+- TED checks each month's notice count against `totalNoticeCount`. ATS needs paired board
+  and position snapshots. Failed boards can carry prior positions for up to three days.
+  A failed poll alone cannot establish closure.
+- JobStream needs a usable cursor and store after bootstrap. A malformed required response
+  stops the build. Name checks save every 100 ads. Export withholds unchecked texts.
 
 ## Market view
 

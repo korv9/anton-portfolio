@@ -1,6 +1,6 @@
 """Keep the job assistant's Data/IT ads current from JobTech's JobStream, once an hour.
 
-    python platform/bronze/job_assistant/ads.py [--until 2026-10-23T14:00]
+    python platform/bronze/job_assistant/ads.py [--stream-only | --reconcile-only] [--until 2026-10-23T14:00]
 
 The first run reads every current Data/IT ad from JobSearch, one publication day at a time over the
 last 190 days, longer than an ad stays open (JobStream's snapshot ignores the occupation filter);
@@ -36,8 +36,10 @@ import json
 import os
 import time
 from datetime import datetime, timedelta, timezone
-from pathlib import Path
 from zoneinfo import ZoneInfo
+
+import requests
+from urllib3.util.retry import Retry
 
 from helpers.storage import checkpoints, rawstore  # noqa: E402
 from bronze.job_assistant._store import (  # noqa: E402
@@ -48,14 +50,14 @@ from bronze.job_assistant._store import (  # noqa: E402
     write_atomic,
 )
 from bronze.jobtech.ingest_jobs import API as SEARCH_URL, fetch_search  # noqa: E402
-from helpers.job_content import public_text, public_url, redact  # noqa: E402
+from helpers.job_content import instant, public_text, public_url, redact  # noqa: E402
 
 STREAM_URL = "https://jobstream.api.jobtechdev.se"
 IT_FIELD = "apaJ_2ja_LuF"  # JobTech's occupation field Data/IT
 LOCAL = ZoneInfo("Europe/Stockholm")
 WINDOW = timedelta(hours=6)
 STAMP = "%Y-%m-%dT%H:%M:%S"
-ATTEMPTS = 4
+ATTEMPTS = 3
 BOOTSTRAP_DAYS = 190
 SPACING = 61  # seconds between JobStream requests; its rate limit is one a minute
 pause = time.sleep
@@ -65,35 +67,62 @@ def fold(text: str) -> str:
     return " ".join((text or "").split()).casefold()
 
 
+def object_field(value) -> dict:
+    """Optional JobTech objects can arrive as null or a one-element list."""
+    if isinstance(value, list):
+        value = value[0] if value else None
+    if value is None or value == "":
+        return {}
+    if not isinstance(value, dict):
+        raise ValueError("JobTech expected an object")
+    return value
+
+
+def skills(value) -> list[str]:
+    items = object_field(value).get("skills") or []
+    if isinstance(items, dict):
+        items = [items]
+    if not isinstance(items, list):
+        raise ValueError("JobTech invalid skills")
+    return [s["label"] for s in items if isinstance(s, dict) and isinstance(s.get("label"), str) and s["label"]]
+
+
 def project(ad: dict, seen: str) -> dict:
     """The public row of one JobStream ad: what the review list shows, nothing else."""
     text, origin, redactions = public_text(ad)
-    place = ad.get("workplace_address") or {}
-    employer = ad.get("employer") or {}
+    place = object_field(ad.get("workplace_address"))
+    employer = object_field(ad.get("employer"))
+    number = employer.get("organization_number")
+    if type(number) is int:
+        number = str(number)
     row = {
         "id": str(ad["id"]),
         "headline": ad.get("headline") or "",
         "employer": employer.get("name") or employer.get("workplace") or "",
-        "organisation_number": employer.get("organization_number"),
+        "organisation_number": number,
         "municipality": place.get("municipality"),
         "region": place.get("region"),
         "country_code": place.get("country_code"),
-        "occupation": (ad.get("occupation") or {}).get("label"),
-        "employment_type": (ad.get("employment_type") or {}).get("label"),
-        "working_hours": (ad.get("working_hours_type") or {}).get("label"),
+        "occupation": object_field(ad.get("occupation")).get("label"),
+        "employment_type": object_field(ad.get("employment_type")).get("label"),
+        "working_hours": object_field(ad.get("working_hours_type")).get("label"),
         # Distansarbete, Hybridarbete or Arbete på plats: JobSearch answers carry it, JobStream's do not.
-        "workplace_model": (ad.get("workplace_model") or {}).get("label"),
+        "workplace_model": object_field(ad.get("workplace_model")).get("label"),
         "description": text,
         "text_origin": origin,
         "contact_redactions": redactions,
-        "must_have": [s.get("label") for s in (ad.get("must_have") or {}).get("skills") or [] if s.get("label")],
-        "nice_to_have": [s.get("label") for s in (ad.get("nice_to_have") or {}).get("skills") or [] if s.get("label")],
+        "must_have": skills(ad.get("must_have")),
+        "nice_to_have": skills(ad.get("nice_to_have")),
         "source_url": public_url(ad.get("webpage_url")) or f"https://arbetsformedlingen.se/platsbanken/annonser/{ad['id']}",
-        "application_url": public_url((ad.get("application_details") or {}).get("url")),
-        "application_deadline": ad.get("application_deadline"),
+        "application_url": public_url(object_field(ad.get("application_details")).get("url")),
+        "application_deadline": ad.get("application_deadline") or None,
         "published": ad.get("publication_date"),
-        "changed": ad.get("timestamp") and datetime.fromtimestamp(ad["timestamp"] / 1000, LOCAL).strftime(STAMP),
+        "changed": source_time(ad),
     }
+    for key in ("headline", "employer", "organisation_number", "municipality", "region", "country_code",
+                "occupation", "employment_type", "working_hours", "workplace_model"):
+        if row[key] is not None and not isinstance(row[key], str):
+            raise ValueError(f"JobTech invalid {key}")
     hashes(row)
     row["first_seen"] = seen
     return row
@@ -127,8 +156,16 @@ def reredact(ads: dict) -> int:
 def source_time(ad: dict) -> str | None:
     """When the source changed this ad, as a local STAMP: removed_date, or the ad's timestamp."""
     if ad.get("removed"):
-        return (ad.get("removed_date") or "")[:19] or None
-    return ad.get("timestamp") and datetime.fromtimestamp(ad["timestamp"] / 1000, LOCAL).strftime(STAMP)
+        when = instant(ad.get("removed_date"))
+        if not when:
+            raise ValueError("JobTech invalid removed_date")
+        return when.astimezone(LOCAL).strftime(STAMP)
+    stamp = ad.get("timestamp")
+    if stamp is None:
+        return None
+    if not str(stamp).isdecimal() or len(str(stamp)) != 13:
+        raise ValueError("JobTech expected timestamp in milliseconds")
+    return datetime.fromtimestamp(int(stamp) / 1000, LOCAL).strftime(STAMP)
 
 
 def apply(ads: dict, items: list[dict], seen: str) -> dict:
@@ -137,8 +174,15 @@ def apply(ads: dict, items: list[dict], seen: str) -> dict:
     counts = {"new": 0, "changed": 0, "removed": 0, "unchanged": 0, "other_field": 0, "stale": 0}
     times = []  # source times of the events that changed the store, for the latency measure
     for ad in items:
+        if not isinstance(ad, dict) or not str(ad.get("id")).isascii() or not str(ad.get("id")).isdigit():
+            raise ValueError("JobTech invalid ad id")
+        if type(ad.get("removed", False)) is not bool:
+            raise ValueError("JobTech invalid removed flag")
         field = ad.get("occupation_field")
-        field = field.get("concept_id") if isinstance(field, dict) else field
+        if not isinstance(field, str):
+            field = object_field(field).get("concept_id")
+        if field is not None and not isinstance(field, str):
+            raise ValueError("JobTech invalid occupation_field")
         key = str(ad["id"])
         old = ads.get(key)
         at = source_time(ad)
@@ -147,7 +191,7 @@ def apply(ads: dict, items: list[dict], seen: str) -> dict:
             continue
         if old and at:
             old["source_updated"] = at
-        if field not in (None, IT_FIELD):
+        if field and field != IT_FIELD:
             # An ad moved out of Data/IT is no longer current here; without removed_at it would stay forever.
             if old and not old.get("removed_at"):
                 old["removed_at"] = seen
@@ -158,11 +202,17 @@ def apply(ads: dict, items: list[dict], seen: str) -> dict:
             continue
         if ad.get("removed"):
             if old and not old.get("removed_at"):
-                old["removed_at"] = ad.get("removed_date") or seen
+                old["removed_at"] = at
                 old["history"].append({"at": seen, "event": "removed"})
                 counts["removed"] += 1
                 times.append(at)
             continue
+        if not isinstance(ad.get("headline"), str) or not ad["headline"].strip():
+            raise ValueError("JobTech missing headline")
+        if not instant(ad.get("publication_date")) or not at:
+            raise ValueError("JobTech invalid publication_date or timestamp")
+        if ad.get("application_deadline") not in (None, "") and not instant(ad["application_deadline"]):
+            raise ValueError("JobTech invalid application_deadline")
         row = project(ad, seen)
         row["source_updated"] = at
         if old and not row["workplace_model"]:
@@ -190,7 +240,7 @@ def workplace_models(ads: dict, found: list[dict]) -> int:
     It is not part of the content hash, so no ad counts as changed for it."""
     changed = 0
     for ad in found:
-        label = (ad.get("workplace_model") or {}).get("label")
+        label = object_field(ad.get("workplace_model")).get("label")
         row = ads.get(str(ad["id"]))
         if row and label and row.get("workplace_model") != label:
             row["workplace_model"] = label
@@ -213,25 +263,30 @@ def duplicates(ads: dict) -> None:
 
 def fetch(http, path: str, params: dict, name: str) -> list[dict]:
     url = f"{STREAM_URL}/{path}?" + "&".join(f"{k}={v}" for k, v in params.items())
+    relative = f"raw/{name}.json.gz"
     for attempt in range(1, ATTEMPTS + 1):
-        # rawstore.session() already retries 429 and 5xx with backoff; what still fails is raised.
         try:
-            response = http.get(url, timeout=900)
+            response = http.get(url, timeout=(5, 60))
             response.raise_for_status()
-        except Exception as error:
-            rawstore.record_error(SOURCE, f"raw/{name}.json.gz", url, error)
-            raise
-        try:
+            if getattr(response, "status_code", 200) != 200:
+                raise ValueError("JobStream expected a complete response")
             items = json.loads(response.content)
-        except json.JSONDecodeError:
-            if attempt == ATTEMPTS:
+            if not isinstance(items, list):
+                raise ValueError(f"{name}: JobStream answered {type(items).__name__}, not a list")
+        except (requests.RequestException, ConnectionError, TimeoutError, ValueError) as error:
+            rawstore.record_error(SOURCE, relative, url, error)
+            failed = getattr(error, "response", None)
+            if attempt == ATTEMPTS or isinstance(error, ValueError):
                 raise
-            time.sleep(10 * attempt)
+            if failed is not None and failed.status_code not in (429, 500, 502, 503, 504):
+                raise
+            delay = Retry().get_retry_after(failed) if failed is not None else None
+            if delay and delay > 120:
+                raise  # Leave a long Retry-After to a later scheduled run.
+            print(f"JobStream retry {attempt}: {type(error).__name__}", flush=True)
+            pause(max(SPACING, delay or 0))
             continue
-        if not isinstance(items, list):
-            # A 200 with an error object is not "no changes": stop before the cursor moves.
-            raise ValueError(f"{name}: JobStream answered {type(items).__name__}, not a list")
-        rawstore.store(SOURCE, f"raw/{name}.json.gz", response.content, url=url)
+        rawstore.store(SOURCE, relative, response.content, url=url)
         return items
     raise AssertionError("unreachable")
 
@@ -270,11 +325,15 @@ def bootstrap(http, until: datetime) -> list[dict]:
     return list(found.values())
 
 
-def run(until: datetime, http=None, now=None, overlap: timedelta = timedelta(0)) -> dict:
+def run(until: datetime, http=None, now=None, overlap: timedelta = timedelta(0), *,
+        mode: str = "both") -> dict:
     """Bring the store up to `until` (Stockholm local time, naive), reading from `overlap` before the
     cursor. Returns this run's record."""
     now = now or (lambda: datetime.now(timezone.utc).isoformat(timespec="seconds"))
-    http = http or rawstore.session()
+    if mode not in ("stream", "reconcile", "both") or overlap < timedelta(0):
+        raise ValueError("Invalid JobStream mode or overlap")
+    # The stream has its own one-request-per-minute policy. JobSearch can use adapter retries.
+    stream = http or rawstore.session(retries=0)
     folder = store_dir()
     ads_path, state_path = folder / "ads.json", folder / "state.json"
     ads = load_ads(ads_path)
@@ -291,20 +350,30 @@ def run(until: datetime, http=None, now=None, overlap: timedelta = timedelta(0))
     if cp_reconcile and cp_reconcile.get("checkpoint_value"):
         state["reconciled_on"] = cp_reconcile["checkpoint_value"]
     run_id = checkpoints.new_run_id()
-    cursor_before = state.get("fetched_until")
+    reconcile = mode == "reconcile"
+    cursor_key = "reconciled_on" if reconcile else "fetched_until"
+    cursor_before = state.get(cursor_key)
+    if reconcile and cursor_before == until.date().isoformat() and ads and state.get("fetched_until"):
+        return {"outcome": "skipped_cached", "windows": [], "ads": len(ads),
+                "current": sum(1 for r in ads.values() if not r.get("removed_at"))}
     record = {"run_id": run_id, "started": now(), "windows": [], "outcome": "running"}
     err_code: str | None = None
-    err_msg: str | None = None
     try:
-        record["re_redacted"] = reredact(ads)
+        if state.get("fetched_until") and not ads:
+            raise ValueError("JobStream cursor has no ad store, restore the verified pair")
+        if reconcile and not state.get("fetched_until"):
+            raise ValueError("JobSearch reconciliation needs the initial JobStream store")
+        record["re_redacted"] = 0 if reconcile else reredact(ads)
         if record["re_redacted"]:
             duplicates(ads)
             save_ads(ads_path, ads)
         if not state.get("fetched_until"):
             # The search has no cursor of its own: the stream starts a little before it was asked.
             start = until - timedelta(minutes=10)
-            items = bootstrap(http, until)
+            items = bootstrap(http or rawstore.session(retries=2), until)
             counts = apply(ads, items, now())
+            if not items or not any(not row.get("removed_at") for row in ads.values()):
+                raise ValueError("JobSearch bootstrap produced no current ads")
             duplicates(ads)
             save_ads(ads_path, ads)
             state = {"fetched_until": start.strftime(STAMP), "reconciled_on": until.date().isoformat()}
@@ -317,16 +386,18 @@ def run(until: datetime, http=None, now=None, overlap: timedelta = timedelta(0))
                 "jobtech_jobstream", partition_key="reconcile", checkpoint_type="last_successful_run",
                 checkpoint_value=state["reconciled_on"], last_run_id=run_id, status="ok",
             )
-            record["windows"].append({"snapshot": until.strftime(STAMP), **counts})
+            record["windows"].append({"snapshot": until.strftime(STAMP), "items": len(items), **counts})
         cursor = datetime.strptime(state["fetched_until"], STAMP)
+        if cursor > datetime.now(LOCAL).replace(tzinfo=None):
+            raise ValueError("Stored JobStream cursor is in the future")
         start = cursor - overlap
-        while start < until:
+        while not reconcile and start < until:
             if record["windows"] and "from" in record["windows"][-1]:
                 pause(SPACING)
             end = min(start + WINDOW, until)
             params = {"date": start.strftime(STAMP), "updated-before-date": end.strftime(STAMP),
                       "occupation-concept-id": IT_FIELD}
-            items = fetch(http, "stream", params, f"stream-{start:%Y-%m-%dT%H%M}")
+            items = fetch(stream, "stream", params, f"stream-{start:%Y-%m-%dT%H%M}")
             counts = apply(ads, items, now())
             duplicates(ads)
             save_ads(ads_path, ads)
@@ -341,8 +412,10 @@ def run(until: datetime, http=None, now=None, overlap: timedelta = timedelta(0))
             record["windows"].append({"from": start.strftime(STAMP), "to": end.strftime(STAMP),
                                       "items": len(items), **counts})
             start = end
-        if state.get("reconciled_on") != until.date().isoformat():
-            found = bootstrap(http, until)
+        if mode != "stream" and state.get("reconciled_on") != until.date().isoformat():
+            found = bootstrap(http or rawstore.session(retries=2), until)
+            if not found:
+                raise ValueError("JobSearch reconciliation produced no current ads")
             record["workplace_models"] = workplace_models(ads, found)
             missing = [ad for ad in found if str(ad["id"]) not in ads]
             counts = apply(ads, missing, now())
@@ -354,27 +427,26 @@ def run(until: datetime, http=None, now=None, overlap: timedelta = timedelta(0))
                 "jobtech_jobstream", partition_key="reconcile", checkpoint_type="last_successful_run",
                 checkpoint_value=state["reconciled_on"], last_run_id=run_id, status="ok",
             )
-            record["windows"].append({"reconciled": until.date().isoformat(), **counts})
+            record["windows"].append({"reconciled": until.date().isoformat(), "items": len(found), **counts})
         record["outcome"] = "ok"
     except Exception as error:
         err_code = type(error).__name__
-        err_msg = str(error)[:200]
-        record["outcome"] = f"failed: {err_code}: {err_msg}"
+        record["outcome"] = f"failed: {err_code}"
         checkpoints.record_checkpoint_failure(
-            "jobtech_jobstream", checkpoint_type="stream_date",
-            fallback_value=state.get("fetched_until"), last_run_id=run_id, status="failed",
+            "jobtech_jobstream", partition_key="reconcile" if reconcile else "default",
+            checkpoint_type="last_successful_run" if reconcile else "stream_date",
+            fallback_value=cursor_before, last_run_id=run_id, status="failed",
         )
         raise
     finally:
         record["finished"] = now()
         record["ads"] = len(ads)
         record["current"] = sum(1 for r in ads.values() if not r.get("removed_at"))
-        folder.mkdir(parents=True, exist_ok=True)
-        with (folder / "runs.jsonl").open("a", encoding="utf-8", newline="\n") as out:
-            out.write(json.dumps(record, ensure_ascii=False) + "\n")
+        if not reconcile:
+            rawstore.append_jsonl(folder / "runs.jsonl", record)
         checkpoints.record_source_run(
             run_id=run_id,
-            source_id="jobtech_jobstream",
+            source_id="jobtech_jobsearch" if reconcile else "jobtech_jobstream",
             started_at=record["started"],
             finished_at=record["finished"],
             outcome="succeeded" if record["outcome"] == "ok" else "failed",
@@ -384,9 +456,8 @@ def run(until: datetime, http=None, now=None, overlap: timedelta = timedelta(0))
             records_closed=sum(w.get("removed", 0) for w in record["windows"]),
             records_unchanged=sum(w.get("unchanged", 0) for w in record["windows"]),
             cursor_before=cursor_before,
-            cursor_after=state.get("fetched_until"),
+            cursor_after=state.get(cursor_key),
             error_code=err_code,
-            error_message=err_msg,
         )
     return record
 
@@ -394,10 +465,13 @@ def run(until: datetime, http=None, now=None, overlap: timedelta = timedelta(0))
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--until", help="Stockholm local time to fetch up to (default: five minutes ago)")
+    mode = ap.add_mutually_exclusive_group()
+    mode.add_argument("--stream-only", dest="mode", action="store_const", const="stream")
+    mode.add_argument("--reconcile-only", dest="mode", action="store_const", const="reconcile")
     args = ap.parse_args()
     until = (datetime.strptime(args.until, "%Y-%m-%dT%H:%M") if args.until
              else datetime.now(LOCAL).replace(tzinfo=None, second=0, microsecond=0) - timedelta(minutes=5))
-    record = run(until, overlap=timedelta(minutes=int(os.environ.get("JOB_STREAM_OVERLAP_MINUTES", "10"))))
+    record = run(until, mode=args.mode or "both", overlap=timedelta(minutes=int(os.environ.get("JOB_STREAM_OVERLAP_MINUTES", "10"))))
     print(json.dumps({k: record[k] for k in ("outcome", "ads", "current")}), len(record["windows"]), "windows")
 
 

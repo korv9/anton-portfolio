@@ -429,6 +429,7 @@ test('saved ads and old links survive the organisation and vocabulary changes', 
       ads: [
         {
           link_id: 'abc',
+          review_aliases: ['links-ats-old', 'links-jsearch-old'],
           headline: 'Data Engineer',
           employer: 'Exempel AB',
           municipality: null,
@@ -449,6 +450,19 @@ test('saved ads and old links survive the organisation and vocabulary changes', 
   assert.equal(link?.mine, 'saved')
   assert.equal(link?.ad.organisation_number, '5560000004')
   assert.equal(link?.intermediary, true)
+  assert.equal(link?.reviewId, 'links-abc')
+  const previous = rows(d, { 'links-ats-old': 'applied' }).find((r) =>
+    r.merged_ids?.includes('links-ats-old'),
+  )
+  assert.equal(previous?.ad.id, 'links-abc')
+  assert.equal(previous?.reviewId, 'links-ats-old')
+  assert.equal(previous?.mine, 'applied')
+  const conflict = rows(d, {
+    'links-ats-old': 'applied',
+    'links-jsearch-old': 'saved',
+  }).find((r) => r.ad.id === 'links-abc')
+  assert.equal(conflict?.mine, undefined)
+  assert.equal(conflict?.reviewId, 'links-abc')
   // A renamed technology keeps its old link; a name in q still searches the text.
   const p = (s: string) => new URLSearchParams(s)
   assert.equal(parseQuery(p('skill=Fabric')).skill, 'Microsoft Fabric')

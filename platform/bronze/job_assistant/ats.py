@@ -12,7 +12,7 @@ Which boards: three sources, each tied to an organisation number where it can be
 - open-ad employers' names tried as Teamtailor or Greenhouse boards (ats_discover.py), kept only
   when the feed names the same company.
 
-Each feed answer is kept as served under raw/job_ats/<system>/<slug>.json with its provenance line.
+Each feed answer is kept as served under local raw/job_ats/raw/<system>/<slug>.json with its provenance line.
 Per day, read once (the subject runs hourly):
     raw/job_ats/boards/<day>.jsonl.gz     one row per board: its organisation number, sources,
                                           status (ok or failed), positions and `truncated`
@@ -31,22 +31,25 @@ import html as html_lib
 import json
 import re
 import sys
+import time
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from urllib.parse import unquote
 from xml.etree import ElementTree
 
-from bronze.job_assistant import ats_adapters, history  # noqa: E402
-from bronze.job_assistant._store import load_ads, store_dir, write_atomic  # noqa: E402
-from bronze.job_assistant.ats_discover import (  # noqa: E402
+from bronze.job_assistant import ats_adapters, history
+from bronze.job_assistant._store import load_ads, store_dir, write_atomic
+from bronze.job_assistant.ats_adapters import feed_items
+from bronze.job_assistant.ats_discover import (
     DEFAULT_MAX_ORGS,
     collect_org_candidates,
     discover,
+    load_discover_state,
     safe_get,
     sweep_organisations,
 )
-from helpers.job_roles import role  # noqa: E402
-from helpers.storage import ingest_run, rawstore  # noqa: E402
+from helpers.job_roles import role
+from helpers.storage import ingest_run, rawstore
 
 SOURCE = "job_ats"
 DEGRADED = 3  # exit code of a failed run; the pipeline tolerates it
@@ -227,6 +230,8 @@ def posting(
 def teamtailor(raw: bytes) -> list[dict]:
     root = ElementTree.fromstring(raw)
     out = []
+    if root.tag != "rss" or root.find("channel") is None:
+        raise ValueError("Invalid Teamtailor RSS")
     for item in root.iter("item"):
         place = item.find(f"{TT}locations/{TT}location")
         city = place.findtext(f"{TT}city") if place is not None else None
@@ -252,7 +257,7 @@ def _rfc822(text: str) -> str:
 
 def greenhouse(raw: bytes) -> list[dict]:
     out = []
-    for j in json.loads(raw).get("jobs", []):
+    for j in feed_items(json.loads(raw), "jobs"):
         depts = j.get("departments") or []
         dept = depts[0].get("name") if depts and isinstance(depts[0], dict) else None
         out.append(posting(
@@ -266,7 +271,7 @@ def greenhouse(raw: bytes) -> list[dict]:
 
 def lever(raw: bytes) -> list[dict]:
     out = []
-    for j in json.loads(raw):
+    for j in feed_items(json.loads(raw)):
         cats = j.get("categories") or {}
         wt = j.get("workplaceType")
         mode = {"remote": "remote", "hybrid": "hybrid", "on-site": "onsite"}.get(wt)
@@ -285,7 +290,7 @@ def lever(raw: bytes) -> list[dict]:
 
 def ashby(raw: bytes) -> list[dict]:
     out = []
-    for j in json.loads(raw).get("jobs", []):
+    for j in feed_items(json.loads(raw), "jobs"):
         if not j.get("isListed", True):
             continue
         wt = j.get("workplaceType")
@@ -307,7 +312,9 @@ def ashby(raw: bytes) -> list[dict]:
 
 def smartrecruiters(raw: bytes) -> list[dict]:
     out = []
-    for j in json.loads(raw).get("content", []):
+    for j in feed_items(json.loads(raw), "content"):
+        if not j.get("id") or not (j.get("company") or {}).get("identifier"):
+            raise ValueError("Invalid SmartRecruiters posting")
         loc = j.get("location") or {}
         out.append(posting(
             j.get("name"), loc.get("city"), loc.get("country"), loc.get("remote"), j.get("releasedDate"),
@@ -329,7 +336,7 @@ def recruitee(raw: bytes) -> list[dict]:
         department=o.get("department"),
         employment_type=o.get("employment_type_code"),
         workplace_model="remote" if o.get("remote") else ("hybrid" if o.get("hybrid") else None),
-    ) for o in json.loads(raw).get("offers", [])]
+    ) for o in feed_items(json.loads(raw), "offers")]
 
 
 def workable(raw: bytes) -> list[dict]:
@@ -340,12 +347,14 @@ def workable(raw: bytes) -> list[dict]:
         department=j.get("department"),
         employment_type=j.get("employment_type"),
         workplace_model="remote" if j.get("telecommuting") else None,
-    ) for j in json.loads(raw).get("jobs", [])]
+    ) for j in feed_items(json.loads(raw), "jobs")]
 
 
 def personio(raw: bytes) -> list[dict]:
     root = ElementTree.fromstring(raw)
     out = []
+    if root.tag != "workzag-jobs":
+        raise ValueError("Invalid Personio XML")
     for p in root.iter("position"):
         pid = p.findtext("id")
         out.append(posting(p.findtext("name"), p.findtext("office"), None, None,
@@ -408,21 +417,25 @@ SR_MAX_PAGES = 10
 
 
 def _get_with_retry(http, url: str, *, etag: str | None = None, last_modified: str | None = None):
-    import time
     headers: dict[str, str] = {}
     if etag:
         headers["If-None-Match"] = etag
     if last_modified:
         headers["If-Modified-Since"] = last_modified
-    kwargs = {"timeout": 60, **({"headers": headers} if headers else {})}
+    kwargs = {"timeout": 10, **({"headers": headers} if headers else {})}
     response = http.get(url, **kwargs)
     if getattr(response, "status_code", None) == 429:
-        wait = min(int((getattr(response, "headers", None) or {}).get("Retry-After", "2") or "2"), 5)
-        time.sleep(wait)
+        try:
+            wait = int(response.headers.get("Retry-After", "2"))
+        except (ValueError, TypeError):
+            wait = 2
+        time.sleep(max(0, min(wait, 5)))
         response = http.get(url, **kwargs)
-    if getattr(response, "status_code", None) == 304:
+    if response.status_code == 304 and headers:
         return response
     response.raise_for_status()
+    if response.status_code != 200:
+        raise ValueError(f"Unexpected board HTTP {response.status_code}")
     return response
 
 
@@ -431,6 +444,14 @@ def _resp_cache_headers(response) -> tuple[str | None, str | None]:
     etag = hdrs.get("ETag") or hdrs.get("etag")
     lm = hdrs.get("Last-Modified") or hdrs.get("last-modified")
     return etag, lm
+
+
+def _valid_positions(rows) -> bool:
+    return isinstance(rows, list) and all(
+        isinstance(row, dict) and isinstance(row.get("title"), str) and row["title"].strip()
+        and isinstance(row.get("url"), str) and row["url"].strip()
+        for row in rows
+    )
 
 
 def read_board_conditional(
@@ -447,8 +468,12 @@ def read_board_conditional(
     reuses prev_state['positions'] without reparsing the feed.
     """
     prev = prev_state or {}
+    # A first-page validator cannot vouch for later pages.
+    if (system == "smartrecruiters" or prev.get("verified") is not True or not prev.get("last_complete_at")
+            or prev.get("gone") or not _valid_positions(prev.get("positions"))):
+        prev = {}
     safe_slug = re.sub(r"[^a-zA-Z0-9._-]+", "_", slug)[:120]
-    relative = f"{system}/{safe_slug}.json"
+    relative = f"raw/{system}/{safe_slug}.json"
     if system == "workday":
         host, tenant, site = ats_adapters.parse_workday_slug(slug)
         url = f"https://{host}/wday/cxs/{tenant}/{site}/jobs"
@@ -462,10 +487,13 @@ def read_board_conditional(
     if system == "jsonld_career_page":
         page_url = unquote(slug)
         try:
-            response = safe_get(http, page_url, timeout=30, resolve_dns=resolve_dns)
-            if getattr(response, "status_code", 0) >= 400:
-                response.raise_for_status()
+            response = safe_get(http, page_url, timeout=10, resolve_dns=resolve_dns)
+            response.raise_for_status()
+            if response.status_code != 200:
+                raise ValueError("Incomplete career page")
             found = ats_adapters.parse_jsonld_career_page(response.content, posting, page_url=page_url)
+            if not found or not _valid_positions(found):
+                raise ValueError("No verifiable JobPosting list")
         except Exception as error:
             rawstore.record_error(SOURCE, relative, page_url, error)
             raise
@@ -473,18 +501,20 @@ def read_board_conditional(
         etag, lm = _resp_cache_headers(response)
         return found, False, False, etag, lm
     if system not in FEEDS or FEEDS[system][1] is None:
-        return [], False, False, None, None
+        raise ValueError(f"Unsupported ATS provider: {system}")
     template, parse = FEEDS[system]
     url = template.format(slug=slug)
     try:
         response = _get_with_retry(
             http,
             url,
-            etag=prev.get("etag") if prev.get("positions") is not None else None,
-            last_modified=prev.get("last_modified") if prev.get("positions") is not None else None,
+            etag=prev.get("etag"),
+            last_modified=prev.get("last_modified"),
         )
         if getattr(response, "status_code", None) == 304:
             etag, lm = _resp_cache_headers(response)
+            if etag and prev.get("etag") and etag != prev["etag"]:
+                raise ValueError("Conflicting board ETag")
             return (
                 list(prev.get("positions") or ()),
                 False,
@@ -493,6 +523,8 @@ def read_board_conditional(
                 lm or prev.get("last_modified"),
             )
         found = parse(response.content)
+        if not _valid_positions(found) or (system == "varbi" and not found):
+            raise ValueError("Unverifiable ATS listings")
     except Exception as error:  # one board's failure is logged and leaves the others
         rawstore.record_error(SOURCE, relative, url, error)
         raise
@@ -500,7 +532,9 @@ def read_board_conditional(
     etag, lm = _resp_cache_headers(response)
     if system != "smartrecruiters":
         return found, False, False, etag, lm
-    total = json.loads(response.content).get("totalFound") or len(found)
+    total = json.loads(response.content)["totalFound"]
+    if type(total) is not int or total < 0:
+        raise ValueError("Invalid SmartRecruiters total")
     offset = len(found)
     pages = 1
     truncated = False
@@ -509,7 +543,7 @@ def read_board_conditional(
         try:
             page_resp = _get_with_retry(http, page_url)
             batch = parse(page_resp.content)
-            if not batch:
+            if not batch or not _valid_positions(batch) or json.loads(page_resp.content)["totalFound"] != total:
                 break
             found.extend(batch)
             offset += len(batch)
@@ -517,28 +551,14 @@ def read_board_conditional(
         except Exception:
             truncated = True
             break
-    return found, bool(truncated or total > len(found)), False, etag, lm
+    truncated = truncated or len(found) != total or len({p["url"] for p in found}) != total
+    return found, truncated, False, None, None
 
 
 def read_board(http, system: str, slug: str) -> tuple[list[dict], bool]:
     """The board's positions and whether the feed held back some (pagination cap or partial page)."""
     found, truncated, _nm, _etag, _lm = read_board_conditional(http, system, slug)
     return found, truncated
-
-
-def add_discovered(found: dict, ads: dict, today: date, max_probes: int) -> None:
-    """Boards found by trying open-ad employers' names (ats_discover.py), as the source "discovered"."""
-    names: dict[str, str] = {}
-    for ad in ads.values():
-        number = history.legal(ad.get("organisation_number"))
-        if number and not ad.get("removed_at") and ad.get("employer"):
-            names.setdefault(number, ad["employer"])
-    known = {b["organisation_number"] for b in found.values() if b["organisation_number"]}
-    for number, entry in discover(names, known, today, max_probes).items():
-        if entry["board"] and number not in known:
-            system, slug = entry["board"].split("/", 1)
-            found.setdefault((system, slug), {"organisation_number": number, "employer": entry["name"],
-                                              "sources": ["discovered"]})
 
 
 def rank(found: dict) -> list[tuple]:
@@ -679,14 +699,17 @@ def run(
 ) -> dict:
     """Read every found board once for the day using HTTP conditional requests (ETag / If-Modified-Since).
     Supports `--discover-only --max-orgs N` for catch-up organisation sweeps."""
+    started = time.monotonic()
+    if min(max_boards, max_orgs, max_probes) < 0:
+        raise ValueError("ATS budgets must be non-negative")
     day = day or date.today().isoformat()
     today_date = date.fromisoformat(day)
     folder = rawstore.RAW / SOURCE
     # Boards are read once a day; the organisation sweep runs on every call that has a budget.
-    read_today = (folder / "positions" / f"{day}.jsonl.gz").exists()
-    if read_today and not discover_only and max_orgs <= 0:
+    read_today = all((folder / kind / f"{day}.jsonl.gz").is_file() for kind in ("boards", "positions"))
+    if read_today and not discover_only and not max_orgs and not max_probes:
         return {"day": day, "skipped": "already read today"}
-    http = http or rawstore.session()
+    http = http or rawstore.session(retries=0)
     ads = load_ads(store_dir() / "ads.json")
     links_rows = latest_links()
     jsearch_rows = searched()
@@ -706,74 +729,114 @@ def run(
         for (sys_name, sl), info in found.items()
         if info.get("organisation_number") and (board_state.get(f"{sys_name}/{sl}") or {}).get("gone")
     }
+    known_orgs = {b["organisation_number"] for b in found.values() if b["organisation_number"]}
     if max_orgs > 0:
-        known_orgs = {b["organisation_number"] for b in found.values() if b["organisation_number"]}
         org_cands = collect_org_candidates(ads, links_rows, jsearch_rows)
         disc_state = sweep_organisations(
             org_cands,
             known_orgs,
             today_date,
             max_orgs=max_orgs,
-            max_probes=max_probes if max_probes > 0 else None,
+            max_probes=max_probes,
             failed_orgs=failed_orgs,
             http=http,
         )
-        for number, entry in disc_state.items():
-            if entry.get("board") and number not in known_orgs:
-                system, slug = entry["board"].split("/", 1)
-                found.setdefault((system, slug), {
-                    "organisation_number": number,
-                    "employer": entry.get("name"),
-                    "sources": ["discovered"],
-                })
-        if discover_only or read_today:
-            found_count = sum(1 for e in disc_state.values() if e.get("board"))
-            result = {"day": day, "orgs_tracked": len(disc_state), "boards_discovered": found_count}
-            return {**result, "discover_only": True} if discover_only else {**result, "skipped": "already read today"}
     elif max_probes:
-        add_discovered(found, ads, today_date, max_probes)
-        if discover_only:
-            return {"day": day, "discover_only": True, "boards_found": len(found)}
+        names = {}
+        for ad in ads.values():
+            number = history.legal(ad.get("organisation_number"))
+            if number and not ad.get("removed_at") and ad.get("employer"):
+                names.setdefault(number, ad["employer"])
+        disc_state = discover(names, known_orgs, today_date, max_probes, http=http)
+    else:
+        disc_state = load_discover_state()
+    if discover_only or read_today:
+        found_count = sum(1 for e in disc_state.values() if e.get("board"))
+        result = {"day": day, "orgs_tracked": len(disc_state), "boards_discovered": found_count}
+        return {**result, "discover_only": True} if discover_only else {**result, "skipped": "already read today"}
+    if not max_boards:
+        return {"day": day, "skipped": "polling disabled"}
+    for number, entry in disc_state.items():
+        if entry.get("board"):
+            system, slug = entry["board"].split("/", 1)
+            found.setdefault((system, slug), {
+                "organisation_number": number,
+                "employer": entry.get("name"),
+                "sources": ["discovered"],
+            })
     signal_orgs, ted_orgs = _priority_orgs(today_date)
-    order, throttled = adaptive_rank(found, board_state, today_date, signal_orgs=signal_orgs, ted_orgs=ted_orgs)
+    order, _ = adaptive_rank(found, board_state, today_date, signal_orgs=signal_orgs, ted_orgs=ted_orgs)
+    if not order:
+        return {"day": day, "skipped": "no boards due"}
     boards, positions = [], []
     carried = 0
     not_modified_count = 0
-    for system, slug in order[:max_boards]:
+    # Keep partial progress separate from the published daily snapshot. Check older boards
+    # first within the selected set so late runs can continue across midnight.
+    selected = order[:max_boards]
+    selected.sort(key=lambda k: board_state.get("/".join(k), {}).get("last_checked_at") or "")
+    saved = started
+    for system, slug in selected:
+        now = time.monotonic()
+        if now - saved >= 90 or now - started >= 960:
+            write_atomic(state_path, board_state)
+            saved = now
+            if now - started >= 960:
+                raise TimeoutError(f"ATS polling paused after {len(boards)} boards")
+
         info, key = found[(system, slug)], f"{system}/{slug}"
         prev_state = board_state.get(key) or {}
         row = {"day": day, "board": key, "system": system, "slug": slug,
                "last_complete_at": prev_state.get("last_complete_at"), **info}
         try:
-            found_positions, truncated, not_mod, etag, lm = read_board_conditional(
-                http, system, slug, prev_state=prev_state,
-            )
+            if prev_state.get("last_checked_at") == day and prev_state.get("pending_error"):
+                row["truncated"] = prev_state.get("pending_truncated")
+                raise ValueError("Previously failed during this poll")
+            if prev_state.get("pending_success") and prev_state.get("last_complete_at") == day:
+                found_positions = prev_state["positions"]
+                truncated, not_mod = False, prev_state.get("not_modified", False)
+                etag, lm = prev_state.get("etag"), prev_state.get("last_modified")
+            else:
+                found_positions, truncated, not_mod, etag, lm = read_board_conditional(
+                    http, system, slug, prev_state=prev_state,
+                )
+            if truncated:
+                row["truncated"] = True
+                raise ValueError("Truncated ATS feed")
+            if not _valid_positions(found_positions):
+                raise ValueError("Invalid ATS positions")
             if not_mod:
                 not_modified_count += 1
-            if not truncated:
-                row["last_complete_at"] = day
-                has_jobs = len(found_positions) > 0
-                board_state[key] = {
-                    "last_complete_at": day,
-                    "last_checked_at": day,
-                    "last_active_at": day if has_jobs else prev_state.get("last_active_at"),
-                    "inactive_since": None if has_jobs else (prev_state.get("inactive_since") or day),
-                    "etag": etag,
-                    "last_modified": lm,
-                    "gone": False,
-                    "positions": found_positions,
-                }
+            row["last_complete_at"] = day
+            has_jobs = len(found_positions) > 0
+            board_state[key] = {
+                "last_complete_at": day,
+                "last_checked_at": day,
+                "last_active_at": day if has_jobs else prev_state.get("last_active_at"),
+                "inactive_since": None if has_jobs else (prev_state.get("inactive_since") or day),
+                "etag": etag,
+                "last_modified": lm,
+                "gone": False,
+                "verified": True,
+                "not_modified": not_mod,
+                "pending_success": True,
+                "positions": found_positions,
+            }
             row.update(status="ok", positions=len(found_positions), truncated=truncated, not_modified=not_mod)
             positions += [{"day": day, "board": key, "organisation_number": info["organisation_number"], **p}
                           for p in found_positions]
         except Exception as error:
             status_code = getattr(getattr(error, "response", None), "status_code", None)
-            if status_code in (404, 410):
-                board_state[key] = {**prev_state, "last_checked_at": day, "gone": True}
-            row.update(status="failed", positions=None, truncated=None, error=f"{type(error).__name__}"[:80])
+            err = prev_state.get("pending_error") if prev_state.get("last_checked_at") == day else None
+            row.update(status="failed", positions=None, truncated=row.get("truncated"), error=err or type(error).__name__)
+            board_state[key] = {
+                **prev_state, "last_checked_at": day, "pending_error": row["error"],
+                "pending_truncated": row["truncated"],
+                "gone": status_code in (404, 410) or prev_state.get("gone", False),
+            }
             last_ok = prev_state.get("last_complete_at")
             prev_pos = prev_state.get("positions") or []
-            if last_ok and prev_pos:
+            if last_ok and prev_pos and _valid_positions(prev_pos):
                 try:
                     age = (today_date - date.fromisoformat(last_ok)).days
                 except ValueError:
@@ -784,11 +847,16 @@ def run(
                                    "carried_forward": True, **p} for p in prev_pos]
         boards.append(row)
     ok = sum(1 for b in boards if b["status"] == "ok")
-    if boards and not ok:
+    # Only interrupted polls reuse same-day attempts. Retry every board after an outage.
+    for state in board_state.values():
+        state.pop("pending_success", None)
+        state.pop("pending_error", None)
+        state.pop("pending_truncated", None)
+    write_atomic(state_path, board_state)
+    if not ok:
         raise RuntimeError(f"no career board answered ({len(boards)} tried)")
     if len(boards) >= 10 and ok * 2 < len(boards):
         raise RuntimeError(f"partial ATS outage: only {ok} of {len(boards)} career boards answered")
-    write_atomic(state_path, board_state)
     write_atomic(folder / "board_state.json", board_state)
     write_rows(folder / "boards" / f"{day}.jsonl.gz", boards)
     write_rows(folder / "positions" / f"{day}.jsonl.gz", positions)
@@ -802,49 +870,50 @@ def run(
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--max-boards", type=int, default=3000)
-    ap.add_argument("--max-probes", type=int, default=150, help="fallback slug probes per run")
+    ap.add_argument("--max-probes", type=int, help="fallback slug probes per sweep (default 150)")
     ap.add_argument("--max-orgs", type=int, default=DEFAULT_MAX_ORGS, help="max organisations per discovery sweep")
     ap.add_argument("--discover-only", action="store_true", help="run organisation ATS discovery sweep without polling boards")
     args = ap.parse_args()
-    status_path = rawstore.RAW / SOURCE / "status.json"
+    source = "ats_discovery" if args.discover_only else "ats_boards"
+    status_path = rawstore.RAW / SOURCE / ("discovery_status.json" if args.discover_only else "status.json")
     status = json.loads(status_path.read_text(encoding="utf-8")) if status_path.exists() else {}
     run_id = ingest_run.new_run_id()
     started = ingest_run.utc_now()
-    cp_before = (ingest_run.get_checkpoint("ats_boards") or {}).get("checkpoint_value")
+    cp_before = (ingest_run.get_checkpoint(source) or {}).get("checkpoint_value")
     stamp = datetime.now(timezone.utc).isoformat(timespec="seconds")
     try:
         found = run(
             max_boards=args.max_boards,
-            max_probes=args.max_probes,
+            max_probes=args.max_probes if args.max_probes is not None else (150 if args.max_orgs else 0),
             max_orgs=args.max_orgs,
             discover_only=args.discover_only,
         )
     except Exception as error:  # an optional source: record, keep earlier days, do not stop the subject
-        write_atomic(status_path, {**status, "last_error": stamp, "error": f"{type(error).__name__}: {str(error)[:300]}"})
-        ingest_run.record_checkpoint_failure("ats_boards", checkpoint_type="last_successful_run", last_run_id=run_id, status="degraded")
+        ingest_run.record_error(status_path, error, stamp=stamp)
+        ingest_run.record_checkpoint_failure(source, checkpoint_type="last_successful_run", last_run_id=run_id, status="degraded")
         ingest_run.record_source_run(
-            run_id=run_id, source_id="ats_boards", started_at=started, outcome="degraded",
+            run_id=run_id, source_id=source, started_at=started, outcome="degraded",
             cursor_before=cp_before, cursor_after=cp_before,
             error_code=type(error).__name__, error_message=str(error),
         )
-        print(f"career boards failed: {type(error).__name__}: {error}", file=sys.stderr, flush=True)
+        print(f"career boards failed: {type(error).__name__}", file=sys.stderr, flush=True)
         sys.exit(DEGRADED)
     if "skipped" not in found:
         write_atomic(status_path, {**status, "last_ok": stamp, **found})
         ingest_run.commit_checkpoint(
-            "ats_boards", checkpoint_type="last_successful_run",
+            source, checkpoint_type="last_successful_run",
             checkpoint_value=found.get("day"), last_run_id=run_id,
             status="degraded" if found.get("failed") else "ok",
         )
         ingest_run.record_source_run(
-            run_id=run_id, source_id="ats_boards", started_at=started,
+            run_id=run_id, source_id=source, started_at=started,
             outcome="partial_success" if found.get("failed") else "succeeded",
             records_fetched=found.get("positions", 0),
             cursor_before=cp_before, cursor_after=found.get("day"),
         )
     else:
         ingest_run.record_source_run(
-            run_id=run_id, source_id="ats_boards", started_at=started, outcome="skipped_cached",
+            run_id=run_id, source_id=source, started_at=started, outcome="skipped_cached",
             cursor_before=cp_before, cursor_after=cp_before,
         )
     print(f"career boards: {found}", flush=True)

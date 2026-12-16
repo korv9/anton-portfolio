@@ -40,7 +40,7 @@ pb_mapped as (
 ats_ok_days as (
     select distinct board, day
     from {{ ref('int_org_career_board_days') }}
-    where status = 'ok'
+    where status = 'ok' and truncated is false
 ),
 ats_positions as (
     select
@@ -50,13 +50,14 @@ ats_positions as (
         min(day) as first_day,
         min(cast(published as varchar)) as source_published_at
     from {{ ref('int_org_career_positions') }}
+    join ats_ok_days using (board, day)
     where counts and url is not null
     group by 1, 2
 ),
 ats_present as (
     select distinct board, url, day
     from {{ ref('int_org_career_positions') }}
-    where counts and url is not null
+    where url is not null
 ),
 ats_grid as (
     select

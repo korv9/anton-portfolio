@@ -49,11 +49,11 @@ def _read_all() -> dict[str, dict[str, Any]]:
     path = checkpoints_path()
     if not path.exists():
         return {}
-    try:
-        data = json.loads(path.read_text(encoding="utf-8"))
-        return data if isinstance(data, dict) else {}
-    except (OSError, ValueError):
-        return {}
+    # Never replace unreadable shared state with one source's fresh checkpoint.
+    data = json.loads(path.read_text(encoding="utf-8"))
+    if not isinstance(data, dict) or not all(isinstance(v, dict) for v in data.values()):
+        raise ValueError(f"Invalid checkpoint registry: {path}")
+    return data
 
 
 def get_checkpoint(
@@ -180,10 +180,8 @@ def record_source_run(
         "cursor_after": cursor_after,
         "http_status": int(http_status) if http_status is not None else None,
         "error_code": error_code[:80] if error_code else None,
-        "error_message": str(error_message)[:300] if error_message else None,
+        # This log is public. Exceptions can contain request credentials or source payloads.
+        "error_message": None,
     }
-    path = source_runs_path()
-    path.parent.mkdir(parents=True, exist_ok=True)
-    with path.open("a", encoding="utf-8", newline="\n") as handle:
-        handle.write(json.dumps(row, ensure_ascii=False, allow_nan=False) + "\n")
+    rawstore.append_jsonl(source_runs_path(), row)
     return row

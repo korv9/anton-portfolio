@@ -27,7 +27,7 @@ from gold.job_assistant import export_texts  # noqa: E402
 from gold.job_assistant.export_texts import iso, rows  # noqa: E402
 from gold.job_assistant.places import matcher  # noqa: E402
 from helpers.core import db as warehouse_db  # noqa: E402
-from helpers.job_content import PHONE, instant, redact  # noqa: E402
+from helpers.job_content import PHONE, instant, public_url, redact  # noqa: E402
 from helpers.job_roles import facts  # noqa: E402
 from helpers.job_skills import find_skills  # noqa: E402
 from helpers.storage import rawstore  # noqa: E402
@@ -39,8 +39,8 @@ OUT = ROOT / "frontend/public/data/job-assistant"
 FIELDS = ("id", "headline", "employer", "organisation_number", "municipality", "region", "occupation",
           "employment_type", "working_hours", "workplace_model", "published", "changed", "first_seen",
           "application_deadline", "removed_at", "duplicate_of", "source_url", "application_url", "content_hash",
-          "expired")
-OPTIONAL_FIELDS = frozenset({"workplace_model"})
+          "expired", "review_aliases")
+OPTIONAL_FIELDS = frozenset({"workplace_model", "review_aliases"})
 RUN_DAYS = 7
 MIN_ADS = 20  # the dbt var time_to_close_min_ads: below it the mart publishes no median
 MIN_EXPORT_ADS = 100
@@ -278,8 +278,8 @@ def links_only(db, now: datetime) -> dict:
                 "source_kind": "job_links",
                 "brief": brief, "features": sorted({s for s, _ in find_skills(said)}),
                 "facts": facts(r["headline"] or "", "\n".join([brief or "", r.get("experience") or ""])),
-                "links": [{"site": x["site"], "url": x["url"]} for x in (r["links"] or [])
-                          if str(x.get("url") or "").startswith("https://")]}
+                "links": [{"site": x.get("site"), "url": x["url"]} for x in (r["links"] or [])
+                          if isinstance(x, dict) and public_url(x.get("url"))]}
         by_ext_id[safe_external_id("links-", str(r["link_id"]))] = item
     for extra in _ats_listings(db, where) + _jsearch_listings(where):
         by_ext_id.setdefault(extra["link_id"], extra)
@@ -345,6 +345,30 @@ def links_only(db, now: datetime) -> dict:
     return {"schema_version": 1, "generated_at": now.isoformat(timespec="seconds"),
             "source": {"name": "Arbetsförmedlingen JobTech (JobAd Links), employer ATS boards and JSearch", "licence": "CC0 1.0"},
             "ads": found}
+
+
+def attach_review_aliases(db, ads: list[dict], external: list[dict]) -> None:
+    """Expose previous client keys only for explicit, unambiguous cross-source matches."""
+    winners = {row["id"]: row for row in ads}
+    occupied = set(winners)
+    for row in external:
+        key = row["link_id"]
+        occupied.add("links-" + key)
+        winners[safe_external_id("links-", key) if row["source_kind"] == "job_links" else key] = row
+    claims: dict[str, set[str]] = {}
+    for cid, source, source_id in db.execute("""
+        select canonical_job_id, source, external_job_id
+        from gold.bridge_job_source_references
+        where source <> 'platsbanken'
+          and match_rule in ('platsbanken_id', 'ats_requisition_id', 'application_url')
+    """).fetchall():
+        # Clients have always prefixed every links.json key, including ATS and JSearch.
+        alias = source_id if source == "job_links" else "links-" + source_id
+        if alias not in occupied and re.fullmatch(r"links-[0-9A-Za-z_-]{1,74}", alias):
+            claims.setdefault(alias, set()).add(cid)
+    for alias, owners in sorted(claims.items()):
+        if len(owners) == 1 and (row := winners.get(next(iter(owners)))):
+            row.setdefault("review_aliases", []).append(alias)
 
 
 def links_problems(data: dict) -> list[str]:
@@ -439,6 +463,7 @@ def main() -> None:
         current = status(db, state, now)
         closing = time_to_close(db, now)
         others = links_only(db, now)
+        attach_review_aliases(db, data["ads"], others["ads"])
         intel = source_intelligence(db, now)
         remaining = export_texts.build(db, data["generated_at"],
                                        {k for k, r in store.items() if r.get("names_checked") != r["content_hash"]})

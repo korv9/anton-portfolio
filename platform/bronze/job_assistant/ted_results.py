@@ -44,7 +44,7 @@ XML = "https://ted.europa.eu/en/notice/{}/xml"
 # The Official Journal S of a day as one archive of every notice's XML (TED's daily packages).
 PACKAGE = "https://ted.europa.eu/packages/daily/{}"
 SEARCH = "https://api.ted.europa.eu/v3/notices/search"
-DEGRADED = 3
+DEGRADED = ingest_run.DEGRADED
 # 2: procedure and lot titles; 3: where the contract is performed (BT-5071 NUTS, BT-727 anyw-cou
 # for the whole country). A notice stored with an older projection is read again after the new
 # notices, its first_observed kept.
@@ -94,6 +94,8 @@ def parse(xml: bytes) -> dict:
     """The notice's results as relations, without any contact or address."""
     root = ET.fromstring(xml)
     result = root.find(".//efac:NoticeResult", NS)
+    if result is None or result.find("efac:LotResult", NS) is None:
+        raise ET.ParseError("expected TED eForms notice with lot results")
     organisations = {}
     for org in root.findall(".//efac:Organizations/efac:Organization/efac:Company", NS):
         ref = text(org, "cac:PartyIdentification/cbc:ID")
@@ -174,7 +176,7 @@ def issues(http, numbers: list[str]) -> dict[str, str]:
         batch = numbers[i:i + 100]
         response = http.post(SEARCH, json={"query": f"publication-number IN ({' '.join(batch)})",
                                            "fields": ["publication-number", "ojs-number"], "limit": 250},
-                             timeout=120)
+                             timeout=(10, 30))
         response.raise_for_status()
         out |= {n["publication-number"]: n["ojs-number"] for n in response.json()["notices"] if n.get("ojs-number")}
     return out
@@ -225,19 +227,19 @@ def run(limit: int, http=None, stamp: str | None = None) -> dict:
         if issue:
             packages += 1
             url = package_url(issue)
-            response = http.get(url, timeout=300)
+            response = http.get(url, timeout=(10, 45))
             if response.status_code == 200 and response.content[:2] == b"\x1f\x8b":
                 with tarfile.open(fileobj=io.BytesIO(response.content)) as archive:
                     names = {m.name.rsplit("/", 1)[-1]: m for m in archive.getmembers()}
                     for number in numbers:
-                        if (m := names.get(member(number))):
+                        if (m := names.get(member(number))) and m.isfile() and m.size <= 64 * 1024**2:
                             found[number] = (archive.extractfile(m).read(), f"{url}#{m.name}")
             else:
                 failed.append({"package": issue, **describe(response, url)})
         for number in numbers:
             xml, url = found.get(number) or (None, XML.format(number))
             if xml is None:
-                response = http.get(url, timeout=60)
+                response = http.get(url, timeout=(10, 30))
                 xml = response.content if response.status_code == 200 else b""
                 time.sleep(0.5)
             try:
@@ -266,8 +268,11 @@ def main() -> None:
         found = run(args.limit, stamp=stamp)
     except Exception as error:  # an optional source: record, keep what is stored, do not stop the subject
         ingest_run.record_error(status_path, error, stamp=stamp, preserve_previous=False)
-        print(f"TED results failed, stored notices kept: {type(error).__name__}: {error}", file=sys.stderr)
+        print(f"TED results failed, stored notices kept: {type(error).__name__}", file=sys.stderr)
         sys.exit(ingest_run.DEGRADED)
+    if found["failed_count"]:
+        write_atomic(status_path, {**found, "last_error": stamp, "error": "TED package or notice unavailable"})
+        sys.exit(DEGRADED)
     ingest_run.record_ok(status_path, found, stamp=stamp)
     print(f"TED results: {found}", flush=True)
 

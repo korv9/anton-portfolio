@@ -32,8 +32,6 @@ from urllib.parse import quote, urljoin, urlparse
 from urllib.robotparser import RobotFileParser
 from xml.etree import ElementTree
 
-import requests
-
 from bronze.job_assistant import ats_adapters  # noqa: E402
 from bronze.job_assistant._store import write_atomic  # noqa: E402
 from helpers.storage import rawstore  # noqa: E402
@@ -320,7 +318,7 @@ def state_path() -> Path:
     return rawstore.RAW / "_state" / "ats_discover_state.json"
 
 
-def _load_state() -> dict[str, dict]:
+def load_discover_state() -> dict[str, dict]:
     sp = state_path()
     legacy = rawstore.RAW / "job_ats" / "discovered.json"
     state = json.loads(sp.read_text(encoding="utf-8")) if sp.exists() else {}
@@ -608,8 +606,8 @@ def sweep_organisations(
     resolve_dns: bool = True,
 ) -> dict[str, dict]:
     """Incrementally sweep due organisations in priority order using 3-step detection."""
-    http = http or rawstore.session()
-    state = _load_state()
+    http = http or rawstore.session(retries=0)
+    state = load_discover_state()
     queue = build_org_queue(candidates, known_orgs, state, today, failed_orgs=failed_orgs)
     robots_cache: dict[str, RobotFileParser | None] = {}
     budget = [max_probes] if max_probes is not None else [max_orgs * 4]
@@ -638,7 +636,7 @@ def sweep_organisations(
             }
             processed += 1
             # A long backfill keeps its progress if the job is stopped.
-            if processed % 25 == 0:
+            if processed % 5 == 0:
                 _save_state(state)
     except Throttled as host:
         print(f"board discovery: {host} throttled after {processed} orgs; the rest wait", flush=True)
@@ -649,8 +647,8 @@ def sweep_organisations(
 
 def discover(employers: dict[str, str], known: set[str], today: date, max_probes: int, http=None) -> dict:
     """Backwards-compatible entry point: employers (org_number -> name), known org set, max_probes."""
-    http = http or rawstore.session()
-    state = _load_state()
+    http = http or rawstore.session(retries=0)
+    state = load_discover_state()
     due = [
         n for n in sorted(employers)
         if n not in known and is_due_for_probe(state.get(n), today)
@@ -664,6 +662,8 @@ def discover(employers: dict[str, str], known: set[str], today: date, max_probes
             det_url = None
             for slug in slugs(employers[number]):
                 for system in PROBES:
+                    if probes >= max_probes:
+                        break
                     probes += 1
                     if same(employers[number], probe(http, system, slug)):
                         found = f"{system}/{slug}"

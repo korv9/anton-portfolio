@@ -31,6 +31,7 @@ import gzip
 import json
 import re
 import zipfile
+import zlib
 from datetime import date, timedelta
 from pathlib import Path
 
@@ -107,7 +108,7 @@ def rows(path: Path, start: str, counts: dict | None = None) -> tuple[list[dict]
     keeps no rows."""
     found, total, seen = {}, 0, set()
     with zipfile.ZipFile(path) as archive:
-        for member in archive.namelist():
+        for member in archive.infolist():
             with archive.open(member) as handle:
                 for line in handle:
                     if not line.strip():
@@ -140,15 +141,41 @@ def store_counts(name: str, counts: dict, url: str, stamp: dict) -> None:
                          "archive": stamp, "employers": len(counts)})
 
 
+def read_archive(name: str, stamp: dict, start: str) -> tuple[Path, str, list[dict], int, dict]:
+    """Only resume bytes for the same archive revision. Discard corrupt downloads before retry."""
+    revision = hashlib.sha256(json.dumps(stamp, sort_keys=True).encode()).hexdigest()[:16]
+    directory = ARCHIVES / "job_assistant" / revision
+    expected = int(stamp.get("content_length") or 0)
+    partial = directory / f"{name}.jsonl.zip.part"
+    if partial.exists() and (not any(stamp.values()) or (expected and partial.stat().st_size >= expected)):
+        partial.unlink()
+    try:
+        path, url = download(name, directory)
+    except ValueError:
+        partial.unlink(missing_ok=True)
+        raise
+    counts: dict = {}
+    try:
+        if expected and path.stat().st_size != expected:
+            raise ValueError(f"{name}: archive length mismatch")
+        found, total = rows(path, start, counts)
+        if not counts and int(name[:4]) >= FIRST_YEAR:
+            raise ValueError(f"{name}: no Data/IT employers counted")
+        if start and not found:
+            raise ValueError(f"{name}: no Data/IT ads from {start} among {total} ads")
+    except (ValueError, zipfile.BadZipFile, zlib.error, EOFError):
+        path.unlink(missing_ok=True)
+        raise
+    return path, url, found, total, counts
+
+
 def ingest_counts(name: str) -> None:
     """An archive outside the window: its employer counts only."""
     stamp = remote_stamp(name)
     if counts_done(name, stamp):
         print(f"{name}: counts unchanged since {stamp['last_modified']}", flush=True)
         return
-    path, url = download(name, ARCHIVES)
-    counts: dict = {}
-    _, total = rows(path, "", counts)
+    path, url, _, total, counts = read_archive(name, stamp, "")
     store_counts(name, counts, url, stamp)
     path.unlink()
     print(f"{name}: Data/IT ads of {len(counts)} employers counted among {total} ads", flush=True)
@@ -178,12 +205,8 @@ def ingest(name: str, start: str) -> None:
         store(name, found, record["url"], {**body, "vocabulary": VOCABULARY})
         print(f"{name}: tagged again for vocabulary {VOCABULARY}", flush=True)
         return
-    path, url = download(name, ARCHIVES)
-    counts: dict = {}
-    found, total = rows(path, start, counts)
+    path, url, found, total, counts = read_archive(name, stamp, start)
     store_counts(name, counts, url, stamp)
-    if not found:
-        raise ValueError(f"{name}: no Data/IT ads from {start} among {total} ads")
     store(name, found, url, {"filter": f"occupation_field {IT_FIELD}, published from {start}", "from": start,
                              "archive": stamp, "archive_rows": total, "rows": len(found), "vocabulary": VOCABULARY})
     path.unlink()

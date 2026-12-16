@@ -5,7 +5,7 @@
  * Role profiles and the role categories each covers are platform/helpers/job_roles.py PROFILES
  * (features.json facts.role is a category; contracts carry profile keys).
  * A place is `sverige` (the whole country), a county as JobTech writes it ("Stockholms län") or a
- * municipality ("Solna"); with none chosen it is DEFAULT_PLACE. `remote` in an old link is the work
+ * municipality ("Solna"); with none chosen it is ALL_SWEDEN. `remote` in an old link is the work
  * form filter now.
  */
 import type { Row } from './model.ts'
@@ -65,11 +65,10 @@ export const inProfile = (role: string | undefined, profile: string) =>
   )?.includes(role ?? '') === true
 
 export const ALL_SWEDEN = 'sverige'
-export const DEFAULT_PLACE = ALL_SWEDEN
 export const isCounty = (place: string) => place.endsWith(' län')
 
-/** The place a query names, with DEFAULT_PLACE for none. */
-export const placeOf = (place: string) => place || DEFAULT_PLACE
+/** The place a query names, with ALL_SWEDEN for none. */
+export const placeOf = (place: string) => place || ALL_SWEDEN
 
 /** Whether an ad's workplace is in the place. An ad with no workplace is only in the whole country. */
 export function inPlace(

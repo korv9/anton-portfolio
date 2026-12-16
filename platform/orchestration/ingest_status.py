@@ -15,13 +15,12 @@ from __future__ import annotations
 import json
 import os
 import time
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 
-
-from helpers.storage import rawstore  # noqa: E402
-from helpers.core.config import PUBLIC  # noqa: E402
-from orchestration.heartbeat import last_success  # noqa: E402
+from helpers.core.config import PUBLIC
+from helpers.storage import ingest_run, rawstore
+from orchestration.heartbeat import last_success
 
 KEY = "status/ingestion.json"
 LOCAL = PUBLIC / KEY
@@ -33,17 +32,30 @@ def sources(subject: dict) -> list[str]:
                               + subject.get("sources", [])))
 
 
-def entry(subject: dict, started: str, error: str | None) -> dict:
+def entry(subject: dict, started: str, error: str | None, warnings: list[str] | None = None) -> dict:
     server, repository, run = (os.environ.get(k) for k in
                                ("GITHUB_SERVER_URL", "GITHUB_REPOSITORY", "GITHUB_RUN_ID"))
-    return {
-        "recorded_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+    now = datetime.now(UTC)
+    required = any("ingest" in step and not step.get("optional") for step in subject.get("steps", []))
+    value = {
+        "recorded_at": now.isoformat(timespec="seconds"),
         "started_at": started,
-        "outcome": "failure" if error else "success",
+        "duration_seconds": round((now - datetime.fromisoformat(started)).total_seconds(), 2),
+        "outcome": "failure" if error else "degraded" if warnings and not required else "success",
         "error": error,
+        "warnings": warnings or [],
         "github_run": f"{server}/{repository}/actions/runs/{run}" if run else None,
         "sources": [rawstore.fetch_summary(s, since=started) for s in sources(subject)],
     }
+    if any("/annual_reports.py" in step.get("ingest", "") for step in subject.get("steps", [])):
+        # Keep the source's own timestamps. An interrupted run may leave an older report.
+        report = ingest_run.read_status(rawstore.RAW / "job_assistant/annual_reports_status.json")
+        public = ("status", "started_at", "last_checked_at", "last_success_at", "source_updated_at",
+                  "files_attempted", "files_read", "files_remaining", "duration_seconds", "bytes_received",
+                  "retry_count", "error_category", "latest_available_file", "latest_committed_file")
+        value["annual_reports"] = {key: report[key] for key in public if key in report
+                                   and isinstance(report[key], (str, int, float, type(None)))}
+    return value
 
 
 def merged(current: bytes | None, name: str, value: dict) -> dict:
@@ -83,8 +95,8 @@ def write_merged(s3, bucket: str, name: str, value: dict, attempts: int = 5) -> 
             time.sleep(1 + attempt)
 
 
-def record(name: str, subject: dict, started: str, error: str | None) -> None:
-    value = entry(subject, started, error)
+def record(name: str, subject: dict, started: str, error: str | None, warnings: list[str] | None = None) -> None:
+    value = entry(subject, started, error, warnings)
     LOCAL.parent.mkdir(parents=True, exist_ok=True)
     local = merged(LOCAL.read_bytes() if LOCAL.is_file() else None, name, value)
     LOCAL.write_text(json.dumps(local, indent=1) + "\n", encoding="utf-8")
@@ -111,8 +123,9 @@ if __name__ == "__main__":
         got = entry({"raw": ["a/sub", "a/_manifest.jsonl"], "sources": ["missing"]},
                     "2026-01-15T00:00:00+00:00", None)["sources"]
         assert got[0] == {"source_key": "a", "fetched_at": "2026-02-01T00:00:00+00:00",
-                          "content_changed_at": "2026-01-01T00:00:00+00:00", "files": 2,
-                          "bytes": 6, "fetched": 2, "changed": 0, "errors": 1}, got[0]
+                          "last_attempt_at": "2026-02-01T00:00:00+00:00",
+                          "content_changed_at": "2026-01-01T00:00:00+00:00", "files": 1,
+                          "bytes": 6, "fetched": 1, "changed": 0, "errors": 1}, got[0]
         assert got[1] == {"source_key": "missing", "fetched_at": None}
         assert merged(b'{"subjects": {"b": 1}}', "a", {"n": 2}) == {"subjects": {"b": 1, "a": {"n": 2}}}
         assert merged(b"torn", "a", {}) == {"subjects": {"a": {}}}

@@ -60,7 +60,8 @@ def record_error(path: Path, error: Exception, *, stamp: str | None = None,
     payload: dict[str, Any] = {
         **base,
         "last_error": stamp or utc_now(),
-        "error": f"{type(error).__name__}: {str(error)[:300]}",
+        "error": type(error).__name__,
+        "http_status": getattr(getattr(error, "response", None), "status_code", None),
     }
     write_json(path, payload, indent=1, sort_keys=True, allow_nan=False, atomic=True)
     return payload

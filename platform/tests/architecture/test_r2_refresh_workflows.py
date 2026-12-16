@@ -1,6 +1,5 @@
 """Data workflows stay read-only and guarded; the bootstrap and the release tool keep their
 contracts. What each refresh runs is tested in test_pipeline_workflows.py."""
-import json
 import os
 import re
 import shlex
@@ -17,7 +16,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from data_workflows import REUSABLE, workflow  # noqa: E402
 
 REFRESHERS = {"refresh-job-assistant.yml": "job-assistant"}
-WORKFLOWS = [*REFRESHERS, "build-warehouse.yml"]
+WORKFLOWS = [*REFRESHERS, "refresh-job-enrichment.yml", "build-warehouse.yml"]
 CREDENTIALS = ("R2_ACCOUNT_ID", "R2_ACCESS_KEY_ID", "R2_SECRET_ACCESS_KEY", "R2_BUCKET")
 SHA = "a" * 40
 
@@ -120,7 +119,7 @@ def test_refresh_permissions_and_git_are_read_only(filename):
             assert not re.search(r"\bgit\s+(?:-\S+\s+)*(commit|push)\b", script), filename
 
 
-@pytest.mark.parametrize("filename", ["refresh-job-assistant.yml"])
+@pytest.mark.parametrize("filename", ["refresh-job-assistant.yml", "refresh-job-enrichment.yml"])
 def test_callers_hold_the_lock_and_bound_the_called_jobs(filename):
     config = yaml.safe_load((ROOT / ".github/workflows" / filename).read_text(encoding="utf-8"))
     (job,) = config["jobs"].values()

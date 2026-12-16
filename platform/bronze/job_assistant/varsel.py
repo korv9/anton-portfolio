@@ -33,28 +33,29 @@ def sections(xlsx: bytes) -> tuple[list[str], dict[str, dict]]:
     import openpyxl
     rows = list(openpyxl.load_workbook(io.BytesIO(xlsx), read_only=True)[SHEET].iter_rows(values_only=True))
     header = next(i for i, r in enumerate(rows) if r and str(r[0] or "").startswith("SNI2025_AVD"))
-    months = [str(m) for m in rows[header][1:] if m]
+    columns = [(i, str(m)) for i, m in enumerate(rows[header][1:], start=1) if m]
+    months = [month for _, month in columns]
     out = {}
     for r in rows[header + 1:]:
         m = re.match(r"([A-U])\s*-\s*(.+)", str(r[0] or ""))
         if m:
             out[m.group(1)] = {"name": m.group(2).strip(),
-                               "months": {mo: int(v) for mo, v in zip(months, r[1:]) if isinstance(v, (int, float))}}
-    if not out:
-        raise ValueError(f"{SHEET}: no section rows")
+                               "months": {mo: int(r[i]) for i, mo in columns if isinstance(r[i], (int, float))}}
+    if not any(section["months"] for section in out.values()):
+        raise ValueError(f"{SHEET}: no monthly section counts")
     return months, out
 
 
 def main() -> None:
     http = rawstore.session()
-    page = http.get(PAGE, timeout=60)
+    page = http.get(PAGE, timeout=(5, 15))
     page.raise_for_status()
     url = workbook_url(page.text)
     path = store_dir() / "varsel.json"
     if ingest_run.read_status(path).get("url") == url:
         print(f"varsel: unchanged ({url.rsplit('/', 1)[-1]})")
         return
-    book = http.get(url, timeout=120)
+    book = http.get(url, timeout=(5, 30))
     book.raise_for_status()
     months, found = sections(book.content)
     write_atomic(path, {"schema_version": 1, "url": url, "fetched_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),

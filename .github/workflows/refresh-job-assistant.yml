@@ -1,16 +1,7 @@
 name: Refresh the job assistant
 
-# Every hour; GitHub may start a scheduled run late (docs/products/jobs/job-assistant.md, Monitoring). The
-# job_assistant subject of platform/orchestration/pipeline.yml:
-#  - restores warehouse/raw/job_assistant from R2 (the ad store, its cursor and the run log);
-#  - reads every Data/IT ad created, changed or removed in JobStream since the cursor;
-#  - adds JobAd Links, the archives' hiring counts, the SCB register, annual reports and varsel;
-#  - labels employers' industries with Workers AI (secrets CLOUDFLARE_AI_TOKEN and
-#    CLOUDFLARE_ACCOUNT_ID) and removes people's names from the texts;
-#  - stores the raw answers and the store in R2 again, whatever the export did;
-#  - checks the job-assistant files and publishes them as their own versioned R2 group.
-# A run that stops halfway leaves the cursor at the last stored window, so the next run repeats
-# only that window.
+# Core job data, mandatory name redaction, dbt checks and a verified release.
+# External snapshots come from refresh-job-enrichment.yml under the same writer lock.
 
 on:
   schedule:
@@ -46,7 +37,6 @@ jobs:
       # The job assistant reads and publishes only its own group.
       releases: job-assistant
       timeout-minutes: 45
-      workers-ai: true
       # names.py reads the ad texts with a Swedish NER model.
       ml: true
       allow-row-drop: ${{ inputs.allow-row-drop }}

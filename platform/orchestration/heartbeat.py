@@ -1,40 +1,28 @@
-"""Compare each subject's last successful ingestion and its group's active release with its
-sla.fresh_within, for .github/workflows/data-heartbeat.yml.
+"""Check ingestion, active publication and the delivered JobStream cursor against the SLA.
 
-    python platform/orchestration/heartbeat.py                       # the published files
+    PYTHONPATH=platform python platform/orchestration/heartbeat.py    # public files
     python platform/orchestration/heartbeat.py --status status.json  # a local copy, ingestion only
-    python platform/orchestration/heartbeat.py --status status.json --current current.json
+    python platform/orchestration/heartbeat.py --status status.json --current current.json --job-status jobs.json
 
-The status is status/ingestion.json (platform/orchestration/ingest_status.py) from the public bucket:
-R2_PUBLIC_BASE when set, else the object-storage base in frontend/public/data/delivery.json.
-Only subjects with ingest steps are recorded there. manifests/current.json, from the same base,
-gives each group's active release, so a subject that only builds is checked as well, and one that
-ingests but no longer publishes is caught. A release with unchanged bytes keeps its publication
-time, so a group whose data did not change within the SLA reads as stale. A manual subject
-(fresh_within: none) is never checked. Prints a Markdown list of the stale subjects, empty when all are
-fresh, and exits 0 either way: the workflow opens, updates or closes the issue.
+The public check verifies the release manifest and status bytes against the same active pointer.
+Local copies are trusted and only the supplied files are checked. Print Markdown for the freshness
+issue and exit 1 if any checked timestamp is stale, missing, invalid or in the future.
 """
 from __future__ import annotations
 
 import argparse
 import json
-import os
-import re
 import sys
-import urllib.request
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime
+from http.client import HTTPException
 from pathlib import Path
+
+from helpers.validation.freshness import duration as duration, problem
 
 ROOT = Path(__file__).resolve().parents[2]
 KEY = "status/ingestion.json"
 CURRENT = "manifests/current.json"
-
-
-def duration(text: str) -> timedelta:
-    match = re.fullmatch(r"(\d+)([hd])", text)
-    if not match:
-        raise ValueError(f"fresh_within must be <n>h or <n>d, got {text!r}")
-    return timedelta(hours=int(match[1]) * (24 if match[2] == "d" else 1))
+JOB_STATUS = "job-assistant/status.json"
 
 
 def last_success(entry: dict) -> str | None:
@@ -44,65 +32,82 @@ def last_success(entry: dict) -> str | None:
     return entry.get("last_success_at")
 
 
-def stale(subjects: dict, status: dict, now: datetime, current: dict | None = None) -> dict[str, str]:
-    """Subject name -> why it is stale, for every checked subject past its SLA. current is
-    manifests/current.json; without it only ingestion is compared."""
+def stale(subjects: dict, status: dict, now: datetime, current: dict | None = None,
+          job_status: dict | None = None) -> dict[str, str]:
+    """Report each clock independently. A new release may still carry an old cursor."""
     recorded = status.get("subjects", {})
+    groups = current.get("groups", {}) if current is not None else {}
     found = {}
     for name, subject in subjects.items():
         within = subject["sla"]["fresh_within"]
         if within == "none":
             continue
+        reasons = []
         if any("ingest" in step for step in subject["steps"]):
-            since = last_success(recorded.get(name) or {})
-            if not since:
-                found[name] = "no successful ingestion recorded"
-            elif now - datetime.fromisoformat(since) > duration(within):
-                found[name] = f"last successful ingestion {since}, older than {within}"
+            entry = recorded.get(name) if isinstance(recorded, dict) else None
+            since = last_success(entry) if isinstance(entry, dict) else None
+            reasons.append(problem("last successful ingestion", since, now, within))
         group = subject.get("group")
-        if name in found or current is None or not group:
-            continue
-        since = (current.get("groups", {}).get(group) or {}).get("published_at")
-        if not since:
-            found[name] = f"group {group} has no active release"
-        elif now - datetime.fromisoformat(since) > duration(within):
-            found[name] = f"group {group}: active release published {since}, older than {within}"
+        if group and current is not None:
+            pointer = groups.get(group) if isinstance(groups, dict) else None
+            since = pointer.get("published_at") if isinstance(pointer, dict) else None
+            reasons.append(problem(f"{group} active release published_at", since, now, within))
+        if group == "job-assistant" and job_status is not None:
+            reasons.append(problem("JobStream fetched_until", job_status.get("fetched_until"), now, within,
+                                   stockholm=True))
+        if any(reasons):
+            found[name] = ". ".join(filter(None, reasons))
     return found
 
 
-def published(key: str) -> dict:
-    url = base_url() + "/" + key
-    # r2.dev answers 403 to urllib's default User-Agent.
-    headers = {"Cache-Control": "no-cache", "User-Agent": "anton-portfolio-heartbeat"}
-    with urllib.request.urlopen(urllib.request.Request(url, headers=headers), timeout=30) as response:
-        value = json.load(response)
-    print(f"read {url}", file=sys.stderr)
-    return value
-
-
-def base_url() -> str:
-    base = os.environ.get("R2_PUBLIC_BASE", "").strip()
-    if not base:
-        delivery = json.loads((ROOT / "frontend/public/data/delivery.json").read_text(encoding="utf-8"))
-        base = delivery["bases"]["shard"]
-    return base.rstrip("/")
+def published(key: str, current: dict | None = None) -> bytes:
+    from helpers.publish import restore
+    if key in (KEY, CURRENT):
+        return restore.fetch(key, fresh=True)
+    pointer = current["groups"]["job-assistant"]
+    release = pointer["release"]
+    prefix = f"releases/job-assistant/{release}/"
+    if (current.get("schema_version") != 2 or not restore.RELEASE.fullmatch(release)
+            or pointer["key"] != prefix + "manifest.json"):
+        raise ValueError("Invalid active pointer")
+    manifest = json.loads(restore.checked(restore.fetch(pointer["key"]), pointer, "job-assistant"))
+    if (manifest["schema_version"] != 2 or manifest["group"] != "job-assistant"
+            or manifest["release"] != release or manifest["published_at"] != pointer["published_at"]):
+        raise ValueError("Manifest differs from active pointer")
+    entry = manifest["files"][JOB_STATUS]
+    if entry["key"] != prefix + "files/" + JOB_STATUS:
+        raise ValueError("Status outside active release")
+    return restore.checked(restore.fetch(entry["key"]), entry, JOB_STATUS)
 
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--status", type=Path, help="A local status file instead of the published one")
     parser.add_argument("--current", type=Path, help="A local manifests/current.json, with --status")
+    parser.add_argument("--job-status", type=Path, help="A local job-assistant/status.json, with --status")
     args = parser.parse_args()
+    if not args.status and (args.current or args.job_status):
+        parser.error("local files require --status")
     import yaml
     subjects = yaml.safe_load((ROOT / "platform/orchestration/pipeline.yml").read_text(encoding="utf-8"))["subjects"]
-    if args.status:
-        status = json.loads(args.status.read_text(encoding="utf-8"))
-        current = json.loads(args.current.read_text(encoding="utf-8")) if args.current else None
-    else:
-        status, current = published(KEY), published(CURRENT)
-    for name, reason in stale(subjects, status, datetime.now(timezone.utc), current).items():
+
+    def read(key: str, path: Path | None, current=None) -> dict:
+        try:
+            value = json.loads(path.read_bytes() if path else published(key, current))
+            if not isinstance(value, dict):
+                raise TypeError
+            return value
+        except (OSError, HTTPException, ValueError, KeyError, TypeError) as error:
+            print(f"- Cannot read or verify `{key}` ({type(error).__name__})")
+            return {}
+
+    status = read(KEY, args.status)
+    current = read(CURRENT, args.current) if args.current or not args.status else None
+    jobs = read(JOB_STATUS, args.job_status, current) if args.job_status or not args.status else None
+    issues = stale(subjects, status, datetime.now(UTC), current, jobs)
+    for name, reason in issues.items():
         print(f"- `{name}`: {reason}")
-    return 0
+    return int(bool(issues))
 
 
 if __name__ == "__main__":

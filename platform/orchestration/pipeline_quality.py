@@ -16,7 +16,7 @@ from __future__ import annotations
 
 import json
 import os
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from helpers.storage import rawstore
@@ -65,6 +65,23 @@ def write_summary(text: str) -> None:
     if path := os.environ.get("GITHUB_STEP_SUMMARY"):
         with open(path, "a", encoding="utf-8") as summary:
             summary.write(text + "\n")
+
+
+def report_step(argv: list[str], status: str, duration: float) -> None:
+    """Keep arguments and environment values out of the metrics and job summary."""
+    if argv[1:2] == ["-m"]:
+        step = " ".join(argv[2:4]) if len(argv) > 3 and not argv[3].startswith("-") else argv[2]
+    else:
+        step = Path(argv[1]).name
+        if step in {"ads.py", "ats.py"} and len(argv) > 2:
+            step += " " + argv[2]
+    completed = datetime.now(timezone.utc)
+    event = {"run_id": run_id(), "workflow": os.environ.get("GITHUB_WORKFLOW"),
+             "subject": os.environ.get("PORTFOLIO_SUBJECT"), "step": step, "status": status,
+             "started_at": (completed - timedelta(seconds=duration)).isoformat(timespec="seconds"),
+             "completed_at": completed.isoformat(timespec="seconds"), "duration_seconds": round(duration, 2)}
+    print("pipeline_step " + json.dumps(event), flush=True)
+    write_summary(f"- `{step}` {status} ({duration:.1f}s)")
 
 
 def record_dq(features: Path, subject: str, target_dir: Path, step: int, since: float) -> Path | None:

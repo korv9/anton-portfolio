@@ -1,6 +1,6 @@
 """The weekly build's parallel ingest lanes (platform/orchestration/pipeline_lanes.py): no two lanes write the
 same raw source, a lane stores what it fetched whatever happened, and a lane that failed or
-left no outcome leaves its subjects on their stored raw files in the build."""
+left no outcome blocks publication of its affected subjects."""
 import argparse
 import importlib.util
 import json
@@ -58,10 +58,7 @@ def test_a_lane_without_an_outcome_or_with_an_error_fails_its_subjects(tmp_path)
     assert "d" not in outcome
 
 
-def test_a_failed_ingest_builds_on_stored_raw_and_a_mismatch_stops(tmp_path, monkeypatch, capsys):
-    """A source that fails leaves its subject on the raw files earlier runs stored: it still builds,
-    its dependants run, and the run passes with a warning. Raw files that differ from their fetch
-    log stop the subject and what needs it."""
+def test_a_failed_ingest_or_mismatch_blocks_publication_and_dependants(tmp_path, monkeypatch, capsys):
     cli = load_cli()
     ran = []
 
@@ -85,22 +82,20 @@ def test_a_failed_ingest_builds_on_stored_raw_and_a_mismatch_stops(tmp_path, mon
                               full_refresh=False, dry_run=True, ml="missing", results=None,
                               ingest_results=str(tmp_path))
     assert cli.command_run(args, config) == 1
-    assert ran == [("a", []), ("a", ["dbt"]), ("b", []), ("b", ["dbt"]),
-                   ("d", ["ingest"]), ("d", ["dbt"]), ("c", ["ingest"]), ("c", ["dbt"])]
-    out = capsys.readouterr().out
-    stale, failed = out.split("Built from stored raw files")[1].split("Failed:")
-    assert "b: ingest in lane x: timeout" in stale and "d: exit 1: python d.py" in stale
-    assert "e: ingest in lane y" in failed and "f: needs e" in failed and "c:" not in failed
+    assert ran == [("a", ["dbt"]), ("d", ["ingest"])]
+    failed = capsys.readouterr().out.split("Failed:")[1]
+    assert "b: ingest in lane x: timeout" in failed and "d: exit 1: python d.py" in failed
+    assert "e: ingest in lane y" in failed and "f: needs e" in failed and "c: needs b, d" in failed
 
 
-def test_a_source_that_fails_does_not_fail_the_run(monkeypatch):
+def test_a_required_source_that_fails_fails_the_run(monkeypatch):
     cli = load_cli()
     monkeypatch.setattr(cli, "run_subject", lambda name, s, phases, run: (_ for _ in ()).throw(
         RuntimeError("HTML page")) if "ingest" in phases else None)
     config = {"subjects": {"a": {"steps": [{"ingest": "python a.py"}]}}, "groups": {}}
     args = argparse.Namespace(all=False, subjects=["a"], only="ingest,dbt", full_refresh=False,
                               dry_run=True, ml="missing", results=None, ingest_results=None)
-    assert cli.command_run(args, config) == 0
+    assert cli.command_run(args, config) == 1
 
 
 def test_a_lane_writes_its_outcome(tmp_path, monkeypatch):
@@ -125,6 +120,8 @@ def test_a_lane_stores_what_it_fetched_even_after_a_timeout():
     assert fetch["timeout-minutes"] == "${{ matrix.timeout }}" and "--results" in fetch["run"]
     assert store["if"] == "${{ always() && steps.setup.outcome == 'success' }}"
     assert "pipeline.py push $SUBJECTS" in store["run"]
+    assert store["id"] == "store"
+    assert "steps.store.outcome == 'success'" in lane["steps"][names.index("Hand the outcome to the build")]["if"]
     build = jobs["build"]
     assert build["needs"] == "ingest" and "!cancelled()" in build["if"]
     assert any("--ingest-results tmp/lanes" in step.get("run", "") for step in build["steps"])

@@ -23,31 +23,31 @@ This repository contains both my portfolio site and **jobBricks**, an end-to-end
 
 ## Data Sources
 
-All ingestion runs incrementally with checkpoints, conditional HTTP (`ETag` / `304 Not Modified`), and per-source failure isolation:
+The [pipeline](docs/platform/pipeline.md) schedules core jobs hourly and secondary work every six hours.
+Actual starts depend on GitHub Actions. Each secondary source can reuse an earlier snapshot.
 
-| Source | Cadence | What it provides |
+| Source | Refresh policy | What it provides |
 | --- | --- | --- |
-| **JobStream & JobSearch** (Arbetsförmedlingen / JobTech) | Hourly | Open & historical Swedish Data/IT ads, lifecycle events (open, edit, remove), structured skills and deadlines. |
-| **JobAd Links** (JobTech) | Daily | External job-board listings (studentjob, career sites, etc.) deduplicated against Platsbanken. |
-| **Direct ATS Career Boards** (3,000+ boards, 13 adapters) | Hourly / tiered | Positions straight from company career pages (Teamtailor, Workday, Greenhouse, Lever, Ashby, Varbi, ReachMee, JSON-LD, etc.). |
-| **SCB Company Register** | Daily | Legal name, sector, SNI industry code, headquarters municipality, and domain for 9,200+ organisations. |
-| **Bolagsverket Annual Reports** (iXBRL bulk, 2023–2026) | Daily (2 GB cap/run) | Net turnover, profit, average employees, and insolvency flags per fiscal year. |
-| **Arbetsförmedlingen Varsel** | Monthly / daily check | Industry-level layoff notices by SNI section. |
-| **EU TED / eForms** (CPV 72 & 48, Swedish buyers) | Daily | Awarded public IT contracts, buyer org numbers, winning suppliers, values, CPV roles, and extracted skills. |
+| JobStream and JobSearch | Required stream, complete initial search, optional daily reconciliation | Swedish Data/IT ads, lifecycle events, skills and deadlines |
+| JobAd Links, JSearch with a key | Daily snapshots when available | External listings deduplicated against Platsbanken |
+| Direct ATS career boards | Daily polling, up to 3,000 boards per batch | Company vacancies. Actual coverage depends on discovery, response quality and time left |
+| SCB register and Bolagsverket | Bulk register and optional company API | Legal name, activity and SNI industry where known |
+| Bolagsverket annual reports | From 2023, up to 0.5 GB per batch including incomplete transfers | Turnover, result and average employees per fiscal year |
+| Arbetsförmedlingen varsel | Monthly series | Layoff notices by industry |
+| EU TED and eForms | Swedish buyers, CPV 72 and 48 | Awards, suppliers, values and extracted skills |
 
 ---
 
 ## Data Platform & Architecture
 
 ```text
-Bronze (Python ingestors)  ──►  Silver (DuckDB + dbt + Gemma fallback)  ──►  Gold (Star schema + 275 dbt tests)  ──►  Publish (Atomic R2 snapshot)
-                                                                                                                               │
-                                                                          Cloudflare Worker + D1 (OAuth PKCE, reviews, CVs) ◄──┴──► React / Vite UI
+Bronze (Python) -> Silver (DuckDB + dbt) -> Gold (marts and exports) -> R2 releases
+Cloudflare Worker + D1 (OAuth PKCE, reviews, CVs) <-> React / Vite UI
 ```
 
-- **Entity resolution:** Every ad, career board, annual report, and EU tender is resolved to a 10-digit Swedish `organisation_number` in `dim_organisation`, keeping every view consistent.
+- **Entity resolution** links ads, boards, reports and tenders to Swedish organisation numbers when the evidence supports a match. Some employers remain unresolved.
 - **Rules first, AI as cached fallback:** Deterministic rules extract 140+ technologies, experience ranges, required/preferred skills, work mode, and roles. Only ads left unspecified are classified by Gemma on Cloudflare Workers AI (cached by text hash inside a daily free-tier neuron budget).
-- **Quality gate & atomic delivery:** Every release runs 275 dbt tests plus strict JSON Schema validation (`additionalProperties: false`). Only when all checks pass does `manifests/current.json` flip atomically to the new versioned R2 snapshot.
+- **Quality gates** check dbt results, delivery schemas and row counts before switching the R2 manifest. A job build on 16 December 2026 passed 275 execution nodes, including 217 tests.
 - **Zero always-on warehouse cost:** DuckDB builds run in GitHub Actions; static compressed JSON artifacts serve from Cloudflare R2; user state runs on Cloudflare Workers + D1.
 
 ---

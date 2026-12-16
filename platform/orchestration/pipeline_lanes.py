@@ -33,7 +33,7 @@ def matrix(subjects: dict) -> list[dict]:
     the job's (20 minutes more, so the push after a timed-out ingest still runs)."""
     entries = []
     for lane, names in lanes(subjects).items():
-        timeout = max(subjects[n].get("ingest_timeout", DEFAULT_TIMEOUT) for n in names)
+        timeout = 1 + sum(subjects[n].get("ingest_timeout", DEFAULT_TIMEOUT) for n in names)
         entries.append({"lane": lane, "subjects": " ".join(names), "timeout": timeout,
                         "job_timeout": timeout + 20})
     return entries

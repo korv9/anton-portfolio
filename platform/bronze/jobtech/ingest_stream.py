@@ -42,10 +42,11 @@ from zoneinfo import ZoneInfo
 
 import pyarrow as pa
 import pyarrow.parquet as pq
+from requests.exceptions import ChunkedEncodingError
 
-
-from helpers.storage import rawstore  # noqa: E402
-from bronze.jobtech.ingest_market import ADS_COLUMNS, CONDITIONS_COLUMNS, cells, write  # noqa: E402
+from helpers.core.io import write_json
+from helpers.storage import rawstore
+from bronze.jobtech.ingest_market import ADS_COLUMNS, CONDITIONS_COLUMNS, ad_id, cells, publication_day, write
 
 STREAM_URL = "https://jobstream.api.jobtechdev.se/stream"
 SOURCE = "jobtech"
@@ -57,7 +58,7 @@ LOCAL = ZoneInfo("Europe/Stockholm")
 # A day of changes is about 30 MB of JSON; six hours keeps each answer small enough that a
 # dropped connection costs little and is retried.
 WINDOW = timedelta(hours=6)
-ATTEMPTS = 4
+ATTEMPTS = 2  # A single retry for truncated bodies. The adapter handles HTTP status codes.
 STAMP = "%Y-%m-%dT%H:%M:%S"
 
 AD_SCHEMA = pa.schema([
@@ -90,7 +91,7 @@ def archives_end() -> date:
 def row(ad: dict, seen: str) -> dict:
     ads_key, conditions_key, vacancies = cells(ad)
     values = dict(zip(ADS_COLUMNS, ads_key)) | dict(zip(CONDITIONS_COLUMNS, conditions_key))
-    return {"id": str(ad["id"]), "publication_date": ad["publication_date"][:10],
+    return {"id": ad["id"], "publication_date": ad["publication_date"],
             "first_seen": seen, **values, "vacancies": vacancies}
 
 
@@ -105,18 +106,29 @@ def fetch_window(http, start: datetime, end: datetime) -> list[dict]:
     url = (f"{STREAM_URL}?date={start.strftime(STAMP)}"
            f"&updated-before-date={end.strftime(STAMP)}")
     for attempt in range(1, ATTEMPTS + 1):
-        response = http.get(url, timeout=900)
-        response.raise_for_status()
         try:
+            response = http.get(url, timeout=(10, 90))
+            response.raise_for_status()
+            if response.status_code != 200:
+                raise ValueError(f"Expected a complete JobStream window, got HTTP {response.status_code}")
             # An answer cut off in transit is not valid JSON: ask again rather than store it.
             items = json.loads(response.content)
-        except json.JSONDecodeError as error:
+        except (json.JSONDecodeError, UnicodeDecodeError, ChunkedEncodingError) as error:
             if attempt == ATTEMPTS:
                 raise
-            print(f"  answer cut off ({error.msg} at {error.pos:,} bytes), attempt {attempt} "
+            print(f"  incomplete answer ({type(error).__name__}), attempt {attempt} "
                   f"of {ATTEMPTS}; retrying", flush=True)
             time.sleep(10 * attempt)
             continue
+        if not isinstance(items, list):
+            raise ValueError("Expected a list of JobStream events")
+        # Normalize the in-memory events only. Provenance keeps the original response bytes.
+        for ad in items:
+            ad["id"] = ad_id(ad)
+            if ad.get("removed") is not None and not isinstance(ad["removed"], bool):
+                raise ValueError("Expected a boolean JobStream removed flag")
+            if not ad.get("removed"):
+                ad["publication_date"] = publication_day(ad)
         rawstore.store(SOURCE, f"stream/raw/{start:%Y-%m-%dT%H%M}.json.gz", response.content,
                        url=url)
         return items
@@ -139,7 +151,11 @@ def recount(complete_from: date, last_day: date) -> dict:
     for ad in first.values():
         day = ad["publication_date"]
         if complete_from.isoformat() <= day <= last_day.isoformat():
-            for key in ((day, ad["field_id"]), (day, "all")):
+            # Unknown fields still count nationally. Daily field keys cannot be null.
+            for field in ("all", ad["field_id"]):
+                if field is None:
+                    continue
+                key = day, field
                 daily[key][0] += 1
                 daily[key][1] += ad["vacancies"]
         if day[:7] < first_month:
@@ -181,16 +197,17 @@ def main() -> None:
         complete_from = until.date()
     keep_from = max(complete_from, after_archives).isoformat()
     seen = known_ids()
-    http = rawstore.session()
+    http = rawstore.session(retries=2)
     while start < until:
         end = min(start + WINDOW, until)
         items = fetch_window(http, start, end)
         fetched = datetime.now(timezone.utc).isoformat(timespec="seconds")
-        new = [row(ad, fetched) for ad in items
-               if not ad.get("removed") and ad.get("publication_date")
-               and ad["publication_date"][:10] >= keep_from
-               and str(ad["id"]) not in seen]
-        seen.update(r["id"] for r in new)
+        new = []
+        for ad in items:
+            if ad.get("removed") or ad["id"] in seen or ad["publication_date"] < keep_from:
+                continue
+            new.append(row(ad, fetched))
+            seen.add(ad["id"])
         if new:
             path = STREAM / "ads" / f"{start:%Y-%m-%dT%H%M}.parquet"
             table = pa.Table.from_pylist(new, schema=AD_SCHEMA)
@@ -202,17 +219,17 @@ def main() -> None:
         print(f"{start:%Y-%m-%d %H:%M} to {end:%Y-%m-%d %H:%M}: {len(items):,} changes, "
               f"{len(new):,} new ads, {removed:,} removed", flush=True)
         start = end
-        STATE.write_text(json.dumps({"complete_from": complete_from.isoformat(),
-                                     "fetched_until": start.strftime(STAMP)}, indent=2) + "\n")
+        write_json(STATE, {"complete_from": complete_from.isoformat(),
+                           "fetched_until": start.strftime(STAMP)}, indent=2, atomic=True)
     # A day is complete once the stream has been read past its end.
     last_day = start.date() - timedelta(days=1)
     stats = recount(complete_from, last_day)
-    (MARKET / "manifest_stream.json").write_text(json.dumps({
+    write_json(MARKET / "manifest_stream.json", {
         "archive": "stream", "source_url": STREAM_URL, **stats,
         "complete_from": complete_from.isoformat(), "last_complete_day": last_day.isoformat(),
         "fetched_until": start.strftime(STAMP),
         "counted_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
-    }, indent=2) + "\n")
+    }, indent=2, atomic=True)
     print(f"stream: {stats['ads']:,} ads since {complete_from}; complete days "
           f"{complete_from} to {last_day}", flush=True)
 

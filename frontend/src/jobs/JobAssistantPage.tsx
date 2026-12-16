@@ -56,6 +56,7 @@ import {
   ownerToken,
   recordsNote,
   rows as joinRows,
+  type Mine,
   saveCv,
 } from './data'
 import {
@@ -171,6 +172,10 @@ export default function JobAssistantPage({ route }: { route: Route }) {
     () => (data ? joinRows(data, mine, orgs) : []),
     [data, mine, orgs],
   )
+  function markJob(id: string, value: Mine | undefined) {
+    setMoved(true)
+    mark(all.find((row) => row.ad.id === id)?.reviewId ?? id, value)
+  }
   const defaultList: List = 'all'
   const query = useMemo(
     () => parseQuery(route.params, all, defaultList),
@@ -619,10 +624,7 @@ export default function JobAssistantPage({ route }: { route: Route }) {
           prefsSynced={prefsSynced}
           owner={signedIn}
           onOpenAd={open}
-          onMark={(id, m) => {
-            setMoved(true)
-            mark(id, m)
-          }}
+          onMark={markJob}
           onViewMatches={openMatchesFromOverview}
           onOpenCluster={openClusterFromOverview}
           onSignIn={openSignIn}
@@ -722,10 +724,7 @@ export default function JobAssistantPage({ route }: { route: Route }) {
                         key={opened.ad.id}
                         row={opened}
                         opened
-                        onMark={(id, m) => {
-                          setMoved(true)
-                          mark(id, m)
-                        }}
+                        onMark={markJob}
                         kept={kept}
                         today={day}
                         stack={
@@ -775,10 +774,7 @@ export default function JobAssistantPage({ route }: { route: Route }) {
                       href={href}
                       onOpen={open}
                       onOpenInList={openInList}
-                      onMark={(id, m) => {
-                        setMoved(true)
-                        mark(id, m)
-                      }}
+                      onMark={markJob}
                       onEmployer={openEmployer}
                       onFilterEmployerAds={(org) =>
                         setQuery(

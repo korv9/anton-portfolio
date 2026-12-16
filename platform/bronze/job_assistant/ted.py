@@ -40,7 +40,7 @@ QUERY = ("organisation-country-buyer=SWE AND classification-cpv IN (72000000 480
          "AND notice-type=can-standard AND publication-date>={lo} AND publication-date<{hi}")
 PAGE = 250
 SETTLED = timedelta(days=7)
-DEGRADED = 3  # exit code of a run that failed but left the stored months in place
+DEGRADED = ingest_run.DEGRADED
 
 
 def months(since: str, today: date) -> list[str]:
@@ -69,20 +69,30 @@ def query(month: str) -> str:
 def fetch_month(http, month: str) -> tuple[list[dict], int]:
     """The month's notices, projected to FIELDS, and the pages read."""
     notices, pages = [], 0
+    seen = set()
+    total = None
     while True:
         pages += 1
         response = http.post(URL, json={"query": query(month), "fields": FIELDS, "limit": PAGE, "page": pages},
-                             timeout=120)
+                             timeout=(10, 30))
         response.raise_for_status()
         answer = response.json()
         if not isinstance(answer.get("notices"), list):
             raise ValueError(f"TED {month}: no notices list in the answer")
-        notices += [{k: n.get(k) for k in FIELDS} for n in answer["notices"]]
-        if len(answer["notices"]) < PAGE:
+        count = answer.get("totalNoticeCount")
+        if type(count) is not int or count < 0 or (total is not None and count != total):
+            raise ValueError(f"TED {month}: missing, invalid or changed totalNoticeCount")
+        total = count
+        for notice in answer["notices"]:
+            number = notice.get("publication-number")
+            if not isinstance(number, str) or not number.strip() or number in seen:
+                raise ValueError(f"TED {month}: missing or duplicate publication number")
+            seen.add(number)
+            notices.append({k: notice.get(k) for k in FIELDS})
+        if len(notices) >= total or len(answer["notices"]) < PAGE:
             break
         time.sleep(1)
-    total = answer.get("totalNoticeCount")
-    if total is not None and total != len(notices):
+    if total != len(notices):
         raise ValueError(f"TED {month}: {len(notices)} notices read of {total}")
     return notices, pages
 
@@ -90,7 +100,7 @@ def fetch_month(http, month: str) -> tuple[list[dict], int]:
 def run(since: str, http=None, today: date | None = None) -> dict:
     http = http or rawstore.session()
     today = today or date.today()
-    fetched = kept = 0
+    fetched = kept = count = 0
     for month in months(since, today):
         relative = f"awards/{month}.json"
         record = rawstore.verified_record(SOURCE, relative)
@@ -99,12 +109,15 @@ def run(since: str, http=None, today: date | None = None) -> dict:
             kept += 1
             continue
         notices, pages = fetch_month(http, month)
+        if not notices and record and json.loads((rawstore.RAW / SOURCE / relative).read_text(encoding="utf-8")):
+            raise ValueError(f"TED {month}: empty response for a previously populated month")
         payload = json.dumps(notices, ensure_ascii=False, sort_keys=True).encode("utf-8")
         rawstore.store(SOURCE, relative, payload, url=URL, method="POST",
                        body={"query": query(month), "fields": FIELDS, "limit": PAGE, "pages": pages})
         fetched += 1
+        count += len(notices)
         time.sleep(1)
-    return {"months_fetched": fetched, "months_kept": kept}
+    return {"months_fetched": fetched, "months_kept": kept, "notices": count}
 
 
 def main() -> None:
@@ -120,14 +133,14 @@ def main() -> None:
     try:
         found = run(args.since)
     except Exception as error:  # an optional source: record, keep what is stored, do not stop the subject
-        write_atomic(status_path, {**status, "last_error": stamp, "error": f"{type(error).__name__}: {str(error)[:300]}"})
+        ingest_run.record_error(status_path, error, stamp=stamp)
         ingest_run.record_checkpoint_failure("ted_awards", checkpoint_type="cursor", last_run_id=run_id, status="degraded")
         ingest_run.record_source_run(
             run_id=run_id, source_id="ted_awards", started_at=started, outcome="degraded",
             cursor_before=cp_before, cursor_after=cp_before,
             error_code=type(error).__name__, error_message=str(error),
         )
-        print(f"TED failed, stored months kept: {type(error).__name__}: {error}", file=sys.stderr, flush=True)
+        print(f"TED failed, stored months kept: {type(error).__name__}", file=sys.stderr, flush=True)
         sys.exit(DEGRADED)
     write_atomic(status_path, {**status, "last_ok": stamp, **found})
     cp_after = date.today().strftime("%Y-%m")

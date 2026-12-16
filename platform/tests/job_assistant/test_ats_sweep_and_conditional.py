@@ -129,7 +129,8 @@ def test_conditional_304_not_modified_and_tightened_tier0(tmp_path, monkeypatch)
                 raise_for_status=lambda: None,
             )
 
-    prev = {"etag": '"v1"', "last_modified": "Mon, 08 Dec 2026 10:00:00 GMT", "positions": cached_pos}
+    prev = {"verified": True, "last_complete_at": "2026-12-08",
+            "etag": '"v1"', "last_modified": "Mon, 08 Dec 2026 10:00:00 GMT", "positions": cached_pos}
     positions, truncated, not_mod, etag, lm = ats.read_board_conditional(
         ConditionalHttp(), "greenhouse", "acme", prev_state=prev,
     )
@@ -180,7 +181,9 @@ def test_sweep_runs_after_boards_were_read_today(tmp_path, monkeypatch):
     # The boards are read once a day; a later run with a budget still sweeps organisations.
     monkeypatch.setattr(rawstore, "RAW", tmp_path)
     (tmp_path / ats.SOURCE / "positions").mkdir(parents=True)
-    (tmp_path / ats.SOURCE / "positions" / "2026-12-10.jsonl.gz").write_bytes(b"")
+    (tmp_path / ats.SOURCE / "boards").mkdir()
+    for kind in ("boards", "positions"):
+        (tmp_path / ats.SOURCE / kind / "2026-12-10.jsonl.gz").write_bytes(b"")
     for name, value in {"load_ads": {}, "latest_links": [], "searched": [], "hand_list": {},
                         "web_candidates": [], "found_boards": {}, "collect_org_candidates": []}.items():
         monkeypatch.setattr(ats, name, lambda *a, value=value, **k: value)
