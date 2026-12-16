@@ -1,4 +1,29 @@
-/* The projects page (ProjectsHub.tsx): two calm matte sheets, no border clutter. */
+/* The projects page (ProjectsHub.tsx): Warm Espresso editorial parity. */
+.project-shell:has(.hub-projects),
+.project-shell:has(.hub-projects) .site-header {
+  background: #1a1512;
+  color: #f5f2ed;
+}
+.project-shell:has(.hub-projects) .site-identity,
+.project-shell:has(.hub-projects) .site-product {
+  color: #f5f2ed;
+}
+.project-shell:has(.hub-projects) .site-signature {
+  filter: brightness(0) invert(0.95);
+}
+.project-shell:has(.hub-projects) .site-navigation > a,
+.project-shell:has(.hub-projects) .site-navigation > .cv-trigger,
+.project-shell:has(.hub-projects) .site-navigation .language-toggle,
+.project-shell:has(.hub-projects) .site-menu-toggle {
+  color: #cbc3ba;
+}
+.project-shell:has(.hub-projects) .site-navigation > a:hover,
+.project-shell:has(.hub-projects) .site-navigation > .cv-trigger:hover {
+  color: #f5f2ed;
+}
+.hub-projects :is(h1, h2, .page-head-title) {
+  color: #f5f2ed;
+}
 .hub-cards {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr));
@@ -9,9 +34,9 @@
   display: grid;
   gap: var(--sp-2);
   padding: var(--sp-6);
-  border-radius: 6px;
-  background: var(--sheet);
-  color: inherit;
+  border-radius: 0;
+  background: #23352c;
+  color: #f5f2ed;
   text-decoration: none;
   transition:
     background-color var(--dur) var(--ease),
@@ -19,18 +44,19 @@
 }
 .hub-card:hover,
 .hub-card:focus-visible {
-  background: var(--color-surface);
+  background: #2a4035;
   transform: translateY(-2px);
 }
 .hub-card-title {
   font-size: var(--fs-lg);
   font-weight: 700;
   letter-spacing: -0.02em;
+  color: #f5f2ed;
   transition: color var(--dur) var(--ease);
 }
 .hub-card:hover .hub-card-title {
-  color: var(--accent);
+  color: #8dd6b8;
 }
 .hub-card-line {
-  color: var(--muted);
+  color: #cbc3ba;
 }

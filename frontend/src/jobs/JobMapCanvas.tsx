@@ -1161,18 +1161,18 @@ export default function JobMapCanvas({
   const computeOverviewCam = useCallback(
     (cw: number, ch: number, _focusKey: string | null): Cam => {
       const pad = overviewMode ? 18 : 28
-      const fitAll = Math.min(
-        (cw - pad * 2) / scene.width,
-        (ch - pad * 2) / scene.height,
-      )
+      const leftInset = !overviewMode && cw >= 960 ? 290 : 0
+      const availW = Math.max(240, cw - leftInset - pad * 2)
+      const availH = Math.max(200, ch - pad * 2)
+      const fitAll = Math.min(availW / scene.width, availH / scene.height)
       const scale = Math.max(
         overviewMode ? 0.005 : MIN_SCALE,
         Math.min(0.85, fitAll),
       )
       return {
         scale,
-        x: (cw - scene.width * scale) / 2,
-        y: (ch - scene.height * scale) / 2,
+        x: leftInset + pad + (availW - scene.width * scale) / 2,
+        y: pad + (availH - scene.height * scale) / 2,
       }
     },
     [scene, overviewMode],
@@ -1601,10 +1601,6 @@ export default function JobMapCanvas({
           wrapRef.current.releasePointerCapture(e.pointerId)
         }
         if (!wasMoved) {
-          if (e.pointerType !== 'mouse') return
-          const now = performance.now()
-          if (now - hoverCheckAtRef.current < 32) return
-          hoverCheckAtRef.current = now
           const hit = hitTest(e.clientX, e.clientY)
           if (hit?.type === 'card') {
             onOpenCard(hit.id)

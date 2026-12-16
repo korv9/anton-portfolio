@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { l } from '../i18n'
 import { profile } from '../content'
 import { setHashParams, type Route } from '../router'
@@ -70,8 +70,13 @@ export default function SiteHeader({ route }: { route: Route }) {
   }, [])
 
   const [jsTheme, setJsTheme] = useJsTheme()
+  const [menuOpen, setMenuOpen] = useState(false)
   const product =
     route.page === 'jobbricks' ? 'jobBricks' : l('Projects', 'Projekt')
+
+  useEffect(() => {
+    setMenuOpen(false)
+  }, [route.hash])
 
   const currentTab =
     route.page === 'jobbricks' ? activeJobsTab(route.params) : null
@@ -165,8 +170,20 @@ export default function SiteHeader({ route }: { route: Route }) {
         </nav>
       )}
 
+      <button
+        type="button"
+        className="site-menu-toggle"
+        aria-expanded={menuOpen}
+        aria-label={
+          menuOpen ? l('Close menu', 'Stäng meny') : l('Menu', 'Meny')
+        }
+        onClick={() => setMenuOpen((v) => !v)}
+      >
+        {menuOpen ? '×' : l('Menu', 'Meny')}
+      </button>
+
       <nav
-        className="site-navigation"
+        className={`site-navigation${menuOpen ? ' is-open' : ''}`}
         aria-label={l('Main navigation', 'Huvudnavigation')}
       >
         {route.page !== 'jobbricks' && <a href="#jobbricks">jobBricks</a>}

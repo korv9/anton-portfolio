@@ -9,8 +9,25 @@ import { l } from '../i18n'
 import BrickCard from './BrickCard'
 import type { AdGroup } from './grouping'
 import JobMapCanvas from './JobMapCanvas'
-import { expLabel, expTone } from './labels'
+import { expTone } from './labels'
 import type { BrickGroup } from './mapBricks'
+import type { ExpTone, Row } from './model'
+
+function mobileYearsBadge(
+  facts: Row['facts'],
+  tone: ExpTone,
+): { num: string; unit?: string } {
+  if (facts?.years_min != null && facts?.years_max != null) {
+    return { num: `${facts.years_min}–${facts.years_max}`, unit: 'y' }
+  }
+  if (facts?.years != null) {
+    return { num: `${facts.years}+`, unit: 'y' }
+  }
+  if (tone === 'junior') return { num: '0–2', unit: 'y' }
+  if (tone === 'mid') return { num: '2–4', unit: 'y' }
+  if (tone === 'senior') return { num: '5+', unit: 'y' }
+  return { num: '—' }
+}
 
 const MOBILE_QUERY = '(max-width: 959px)'
 
@@ -35,6 +52,7 @@ type Props = {
   groups?: AdGroup[]
   brickGroups?: BrickGroup[]
   chosenSet: Set<string>
+  hasPopup?: boolean
   focusedGroupKey?: string | null
   onOpenCard: (id: string) => void
   onCloseCard: () => void
@@ -46,6 +64,7 @@ export default function BrickSurface({
   groups = [],
   brickGroups,
   chosenSet,
+  hasPopup = false,
   focusedGroupKey = null,
   onOpenCard,
   onCloseCard,
@@ -53,7 +72,7 @@ export default function BrickSurface({
   empty,
 }: Props) {
   const isMobile = useIsMobile()
-  const [useCanvas, setUseCanvas] = useState(true)
+  const [useCanvas, setUseCanvas] = useState(false)
   const [mobileLimit, setMobileLimit] = useState(80)
 
   const hasData = brickGroups ? brickGroups.length > 0 : groups.length > 0
@@ -84,7 +103,7 @@ export default function BrickSurface({
           groups={groups}
           brickGroups={brickGroups}
           chosenSet={chosenSet}
-          hasPopup={false}
+          hasPopup={hasPopup}
           focusedGroupKey={focusedGroupKey}
           onOpenCard={onOpenCard}
           onCloseCard={onCloseCard}
@@ -103,15 +122,12 @@ export default function BrickSurface({
   return (
     <div className="jb-mobile-surface">
       <div className="jb-mobile-surface-bar">
-        <span className="jb-section-count">
-          {totalCount.toLocaleString()} {l('bricks', 'bricks')}
-        </span>
         <button
           type="button"
-          className="jm-ed-word"
+          className="jm-ed-word jb-mobile-switch"
           onClick={() => setUseCanvas(true)}
         >
-          {l('Interactive map ↗', 'Interaktiv karta ↗')}
+          {l('Map ↗', 'Karta ↗')}
         </button>
       </div>
 
@@ -161,11 +177,7 @@ export default function BrickSurface({
                   <ul className="jb-brick-wall">
                     {slice.map((r) => {
                       const tone = expTone(r.facts)
-                      const exp = expLabel(r.facts)
-                      const shortExp = exp
-                        .replace(/\s*(?:yrs?|år)\b/i, '')
-                        .replace(/^not specified$|^ej angivet$/i, '–')
-                      const hasY = /\d/.test(shortExp)
+                      const badge = mobileYearsBadge(r.facts, tone)
                       const place =
                         r.ad.municipality ??
                         r.ad.region ??
@@ -177,8 +189,8 @@ export default function BrickSurface({
                             title={r.ad.headline}
                             subtitle={`${r.ad.employer} · ${place}`}
                             tags={r.features?.slice(0, 3)}
-                            metric={shortExp}
-                            metricUnit={hasY ? 'y' : undefined}
+                            metric={badge.num}
+                            metricUnit={badge.unit}
                             onClick={() => onOpenCard(r.ad.id)}
                           />
                         </li>

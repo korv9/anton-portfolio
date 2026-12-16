@@ -5,7 +5,7 @@ name: Refresh the job assistant
 
 on:
   schedule:
-    - cron: '7 * * * *'
+    - cron: '7 */4 * * *'
   workflow_dispatch:
     inputs:
       allow-row-drop:
@@ -36,7 +36,7 @@ jobs:
       store: job_assistant
       # The job assistant reads and publishes only its own group.
       releases: job-assistant
-      timeout-minutes: 45
+      timeout-minutes: 360
       # names.py reads the ad texts with a Swedish NER model.
       ml: true
       allow-row-drop: ${{ inputs.allow-row-drop }}

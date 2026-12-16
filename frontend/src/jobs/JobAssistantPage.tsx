@@ -588,7 +588,7 @@ export default function JobAssistantPage({ route }: { route: Route }) {
           )}
         </div>
       )}
-      {data && <Notes data={data} now={now} />}
+      {data && tab === 'profile' && <Notes data={data} now={now} />}
       {owner && records.problem && (
         <p className="ja-notes" role="status">
           {l(...recordsNote(records.problem))}

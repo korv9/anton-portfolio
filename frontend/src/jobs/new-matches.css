@@ -47,7 +47,45 @@
 }
 
 .ov-step-hero {
-  min-height: calc(100svh - var(--header-h, 76px));
+  min-height: calc(100svh - var(--header-h, 64px));
+}
+
+.ov-hero-actions {
+  margin-top: 28px;
+}
+
+.ov-hero-cta {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 0 3px;
+  border: 0;
+  border-bottom: 1.5px solid #8dd6b8;
+  background: transparent;
+  color: #8dd6b8;
+  font-family: var(--font);
+  font-size: 1.05rem;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  cursor: pointer;
+  transition:
+    color 0.16s ease,
+    border-color 0.16s ease,
+    transform 0.16s ease;
+}
+
+.ov-hero-cta:hover {
+  color: #f5f2ed;
+  border-bottom-color: #f5f2ed;
+  transform: translateX(2px);
+}
+
+@media (max-width: 760px) {
+  .ov-step-hero {
+    align-items: flex-start;
+    padding-top: clamp(32px, 10vh, 72px);
+  }
 }
 
 .ov-step-end {
@@ -520,4 +558,14 @@
 [data-js-theme='light'] .ov-facts,
 [data-js-theme='light'] .ov-role-help {
   border-top-color: rgba(17, 19, 21, 0.12);
+}
+
+[data-js-theme='light'] .ov-hero-cta {
+  color: #15803d;
+  border-bottom-color: #15803d;
+}
+
+[data-js-theme='light'] .ov-hero-cta:hover {
+  color: #111315;
+  border-bottom-color: #111315;
 }

@@ -42,7 +42,7 @@ export function EditorialRail({
           onClick={() => setCollapsed(false)}
           aria-expanded="false"
         >
-          {title} · {l('Filters', 'Filter')}
+          {l('Filters', 'Filter')}
         </button>
       </div>
     )

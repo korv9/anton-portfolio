@@ -103,8 +103,7 @@ jobs:
           path: ~/.cache/huggingface
           key: hf-${{ hashFiles('platform/silver/job_assistant/names.py') }}
       - name: Fetch, build, test and export
-        # Reserve time for storing checkpoints and verifying the release within the 45-minute job.
-        timeout-minutes: ${{ inputs.subjects == 'job_assistant' && 28 || inputs.timeout-minutes }}
+        timeout-minutes: ${{ inputs.timeout-minutes }}
         env:
           R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
           R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}

@@ -26,5 +26,5 @@ jobs:
       subjects: job_enrichment
       store: job_enrichment
       releases: job-assistant
-      timeout-minutes: 45
+      timeout-minutes: 360
       enrichment: true
