@@ -257,8 +257,8 @@ test('Map opens on All of Sweden with the editorial left rail, regroups and filt
 
   const rail = page.locator('.jm-editorial-rail')
   await expect(rail).toBeVisible()
-  await expect(rail).toContainText('GROUP BY')
-  await expect(rail).toContainText('FILTER BY')
+  await expect(rail).toContainText('Group by')
+  await expect(rail).toContainText('Filter by')
   await expect(page.locator('.jm-canvas')).toBeVisible()
   await expect(page.locator('.ja-sidebar')).toHaveCount(0)
 
