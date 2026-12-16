@@ -124,9 +124,12 @@ def main() -> None:
         print("names: every shown row is checked")
         return
     ner = model()
-    replaced = sum(check(r, ner) for r in todo)
-    duplicates(ads)
-    save_ads(path, ads)
+    # Keep completed redactions if the runner reaches its time limit during catch-up.
+    replaced = 0
+    for start in range(0, len(todo), 100):
+        replaced += sum(check(r, ner) for r in todo[start:start + 100])
+        duplicates(ads)
+        save_ads(path, ads)
     print(f"names: {len(todo)} rows checked, {replaced} names replaced, "
           f"{len(unchecked(ads, datetime.now(timezone.utc)))} rows left", flush=True)
 

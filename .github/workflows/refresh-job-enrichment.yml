@@ -1,0 +1,30 @@
+name: Refresh job enrichment
+
+# Fetch optional inputs for the next job-assistant release. Only the core workflow publishes it.
+on:
+  schedule:
+    - cron: '37 */6 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: data-refresh
+  cancel-in-progress: false
+  queue: max
+
+jobs:
+  refresh:
+    uses: ./.github/workflows/data-subject.yml
+    secrets: inherit
+    permissions:
+      contents: read
+      actions: read
+      issues: write
+    with:
+      subjects: job_enrichment
+      store: job_enrichment
+      releases: job-assistant
+      timeout-minutes: 45
+      enrichment: true

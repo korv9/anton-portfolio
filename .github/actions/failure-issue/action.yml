@@ -7,7 +7,7 @@ description: >-
 
 inputs:
   result:
-    description: The data job's result (needs.<job>.result); cancelled here means it timed out
+    description: The data job's result (needs.<job>.result); check annotations for a timeout or cancellation
     required: true
 
 runs:
@@ -31,7 +31,7 @@ runs:
         [ "$RESULT" = failure ] || [ "$RESULT" = cancelled ] || exit 0
         failed=$(gh run view "$GITHUB_RUN_ID" --json jobs --jq '.jobs[]
           | select(.conclusion == "failure" or .conclusion == "cancelled")
-          | "- \(.name): \([.steps[] | select(.conclusion == "failure") | .name] | join(", "))"')
+          | "- \(.name): \([.steps[] | select(.conclusion == "failure" or .conclusion == "cancelled") | .name] | join(", "))"')
         body=$(printf 'Workflow: %s\nRun: %s (attempt %s, %s)\nResult: %s\n\nFailed jobs and steps:\n%s\n' \
           "$GITHUB_WORKFLOW" "$RUN_URL" "$GITHUB_RUN_ATTEMPT" "$GITHUB_EVENT_NAME" "$RESULT" "${failed:-unknown}")
         if [ -n "$open" ]; then

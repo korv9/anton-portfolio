@@ -246,8 +246,6 @@ def deduplicate_listings(listings: list[dict], *, max_days_apart: int = 45) -> l
             }
             canonical.append(entry)
             req_sets.append({req} if req else set())
-            if rec.get("id"):
-                by_id.setdefault(str(rec["id"]), idx)
         else:
             idx = match_idx
             entry = canonical[idx]
@@ -269,6 +267,9 @@ def deduplicate_listings(listings: list[dict], *, max_days_apart: int = 45) -> l
             if _is_direct_ats(cand_apply) and not _is_direct_ats(entry.get("application_url")):
                 entry["application_url"] = cand_apply
 
+        # A later JobAd Links match may refer to a Platsbanken ID already merged by URL.
+        if rec.get("id"):
+            by_id.setdefault(str(rec["id"]), idx)
         if req:
             by_req.setdefault(req, idx)
         for cu in norm_urls:

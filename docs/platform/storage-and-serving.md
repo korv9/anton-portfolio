@@ -14,10 +14,10 @@ when, is in [pipeline.md](pipeline.md). The rules for a versioned release are in
 | The owner's marks on ads | Cloudflare D1, through the Worker | The Worker |
 | Secrets | GitHub and Cloudflare secrets | By hand |
 
-The bucket is public and holds only open data. `LOCAL_ONLY` in
-`platform/helpers/storage/warehouse_store.py` keeps the JobStream and JobSearch answers as served
-(`raw/job_assistant/raw`, `raw/jobtech/stream/raw`) on the machine: they carry recruiters'
-e-mail addresses and phone numbers. The stored ads are redacted first.
+Treat the bucket as public. `LOCAL_ONLY` in `platform/helpers/storage/warehouse_store.py`
+excludes raw JobSearch, JobStream and ATS answers (`job_assistant/raw`, `jobtech/stream/raw`,
+`job_ats/raw` under the raw root). They can contain personal details. This filter affects new
+transfers. Audit older objects separately. Export withholds ad texts awaiting name checks.
 
 ## How the site resolves a path
 

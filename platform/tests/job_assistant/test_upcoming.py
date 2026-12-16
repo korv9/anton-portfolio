@@ -97,12 +97,91 @@ def test_ats_day_rows_failures_truncation_and_once_a_day(raw, monkeypatch):
     monkeypatch.setattr(ats, "load_ads", lambda path: {})
     sr = {"totalFound": 150, "content": [{"name": "Data Engineer", "location": {"city": "Lund", "country": "se"},
                                           "id": "1", "company": {"identifier": "A"}}]}
-    got = ats.run(Http(Answer(sr), Answer({}, 500)), day="2026-12-02")  # lever is ranked second
-    assert got == {"day": "2026-12-02", "boards": 2, "failed": 1, "not_modified": 0, "cut": 0, "positions": 1}
+    got = ats.run(Http(Answer(sr), Answer({}, 500), Answer([])), day="2026-12-02")  # lever is ranked second
+    assert got == {"day": "2026-12-02", "boards": 2, "failed": 1, "not_modified": 0, "cut": 0, "positions": 0}
     boards = [json.loads(x) for x in gzip.decompress((raw / "job_ats/boards/2026-12-02.jsonl.gz").read_bytes()).splitlines()]
     assert [(b["board"], b["status"], b["truncated"]) for b in boards] == [
-        ("smartrecruiters/A", "ok", True), ("lever/b", "failed", None)]
+        ("smartrecruiters/A", "failed", True), ("lever/b", "ok", False)]
     assert ats.run(Http(), day="2026-12-02")["skipped"]
+
+
+@pytest.mark.parametrize(("system", "answer"), [
+    ("greenhouse", Answer({})),
+    ("greenhouse", Answer({"jobs": [], "meta": {"total": 1}})),
+    ("greenhouse", Answer({"jobs": [{"title": "Engineer"}]})),
+    ("lever", Answer({})),
+    ("lever", Answer([], 206)),
+    ("teamtailor", Answer(b"<html/>")),
+    ("varbi", Answer(b"<html/>")),
+    ("reachmee", Answer([])),
+])
+def test_unverified_feeds_are_not_empty_successes(raw, system, answer):
+    with pytest.raises(ValueError):
+        ats.read_board(Http(answer), system, "acme")
+
+
+@pytest.mark.parametrize("prev", [
+    {},
+    {"etag": "v1", "positions": [], "last_complete_at": "2026-12-01"},
+    {"verified": True, "positions": [], "last_complete_at": "2026-12-01"},
+    {"verified": True, "etag": "v1", "positions": [{}], "last_complete_at": "2026-12-01"},
+])
+def test_unsolicited_304_fails(raw, prev):
+    with pytest.raises(ValueError):
+        ats.read_board_conditional(Http(Answer([], 304)), "lever", "acme", prev_state=prev)
+
+
+def test_discovery_only_and_resumable_polling(raw, monkeypatch):
+    from types import SimpleNamespace
+
+    monkeypatch.setattr(ats, "load_ads", lambda path: {})
+    monkeypatch.setattr(ats, "hand_list", list)
+    monkeypatch.setattr(ats, "_priority_orgs", lambda day: (set(), set()))
+    state = raw / "_state"
+    state.mkdir()
+    (state / "ats_discover_state.json").write_text(json.dumps({
+        "5565783767": {"board": "lever/a"}, "5560125790": {"board": "lever/b"},
+        "5560125791": {"board": "lever/c"},
+    }))
+    day = "2026-12-02"
+    result = ats.run(Http(), day=day, discover_only=True)
+    assert result["boards_discovered"] == 3 and result["discover_only"]
+    ticks = iter([0, 0, 1, 960])
+    with monkeypatch.context() as patch:
+        patch.setattr(ats, "time", SimpleNamespace(monotonic=lambda: next(ticks)))
+        with pytest.raises(TimeoutError):
+            ats.run(Http(Answer([]), Answer({}, 500)), day=day)
+    assert not (raw / "job_ats/positions" / f"{day}.jsonl.gz").exists()
+    assert not (raw / "job_ats/boards" / f"{day}.jsonl.gz").exists()
+    result = ats.run(Http(Answer([])), day=day)
+    assert result["boards"] == 3 and result["failed"] == 1
+    assert ats.run(Http(), day=day)["skipped"]
+
+
+def test_single_rate_limit_retry_is_bounded(monkeypatch):
+    waits = []
+    monkeypatch.setattr(ats.time, "sleep", waits.append)
+    limited = Answer({}, 429)
+    limited.headers["Retry-After"] = "999999"
+    http = Http(limited, limited, Answer([]))
+    with pytest.raises(RuntimeError, match="429"):
+        ats._get_with_retry(http, "https://example.test/jobs")
+    assert waits == [5] and len(http.answers) == 1
+
+
+def test_discovery_only_preserves_poll_checkpoint(raw, monkeypatch):
+    monkeypatch.setattr(ats.sys, "argv", ["ats.py", "--discover-only", "--max-orgs", "0"])
+    monkeypatch.setattr(ats, "load_ads", lambda path: {})
+    ats.main()
+    assert ats.ingest_run.get_checkpoint("ats_discovery")["checkpoint_value"]
+    assert not ats.ingest_run.get_checkpoint("ats_boards")
+    assert not (raw / "job_ats/status.json").exists()
+
+
+def test_workday_short_page_is_truncated(raw):
+    partial = {"total": 2, "jobPostings": [{"title": "Engineer", "externalPath": "/job/1"}]}
+    _, truncated = ats.read_board(Http(Answer(partial)), "workday", "wd3|tenant|site")
+    assert truncated
 
 
 def test_ted_pages_and_degraded_exit(raw, monkeypatch):
@@ -110,12 +189,18 @@ def test_ted_pages_and_degraded_exit(raw, monkeypatch):
     monkeypatch.setattr(ted.time, "sleep", lambda s: None)
     page = lambda n, total: Answer({"notices": [{"publication-number": str(i)} for i in range(n)],  # noqa: E731
                                     "totalNoticeCount": total})
-    http = Http(page(2, 3), page(1, 3))
+    http = Http(page(2, 3), Answer({"notices": [{"publication-number": "2"}], "totalNoticeCount": 3}))
     notices, pages = ted.fetch_month(http, "2026-01")
     assert (len(notices), pages) == (3, 2)
     assert "publication-date>=20260101 AND publication-date<20260201" in http.bodies[0]["query"]
     with pytest.raises(ValueError, match="read of 5"):
         ted.fetch_month(Http(page(1, 5)), "2026-01")
+    with pytest.raises(ValueError, match="duplicate"):
+        ted.fetch_month(Http(page(2, 3), page(1, 3)), "2026-01")
+    with pytest.raises(ValueError, match="changed"):
+        ted.fetch_month(Http(page(2, 3), page(0, 2)), "2026-01")
+    with pytest.raises(ValueError, match="totalNoticeCount"):
+        ted.fetch_month(Http(Answer({"notices": []})), "2026-01")
     assert ted.months("2025-11", date(2026, 1, 5)) == ["2025-11", "2025-12", "2026-01"]
     assert ted.settled("2025-11", date(2025, 12, 8)) and not ted.settled("2025-11", date(2025, 12, 7))
     monkeypatch.setattr(ted, "run", lambda since: (_ for _ in ()).throw(RuntimeError("TED down")))
@@ -123,14 +208,14 @@ def test_ted_pages_and_degraded_exit(raw, monkeypatch):
     with pytest.raises(SystemExit) as stop:
         ted.main()
     assert stop.value.code == ted.DEGRADED
-    assert "TED down" in json.loads((raw / "ted/status.json").read_text())["error"]
+    assert "RuntimeError" == json.loads((raw / "ted/status.json").read_text())["error"]
 
 
 def test_jsearch_key_day_and_degraded_exit(raw, monkeypatch):
     monkeypatch.delenv("JSEARCH_API_KEY", raising=False)
     assert jsearch.run(http=object()) is None
     (raw / "job_jsearch").mkdir()
-    (raw / "job_jsearch/jobs.json").write_text(json.dumps({"day": date.today().isoformat(), "jobs": []}))
+    (raw / "job_jsearch/jobs.json").write_text(json.dumps({"day": date.today().isoformat(), "jobs": [{"id": "1", "day": date.today().isoformat()}]}))
     assert jsearch.run(http=object(), key="k") is None  # read today already
     assert jsearch.project({"job_id": "1", "job_apply_link": "https://jobs.lever.co/a/1",
                             "apply_options": [{"apply_link": "http://x"}]})["links"] == ["https://jobs.lever.co/a/1"]

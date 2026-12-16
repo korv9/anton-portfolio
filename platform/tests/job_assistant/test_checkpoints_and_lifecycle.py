@@ -51,7 +51,10 @@ def test_ads_run_migrates_legacy_state_and_does_not_advance_cursor_on_error(tmp_
     ja.mkdir(parents=True)
     # Seed legacy state.json so bootstrap is NOT triggered
     (ja / "state.json").write_text(json.dumps({"fetched_until": "2026-12-06T10:00:00", "reconciled_on": "2026-12-06"}))
-    (ja / "ads.json").write_text("[]")
+    rows = {}
+    store.apply(rows, [{"id": "1", "headline": "Developer", "publication_date": "2026-11-01",
+                        "timestamp": 1793500000000}], "2026-12-01T10:00:00Z")
+    store.save_ads(ja / "ads.json", rows)
 
     class _FailingHttp:
         def get(self, url, timeout=900, params=None):
@@ -113,17 +116,21 @@ def test_lifecycle_events_sql_transitions_across_sources():
     # 2. ATS: ok on day 1 (present), failed on day 2 (ignored!), ok day 3 (absent -> missing_in_feed),
     #         ok day 4 (absent -> closed), ok day 5 (present -> reopened)
     con.execute("""
-        create table int_org_career_board_days (day date, board varchar, status varchar);
+        create table int_org_career_board_days (day date, board varchar, status varchar, truncated boolean);
         insert into int_org_career_board_days values
-            ('2026-12-01', 'teamtailor/acme', 'ok'),
-            ('2026-12-02', 'teamtailor/acme', 'failed'),
-            ('2026-12-03', 'teamtailor/acme', 'ok'),
-            ('2026-12-04', 'teamtailor/acme', 'ok'),
-            ('2026-12-05', 'teamtailor/acme', 'ok');
+            ('2026-12-01', 'teamtailor/acme', 'ok', false),
+            ('2026-12-02', 'teamtailor/acme', 'failed', false),
+            ('2026-12-03', 'teamtailor/acme', 'ok', false),
+            ('2026-12-04', 'teamtailor/acme', 'ok', false),
+            ('2026-12-05', 'teamtailor/acme', 'ok', false),
+            ('2026-12-06', 'teamtailor/acme', 'ok', true),
+            ('2026-12-07', 'teamtailor/acme', 'ok', true),
+            ('2026-12-08', 'teamtailor/acme', 'ok', false);
         create table int_org_career_positions (day date, board varchar, url varchar, published date, counts boolean);
         insert into int_org_career_positions values
             ('2026-12-01', 'teamtailor/acme', 'https://acme.teamtailor.com/jobs/42', '2026-12-01', true),
-            ('2026-12-05', 'teamtailor/acme', 'https://acme.teamtailor.com/jobs/42', '2026-12-01', true);
+            ('2026-12-05', 'teamtailor/acme', 'https://acme.teamtailor.com/jobs/42', '2026-12-01', true),
+            ('2026-12-08', 'teamtailor/acme', 'https://acme.teamtailor.com/jobs/42', '2026-12-01', false);
     """)
 
     # 3. JobAd Links (empty) + JSearch (open, not in today's top-10 -> must NOT emit closed!)
@@ -183,8 +190,9 @@ def test_warehouse_store_syncs_state_and_blocks_local_only_pii(tmp_path, monkeyp
         def head_object(self, Bucket, Key):
             raise self.exceptions.ClientError()
 
-        def upload_file(self, filename, bucket, key, ExtraArgs=None):
-            uploaded.append(key)
+        def put_object(self, *, Bucket, Key, Body, Metadata, IfNoneMatch):
+            assert IfNoneMatch == "*"
+            uploaded.append(Key)
 
     warehouse_store.push_tree(_FakeS3(), "bucket", "raw")
     assert "warehouse/raw/_state/checkpoints.json" in uploaded

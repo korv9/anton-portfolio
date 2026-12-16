@@ -14,7 +14,7 @@ import heartbeat  # noqa: E402
 
 SUBJECTS = yaml.safe_load((ROOT / "platform/orchestration/pipeline.yml").read_text(encoding="utf-8"))["subjects"]
 KEYS = {"schedule", "sla", "write", "group", "needs", "raw", "features", "prune", "target", "manual",
-        "steps", "lane", "ingest_timeout"}
+        "steps", "lane", "ingest_timeout", "read_raw"}
 MERGE_BY_PATH = {"merge": ["path"]}
 
 

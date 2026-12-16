@@ -63,7 +63,7 @@ def test_ingest_run_status_and_daily_gate(tmp_path: Path, monkeypatch: pytest.Mo
     saved = ingest_run.read_status(status)
     assert saved["last_ok"] == "2026-12-04T10:00:00+00:00"
     assert saved["last_error"] == "2026-12-04T12:00:00+00:00"
-    assert "RuntimeError: rate limited" in saved["error"]
+    assert saved["error"] == "RuntimeError" and "rate limited" not in status.read_text()
 
 
 def test_silver_employers_deadline_and_empty_guards() -> None:

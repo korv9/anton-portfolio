@@ -19,7 +19,8 @@ PIPELINE = yaml.safe_load((ROOT / "platform/orchestration/pipeline.yml").read_te
 SUBJECTS, GROUPS = PIPELINE["subjects"], PIPELINE["groups"]
 PHASES = ("ingest", "dbt", "export")
 # Workflow, the subjects it runs, and the delivery group it publishes.
-REFRESHERS = {"refresh-job-assistant.yml": (["job_assistant"], "job-assistant")}
+REFRESHERS = {"refresh-job-assistant.yml": (["job_assistant"], "job-assistant"),
+              "refresh-job-enrichment.yml": (["job_enrichment"], None)}
 DATA_WORKFLOWS = [*REFRESHERS, "build-warehouse.yml", "run-subject.yml"]
 
 
@@ -113,7 +114,12 @@ def test_refresh_runs_its_subjects_and_publishes_their_group(filename):
     subjects, group = REFRESHERS[filename]
     ran = [arg for _, _, argv in cli(filename, "run") for arg in argv if not arg.startswith("-")]
     assert set(subjects) <= set(ran), filename
-    assert {SUBJECTS[name]["group"] for name in subjects} == {group}
+    assert {SUBJECTS[name].get("group") for name in subjects} == {group}
+    if not group:
+        assert all("ingest" in s for name in subjects for s in SUBJECTS[name]["steps"])
+        publish = next(step for _, step, argv in cli(filename, "run") if "publish" in argv)
+        assert publish["if"] == "inputs.subjects != 'job_enrichment'"
+        return
     publications = [shlex.split(c) for c in flat(GROUPS[group]["publish"]) if "helpers.publish.release publish" in c]
     assert len(publications) == 1
     argv = publications[0]
@@ -174,7 +180,10 @@ def test_the_weekly_run_builds_every_dbt_subject_before_the_warehouse_is_stored(
     retention = next(i for i, s in enumerate(steps(filename)) if "helpers.publish.retention" in s.get("run", ""))
     assert build < store < publish < retention
     setup = workflow(filename)["jobs"]["build"]["steps"][1]["with"]
-    assert setup["pull"] == "--all" and setup["ml"] == "true"
+    assert setup["pull"] == "--all"
+    lane = workflow("build-warehouse.yml")["jobs"]["ingest"]
+    setup_lane = next(s["with"] for s in lane["steps"] if s.get("id") == "setup")
+    assert "job_assistant" in setup_lane["ml"]
     weekly = {name: s for name, s in SUBJECTS.items() if not s.get("manual")}
     selected = {sel.lstrip("+") for s in weekly.values() for step in s["steps"] if "dbt" in step
                 for sel in step["dbt"]["select"]}
@@ -192,8 +201,9 @@ def test_source_freshness_runs_before_the_build_and_never_fails_it():
 
     class Recorder:
         dry_run = True
+        secrets = {"AI_TOKEN"}
 
-        def __call__(self, argv, cwd=None, ok_exit=(), hide=()):
+        def __call__(self, argv, cwd=None, ok_exit=(), hide=(), timeout=None):
             calls.append((argv, tuple(ok_exit)))
 
     step = {"select": ["tag:x", "+y"], "freshness": True}
@@ -209,15 +219,17 @@ def test_step_secrets_reach_only_their_step():
 
     class Recorder:
         dry_run = True
+        secrets = {"AI_TOKEN"}
 
-        def __call__(self, argv, cwd=None, ok_exit=(), hide=()):
+        def __call__(self, argv, cwd=None, ok_exit=(), hide=(), timeout=None):
             calls.append((argv[-1], hide))
 
     steps = [{"ingest": "python a.py", "secrets": ["AI_TOKEN"]}, {"ingest": "python b.py"}]
     module.run_subject("s", {"steps": steps}, {"ingest"}, Recorder())
-    assert calls == [("a.py", ()), ("b.py", ("AI_TOKEN",))]
-    jsearch = next(st for st in SUBJECTS["job_assistant"]["steps"] if "jsearch.py" in st.get("ingest", ""))
-    assert jsearch["secrets"] == ["JSEARCH_API_KEY"] and jsearch["ok_exit"] == [3]
+    assert [(file, set(hidden)) for file, hidden in calls] == [
+        ("a.py", set(module.CREDENTIALS)), ("b.py", {*module.CREDENTIALS, "AI_TOKEN"})]
+    jsearch = next(st for st in SUBJECTS["job_enrichment"]["steps"] if "jsearch.py" in st.get("ingest", ""))
+    assert jsearch["secrets"] == ["JSEARCH_API_KEY"] and jsearch["optional"] is True
 
 
 def test_dry_run_names_a_module_that_does_not_exist():

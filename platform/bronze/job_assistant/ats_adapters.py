@@ -79,14 +79,35 @@ def parse_workday_slug(slug: str) -> tuple[str, str, str]:
     return host, tenant, site
 
 
+def feed_items(data, *keys: str) -> list:
+    """An explicit empty collection is valid. An error envelope or missing field is not."""
+    if isinstance(data, dict) and keys:
+        if any(data.get(k) for k in ("error", "errors", "truncated", "hasMore", "next")):
+            raise ValueError("Incomplete ATS feed")
+        items = next((data[k] for k in keys if k in data), None)
+        if isinstance(items, list) and "jobPostings" not in keys:
+            total = (data.get("meta") or {}).get("total", data.get("total"))
+            if total is not None and total != len(items):
+                raise ValueError("ATS feed count mismatch")
+    else:
+        items = data if not keys else None
+    if not isinstance(items, list) or not all(isinstance(item, dict) for item in items):
+        raise ValueError("Expected ATS listing array")
+    return items
+
+
 def parse_workday_list(raw: bytes, host: str, site: str, make_posting) -> tuple[list[dict], int]:
     """Parse one Workday CXS POST /jobs page into posting dicts and total count."""
     data = json.loads(raw)
-    total = int(data.get("total") or 0)
+    total = data["total"]
+    if type(total) is not int or total < 0:
+        raise ValueError("Invalid Workday total")
     out = []
-    for item in data.get("jobPostings") or []:
+    for item in feed_items(data, "jobPostings"):
         ext_path = item.get("externalPath") or ""
-        url = f"https://{host}/{site}{ext_path}" if ext_path.startswith("/") else f"https://{host}/{site}"
+        if not ext_path.startswith("/"):
+            raise ValueError("Missing Workday external path")
+        url = f"https://{host}/{site}{ext_path}"
         bullets = [str(b) for b in (item.get("bulletFields") or []) if b]
         req_id = bullets[0] if bullets else None
         out.append(make_posting(
@@ -138,28 +159,30 @@ def fetch_workday(
     all_rows: list[dict] = []
     first_raw = b"{}"
     total = 0
-    truncated = False
     for page in range(max_pages):
         offset = page * WORKDAY_PAGE_SIZE
         resp = http.post(
             endpoint,
             json={"appliedFacets": {}, "limit": WORKDAY_PAGE_SIZE, "offset": offset, "searchText": ""},
             headers=headers,
-            timeout=60,
+            timeout=10,
         )
         resp.raise_for_status()
+        if resp.status_code != 200:
+            raise ValueError("Incomplete Workday response")
         if page == 0:
             first_raw = resp.content
         batch, page_total = parse_workday_list(resp.content, host, site, make_posting)
         if page == 0:
             total = page_total
+        elif page_total not in (0, total):
+            raise ValueError("Workday total changed")
         if not batch:
             break
         all_rows.extend(batch)
         if len(all_rows) >= total or len(batch) < WORKDAY_PAGE_SIZE:
             break
-    else:
-        truncated = len(all_rows) < total
+    truncated = len(all_rows) != total or len({r["url"] for r in all_rows}) != total
 
     if fetch_details:
         for row in all_rows[:WORKDAY_MAX_DETAILS]:
@@ -167,7 +190,7 @@ def fetch_workday(
             if not ext_path:
                 continue
             try:
-                d_resp = http.get(f"https://{host}/wday/cxs/{tenant}/{site}{ext_path}", timeout=30)
+                d_resp = http.get(f"https://{host}/wday/cxs/{tenant}/{site}{ext_path}", timeout=10)
                 d_resp.raise_for_status()
                 enrich_workday_detail(row, d_resp.content)
             except Exception:
@@ -183,6 +206,8 @@ def parse_jobylon(raw: bytes, make_posting) -> list[dict]:
     text = raw.decode("utf-8", errors="replace").lstrip()
     if text.startswith("<"):
         root = ElementTree.fromstring(raw)
+        if root.tag != "jobs":
+            raise ValueError("Invalid Jobylon XML")
         out = []
         for job in root.iter("job"):
             url = job.findtext("urls/ad") or job.findtext("url") or ""
@@ -202,8 +227,7 @@ def parse_jobylon(raw: bytes, make_posting) -> list[dict]:
         return out
 
     items = json.loads(raw)
-    if isinstance(items, dict):
-        items = items.get("jobs") or items.get("data") or []
+    items = feed_items(items, "jobs", "data") if isinstance(items, dict) else feed_items(items)
     out = []
     for j in items:
         locs = j.get("locations") or []
@@ -229,8 +253,7 @@ def parse_jobylon(raw: bytes, make_posting) -> list[dict]:
 def parse_breezy(raw: bytes, make_posting) -> list[dict]:
     """Parse Breezy HR public JSON feed (https://<slug>.breezy.hr/json)."""
     items = json.loads(raw)
-    if not isinstance(items, list):
-        items = items.get("jobs") or []
+    items = feed_items(items, "jobs") if isinstance(items, dict) else feed_items(items)
     out = []
     for j in items:
         loc = j.get("location") or {}
@@ -286,14 +309,11 @@ def parse_jsonld_career_page(raw: bytes, make_posting, *, page_url: str = "") ->
     html = raw.decode("utf-8", errors="replace")
     postings: list[dict] = []
     for block in JSONLD_SCRIPT_RE.findall(html):
-        try:
-            data = json.loads(block.strip())
-        except ValueError:
-            continue
+        data = json.loads(block.strip())
         for jp in _iter_job_postings(data):
             title = jp.get("title") or jp.get("name")
             if not title:
-                continue
+                raise ValueError("Missing JobPosting title")
             loc_obj = jp.get("jobLocation")
             if isinstance(loc_obj, list):
                 loc_obj = loc_obj[0] if loc_obj else None

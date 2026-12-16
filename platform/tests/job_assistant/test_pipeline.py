@@ -121,6 +121,9 @@ def test_job_pipeline(tmp_path, monkeypatch):
     folder.mkdir()
     state = folder / "state.json"
     state.write_text(json.dumps({"fetched_until": "2026-10-23T12:00:00", "reconciled_on": "2026-10-23"}))
+    existing = {}
+    store.apply(existing, [ad("7")], "2026-10-23T11:00:00+00:00")
+    store.save_ads(folder / "ads.json", existing)
     at = lambda stamp: datetime.strptime(stamp, store.STAMP)  # noqa: E731
     clock = lambda: "2026-10-23T12:30:00+00:00"  # noqa: E731
     rows = lambda: store.load_ads(folder / "ads.json")  # noqa: E731

@@ -6,8 +6,8 @@
 #   dbt      {select, exclude, freshness}; built into platform/target/<subject>; freshness: true
 #            first runs dbt source freshness on the sources upstream of select, warn-only
 #   export   a command that writes delivery files; runs only if the subject's dbt tests passed
-# Step options: when_env (skip unless the variable is set), ok_exit (tolerated exit codes),
-# optional (ingest step only: warn, record in stale, and continue remaining ingest steps),
+# Step options: when_env (skip unless the variable is set), reserve_seconds (time for later steps),
+# optional (warn and keep verified data), timeout_seconds (per-command wall time),
 # secrets (variables only this step of the subject receives; its other steps run without them).
 # Commands run from the repository root. ${NAME:-default} reads the environment, {sha} is the
 # commit being published.
@@ -17,11 +17,11 @@
 # report one nobody has run for a long time; or manual), group (the delivery
 # group in platform/configs/delivery that owns its files), needs (subjects that must not have failed in
 # the same run), raw and features (paths under warehouse/raw and warehouse/features kept in R2),
-# prune (raw pushes delete remote files that are gone locally), target (dbt target folder when it
+# read_raw (pull only), prune (remove absent files on push), target (dbt target folder when it
 # differs from the subject name), manual (left out of --all, and not required by its group),
 # lane (the parallel ingest job of build-warehouse.yml that runs its ingest steps; subjects that
-# write the same raw source share one, see platform/orchestration/pipeline_lanes.py), ingest_timeout (minutes
-# for its lane's ingest step, default 70).
+# write the same raw source share one, see platform/orchestration/pipeline_lanes.py), ingest_timeout
+# (minutes across the subject's ingest commands, also used to size its lane).
 #
 # Every subject also declares, without changing what the code does:
 #   sla    {fresh_within: <n>h | <n>d | none}: how old its last successful ingestion in
@@ -60,73 +60,20 @@ subjects:
     write: {raw: {merge: [path]}, warehouse: overwrite, delivery: versioned}
     group: job-assistant
     lane: job_assistant
-    raw: [job_assistant, job_links, job_ats, job_jsearch, ted, web_discovery, _state]
+    # Only this subject updates ads and the JobStream cursor. External snapshots are read-only.
+    raw: [job_assistant, _state]
+    read_raw: [job_links/data_it, job_ats/boards, job_ats/positions, job_jsearch/positions, job_jsearch/jobs.json, ted/awards, ted/results]
+    ingest_timeout: 16
     steps:
-      - ingest: python platform/bronze/job_assistant/ads.py
-      # JobAd Links: the day's snapshot of ads from other job boards, once per day (links.py).
-      - ingest: python platform/bronze/job_assistant/links.py
-        ok_exit: [3]
-      # Optional enrichments, each read once a day; exit 3 is a recorded failure (raw/<source>/status.json)
-      # that keeps the stored files and lets the ad board publish.
-      # Google for Jobs through JSearch where its key exists (jsearch.py); nothing without it.
-      - ingest: python platform/bronze/job_assistant/jsearch.py
-        secrets: [JSEARCH_API_KEY]
-        ok_exit: [3]
+      - ingest: python platform/bronze/job_assistant/ads.py --stream-only
+        timeout_seconds: 480
+      # Optional after bootstrap. Give name redaction its own time even during catch-up.
+      - ingest: python platform/bronze/job_assistant/ads.py --reconcile-only
         optional: true
-      # Budget-gated Web Discovery across the Swedish labour market (no-op without API key).
-      - ingest: python platform/bronze/job_assistant/web_discovery.py
-        secrets: [WEB_DISCOVERY_API_KEY]
-        ok_exit: [3]
-        optional: true
-      # The open positions on employers' own career boards: conditional polling up to 3,000 boards
-      # with prioritized full-organisation ATS discovery sweep (ats.py / ats_discover.py). Boards are
-      # read once a day; each run sweeps up to 50 due organisations, a backfill more (run-subject.yml).
-      - ingest: python platform/bronze/job_assistant/ats.py --max-boards 3000 --max-orgs ${ATS_DISCOVER_MAX_ORGS:-250}
-        ok_exit: [3]
-        optional: true
-      # Swedish public IT contract awards from TED, per month (ted.py).
-      - ingest: python platform/bronze/job_assistant/ted.py
-        ok_exit: [3]
-        optional: true
-      # Each award notice's eForms results (lots, winning tenders, tenderers, contracts), read once
-      # per notice from its XML, at most 400 a run (ted_results.py).
-      - ingest: python platform/bronze/job_assistant/ted_results.py
-        ok_exit: [3]
-        optional: true
-      # The year before the store, from JobTech's archives; an archive is read again only when
-      # JobTech replaces it (history.py).
-      - ingest: python platform/bronze/job_assistant/history.py
-      # Each employer's SNI industry from SCB's register (register.py) and annual-report figures from
-      # Bolagsverket's free weekly bulk files (annual_reports.py, at most 2 GB of new files a run).
-      - ingest: python platform/bronze/job_assistant/register.py
-        optional: true
-      - ingest: python platform/bronze/job_assistant/annual_reports.py --from-year 2023 --gigabytes 0.5
-        optional: true
-      # Notices of redundancy per SNI 2025 section and month (varsel.py), once a month.
-      - ingest: python platform/bronze/job_assistant/varsel.py
-        optional: true
-      # The same from Bolagsverket's API where credentials exist (companies.py); nothing without them.
-      - ingest: python platform/bronze/job_assistant/companies.py
-        secrets: [BOLAGSVERKET_CLIENT_ID, BOLAGSVERKET_CLIENT_SECRET]
-        optional: true
-      # Whether an employer is public or a consultancy or staffing firm, from its own ads (industry.py;
-      # gemma on Workers AI for the ones the rules leave open, inside the project's neuron cap).
-      - ingest: python platform/silver/job_assistant/industry.py
-        secrets: [CLOUDFLARE_API_TOKEN]
-        optional: true
-      # AI-assisted seniority & missing role classification for ads left unspecified by rules (seniority.py;
-      # gemma on Workers AI with verbatim quote verification, cached by text_hash inside the neuron cap).
-      - ingest: python platform/silver/job_assistant/seniority.py --limit 150
-        secrets: [CLOUDFLARE_API_TOKEN]
-        optional: true
-      # AI-assisted classification of TED public IT contract notices (category, delivery_model, likely roles;
-      # gemma on Workers AI with verbatim quote verification, cached by text_hash inside the neuron cap).
-      - ingest: python platform/silver/job_assistant/ted_nlp.py --limit 150
-        secrets: [CLOUDFLARE_API_TOKEN]
-        optional: true
-      # People's names out of the texts the board shows, before matching quotes them (names.py; needs
-      # the ML dependencies). A text not yet checked is left out of the export.
+        timeout_seconds: 360
+        reserve_seconds: 240
       - ingest: python platform/silver/job_assistant/names.py
+        timeout_seconds: 360
       - dbt: {select: [tag:job_assistant]}
       - export: python platform/gold/job_assistant/export.py
       # features.json and employers.json for the technology filter and the employer panel, from the
@@ -138,6 +85,75 @@ subjects:
       # Every legal entity with its one name, aliases, what is open per source and its TED awards
       # (organisations.py), the name the board, the employer panel and Upcoming roles show.
       - export: python platform/gold/job_assistant/organisations.py
+
+  # Raw-only maintenance. The shared writer lock and lane serialize updates to _state and
+  # job_assistant/_manifest.jsonl. No dbt target, feature push or release pointer of its own.
+  job_enrichment:
+    schedule: '37 */6 * * *'
+    sla: {fresh_within: 48h}
+    write: {raw: {merge: [path]}}
+    lane: job_assistant
+    raw: [job_assistant, job_links, job_ats, job_jsearch, ted, web_discovery, _state]
+    ingest_timeout: 30
+    steps:
+      - ingest: python platform/bronze/job_assistant/links.py
+        optional: true
+        timeout_seconds: 180
+      - ingest: python platform/bronze/job_assistant/jsearch.py
+        secrets: [JSEARCH_API_KEY]
+        when_env: JSEARCH_API_KEY
+        optional: true
+        timeout_seconds: 90
+      - ingest: python platform/bronze/job_assistant/ted.py
+        optional: true
+        timeout_seconds: 90
+      - ingest: python platform/bronze/job_assistant/ted_results.py
+        optional: true
+        timeout_seconds: 120
+      # Read once per day. Discovery has a separate budget below.
+      - ingest: python platform/bronze/job_assistant/ats.py --max-boards 3000 --max-orgs 0 --max-probes 0
+        optional: true
+        timeout_seconds: 1080
+      - ingest: python platform/bronze/job_assistant/register.py
+        optional: true
+        timeout_seconds: 180
+      - ingest: python platform/bronze/job_assistant/varsel.py
+        optional: true
+        timeout_seconds: 60
+      - ingest: python platform/bronze/job_assistant/annual_reports.py --from-year 2023 --gigabytes 0.5 --seconds 300 --max-files 4
+        optional: true
+        timeout_seconds: 330
+      - ingest: python platform/bronze/job_assistant/companies.py
+        secrets: [BOLAGSVERKET_CLIENT_ID, BOLAGSVERKET_CLIENT_SECRET]
+        when_env: BOLAGSVERKET_CLIENT_ID
+        optional: true
+        timeout_seconds: 120
+      - ingest: python platform/bronze/job_assistant/web_discovery.py
+        secrets: [WEB_DISCOVERY_API_KEY]
+        when_env: WEB_DISCOVERY_API_KEY
+        optional: true
+        timeout_seconds: 90
+      - ingest: python platform/bronze/job_assistant/ats.py --discover-only --max-orgs ${ATS_DISCOVER_MAX_ORGS:-50}
+        optional: true
+        timeout_seconds: 240
+      - ingest: python platform/bronze/job_assistant/history.py
+        optional: true
+        timeout_seconds: 300
+      # Rule-based classification runs on every export. These commands refresh the AI caches.
+      - ingest: python platform/silver/job_assistant/industry.py
+        secrets: [CLOUDFLARE_API_TOKEN, CLOUDFLARE_ACCOUNT_ID]
+        optional: true
+        timeout_seconds: 180
+      - ingest: python platform/silver/job_assistant/seniority.py --limit 20
+        secrets: [CLOUDFLARE_API_TOKEN, CLOUDFLARE_ACCOUNT_ID]
+        when_env: CLOUDFLARE_API_TOKEN
+        optional: true
+        timeout_seconds: 210
+      - ingest: python platform/silver/job_assistant/ted_nlp.py --limit 20
+        secrets: [CLOUDFLARE_API_TOKEN, CLOUDFLARE_ACCOUNT_ID]
+        when_env: CLOUDFLARE_API_TOKEN
+        optional: true
+        timeout_seconds: 180
 
   market:
     schedule: on demand

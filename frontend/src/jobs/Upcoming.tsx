@@ -19,13 +19,7 @@ import {
 } from './EditorialRail'
 import type { Employers, Organisations, Signals } from './model'
 import { PERIODS, type Query } from './query'
-import {
-  ALL_SWEDEN,
-  DEFAULT_PLACE,
-  PROFILE_KEYS,
-  PROFILES,
-  type Profile,
-} from './scope'
+import { ALL_SWEDEN, PROFILE_KEYS, PROFILES, type Profile } from './scope'
 import { stackOf } from './stack'
 import TeamSignals from './TeamSignals'
 import WatchJobs from './WatchJobs'
@@ -229,7 +223,7 @@ export default function Upcoming({
             >
               <option value="">{l('All of Sweden', 'Hela Sverige')}</option>
               {topPlaces.map((c) => (
-                <option key={c} value={c === DEFAULT_PLACE ? '' : c}>
+                <option key={c} value={c === ALL_SWEDEN ? '' : c}>
                   {c}
                 </option>
               ))}

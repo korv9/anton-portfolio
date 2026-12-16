@@ -83,6 +83,8 @@ def to_fetch(published: list[str], stored: list[str], since: str, max_days: int)
 def project(row: dict, *, all_ssyk: bool = False) -> dict | None:
     """The fields bronze reads, or None when filtered out by SSYK scope."""
     ssyk = row.get("ssyk_lvl4")
+    if type(ssyk) is int:
+        ssyk = str(ssyk)
     posting = row.get("originalJobPosting") or {}
     headline = " ".join((posting.get("title") or "").split()) or None
     if not all_ssyk and ssyk not in DATA_IT:
@@ -90,6 +92,9 @@ def project(row: dict, *, all_ssyk: bool = False) -> dict | None:
             return None
         if role(headline, row.get("brief_description") or "")[0] == "other" and not ADJACENT_TITLE_RE.search(headline):
             return None
+    link_id = row.get("id")
+    if type(link_id) not in (int, str) or not str(link_id).strip():
+        raise ValueError("JobAd Links invalid id")
     employer = posting.get("hiringOrganization") or {}
     links = [{"site": link.get("displayName"), "url": link.get("link")} for link in row.get("sourceLinks") or []]
     places = row.get("workplace_addresses") or []
@@ -99,7 +104,7 @@ def project(row: dict, *, all_ssyk: bool = False) -> dict | None:
                            if c.get("concept_label") and (c.get("prediction") or 0) >= COMPETENCE})
     platsbanken = next((m.group(1) for link in links if (m := PLATSBANKEN.search(link["url"] or ""))), None)
     return {
-        "link_id": row["id"],
+        "link_id": str(link_id),
         "platsbanken_id": platsbanken,
         "headline": " ".join((posting.get("title") or "").split()) or None,
         "brief": row.get("brief_description"),
@@ -112,7 +117,7 @@ def project(row: dict, *, all_ssyk: bool = False) -> dict | None:
         "region": first.get("region"),
         "country": first.get("country"),
         "municipalities": sorted({p.get("municipality") for p in places if p.get("municipality")}),
-        "ssyk": row["ssyk_lvl4"],
+        "ssyk": ssyk,
         "language": row.get("detected_language"),
         "employment_type": posting.get("employmentType"),
         "scraper": posting.get("scraper"),
@@ -140,7 +145,7 @@ def extract(archive: bytes, *, all_ssyk: bool = False) -> tuple[list[dict], int]
             if row is None:
                 continue
             if row["link_id"] in seen:
-                raise ValueError(f"ad {row['link_id']} occurs twice in one snapshot")
+                raise ValueError("ad id occurs twice in one snapshot")
             seen.add(row["link_id"])
             rows.append(row)
     return sorted(rows, key=lambda r: r["link_id"]), total
@@ -164,8 +169,10 @@ def check(rows: list[dict], previous: int | None, day: str) -> None:
 
 def ingest(day: str, http, *, all_ssyk: bool = False) -> Path:
     url = f"{INDEX}{day}.tar.gz"
-    response = http.get(url, timeout=(30, 600))
+    response = http.get(url, timeout=(5, 60))
     response.raise_for_status()
+    if getattr(response, "status_code", 200) != 200:
+        raise OSError("Incomplete JobAd Links transfer")
     archive = response.content
     rows, total = extract(archive, all_ssyk=all_ssyk)
     check(rows, previous_rows(day), day)
@@ -190,6 +197,8 @@ def main() -> None:
     index = http.get(INDEX, timeout=60)
     index.raise_for_status()
     published, stored = published_days(index.text), stored_days()
+    if not published:
+        raise ValueError("JobAd Links index has no snapshot dates")
     since = args.since or (stored[-1] if stored else (date.today() - timedelta(days=args.max_days)).isoformat())
     refused_path = rawstore.RAW / SOURCE / "refused.json"
     refused = json.loads(refused_path.read_text(encoding="utf-8")) if refused_path.exists() else {}
@@ -207,22 +216,26 @@ def main() -> None:
     for day in days:
         try:
             ingest(day, http, all_ssyk=True) if args.all_ssyk else ingest(day, http)
+        except ValueError as error:  # a broken snapshot: kept out for good, the next day is read
+            err_code = type(error).__name__
+            refused[day] = err_code
+            write_json(refused_path, refused, indent=1, sort_keys=True, atomic=True)
+            print(f"{day}: refused: {err_code}", flush=True)
+        except Exception as error:  # the server: stop here, keep the stored days, try again next run
+            err_code = type(error).__name__
+            err_msg = str(error)
+            print(f"{day}: failed: {err_code}", file=sys.stderr, flush=True)
+            ingest_run.record_checkpoint_failure("jobtech_links", checkpoint_type="cursor", last_run_id=run_id, status="degraded")
+            failed = True
+            break
+        else:
             fetched_days += 1
             latest_ok = max(latest_ok, day) if latest_ok else day
             ingest_run.commit_checkpoint(
                 "jobtech_links", checkpoint_type="cursor", checkpoint_value=latest_ok, last_run_id=run_id, status="ok",
             )
-        except ValueError as error:  # a broken snapshot: kept out for good, the next day is read
-            refused[day] = str(error)
-            write_json(refused_path, refused, indent=1, sort_keys=True, atomic=True)
-            print(f"{day}: refused: {error}", flush=True)
-        except Exception as error:  # the server: stop here, keep the stored days, try again next run
-            err_code = type(error).__name__
-            err_msg = str(error)
-            print(f"{day}: failed: {err_code}: {error}", file=sys.stderr, flush=True)
-            ingest_run.record_checkpoint_failure("jobtech_links", checkpoint_type="cursor", last_run_id=run_id, status="degraded")
-            failed = True
-            break
+    if days and not fetched_days:
+        failed = True
     outcome = "degraded" if failed else ("succeeded" if fetched_days else "skipped_cached")
     ingest_run.record_source_run(
         run_id=run_id, source_id="jobtech_links", started_at=started, outcome=outcome,

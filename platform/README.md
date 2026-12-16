@@ -41,11 +41,12 @@ The warehouse lives in `warehouse/` and is gitignored: `raw/` for bronze,
 
 ## Subjects
 
-`python platform/orchestration/pipeline.py list` prints the three subjects.
+`python platform/orchestration/pipeline.py list` shows the four subjects.
 
 | Subject | Sources | Models | Documentation |
 |---|---|---|---|
-| Job search (`job_assistant`) | JobTech JobSearch, JobStream, JobAd Links and archives, SCB register, Bolagsverket annual reports, varsel, ATS career boards, TED awards, JSearch | `*/job_assistant` | [docs/products/jobs/job-assistant.md](../docs/products/jobs/job-assistant.md) |
+| Job search (`job_assistant`) | JobStream, JobSearch and stored enrichment | `*/job_assistant` | [Job search](../docs/products/jobs/job-assistant.md) |
+| Job enrichment (`job_enrichment`) | Links, ATS, JSearch, TED, SCB, Bolagsverket, varsel, history and cached labels | Raw only | [Pipeline](../docs/platform/pipeline.md) |
 | Job market (`market`) | JobTech, every archive from 2020 and the daily stream | `*/market` | [docs/products/jobs/job-market.md](../docs/products/jobs/job-market.md) |
 | IT job report (`jobs_analysis`) | JobTech's archives | `*/jobs` | [docs/products/jobs/job-assistant.md#market-view](../docs/products/jobs/job-assistant.md#market-view) |
 

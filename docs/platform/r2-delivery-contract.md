@@ -98,11 +98,12 @@ group manifest contains `schema_version`, `group`, `release`, `published_at`, `c
 `dq` and `reconcile` are written by `platform/helpers/validation/dq_gate.py` after `prepare` and
 before the first upload. `dq` summarises `platform/target/<target>/run_results.json` for every
 subject in `pipeline.yml` with the same `group` and a dbt step: status `pass`, `warn`, `error`, or
-`not_run`, test counts, `failing`, and `warnings`. An `error` (any node with `fail`, `error`, or
-`skipped`) stops publication. If no result file exists for the whole group, status is `not_run` with
-a `reason` and publication continues. If only some subjects have results, a missing non-manual
-subject stops publication as `error` with the `not_run` list. Only the last dbt step in a subject
-leaves a result file.
+`not_run`, test counts, `failing`, and `warnings`. A failed, errored or skipped node blocks publication.
+Missing results for a required non-manual build also block publication, even when all files are
+absent. Manual-only groups can report `not_run`. Only the last dbt step leaves its result file.
+For job-assistant, the gate checks the JobStream cursor in `status.json` before upload.
+Missing, invalid, future or stale cursors block the switch. A concurrent pointer update must
+pass the conditional write against the observed version. Re-read the active group after a conflict.
 
 `reconcile.rows` records row counts for JSON arrays, `rows`/`data`/`items` arrays, Parquet files,
 and any dict-keyed or small files configured under `count_rows` in the delivery spec (such as

@@ -8,7 +8,6 @@ import { l } from '../i18n'
 import type { Query } from './query'
 import {
   ALL_SWEDEN,
-  DEFAULT_PLACE,
   PROFILES,
   PROFILE_KEYS,
   countyOf,
@@ -81,7 +80,7 @@ export default function ScopeBar({
             onQuery(
               {
                 ...query,
-                place: e.target.value === DEFAULT_PLACE ? '' : e.target.value,
+                place: e.target.value === ALL_SWEDEN ? '' : e.target.value,
               },
               true,
             )

@@ -33,6 +33,7 @@
         "required": ["id", "headline", "first_seen", "source_url", "content_hash", "expired"],
         "properties": {
           "id": {"type": "string", "minLength": 1},
+          "review_aliases": {"type": "array", "uniqueItems": true, "items": {"type": "string", "pattern": "^links-[0-9A-Za-z_-]{1,74}$"}},
           "headline": {"type": ["string", "null"]},
           "employer": {"type": ["string", "null"]},
           "organisation_number": {"type": ["string", "null"]},

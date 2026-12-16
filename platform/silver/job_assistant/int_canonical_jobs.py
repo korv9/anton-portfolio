@@ -41,11 +41,7 @@ COLUMNS = [
 
 
 def _clean(value):
-    if value is None:
-        return None
-    if isinstance(value, float) and pd.isna(value):
-        return None
-    if pd.isna(value):
+    if value is None or pd.isna(value):
         return None
     if hasattr(value, "isoformat"):
         return value.isoformat()
@@ -58,8 +54,9 @@ def _date_str(value) -> str | None:
 
 
 def _parse_json(value) -> list:
-    if value is None:
-        return []
+    # DuckDB returns LIST[STRUCT] as a NumPy array through .df(). JSON stays text.
+    if hasattr(value, "tolist"):
+        value = value.tolist()
     if isinstance(value, (list, tuple)):
         return list(value)
     if isinstance(value, str):
@@ -93,6 +90,7 @@ def _place_matcher(ads_df: pd.DataFrame):
 def model(dbt, session):
     dbt.config(materialized="table")
     sys.path.insert(0, str(Path.cwd()))
+    from helpers.job_content import public_url
     from helpers.vacancy_dedup import data_quality_score, deduplicate_listings, fold_text, safe_external_id
 
     ads_df = dbt.ref("int_job_assistant_ads").df()
@@ -112,10 +110,12 @@ def model(dbt, session):
     cutoff = (datetime.now(timezone.utc) - timedelta(days=30)).strftime("%Y-%m-%d")
     listings: list[dict] = []
 
+    # Deduplication keeps the first match. SQL row order can change between identical runs.
     # 1. Platsbanken (canonical priority 1)
     intra_dups: dict[str, list[str]] = {}
     if not ads_df.empty:
-        for row in ads_df.to_dict("records"):
+        ordered = ads_df.sort_values(["is_open", "ad_id"], ascending=[False, True])
+        for row in ordered.to_dict("records"):
             dup_of = _clean(row.get("duplicate_of"))
             ad_id = _clean(row.get("ad_id"))
             if dup_of and ad_id:
@@ -159,7 +159,7 @@ def model(dbt, session):
 
     if not links_df.empty:
         cur_links = links_df[links_df["is_current"] == True]  # noqa: E712
-        for row in cur_links.to_dict("records"):
+        for row in cur_links.sort_values("link_id").to_dict("records"):
             lid = _clean(row.get("link_id"))
             if not lid:
                 continue
@@ -167,7 +167,7 @@ def model(dbt, session):
             if match_kind == "platsbanken_not_in_store":
                 continue
             link_items = _parse_json(row.get("links"))
-            urls = [x.get("url") for x in link_items if isinstance(x, dict) and str(x.get("url") or "").startswith("https://")]
+            urls = [x["url"] for x in link_items if isinstance(x, dict) and public_url(x.get("url"))]
             if not urls:
                 continue
             listings.append({
@@ -182,7 +182,7 @@ def model(dbt, session):
                 "published": _date_str(row.get("published")),
                 "first_seen": _date_str(row.get("first_snapshot")),
                 "last_seen": _date_str(row.get("last_snapshot")),
-                "application_deadline": _date_str(row.get("application_deadline") or row.get("valid_through")),
+                "application_deadline": _date_str(row.get("application_deadline")) or _date_str(row.get("valid_through")),
                 "closed_at": _date_str(row.get("removed_on")),
                 "status": "open",
                 "is_active": True,
@@ -205,7 +205,7 @@ def model(dbt, session):
                 ascending=False,
                 na_position="last",
             ).drop_duplicates(subset=["url"], keep="first")
-        for row in cur_ats.to_dict("records"):
+        for row in cur_ats.sort_values("url").to_dict("records"):
             url = _clean(row.get("url"))
             if not url or not url.startswith("https://"):
                 continue
@@ -240,7 +240,7 @@ def model(dbt, session):
     # 4. JSearch (priority 4)
     if not jsearch_df.empty:
         cur_js = jsearch_df[jsearch_df["is_current"] == True]  # noqa: E712
-        for row in cur_js.to_dict("records"):
+        for row in cur_js.sort_values("jsearch_id").to_dict("records"):
             jid = _clean(row.get("jsearch_id"))
             if not jid:
                 continue
@@ -275,7 +275,8 @@ def model(dbt, session):
     out = []
     for entry in merged:
         cid = entry["id"]
-        merged_ids = list(dict.fromkeys(entry["merged_ids"] + intra_dups.get(cid, [])))
+        aliases = [alias for member in entry["merged_ids"] for alias in intra_dups.get(member, [])]
+        merged_ids = list(dict.fromkeys(entry["merged_ids"] + aliases))
         out.append({
             "canonical_job_id": cid,
             "organisation_number": entry.get("organisation_number"),

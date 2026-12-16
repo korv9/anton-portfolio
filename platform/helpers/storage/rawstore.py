@@ -24,7 +24,7 @@ import hashlib
 import json
 import os
 import time
-from functools import lru_cache
+import zlib
 from datetime import datetime, timezone
 from email.utils import format_datetime, parsedate_to_datetime
 from pathlib import Path
@@ -45,10 +45,11 @@ RAW = Path(os.environ.get("PORTFOLIO_RAW", WAREHOUSE / "raw"))
 USER_AGENT = "anton-portfolio-ingest/1.0 (+https://github.com/korv9/anton-portfolio)"
 
 
-def session() -> requests.Session:
-    """A session that retries throttling and transient server errors with backoff."""
+def session(*, retries: int = 5) -> requests.Session:
+    """Retry transient failures unless the caller owns the retry and time budget."""
     http = requests.Session()
-    retry = Retry(total=5, backoff_factor=2, status_forcelist=[429, 500, 502, 503, 504],
+    retry = Retry(total=retries, backoff_factor=2, backoff_jitter=0.5,
+                  status_forcelist=[429, 500, 502, 503, 504], raise_on_status=bool(retries),
                   allowed_methods=["GET", "POST"])
     http.mount("https://", HTTPAdapter(max_retries=retry))
     http.headers["User-Agent"] = USER_AGENT
@@ -71,15 +72,29 @@ def full_refresh() -> bool:
     return os.environ.get("PORTFOLIO_FULL_REFRESH", "").lower() in {"1", "true", "yes"}
 
 
-@lru_cache(maxsize=32)
-def _records(path: Path, size: int, modified: int) -> dict:
+# One index per source. Re-parsing the whole log after every board append was quadratic.
+_indexes: dict[Path, tuple[tuple[int, int, int], dict[str, dict]]] = {}
+
+
+def _stamp(path: Path) -> tuple[int, int, int]:
+    stat = path.stat()
+    return stat.st_ino, stat.st_size, stat.st_mtime_ns
+
+
+def _records(path: Path) -> dict[str, dict]:
+    stamp = _stamp(path)
+    if path in _indexes and _indexes[path][0] == stamp:
+        return _indexes[path][1]
     records = {}
-    for line in path.read_text(encoding="utf-8").splitlines():
-        try:
-            record = json.loads(line)
-            records[record["path"]] = record
-        except (ValueError, KeyError, TypeError):
-            continue  # An interrupted final manifest line is not provenance.
+    with path.open("rb") as lines:
+        for line in lines:
+            try:
+                record = json.loads(line)
+                if isinstance(record, dict) and "error" not in record:
+                    records[record["path"]] = record
+            except (ValueError, KeyError, TypeError):
+                continue  # An interrupted final manifest line is not provenance.
+    _indexes[path] = stamp, records
     return records
 
 
@@ -88,8 +103,7 @@ def latest_record(source: str, relative: str) -> dict | None:
     manifest = RAW / source / "_manifest.jsonl"
     if not manifest.is_file():
         return None
-    stat = manifest.stat()
-    records = _records(manifest, stat.st_size, stat.st_mtime_ns)
+    records = _records(manifest)
     if relative in records:
         return records[relative]
     versions = [r for r in records.values() if r.get("logical_path") == relative and r.get("sha256")]
@@ -101,12 +115,11 @@ def verified_record(source: str, relative: str) -> dict | None:
     manifest = RAW / source / "_manifest.jsonl"
     if not manifest.is_file():
         return None
-    stat = manifest.stat()
-    record = _records(manifest, stat.st_size, stat.st_mtime_ns).get(relative)
+    record = _records(manifest).get(relative)
     try:
         if record and stored_sha(RAW / source / relative) == record["sha256"]:
             return record
-    except (OSError, EOFError, ValueError, KeyError):
+    except (OSError, EOFError, ValueError, KeyError, zlib.error):
         pass
     return None
 
@@ -161,10 +174,14 @@ def store(source: str, relative: str, payload: bytes, *, url: str, method: str =
     digest = sha256(payload)
     try:
         changed = stored_sha(path) != digest
-    except (OSError, EOFError, ValueError):
+    except (OSError, EOFError, ValueError, zlib.error):
         changed = True
     previous = latest_record(source, logical_path or relative) or {}
+    # An interrupted writer must not push an unlogged replacement, even on an always() step.
+    pending = path.with_name(path.name + ".pending.tmp")
     if changed:
+        if not relative.startswith(("raw/", "stream/raw/")):  # local-only JobTech payloads
+            pending.touch()
         data = gzip.compress(payload, mtime=0) if path.suffix == ".gz" else payload
         write_bytes_retrying(path, data)
     now = datetime.now(timezone.utc).isoformat(timespec="seconds")
@@ -187,6 +204,7 @@ def store(source: str, relative: str, payload: bytes, *, url: str, method: str =
     if logical_path:
         record["logical_path"] = logical_path
     append_manifest(source, record)
+    pending.unlink(missing_ok=True)
     return path
 
 
@@ -230,14 +248,18 @@ def mismatched(paths: list[str], since: float = 0) -> list[str]:
         files = [base] if base.is_file() else sorted(base.rglob("*")) if base.is_dir() else []
         for path in files:
             relative = path.relative_to(RAW / source).as_posix()
-            if not path.is_file() or path.stat().st_mtime < since or relative == "_manifest.jsonl"                     or relative.endswith(".tmp"):
+            if relative.endswith(".pending.tmp"):
+                bad.append(f"{source}/{relative}")
+                continue
+            if (not path.is_file() or path.stat().st_mtime < since or relative == "_manifest.jsonl"
+                    or relative.endswith(".tmp")):
                 continue
             record = latest_record(source, relative)
             if not record or record.get("path") != relative or not record.get("sha256"):
                 continue
             try:
                 same = stored_sha(path) == record["sha256"]
-            except (OSError, EOFError, ValueError):
+            except (OSError, EOFError, ValueError, zlib.error):
                 same = False
             if not same:
                 bad.append(f"{source}/{relative}")
@@ -245,29 +267,42 @@ def mismatched(paths: list[str], since: float = 0) -> list[str]:
 
 
 def record_error(source: str, relative: str, url: str, error: object) -> None:
-    """Log a failed request in the fetch log (counted as `errors` by fetch_summary). The line has
-    no method or hash, so models that read the manifest for stored files skip it."""
-    append_manifest(source, {"path": relative, "url": url,
+    """Keep the request URL and exception text out of the public failure log."""
+    status = getattr(getattr(error, "response", None), "status_code", None)
+    append_manifest(source, {"path": relative, "http_status": status,
                              "fetched_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
-                             "error": str(error).splitlines()[0][:300]})
+                             "error": type(error).__name__, **lineage(None)})
+
+
+def append_jsonl(path: Path, row: dict) -> None:
+    """Append one complete line under the pipeline's single-writer lock. Repair a torn tail."""
+    data = json.dumps(row, ensure_ascii=False, allow_nan=False).encode("utf-8") + b"\n"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("a+b") as handle:
+        if handle.seek(0, 2):
+            handle.seek(-1, 2)
+            if handle.read(1) != b"\n":
+                handle.seek(0)
+                tail = handle.read().rsplit(b"\n", 1)[-1]
+                try:
+                    json.loads(tail)
+                except ValueError:
+                    handle.truncate(handle.tell() - len(tail))
+                else:
+                    handle.write(b"\n")
+        handle.write(data)
 
 
 def append_manifest(source: str, record: dict) -> None:
-    manifest_path = RAW / source / "_manifest.jsonl"
-    manifest_path.parent.mkdir(parents=True, exist_ok=True)
-    # A killed append may leave a fragment; discard it before writing the next record.
-    if manifest_path.exists():
-        with manifest_path.open("rb+") as handle:
-            handle.seek(0, 2)
-            size = handle.tell()
-            if size:
-                handle.seek(-1, 2)
-                if handle.read(1) != b"\n":
-                    handle.seek(0)
-                    tail = handle.read().rfind(b"\n")
-                    handle.truncate(tail + 1)
-    with manifest_path.open("a", encoding="utf-8") as manifest:
-        manifest.write(json.dumps(record, ensure_ascii=False) + "\n")
+    path = RAW / source / "_manifest.jsonl"
+    cached = _indexes.get(path)
+    update = cached and path.is_file() and cached[0] == _stamp(path)
+    append_jsonl(path, record)
+    if update:
+        records = cached[1]
+        if "path" in record and "error" not in record:
+            records[record["path"]] = record
+        _indexes[path] = _stamp(path), records
 
 
 def fetch(http: requests.Session, source: str, relative: str, url: str, *, method: str = "GET",
@@ -299,23 +334,29 @@ def fetch(http: requests.Session, source: str, relative: str, url: str, *, metho
             return path
     previous = latest_record(source, relative) if not full_refresh() else None
     if previous and not verified_record(source, previous["path"]):
-        previous = None  # no stored copy to fall back on: ask for the whole answer
+        previous = None
     if method == "POST":
         response = http.post(url, json=body, timeout=timeout, headers=headers)
     else:
         ask = {}
-        if previous and previous.get("url") == url:
+        # A validator only applies to the same request. Keep the prior size for truncation checks.
+        if (previous and previous.get("url") == url and previous.get("method") == method
+                and previous.get("headers") == headers and previous.get("body") == body):
             if previous.get("etag"):
                 ask["If-None-Match"] = previous["etag"]
             if previous.get("source_modified_at"):
                 ask["If-Modified-Since"] = format_datetime(
                     datetime.fromisoformat(previous["source_modified_at"]), usegmt=True)
         response = http.get(url, timeout=timeout, headers={**(headers or {}), **ask} or None)
-        if ask and getattr(response, "status_code", 200) == 304:
+        if getattr(response, "status_code", 200) == 304:
+            if not ask or not verified_record(source, previous["path"]):
+                raise ValueError(f"{source}/{relative}: 304 without a verified matching response")
             if pause:
                 time.sleep(pause)
             return not_modified(source, previous, getattr(response, "headers", None))
     response.raise_for_status()
+    if getattr(response, "status_code", 200) in (206, 304) or not response.content:
+        raise ValueError(f"{source}/{relative}: incomplete response; stored copy kept")
     if pause:
         time.sleep(pause)
     try:
@@ -326,11 +367,9 @@ def fetch(http: requests.Session, source: str, relative: str, url: str, *, metho
             validate(response.content)
     except (ValueError, KeyError, TypeError) as error:
         raise ValueError(
-            f"{source}/{relative}: rejected the answer from {url} "
+            f"{source}/{relative}: rejected the answer "
             f"(HTTP {getattr(response, 'status_code', '?')}, "
-            f"{getattr(response, 'headers', {}).get('Content-Type')}, "
-            f"{len(response.content)} bytes, starts "
-            f"{response.content[:60]!r}); the stored copy is kept: {error}") from error
+            f"{len(response.content)} bytes, {type(error).__name__}); the stored copy is kept") from None
     save = store_version if versioned else store
     return save(source, relative, response.content, url=url, method=method, body=body,
                 headers=headers, served=getattr(response, "headers", None))
@@ -341,24 +380,38 @@ def fetch_summary(source: str, since: str | None = None) -> dict:
     files and bytes as last fetched, and with `since` (an ISO time) how many fetches, changes
     and failed requests came after it. Reads lines keyed by `path` (store) or `source` (feeds)."""
     manifest = RAW / source / "_manifest.jsonl"
-    lines = []
-    if manifest.is_file():
-        for line in manifest.read_text(encoding="utf-8").splitlines():
+    latest = {}
+    attempted = changed = None
+    fetched = updates = errors = 0
+    if not manifest.is_file():
+        return {"source_key": source, "fetched_at": None}
+    with manifest.open("rb") as lines:
+        for line in lines:
             try:
                 record = json.loads(line)
                 key = record.get("path") or record["source"]
-                if not key.startswith("_checkpoints/") and record["fetched_at"]:
-                    lines.append((key, record))
+                stamp = record["fetched_at"]
+                if key.startswith("_checkpoints/") or not isinstance(stamp, str) or not stamp:
+                    continue
             except (ValueError, KeyError, TypeError, AttributeError):
                 continue  # An interrupted final line is not a fetch.
-    if not lines:
+            attempted = max(attempted or stamp, stamp)
+            recent = bool(since and stamp >= since)
+            if record.get("error"):
+                errors += recent
+                continue
+            latest[key] = record
+            fetched += recent
+            if record.get("changed"):
+                updates += recent
+                changed = max(changed or stamp, stamp)
+    if not attempted:
         return {"source_key": source, "fetched_at": None}
-    latest = dict(lines)
-    changed = [r["fetched_at"] for _, r in lines if r.get("changed")]
     summary = {
         "source_key": source,
-        "fetched_at": max(r["fetched_at"] for r in latest.values()),
-        "content_changed_at": max(changed) if changed else None,
+        "last_attempt_at": attempted,
+        "fetched_at": max((r["fetched_at"] for r in latest.values()), default=None),
+        "content_changed_at": changed,
         "files": len(latest),
         "bytes": sum(r.get("bytes") or 0 for r in latest.values()),
     }
@@ -366,10 +419,7 @@ def fetch_summary(source: str, since: str | None = None) -> dict:
     if served := [r["source_modified_at"] for r in latest.values() if r.get("source_modified_at")]:
         summary["source_modified_at"] = max(served)
     if since:
-        recent = [r for _, r in lines if r["fetched_at"] >= since]
-        summary |= {"fetched": len(recent),
-                    "changed": sum(1 for r in recent if r.get("changed")),
-                    "errors": sum(1 for r in recent if r.get("error"))}
+        summary |= {"fetched": fetched, "changed": updates, "errors": errors}
     return summary
 
 

@@ -16,13 +16,7 @@ import {
 import { num } from './labels'
 import { CONTRACT_GROUP_DIMS, EMPLOYER_GROUP_DIMS } from './mapBricks'
 import { LEVELS, WORKS, type Facet, type MapMode, type Query } from './query'
-import {
-  ALL_SWEDEN,
-  DEFAULT_PLACE,
-  PROFILE_KEYS,
-  PROFILES,
-  type Profile,
-} from './scope'
+import { ALL_SWEDEN, PROFILE_KEYS, PROFILES, type Profile } from './scope'
 import { stackOf } from './stack'
 
 const LEVEL_SHORT: Record<string, [string, string]> = {
@@ -125,7 +119,7 @@ export default function GroupBar({
   const topPlaces = useMemo(() => {
     if (!counts?.place) return []
     return [...counts.place.entries()]
-      .filter(([k, n]) => n > 0 && k !== ALL_SWEDEN && k !== DEFAULT_PLACE)
+      .filter(([k, n]) => n > 0 && k !== ALL_SWEDEN)
       .sort((a, b) => b[1] - a[1])
       .slice(0, 14)
   }, [counts])

@@ -24,7 +24,7 @@ on:
       ats-max-orgs:
         description: >-
           Organisations the ATS discovery sweep may try (ATS_DISCOVER_MAX_ORGS). A backfill of
-          job_assistant sets e.g. 8000; the sweep saves its progress, so a stopped run resumes.
+          job_enrichment can raise this limit within the time budget.
         type: string
         default: ''
 
@@ -55,4 +55,5 @@ jobs:
       with-needs: true
       allow-row-drop: ${{ inputs.allow-row-drop }}
       ats-max-orgs: ${{ inputs.ats-max-orgs }}
-      workers-ai: true
+      enrichment: ${{ contains(inputs.subjects, 'job_enrichment') }}
+      ml: ${{ contains(inputs.subjects, 'job_assistant') }}

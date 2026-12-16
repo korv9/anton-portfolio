@@ -1,121 +1,294 @@
-"""Net turnover, the year's result and average employees per employer and financial year, from the
-digitally filed annual reports Bolagsverket publishes for free as weekly bulk files (from 2020).
+"""Incrementally read Bolagsverket's weekly iXBRL ZIPs for followed employers.
 
-    python platform/bronze/job_assistant/annual_reports.py               # up to --gigabytes of new files
-    python platform/bronze/job_assistant/annual_reports.py --gigabytes 0 # every file not read yet
-    python platform/bronze/job_assistant/annual_reports.py --gigabytes 0 --from-year 2020  # the whole archive
+    python platform/bronze/job_assistant/annual_reports.py --from-year 2023 --gigabytes 0.5
 
-The files are listed at BASE (an S3 bucket listing, `arsredovisningar/<year>/<week>_<n>.zip`, about
-140 GB from 2020 to 2026, a few files a week since). By default the folders from 2025 are read: the
-financial years 2024 and 2025; --from-year reaches further back. Each holds one ZIP per report, named
-`<organisation number>_<period end>.zip`, with the report's iXBRL files; companies.archive_figures
-reads them. Only the employers register.followed names are read. A file is read once (its key and
-ETag are recorded) and nothing of it is kept but the figures: raw/job_assistant/annual_reports.json,
-written after every file so an interrupted run resumes. A later filing for the same period replaces
-an earlier one.
+The byte limit includes listing pages, retries and incomplete downloads. Repeat the command
+for older years. Each complete ZIP commits its ETag and figures in one atomic replacement of
+annual_reports.json. The separate status file is advisory and never advances that checkpoint.
 """
 from __future__ import annotations
 
 import argparse
+import io
 import json
+import math
+import random
 import re
 import tempfile
+import time
+import xml.etree.ElementTree as ET
 import zipfile
-from datetime import datetime, timezone
-from pathlib import Path
+import zlib
+from collections import deque
+from dataclasses import dataclass
+from datetime import UTC, date, datetime, timedelta
+from http.client import IncompleteRead
+from typing import BinaryIO
 
 import requests
-
-from bronze.job_assistant._store import store_dir, write_atomic  # noqa: E402
-from bronze.job_assistant.companies import archive_figures  # noqa: E402
-from bronze.job_assistant.register import followed  # noqa: E402
-from helpers.storage import rawstore  # noqa: E402
+from bronze.job_assistant._store import store_dir, write_atomic
+from bronze.job_assistant.companies import archive_figures
+from bronze.job_assistant.register import followed
+from helpers.storage import ingest_run, rawstore
+from urllib3.exceptions import HTTPError as TransportError
+from urllib3.util.retry import Retry
 
 BASE = "https://vardefulla-datamangder.bolagsverket.se/arsredovisningar-bulkfiler"
+TRANSFER_SECONDS = 150
+NETWORK_ERRORS = (requests.RequestException, TransportError, IncompleteRead)
+SOURCE_ERRORS = (*NETWORK_ERRORS, zipfile.BadZipFile, zlib.error, ET.ParseError, ValueError, OverflowError, TimeoutError)
 
 
-def listing(http) -> list[tuple[str, str, int]]:
-    """(key, ETag, bytes) of every bulk file, oldest first."""
-    out, marker = [], ""
-    while True:
-        params = {"prefix": "arsredovisningar/", **({"marker": marker} if marker else {})}
-        text = http.get(BASE, params=params, timeout=60).text
-        found = re.findall(r"<Key>([^<]+)</Key>.*?<ETag>([^<]+)</ETag>\s*<Size>(\d+)</Size>", text, re.S)
-        out += [(k, e.replace("&#34;", "").strip('"'), int(s)) for k, e, s in found]
-        if "<IsTruncated>true</IsTruncated>" not in text or not found:
-            return sorted(out)
-        marker = found[-1][0]
+@dataclass
+class Budget:
+    deadline: float
+    bytes_left: int
+    retry_count: int = 0
 
 
-def read(path: Path, wanted: set[str]) -> dict[str, dict]:
-    """{organisation number: {period end: figures}} of the wanted companies in one bulk file."""
-    out: dict[str, dict] = {}
-    with zipfile.ZipFile(path) as bulk:
-        for name in bulk.namelist():
-            m = re.match(r"(?:.*/)?(\d{10})_(\d{4}-\d{2}-\d{2})\.zip$", name)
-            if not m or m.group(1) not in wanted:
-                continue
-            figures = archive_figures(bulk.read(name))
-            own = figures.get(m.group(2)) or {}
-            if own:
-                out.setdefault(m.group(1), {})[m.group(2)] = own
-    return out
+def remaining(deadline: float) -> float:
+    seconds = deadline - time.monotonic()
+    if seconds <= 0:
+        raise TimeoutError("annual report deadline reached")
+    return seconds
+
+
+def transfer(http, budget: Budget, output: BinaryIO, *, params=None, key="", etag="", size=0) -> None:
+    """GET once plus at most one transient retry, under the same per-file deadline."""
+    deadline = min(budget.deadline, time.monotonic() + TRANSFER_SECONDS)
+    headers = {"Accept-Encoding": "identity"}
+    if etag:
+        headers["If-Match"] = f'"{etag}"'
+    url = f"{BASE}/{key}" if key else BASE
+    for attempt in range(2):
+        if budget.bytes_left <= 0:
+            raise ValueError("no transfer budget left")
+        seconds = remaining(deadline)
+        output.seek(0)
+        output.truncate()
+        budget.retry_count += attempt
+        try:
+            with http.get(url, params=params, headers=headers, stream=True, allow_redirects=False,
+                          timeout=(min(5, seconds), min(15, seconds))) as response:
+                response.raise_for_status()
+                if response.status_code != 200 or response.headers.get("Content-Encoding", "identity") != "identity":
+                    raise ValueError("unexpected bulk response")
+                if etag and response.headers.get("ETag", "").strip('"') != etag:
+                    raise ValueError("bulk ETag changed since listing")
+                if size and int(response.headers.get("Content-Length", size)) != size:
+                    raise ValueError("bulk size changed since listing")
+                # read1 does at most one underlying read. Account for partial chunks before
+                # another socket read can fail, and never request more than the remaining cap.
+                while budget.bytes_left > 0:
+                    remaining(deadline)
+                    chunk = response.raw.read1(min(256 * 1024, budget.bytes_left))
+                    budget.bytes_left -= len(chunk)
+                    remaining(deadline)
+                    if not chunk:
+                        break
+                    output.write(chunk)
+                    if output.tell() > (size or 1_048_576):
+                        raise ValueError("oversized bulk response")
+                if size and output.tell() != size:
+                    raise IncompleteRead(b"", size - output.tell())
+                output.seek(0)
+                return
+        except NETWORK_ERRORS as exc:
+            # http.client can fail with extra partial bytes. urllib3 reports the cumulative
+            # count as an integer, which read1 has already charged.
+            if isinstance(exc, IncompleteRead) and isinstance(exc.partial, bytes):
+                budget.bytes_left -= len(exc.partial)
+            response = getattr(exc, "response", None)
+            if response is not None and response.status_code not in (429, 500, 502, 503, 504):
+                raise
+            if attempt or budget.bytes_left < max(1, size):
+                raise
+            retry_after = Retry().get_retry_after(response) if response is not None else None
+            wait = retry_after or 1 + random.random()
+            if wait >= remaining(deadline):
+                raise
+            time.sleep(wait)
 
 
 def key_year(key: str) -> int | None:
-    """Extract the 4-digit year segment from an S3 bulk key like arsredovisningar/2025/01_1.zip."""
-    parts = key.split("/")
-    if len(parts) < 3 or key.endswith("/") or not re.fullmatch(r"\d{4}", parts[1]):
-        return None
-    return int(parts[1])
+    match = re.fullmatch(r"arsredovisningar/([0-9]{4})/[0-9]+_[0-9]+\.zip", key)
+    return int(match[1]) if match else None
 
 
-def main() -> None:
+def order(key: str) -> tuple[int, ...]:
+    """Order filings numerically, including week parts such as 26_2 and 26_19."""
+    return tuple(map(int, re.findall(r"[0-9]+", key)))
+
+
+def listing(http, budget: Budget) -> list[tuple[str, str, int]]:
+    """Validate all S3 pages before choosing work. A broken listing cannot mean 'caught up'."""
+    files = {}
+    marker = ""
+    while True:
+        page = io.BytesIO()
+        params = {"prefix": "arsredovisningar/", **({"marker": marker} if marker else {})}
+        transfer(http, budget, page, params=params)
+        root = ET.parse(page).getroot()
+        truncated = root.findtext("{*}IsTruncated")
+        entries = root.findall("{*}Contents")
+        if root.tag.split("}")[-1] != "ListBucketResult" or truncated not in ("true", "false") or not entries:
+            raise ValueError("invalid bulk listing")
+        for item in entries:
+            key = item.findtext("{*}Key") or ""
+            if key_year(key) is None:
+                continue
+            tag = (item.findtext("{*}ETag") or "").strip('"')
+            size = int(item.findtext("{*}Size") or 0)
+            if not tag or size <= 0 or key in files:
+                raise ValueError("missing or duplicate bulk metadata")
+            files[key] = (key, tag, size)
+        if truncated == "false":
+            if not files:
+                raise ValueError("no annual report archives in listing")
+            return list(files.values())
+        last = entries[-1].findtext("{*}Key") or ""
+        if last <= marker:
+            raise ValueError("bulk listing did not advance")
+        marker = last
+
+
+def read(archive: BinaryIO, wanted: set[str], deadline: float, key: str, companies: dict) -> dict[str, dict]:
+    """Stage selected figures in memory. An invalid report rejects the whole archive."""
+    out: dict[str, dict] = {}
+    with zipfile.ZipFile(archive) as bulk:
+        reports = 0
+        for member in bulk.infolist():
+            remaining(deadline)
+            match = re.fullmatch(r"(?:.*/)?([0-9]{10})_([0-9]{4}-[0-9]{2}-[0-9]{2})\.zip", member.filename)
+            if not match:
+                continue
+            reports += 1
+            number, end = match.groups()
+            if number not in wanted:
+                continue
+            date.fromisoformat(end)
+            if member.file_size > 64 * 1024 * 1024:
+                raise ValueError("oversized individual report")
+            own = archive_figures(bulk.read(member)).get(end) or {}
+            if not all(math.isfinite(value) for value in own.values()):
+                raise ValueError("nonfinite annual report figure")
+            previous = companies.get(number, {}).get(end, {})
+            # A historical batch can arrive after a later, corrected filing.
+            if order(key) < order(previous.get("file", "")):
+                continue
+            if previous.keys() - own.keys() - {"file"}:
+                raise ValueError("revised filing lost an existing figure")
+            if own:
+                out.setdefault(number, {})[end] = {**own, "file": key}
+        if not reports:
+            raise ValueError("no reports in bulk archive")
+    return out
+
+
+def category(error: Exception) -> str:
+    if isinstance(error, TimeoutError):
+        return "time_budget_exceeded"
+    if isinstance(error, NETWORK_ERRORS):
+        response = getattr(error, "response", None)
+        if response is not None and (response.status_code == 429 or "Retry-After" in response.headers):
+            return "rate_limited"
+        return "network_error"
+    return "schema_error"
+
+
+def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
-    ap.add_argument("--gigabytes", type=float, default=2.0, help="new bytes to read this run; 0 for all")
+    ap.add_argument("--gigabytes", type=float, default=0.5, help="maximum GB transferred including failed requests")
     ap.add_argument("--from-year", type=int, default=2025, help="the first year folder to read")
+    ap.add_argument("--seconds", type=int, default=300)
+    ap.add_argument("--max-files", type=int, default=4, help="maximum archives attempted, including failures")
     args = ap.parse_args()
+    if not math.isfinite(args.gigabytes * 1e9) or args.gigabytes < 1e-9 or min(args.seconds, args.max_files) < 1:
+        ap.error("budgets must be positive")
+
+    start = time.monotonic()
+    limit = int(args.gigabytes * 1e9)
+    budget = Budget(start + args.seconds, limit)
     path = store_dir() / "annual_reports.json"
     state = json.loads(path.read_text(encoding="utf-8")) if path.exists() else {"read": {}, "companies": {}}
-    http = rawstore.session()
-    wanted = followed()
-    todo = [
-        f for f in listing(http)
-        if state["read"].get(f[0]) != f[1] and (year := key_year(f[0])) is not None and year >= args.from_year
-    ]
-    budget, used, done, failed = args.gigabytes * 1e9, 0, 0, 0
-    for key, etag, size in todo:
-        if budget and used + size > budget and done:
-            break
-        ok = False
-        for attempt in range(2):
-            try:
-                with tempfile.TemporaryDirectory() as folder:
-                    local = Path(folder) / "bulk.zip"
-                    with http.get(f"{BASE}/{key}", stream=True, timeout=(30, 300)) as r, local.open("wb") as out:
-                        r.raise_for_status()
-                        for chunk in r.iter_content(1 << 20):
-                            out.write(chunk)
-                    for number, periods in read(local, wanted).items():
-                        for end, figures in periods.items():
-                            state["companies"].setdefault(number, {})[end] = {**figures, "file": key}
-                ok = True
+    status_path = path.with_name("annual_reports_status.json")
+    previous = ingest_run.read_status(status_path)
+    failures = previous.get("failed_files", {})
+    oldest = previous.get("next_oldest", False)
+    now = ingest_run.utc_now()
+    result = {"source": "annual_reports", "started_at": now, "last_success_at": previous.get("last_success_at"),
+              "source_updated_at": state.get("updated_at"), "files_attempted": 0, "files_read": 0,
+              "files_remaining": None, "error_category": None}
+    # No hidden adapter retries. This batch owns the byte, retry and time limits.
+    http = rawstore.session(retries=0)
+    try:
+        wanted = followed()
+        if not wanted:
+            raise ValueError("no employers to follow")
+        eligible = [f for f in listing(http, budget) if (year := key_year(f[0])) is not None and year >= args.from_year]
+        if not eligible:
+            raise ValueError("no annual report archives in the requested years")
+        result["latest_available_file"] = max((key for key, _, _ in eligible), key=order)
+        pending = [f for f in eligible if state["read"].get(f[0]) != f[1]]
+        result["files_remaining"] = len(pending)
+        queue = deque(sorted(pending, key=lambda f: order(f[0])))
+        while queue and result["files_attempted"] < args.max_files:
+            # A large archive may need the whole window. Leave it queued for next time
+            # instead of charging a failed download to the next small slice of time.
+            if remaining(budget.deadline) < TRANSFER_SECONDS and result["files_attempted"]:
                 break
-            except (requests.RequestException, zipfile.BadZipFile, OSError) as exc:
-                if attempt == 0:
-                    print(f"{key}: transient download error ({exc}), retrying once", flush=True)
-                else:
-                    print(f"{key}: skipped after retry ({exc})", flush=True)
-                    failed += 1
-        if not ok:
-            continue
-        state["read"][key] = etag
-        state.update(schema_version=1, source=BASE, updated_at=datetime.now(timezone.utc).isoformat(timespec="seconds"))
-        write_atomic(path, state)
-        used, done = used + size, done + 1
-        print(f"{key}: read ({used / 1e9:.1f} GB this run)", flush=True)
-    print(f"annual reports: {done} files read, {failed} failed, {len(todo) - done} left, {len(state['companies'])} employers with figures")
+            key, etag, size = queue.popleft() if oldest else queue.pop()
+            failed = failures.get(key, {})
+            if failed.get("etag") == etag and failed["retry_after"] > now:
+                result["error_category"] = failed["category"]
+                continue
+            if size > budget.bytes_left:
+                continue
+            oldest = not oldest
+            result["files_attempted"] += 1
+            try:
+                with tempfile.TemporaryFile() as archive:
+                    transfer(http, budget, archive, key=key, etag=etag, size=size)
+                    staged = read(archive, wanted, budget.deadline, key, state["companies"])
+                    remaining(budget.deadline)
+            except SOURCE_ERRORS as error:
+                reason = result["error_category"] = category(error)
+                retry = datetime.now(UTC) + timedelta(days=1)
+                failures[key] = {"etag": etag, "retry_after": retry.isoformat(timespec="seconds"), "category": reason}
+                # Persist the cooldown before another download can be interrupted.
+                write_atomic(status_path, {**result, "status": "degraded", "failed_files": failures, "next_oldest": oldest})
+                print(f"{key}: {reason} ({type(error).__name__})", flush=True)
+                if reason == "rate_limited":
+                    break
+                continue
+            for number, periods in staged.items():
+                state["companies"].setdefault(number, {}).update(periods)
+            state["read"][key] = etag
+            state.update(schema_version=1, source=BASE, updated_at=ingest_run.utc_now())
+            write_atomic(path, state)
+            failures.pop(key, None)
+            result["source_updated_at"] = state["updated_at"]
+            result["files_read"] += 1
+            result["files_remaining"] -= 1
+            print(f"{key}: committed, {limit - budget.bytes_left} bytes received this run", flush=True)
+        if pending and not result["files_attempted"] and not result["error_category"]:
+            result["error_category"] = "byte_budget_exceeded"
+    except SOURCE_ERRORS as error:
+        result["error_category"] = category(error) if budget.bytes_left else "byte_budget_exceeded"
+        print(f"annual reports: {result['error_category']} ({type(error).__name__})", flush=True)
+    finally:
+        http.close()
+    complete = result["files_remaining"] == 0 and not result["error_category"]
+    result.update(last_checked_at=ingest_run.utc_now(), bytes_received=limit - budget.bytes_left,
+                  latest_committed_file=max(state["read"], key=order, default=None),
+                  retry_count=budget.retry_count, duration_seconds=round(time.monotonic() - start, 2),
+                  status="succeeded" if complete else "partial_success" if result["files_read"] else "degraded")
+    if complete:
+        result["last_success_at"] = result["last_checked_at"]
+    write_atomic(status_path, {**result, "failed_files": failures, "next_oldest": oldest})
+    print(json.dumps(result), flush=True)
+    return ingest_run.DEGRADED if result["error_category"] else 0
 
 
 if __name__ == "__main__":
-    main()
+    raise SystemExit(main())

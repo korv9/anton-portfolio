@@ -29,15 +29,15 @@ import re
 import time
 import zipfile
 from collections import defaultdict
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 from pathlib import Path
 
 import pyarrow as pa
 import pyarrow.parquet as pq
 import requests
+
+from helpers.core.io import write_bytes_retrying, write_json
 from helpers.storage.rawstore import RAW
-
-
 from helpers.archive_tls import VERIFY
 from bronze.jobtech.ingest_history import download
 
@@ -50,9 +50,13 @@ FIRST_YEAR = 2020
 
 def published_archives() -> list[str]:
     """Every archive from FIRST_YEAR in JobTech's listing: '2024', '2026-Q1', ..."""
-    html = requests.get(INDEX, timeout=60, verify=VERIFY).text
-    names = sorted(set(re.findall(r'historiska/(\d{4}(?:-Q\d)?)\.jsonl\.zip', html)))
-    return [n for n in names if int(n[:4]) >= FIRST_YEAR]
+    response = requests.get(INDEX, timeout=60, verify=VERIFY)
+    response.raise_for_status()
+    names = set(re.findall(r'historiska/(\d{4}(?:-Q[1-4])?)\.jsonl\.zip', response.text))
+    available = sorted(n for n in names if int(n[:4]) >= FIRST_YEAR)
+    if not available:
+        raise ValueError("JobTech returned no historical archives")
+    return available
 
 
 def remote_stamp(name: str) -> dict:
@@ -63,11 +67,35 @@ def remote_stamp(name: str) -> dict:
             "last_modified": response.headers.get("Last-Modified")}
 
 
-def first(value):
+def first(value) -> dict:
     """A taxonomy value is an object, or in some archives a list of them."""
     if isinstance(value, list):
-        return next((v for v in value if v), None) or {}
-    return value or {}
+        return next((v for v in value if isinstance(v, dict) and v), {})
+    return value if isinstance(value, dict) else {}
+
+
+def text(value) -> str | None:
+    """Keep scalar taxonomy values. Older archives can supply numeric codes."""
+    if isinstance(value, str):
+        return value.strip() or None
+    return str(value) if type(value) is int else None
+
+
+def ad_id(ad: dict) -> str:
+    key = text(ad.get("id")) if isinstance(ad, dict) else None
+    if not key:
+        raise ValueError("JobTech ad missing a valid id")
+    return key
+
+
+def publication_day(ad: dict) -> str:
+    value = ad.get("publication_date")
+    if isinstance(value, str):
+        try:
+            return date.fromisoformat(value[:10]).isoformat()
+        except ValueError:
+            pass
+    raise ValueError("JobTech ad missing a valid publication_date")
 
 
 def sha256(path: Path) -> str:
@@ -90,20 +118,21 @@ def cells(ad: dict) -> tuple[tuple, tuple, int]:
     The archives and the daily stream (ingest_stream.py) write ads in the same shape, so both
     count with this.
     """
-    month = (ad.get("publication_date") or "")[:7]
-    vacancies = ad.get("number_of_vacancies")
-    vacancies = vacancies if isinstance(vacancies, int) and 0 < vacancies < 1000 else 1
+    month = publication_day(ad)[:7]
+    count = text(ad.get("number_of_vacancies"))
+    vacancies = int(count) if count and len(count) <= 3 and count.isdecimal() else 1
     field = first(ad.get("occupation_field"))
+    field_id = text(field.get("concept_id"))
     group = first(ad.get("occupation_group"))
     place = first(ad.get("workplace_address"))
     experience = ad.get("experience_required")
     return (
-        (month, field.get("concept_id"), field.get("label"), group.get("concept_id"),
-         group.get("legacy_ams_taxonomy_id"), group.get("label"), place.get("region")),
-        (month, field.get("concept_id"), first(ad.get("employment_type")).get("label"),
-         first(ad.get("working_hours_type")).get("label"),
+        (month, field_id, text(field.get("label")), text(group.get("concept_id")),
+         text(group.get("legacy_ams_taxonomy_id")), text(group.get("label")), text(place.get("region"))),
+        (month, field_id, text(first(ad.get("employment_type")).get("label")),
+         text(first(ad.get("working_hours_type")).get("label")),
          experience if isinstance(experience, bool) else None),
-        vacancies,
+        vacancies or 1,
     )
 
 
@@ -114,14 +143,16 @@ def count(path: Path) -> tuple[dict, dict, dict]:
     seen: set[str] = set()
     read = duplicates = 0
     with zipfile.ZipFile(path) as archive:
-        name = next(n for n in archive.namelist() if n.endswith(".jsonl"))
-        with archive.open(name) as lines:
+        members = [n for n in archive.namelist() if n.endswith(".jsonl")]
+        if len(members) != 1:
+            raise ValueError("Expected one JobTech JSONL archive member")
+        with archive.open(members[0]) as lines:
             for line in lines:
                 if not line.strip():
                     continue
                 ad = json.loads(line)
                 read += 1
-                key = str(ad.get("id"))
+                key = ad_id(ad)
                 if key in seen:
                     duplicates += 1
                     continue
@@ -131,6 +162,8 @@ def count(path: Path) -> tuple[dict, dict, dict]:
                 ads[ads_key][1] += vacancies
                 conditions[conditions_key][0] += 1
                 conditions[conditions_key][1] += vacancies
+    if not seen:
+        raise ValueError("JobTech archive contains no ads")
     return ads, conditions, {"ads_read": read, "duplicates": duplicates, "ads": len(seen)}
 
 
@@ -146,25 +179,26 @@ def main() -> None:
         manifest_path = OUT / f"manifest_{name}.json"
         stamp = remote_stamp(name)
         previous = json.loads(manifest_path.read_text()) if manifest_path.exists() else {}
-        if previous and not args.force and all(previous.get(k) == v for k, v in stamp.items()):
+        reusable = not args.force and previous.get("sha256") and all(
+            (OUT / f"{kind}_{name}.parquet").is_file() for kind in ("ads", "conditions"))
+        if reusable and all(v and previous.get(k) == v for k, v in stamp.items()):
             print(f"{name}: unchanged on the server, skipped", flush=True)
             continue
         path, url = download(name, ARCHIVES)
         digest = sha256(path)
-        if previous and not args.force:
-            if previous.get("sha256") == digest:
-                manifest_path.write_text(json.dumps({**previous, **stamp}, indent=2) + "\n")
-                print(f"{name}: unchanged, skipped", flush=True)
-                if not args.keep:
-                    path.unlink()
-                continue
+        if reusable and previous["sha256"] == digest:
+            write_json(manifest_path, {**previous, **stamp}, indent=2, atomic=True)
+            print(f"{name}: unchanged, skipped", flush=True)
+            if not args.keep:
+                path.unlink()
+            continue
         ads, conditions, stats = count(path)
         write(ads, ADS_COLUMNS, OUT / f"ads_{name}.parquet")
         write(conditions, CONDITIONS_COLUMNS, OUT / f"conditions_{name}.parquet")
-        manifest_path.write_text(json.dumps({
+        write_json(manifest_path, {
             "archive": name, "source_url": url, "sha256": digest, **stamp, **stats,
             "counted_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
-        }, indent=2) + "\n")
+        }, indent=2, atomic=True)
         print(f"{name}: {stats['ads']:,} ads, {len(ads):,} cells, "
               f"{time.monotonic() - started:.0f}s", flush=True)
         if not args.keep:
@@ -173,8 +207,13 @@ def main() -> None:
 
 def write(counter: dict, columns: list[str], path: Path) -> None:
     rows = [(*key, n, v) for key, (n, v) in counter.items()]
-    table = pa.table({name: [r[i] for r in rows] for i, name in enumerate(columns + ["ads", "vacancies"])})
-    pq.write_table(table, path, compression="zstd")
+    types = {"experience_required": pa.bool_(), "ads": pa.int64(), "vacancies": pa.int64()}
+    # Even an empty window or all-null occupation column must match the archive schema.
+    table = pa.table({name: pa.array([r[i] for r in rows], type=types.get(name, pa.string()))
+                      for i, name in enumerate(columns + ["ads", "vacancies"])})
+    buffer = pa.BufferOutputStream()
+    pq.write_table(table, buffer, compression="zstd")
+    write_bytes_retrying(path, buffer.getvalue().to_pybytes())
 
 
 if __name__ == "__main__":

@@ -5,7 +5,7 @@ import argparse
 import io
 import json
 import zipfile
-from datetime import datetime
+from datetime import UTC, datetime
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -41,7 +41,7 @@ def _make_args(**overrides):
 def test_critical_ingest_failure_fails_loud_and_blocks_downstream(monkeypatch, capsys):
     calls = []
 
-    def fake_run(argv, cwd=None, env=None):
+    def fake_run(argv, cwd=None, env=None, timeout=None):
         calls.append(argv)
         return SimpleNamespace(returncode=1 if "ads.py" in argv[-1] else 0)
 
@@ -82,7 +82,7 @@ def test_critical_ingest_failure_fails_loud_and_blocks_downstream(monkeypatch, c
 def test_optional_ingest_failure_warns_records_stale_and_continues(monkeypatch, tmp_path, capsys):
     calls = []
 
-    def fake_run(argv, cwd=None, env=None):
+    def fake_run(argv, cwd=None, env=None, timeout=None):
         calls.append("dbt" if "dbt.cli.main" in argv else Path(argv[-1]).name)
         return SimpleNamespace(returncode=1 if "varsel.py" in argv[-1] else 0)
 
@@ -90,7 +90,7 @@ def test_optional_ingest_failure_warns_records_stale_and_continues(monkeypatch, 
     monkeypatch.setattr(pipeline, "PLATFORM", tmp_path)
     monkeypatch.setattr(pipeline.subprocess, "run", fake_run)
     monkeypatch.setattr(pipeline.rawstore, "mismatched", lambda *a, **kw: [])
-    monkeypatch.setattr(pipeline.ingest_status, "record", lambda name, subj, started, err: recorded_status.append((name, err)))
+    monkeypatch.setattr(pipeline.ingest_status, "record", lambda name, subj, started, err, warnings: recorded_status.append((name, err, warnings)))
     monkeypatch.setattr(pipeline, "tests_passed", lambda target: True)
     monkeypatch.setattr(pipeline.pipeline_quality, "record_dq", lambda *a, **kw: None)
 
@@ -112,16 +112,16 @@ def test_optional_ingest_failure_warns_records_stale_and_continues(monkeypatch, 
     code = pipeline.command_run(_make_args(), config)
     assert code == 0
     assert calls == ["ads.py", "varsel.py", "names.py", "dbt", "export.py"]
-    assert recorded_status and "varsel.py" in recorded_status[0][1]
+    assert recorded_status[0][:2] == ("s", None) and "varsel.py" in recorded_status[0][2][0]
     out = capsys.readouterr().out
     assert "::warning::s: optional ingest failed; continuing" in out
-    assert "Built from stored raw files, as their ingest failed:" in out
+    assert "Completed with optional failures." in out
 
 
 def test_optional_then_critical_ingest_failure_still_fails(monkeypatch, tmp_path):
     calls = []
 
-    def fake_run(argv, cwd=None, env=None):
+    def fake_run(argv, cwd=None, env=None, timeout=None):
         calls.append(Path(argv[-1]).name)
         return SimpleNamespace(returncode=1 if Path(argv[-1]).name in ("varsel.py", "names.py") else 0)
 
@@ -156,16 +156,16 @@ def test_pipeline_yml_job_assistant_steps_and_no_duplicate_checks():
     assert len(publish_cmds) == 1 and "helpers.publish.release publish" in publish_cmds[0]
     assert len(delivery["checks"]) == 4
 
-    steps = {
-        next(Path(tok).name for tok in s["ingest"].split() if tok.endswith(".py")): s
-        for s in config["subjects"]["job_assistant"]["steps"]
-        if "ingest" in s
-    }
-    for critical in ("ads.py", "links.py", "names.py"):
-        assert not steps[critical].get("optional"), f"{critical} must be required"
-    for optional in ("jsearch.py", "ats.py", "ted.py", "ted_results.py", "register.py",
-                     "annual_reports.py", "varsel.py", "companies.py", "industry.py", "seniority.py"):
-        assert steps[optional].get("optional") is True, f"{optional} should be optional"
+    core = config["subjects"]["job_assistant"]
+    steps = [s for s in core["steps"] if "ingest" in s]
+    assert [s["ingest"].split("/")[-1] for s in steps] == [
+        "ads.py --stream-only", "ads.py --reconcile-only", "names.py"]
+    assert [bool(s.get("optional")) for s in steps] == [False, True, False]
+    assert core["ingest_timeout"] == 16 and steps[1]["reserve_seconds"] >= 240
+    secondary = config["subjects"]["job_enrichment"]
+    assert "group" not in secondary and secondary["lane"] == core["lane"]
+    assert all(s["optional"] and s["timeout_seconds"] > 0 for s in secondary["steps"])
+    assert any("annual_reports.py" in s["ingest"] for s in secondary["steps"])
 
 
 def test_dq_gate_catches_row_drops_for_dict_keyed_job_assistant_files(monkeypatch):
@@ -176,6 +176,7 @@ def test_dq_gate_catches_row_drops_for_dict_keyed_job_assistant_files(monkeypatc
         return json.dumps(obj).encode("utf-8")
 
     payloads = {
+        "job-assistant/status.json": encode({"fetched_until": datetime.now(UTC).isoformat()}),
         "job-assistant/ads.json": encode({"ads": [{"id": str(i)} for i in range(200)]}),
         "job-assistant/links.json": encode({"ads": [{"link_id": str(i)} for i in range(150)]}),
         "job-assistant/employers.json": encode({"employers": {f"55600000{i:02d}": {} for i in range(120)}}),
@@ -312,12 +313,12 @@ def test_annual_reports_skips_unexpected_s3_keys(tmp_path, monkeypatch):
     monkeypatch.setattr(
         annual_reports,
         "listing",
-        lambda _http: [
+        lambda _http, _budget: [
             ("readme.txt", "e0", 10),
             ("arsredovisningar/", "e1", 0),
             ("arsredovisningar/2025/", "e2", 0),
             ("arsredovisningar/bad/01_1.zip", "e3", 10),
-            ("arsredovisningar/2025/01_1.zip", "e4", 100),
+            ("arsredovisningar/2025/01_1.zip", "e4", len(bulk_buf.getvalue())),
         ],
     )
 
@@ -332,7 +333,9 @@ def test_annual_reports_skips_unexpected_s3_keys(tmp_path, monkeypatch):
 
     class FakeResponse:
         def __init__(self, payload: bytes):
-            self.payload = payload
+            self.raw = io.BytesIO(payload)
+            self.status_code = 200
+            self.headers = {"ETag": '"e4"'}
 
         def __enter__(self):
             return self
@@ -343,15 +346,15 @@ def test_annual_reports_skips_unexpected_s3_keys(tmp_path, monkeypatch):
         def raise_for_status(self):
             return None
 
-        def iter_content(self, _chunk_size):
-            yield self.payload
-
     class FakeSession:
-        def get(self, url, stream=False, timeout=None):
+        def get(self, url, **kwargs):
             downloaded.append(url)
             return FakeResponse(bulk_buf.getvalue())
 
-    monkeypatch.setattr(annual_reports.rawstore, "session", lambda: FakeSession())
+        def close(self):
+            pass
+
+    monkeypatch.setattr(annual_reports.rawstore, "session", lambda **kwargs: FakeSession())
     monkeypatch.setattr(annual_reports, "archive_figures", lambda _data: {"2025-12-31": {"revenue": 100.0}})
     monkeypatch.setattr("sys.argv", ["annual_reports.py", "--from-year", "2025"])
 
@@ -473,3 +476,61 @@ def test_duckdb_memory_limit_set_in_organisations_and_signals(tmp_path, monkeypa
         "set TimeZone = 'UTC'",
     ]
     assert len(closed) == 2
+
+
+def test_remaining_ingest_budget_protects_required_step(monkeypatch, capsys):
+    calls = []
+
+    def fake_run(argv, **kwargs):
+        calls.append((argv[-1], kwargs["timeout"]))
+        return SimpleNamespace(returncode=0)
+
+    monkeypatch.setattr(pipeline.subprocess, "run", fake_run)
+    monkeypatch.setattr(pipeline, "time", SimpleNamespace(monotonic=lambda: 0))
+    run = pipeline.Runner(False)
+    subject = {"ingest_timeout": 4, "steps": [
+        {"ingest": "python optional.py", "optional": True, "reserve_seconds": 240},
+        {"ingest": "python required.py", "timeout_seconds": 300},
+    ]}
+    pipeline.run_subject("core", subject, {"ingest"}, run)
+    assert calls == [("required.py", 240)]
+    assert "time_budget_exceeded" in run.warnings["core"][0]
+    assert "pipeline_step " in capsys.readouterr().out
+    subject["ingest_timeout"] = 0
+    with pytest.raises(RuntimeError, match="time_budget_exceeded"):
+        pipeline.run_subject("core", subject, {"ingest"}, run)
+    assert len(calls) == 1
+
+
+@pytest.mark.parametrize("fail_at", ["dbt.cli.main", "second.py"])
+def test_failed_build_or_export_invalidates_previous_release_marker(tmp_path, monkeypatch, fail_at):
+    monkeypatch.setattr(pipeline, "PLATFORM", tmp_path)
+    monkeypatch.setattr(pipeline.pipeline_quality, "record_dq", lambda *args: None)
+    for key in pipeline.CREDENTIALS:
+        monkeypatch.setenv(key, "fixture")
+    config = {"subjects": {"s": {"group": "g", "steps": [
+        {"dbt": {"select": ["tag:s"]}}, {"export": "python first.py"}, {"export": "python second.py"},
+    ]}}, "groups": {"g": {"publish": ["python publish.py"]}}}
+    pipeline.mark_built("s", "exported")
+    (pipeline.built("s").parent / "run_results.json").write_text('{"results":[{"status":"pass"}]}')
+    calls = []
+
+    def fake_run(argv, **kwargs):
+        calls.append(argv)
+        return SimpleNamespace(returncode=int(fail_at in argv))
+
+    monkeypatch.setattr(pipeline.subprocess, "run", fake_run)
+    assert pipeline.command_run(_make_args(only="dbt,export"), config) == 1
+    assert pipeline.command_run(_make_args(only="publish"), config) == 1
+    assert not any("publish.py" in args for args in calls)
+
+
+def test_missing_dbt_evidence_and_unusable_cursors_block_release(tmp_path, monkeypatch):
+    monkeypatch.setattr(dq_gate, "TARGET", tmp_path)
+    with pytest.raises(ValueError, match="not run"):
+        dq_gate.gate("job-assistant", {})
+    monkeypatch.setattr(dq_gate, "dq", lambda _: {"status": "pass"})
+    for cursor in [None, "2020-01-01T10:00:00", "2999-01-01T10:00:00", "invalid"]:
+        payload = json.dumps({"fetched_until": cursor}).encode()
+        with pytest.raises(ValueError, match="Freshness gate"):
+            dq_gate.gate("job-assistant", {"job-assistant/status.json": payload})

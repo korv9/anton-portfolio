@@ -11,3 +11,8 @@ select
     try_cast(json ->> 'positions' as integer) as positions,
     try_cast(json ->> 'truncated' as boolean) as truncated
 from {{ raw_or_empty('job_ats', 'boards', 'job_ats/boards/*.jsonl.gz') }}
+-- A stopped upload can leave one half of a day. An empty positions file is valid.
+where parse_filename(filename) in (
+    select parse_filename(file)
+    from glob('{{ env_var("PORTFOLIO_RAW", "../warehouse/raw") }}/job_ats/positions/*.jsonl.gz')
+)

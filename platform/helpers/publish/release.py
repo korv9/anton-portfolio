@@ -13,6 +13,7 @@ from datetime import datetime, timezone
 from fnmatch import fnmatch
 from pathlib import Path, PurePosixPath
 
+from helpers.core.io import write_bytes_retrying
 from helpers.validation.dq_gate import gate
 from helpers.storage.upload import CONTENT_TYPES, client
 from helpers.storage.warehouse_store import git_commit, sha256
@@ -157,8 +158,7 @@ def materialize(s3, bucket: str, root: Path, spec: dict, catalogue: dict, prefer
             size = len(checked) if historical and path.suffix in (".json", ".csv", ".svg") else len(data)
             if size != entry["bytes"] or digest(checked) != entry["sha256"]:
                 raise ValueError(f"Offloaded catalogue hash mismatch: {relative}")
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_bytes(data)
+        write_bytes_retrying(path, data)
     parallel(restore_file, paths)
     return {"files": paths, "schema_version": 2}
 
@@ -210,7 +210,11 @@ def prepare(root: Path, spec: dict, group: str, others=frozenset()):
                 import jsonschema
                 schema = json.loads(Path(spec["schemas"][relative]).read_text(encoding="utf-8"))
                 jsonschema.validators.validator_for(schema).check_schema(schema)
-                jsonschema.validate(value, schema)
+                try:
+                    jsonschema.validate(value, schema)
+                except jsonschema.ValidationError as error:
+                    # The default message includes the failing record, possibly the whole export.
+                    raise ValueError(f"{relative}: JSON Schema constraint failed ({error.validator})") from None
         elif path.suffix == ".parquet":
             import pyarrow.parquet as pq
             import pyarrow as pa
@@ -244,7 +248,7 @@ def group_manifest(s3, bucket: str, pointer: dict) -> dict:
         raise ValueError("Group pointer release differs")
     for path, entry in manifest["files"].items():
         logical(path)
-        if not entry["key"].startswith(f"releases/{name(manifest['group'])}/{manifest['release']}/files/"):
+        if entry["key"] != f"releases/{name(manifest['group'])}/{manifest['release']}/files/{path}":
             raise ValueError("Object outside group release")
     return manifest
 
@@ -266,12 +270,16 @@ def _is_precondition_failed(error: Exception) -> bool:
 def activate(s3, bucket: str, replacements: dict, expected=None, retired=(), attempts: int = 3):
     """Merge with current snapshot; CAS prevents another writer being lost.
     Groups in `retired` leave the snapshot; their immutable releases stay in the bucket."""
+    expected = dict(expected or {})
     for attempt in range(attempts):
         data, etag = read(s3, bucket, CURRENT)
         current = strict_json(data) if data is not None else {"schema_version": 2, "groups": {}}
         if current.get("schema_version") != 2:
             raise ValueError("Unsupported active manifest schema")
-        for group, release in (expected or {}).items():
+        # A retry may merge a different group's update, never replace a new release of ours.
+        for group in (*replacements, *retired):
+            expected.setdefault(group, current["groups"].get(group, {}).get("release"))
+        for group, release in expected.items():
             if current["groups"].get(group, {}).get("release") != release:
                 raise ValueError(f"Concurrent writer changed group {group}; rebuild from current")
         for group in retired:
@@ -316,15 +324,16 @@ def activate(s3, bucket: str, replacements: dict, expected=None, retired=(), att
 def publish(s3, bucket: str, group: str, root: Path, spec: dict, code_sha=None, stage_only=False):
     name(group)
     current_data, _ = read(s3, bucket, CURRENT)
-    expected = {group: strict_json(current_data)["groups"].get(group, {}).get("release") if current_data else None}
+    groups = strict_json(current_data)["groups"] if current_data is not None else {}
+    expected = {group: groups.get(group, {}).get("release")}
     active_rows = {}
     others = set()
-    if current_data and spec.get("remainder"):
-        for other, pointer in strict_json(current_data)["groups"].items():
+    if spec.get("remainder"):
+        for other, pointer in groups.items():
             if other != group:
                 others.update(group_manifest(s3, bucket, pointer)["files"])
-    if current_data and group in strict_json(current_data)["groups"]:
-        previous = group_manifest(s3, bucket, strict_json(current_data)["groups"][group])
+    if group in groups:
+        previous = group_manifest(s3, bucket, groups[group])
         for path in spec.get("optional_files", []):
             if path in previous["files"] and not (root / path).is_file():
                 raise ValueError(f"Previously published optional file must be materialized: {path}")
@@ -354,16 +363,14 @@ def publish(s3, bucket: str, group: str, root: Path, spec: dict, code_sha=None, 
     key = prefix + "manifest.json"
     existing, _ = read(s3, bucket, key)
     if existing is not None:
-        # The manifest is written last, after every file and index was read back, and its key is
-        # the hash of these bytes. An existing one means the release is complete and verified:
-        # reuse it without downloading its files again. Retention deletes a manifest before its
-        # files, so one never outlives them. A differing manifest still fails.
-        previous = strict_json(existing)
+        # A retry may find an unactivated release. Verify its files and indexes before reuse.
+        pointer = {"key": key, "bytes": len(existing), "sha256": digest(existing), "release": release}
+        previous = group_manifest(s3, bucket, pointer)
         if ({p: e["sha256"] for p, e in previous["files"].items()} != identity["files"]
-                or previous["dependencies"] != dependencies):
+                or previous["dependencies"] != dependencies or previous["group"] != group):
             raise ValueError("Existing group manifest differs")
-        pointer = {"key": key, "bytes": len(existing), "sha256": digest(existing), "release": release,
-                   "published_at": previous["published_at"], "dependencies": dependencies}
+        _verify_contents(s3, bucket, previous)
+        pointer.update(published_at=previous["published_at"], dependencies=dependencies)
         return pointer if stage_only else activate(s3, bucket, {group: pointer}, expected)
     def upload_file(item):
         path, data = item
@@ -389,6 +396,20 @@ def publish(s3, bucket: str, group: str, root: Path, spec: dict, code_sha=None, 
     return pointer if stage_only else activate(s3, bucket, {group: pointer}, expected)
 
 
+def _verify_contents(s3, bucket: str, manifest: dict) -> None:
+    expected = file_indexes(manifest["files"])
+    if expected.keys() != manifest["indexes"].keys():
+        raise ValueError("Release indexes do not cover the published files")
+    for first, entries in expected.items():
+        index = manifest["indexes"][first]
+        if index["last"] != max(entries) or index["sha256"] != digest(encoded(entries)):
+            raise ValueError(f"Release index differs from its manifest: {first}")
+
+    def verify_file(entry):
+        verified(s3, bucket, entry)
+    parallel(verify_file, [*manifest["files"].values(), *manifest["indexes"].values()])
+
+
 def release_pointer(s3, bucket: str, group: str, release: str):
     name(group)
     if not re.fullmatch(r"[0-9a-f]{64}", release):
@@ -401,14 +422,21 @@ def release_pointer(s3, bucket: str, group: str, release: str):
     manifest = group_manifest(s3, bucket, pointer)
     pointer["published_at"] = manifest["published_at"]
     pointer["dependencies"] = manifest["dependencies"]
-    def verify_file(entry):
-        verified(s3, bucket, entry)
-    parallel(verify_file, [*manifest["files"].values(), *manifest["indexes"].values()])
+    _verify_contents(s3, bucket, manifest)
     return pointer
 
 
+def _activate_releases(s3, bucket: str, choices: dict):
+    # Pin before reading back potentially large releases. A newer publish takes precedence.
+    data, _ = read(s3, bucket, CURRENT)
+    groups = strict_json(data)["groups"] if data is not None else {}
+    expected = {g: groups.get(g, {}).get("release") for g in choices}
+    pointers = {g: release_pointer(s3, bucket, g, r) for g, r in choices.items()}
+    return activate(s3, bucket, pointers, expected)
+
+
 def rollback(s3, bucket: str, group: str, release: str):
-    return activate(s3, bucket, {group: release_pointer(s3, bucket, group, release)})
+    return _activate_releases(s3, bucket, {group: release})
 
 
 def main():
@@ -468,7 +496,7 @@ def main():
                                  else {"files": []}, args.prefer_active)
         elif args.command == "activate":
             choices = dict(item.split("=", 1) for item in args.release)
-            result = activate(s3, bucket, {g: release_pointer(s3, bucket, g, r) for g, r in choices.items()})
+            result = _activate_releases(s3, bucket, choices)
         elif args.command == "retire":
             result = activate(s3, bucket, {}, retired=(name(args.group),))
         else:

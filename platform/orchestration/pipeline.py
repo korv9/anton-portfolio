@@ -112,9 +112,9 @@ def built(target: str) -> Path:
     return PLATFORM / "target" / target / "built"
 
 
-def mark_built(target: str) -> None:
+def mark_built(target: str, state: str = "built") -> None:
     built(target).parent.mkdir(parents=True, exist_ok=True)
-    built(target).touch()
+    built(target).write_text(state, encoding="utf-8")
 
 
 def tests_passed(target: str) -> bool:
@@ -125,17 +125,14 @@ def tests_passed(target: str) -> bool:
     return bool(results) and not any(r["status"] in ("fail", "error", "skipped") for r in results)
 
 
-class CriticalIngestError(RuntimeError):
-    """Raised when a required (non-optional) ingest step fails."""
-
-
 class Runner:
-    def __init__(self, dry_run: bool):
+    def __init__(self, dry_run: bool, secrets=()):
         self.dry_run = dry_run
+        self.secrets = set(secrets)
         self.missing: list[str] = []
         self.warnings: dict[str, list[str]] = {}
 
-    def __call__(self, argv: list[str], cwd: Path = ROOT, ok_exit=(), hide=()) -> None:
+    def __call__(self, argv: list[str], cwd: Path = ROOT, ok_exit=(), hide=(), timeout=None) -> None:
         shown = " ".join("python" if a == sys.executable else a for a in argv)
         print(f"  $ {shown}" + ("" if cwd == ROOT else "   (in platform/)"), flush=True)
         if self.dry_run:
@@ -148,32 +145,39 @@ class Runner:
         # DuckDB creates the database file, not its folder; a fresh runner whose first step
         # is dbt has no warehouse/ yet.
         Path(env.get("PORTFOLIO_DB", DATABASE)).parent.mkdir(parents=True, exist_ok=True)
-        code = subprocess.run(argv, cwd=cwd, env=env).returncode
-        if code and code not in ok_exit:
-            raise RuntimeError(f"exit {code}: {shown}")
-        if code:
-            print(f"::warning::exit {code} is allowed for this step; continuing: {shown}", flush=True)
+        began = time.monotonic()
+        outcome = "failed"
+        try:
+            if timeout is not None and timeout <= 0:
+                raise subprocess.TimeoutExpired(argv, 0)
+            code = subprocess.run(argv, cwd=cwd, env=env, timeout=timeout).returncode
+            if code and code not in ok_exit:
+                outcome = "degraded" if code == 3 else "failed"
+                raise RuntimeError(f"exit {code}: {shown}")
+            outcome = "warning" if code else "success"
+        except subprocess.TimeoutExpired as error:
+            outcome = "time_budget_exceeded"
+            raise RuntimeError(f"{outcome} ({error.timeout:.0f}s): {shown}") from error
+        except OSError as error:
+            raise RuntimeError(f"could not start {shown}: {type(error).__name__}") from error
+        finally:
+            pipeline_quality.report_step(argv, outcome, time.monotonic() - began)
 
 
 def run_subject(name: str, subject: dict, phases: set[str], run: Runner) -> None:
     target = subject.get("target", name)
-    has_dbt = any("dbt" in step for step in subject["steps"])
+    dbt_steps = sum("dbt" in step for step in subject["steps"])
     seen: dict[str, int] = {}
-    building = False
-    # A variable a step names under `secrets` reaches that step's command and no other in the subject.
-    scoped = {n for step in subject["steps"] for n in step.get("secrets", ())}
+    deadline = time.monotonic() + 60 * subject.get("ingest_timeout", pipeline_lanes.DEFAULT_TIMEOUT)
+    # Ingest, dbt and export need no bucket credentials, even when the parent writes status.
+    scoped = run.secrets.union(CREDENTIALS)
+    exporting = False
     for step in subject["steps"]:
         phase = next(p for p in PHASES if p in step)
         hide = tuple(sorted(scoped - set(step.get("secrets", ()))))
         seen[phase] = seen.get(phase, 0) + 1
         if phase not in phases and f"{phase}:{seen[phase]}" not in phases:
             continue
-        if not run.dry_run and has_dbt and (phase == "export") == building:
-            # Entering the build steps, or leaving them for the exports with none failed.
-            building = not building
-            built(target).unlink(missing_ok=True)
-            if not building:
-                mark_built(target)
         if step.get("when_env") and not os.environ.get(step["when_env"]) and not run.dry_run:
             print(f"  skipped ({step['when_env']} is not set): {step[phase]}")
             continue
@@ -188,49 +192,59 @@ def run_subject(name: str, subject: dict, phases: set[str], run: Runner) -> None
                 if not run.dry_run:
                     pipeline_quality.record_dq(FEATURES, name, PLATFORM / "target" / target,
                                                seen[phase], began)
+            if not run.dry_run and "dbt" in phases and seen[phase] == dbt_steps:
+                mark_built(target)
         else:
-            if phase == "export" and has_dbt and not run.dry_run and not tests_passed(target):
-                raise RuntimeError(f"no passing dbt build in platform/target/{target}; not exporting")
+            if phase == "export" and not exporting and not run.dry_run:
+                if dbt_steps and not tests_passed(target):
+                    raise RuntimeError(f"no passing dbt build in platform/target/{target}; not exporting")
+                mark_built(target, "exporting")  # invalidate an earlier export before writing any files
+                exporting = True
+            timeout = step.get("timeout_seconds")
+            if phase == "ingest":
+                remaining = deadline - time.monotonic() - step.get("reserve_seconds", 0)
+                timeout = min(timeout or remaining, remaining)
+                if step.get("optional") and remaining < 30:
+                    timeout = 0  # leave enough time to close files and record the outcome
             try:
-                run(expand(step[phase]), ok_exit=step.get("ok_exit", ()), hide=hide)
+                run(expand(step[phase]), hide=hide, timeout=timeout)
             except RuntimeError as error:
-                if phase == "ingest":
-                    if step.get("optional"):
-                        print(f"::warning::{name}: optional ingest failed; continuing: {error}", flush=True)
-                        if hasattr(run, "warnings"):
-                            run.warnings.setdefault(name, []).append(str(error))
-                        continue
-                    raise CriticalIngestError(str(error)) from error
-                raise
-    if building:
-        mark_built(target)
+                if phase != "ingest" or not step.get("optional"):
+                    raise
+                print(f"::warning::{name}: optional ingest failed; continuing: {error}", flush=True)
+                run.warnings.setdefault(name, []).append(str(error))
+    if exporting and "export" in phases:
+        mark_built(target, "exported")
 
 
-def publish(config: dict, names: list[str], failed: dict, phases: set[str], run: Runner) -> None:
-    """Each group once, when every one of its subjects in this run came through.
-
-    Its other subjects keep the files of the active release: the workflow restores every active
-    release into frontend/public/data before the run (helpers.publish.restore), and the run's
-    exports overwrite only their own files. So one subject can be built and published alone.
-    """
+def publish(config: dict, names: list[str], failed: dict, run: Runner) -> None:
+    """Only complete groups with a passing build and all exports can move the release pointer."""
     subjects = config["subjects"]
     for group in dict.fromkeys(subjects[n]["group"] for n in names if "group" in subjects[n]):
-        absent = [n for n in names if subjects[n].get("group") == group and n in failed]
+        absent = [n for n, s in subjects.items() if s.get("group") == group
+                  and (n in failed or (n not in names and not s.get("manual")))]
+        if not run.dry_run:
+            for n in names:
+                s = subjects[n]
+                if s.get("group") != group or n in absent:
+                    continue
+                target = s.get("target", n)
+                marker = built(target)
+                if not marker.is_file() or marker.read_text(encoding="utf-8") != "exported" or (
+                        any("dbt" in step for step in s["steps"]) and not tests_passed(target)):
+                    absent.append(n)
         print(f"\n== publish {group}", flush=True)
         if absent:
             print(f"  skipped: {', '.join(absent)} did not succeed in this run")
-            # Nothing else reports it when publishing was the whole request.
-            if phases == {"publish"}:
-                failed[f"publish {group}"] = f"{', '.join(absent)} did not succeed"
+            failed[f"publish {group}"] = f"{', '.join(absent)} missing a successful build and export"
             continue
         if not run.dry_run and not all(os.environ.get(k, "").strip() for k in CREDENTIALS):
             failed[f"publish {group}"] = "R2 credentials are not set"
             continue
-        # The release's dbt gate requires results only from these (helpers.validation.dq_gate).
-        os.environ["PORTFOLIO_PUBLISH_SUBJECTS"] = " ".join(n for n in names if subjects[n].get("group") == group)
+        os.environ["PORTFOLIO_SUBJECT"] = group
         try:
             for command in flat(config["groups"][group]["publish"]):
-                run(expand(command))
+                run(expand(command), hide=run.secrets)
         except RuntimeError as error:
             failed[f"publish {group}"] = str(error)
 
@@ -252,49 +266,46 @@ def command_run(args, config: dict) -> int:
     # Publishing is opt-in outside Actions: a local run never moves an active release by accident.
     if not args.only and not args.dry_run and os.environ.get("GITHUB_ACTIONS") != "true":
         phases.discard("publish")
-    # failed: the subject did not build, so `needs` and its group stop. stale: its ingest failed
-    # and it was built from the raw files earlier runs stored; the freshness SLA reports it when
-    # that lasts (docs/platform/pipeline.md, "A source that fails").
-    run, failed, stale = Runner(args.dry_run), {}, {}
+    secrets = {key for subject in subjects.values() for step in subject["steps"] for key in step.get("secrets", ())}
+    run, failed = Runner(args.dry_run, secrets), {}
     # Subjects a lane job already ingested (pipeline_lanes.py): their outcome, not a second ingest.
     laned = pipeline_lanes.read_results(Path(args.ingest_results), subjects) if args.ingest_results else {}
     for name in names:
         print(f"\n== {name}", flush=True)
+        if not run.dry_run and any(p.split(":")[0] in ("ingest", "dbt") for p in phases):
+            # Also invalidate a previous invocation if this subject is blocked before it starts.
+            built(subjects[name].get("target", name)).unlink(missing_ok=True)
         if blocked := [n for n in subjects[name].get("needs", []) if n in failed]:
             failed[name] = f"needs {', '.join(blocked)}"
             continue
-        if laned.get(name) and MISMATCH in laned[name]:
-            failed[name] = laned[name]  # what the lane stored is not what it logged: no build on it
-            continue
         if laned.get(name):
-            stale[name] = laned[name]
+            failed[name] = laned[name]
+            continue
         own = {p for p in phases if p.split(":")[0] != "ingest"} if name in laned else phases
         fetch = {p for p in own if p.split(":")[0] == "ingest"}
         now = datetime.now(timezone.utc)
         started = now.isoformat(timespec="seconds")
         # Each fetch-log line names the subject that wrote it (rawstore.lineage).
         os.environ["PORTFOLIO_SUBJECT"] = name
-        try:
-            run_subject(name, subjects[name], fetch, run)
-        except CriticalIngestError as error:
-            failed[name] = str(error)
-        except RuntimeError as error:
-            stale[name] = str(error)
-        if warnings := getattr(run, "warnings", {}).get(name):
-            stale.setdefault(name, "; ".join(warnings))
-        if name not in failed:
+        if fetch:
+            try:
+                run_subject(name, subjects[name], fetch, run)
+            except RuntimeError as error:
+                failed[name] = str(error)
+        if fetch and not run.dry_run and (
+                bad := rawstore.mismatched(subjects[name].get("raw", []), since=now.timestamp() - 1)):
+            failed.setdefault(name, f"{MISMATCH}: {', '.join(bad[:3])}")
+        # Record ingestion independently. A later dbt/export failure must not change its outcome.
+        if "ingest" in own and not run.dry_run and any("ingest" in s for s in subjects[name]["steps"]):
+            try:
+                ingest_status.record(name, subjects[name], started, failed.get(name), run.warnings.get(name, []))
+            except Exception as error:  # noqa: BLE001 - the status page must not fail a subject
+                print(f"::warning::ingestion status of {name} not recorded: {error}", flush=True)
+        if name not in failed and own - fetch:
             try:
                 run_subject(name, subjects[name], own - fetch, run)
             except RuntimeError as error:
                 failed[name] = str(error)
-        if "ingest" in own and not run.dry_run and (
-                bad := rawstore.mismatched(subjects[name].get("raw", []), since=now.timestamp() - 1)):
-            failed.setdefault(name, f"{MISMATCH}: {', '.join(bad[:3])}")
-        if "ingest" in own and not run.dry_run and any("ingest" in s for s in subjects[name]["steps"]):
-            try:
-                ingest_status.record(name, subjects[name], started, stale.get(name) or failed.get(name))
-            except Exception as error:  # noqa: BLE001 - the status page must not fail a subject
-                print(f"::warning::ingestion status of {name} not recorded: {error}", flush=True)
     if os.environ.get("GITHUB_RUN_ID") and not run.dry_run and phases & {"ingest", "dbt"}:
         counts = {n: pipeline_quality.sensor(n, subjects[n].get("raw", [])) for n in names
                   if subjects[n].get("raw")}
@@ -302,21 +313,16 @@ def command_run(args, config: dict) -> int:
         print("\nSensor: this run's fetches per subject (fetch logs)\n" + table, flush=True)
         pipeline_quality.write_summary("### Sensor: this run's fetches\n\n" + table)
     if args.results:
-        pipeline_lanes.write_results(Path(args.results), names, {**stale, **failed})
+        pipeline_lanes.write_results(Path(args.results), names, failed)
     if "publish" in phases:
         # A need is built for its tables, not republished: only the named subjects' groups publish,
         # with every subject of this run in those groups (their exports changed the group's files).
         groups = {subjects[n].get("group") for n in args.named} if args.named and not args.all else None
         publish(config, [n for n in names if groups is None or subjects[n].get("group") in groups],
-                failed, phases, run)
+                failed, run)
     for path in dict.fromkeys(run.missing):
         failed[path] = "file not found"
-    if stale := {n: r for n, r in stale.items() if n not in failed}:
-        print("\nBuilt from stored raw files, as their ingest failed:")
-        for name, reason in stale.items():
-            print(f"  {name}: {reason}")
-            print(f"::warning::{name}: ingest failed, built from stored raw files: {reason}", flush=True)
-    print("\n" + ("All succeeded." if not failed else "Failed:"))
+    print("\n" + ("Failed:" if failed else "Completed with optional failures." if run.warnings else "All succeeded."))
     for name, reason in failed.items():
         print(f"  {name}: {reason}")
     return 1 if failed else 0
@@ -338,8 +344,12 @@ def command_store(args, config: dict) -> int:
     history = [f"{pipeline_quality.DQ}/{n}" for n in args.subjects
                if args.action == "push" and any("dbt" in step for step in subjects[n]["steps"])]
     for tree in ("raw", "features"):
-        paths = list(dict.fromkeys([p for s in chosen for p in s.get(tree, [])]
-                                   + (history if tree == "features" else [])))
+        paths = list(dict.fromkeys(p for s in chosen for p in s.get(tree, [])))
+        if tree == "features":
+            paths.extend(history)
+        elif args.action == "pull":
+            for subject in chosen:
+                paths.extend(p for p in subject.get("read_raw", []) if p.split("/")[0] not in paths)
         if not paths or args.only not in (None, tree):
             continue
         prune = args.action == "push" and tree == "raw" and all(s.get("prune") for s in chosen)

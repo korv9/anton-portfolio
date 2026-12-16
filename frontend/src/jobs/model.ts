@@ -35,6 +35,7 @@ export const FROM_STORE: Record<Status, Mine | undefined> = {
 }
 
 export type Ad = {
+  review_aliases?: string[]
   id: string
   headline: string
   employer: string
@@ -325,6 +326,7 @@ export type Employers = {
 /** A released file other than ads.json that could not be read; the page goes on without it. */
 export type Optional = 'features' | 'links'
 export type LinkAd = {
+  review_aliases?: string[]
   link_id: string
   source_kind?: 'job_links' | 'ats' | 'jsearch'
   headline: string
@@ -391,6 +393,7 @@ export type Row = {
   /** Role, work mode, seniority, clearance, languages and requirements (features.json `facts`). */
   facts?: Facts
   mine?: Mine
+  reviewId?: string
   features?: string[]
   required?: string[]
   preferred?: string[]
@@ -535,8 +538,15 @@ export function rows(
 ): Row[] {
   const names = d.features.features.map((f) => f.name)
   const middle = new Set(d.features.intermediaries)
+  // Keep the original D1/localStorage key on edits. Never choose between conflicting reviews.
+  function review(id: string, aliases: string[] = []) {
+    const saved = aliases.filter((key) => mine[key])
+    const reviewId = !mine[id] && saved.length === 1 ? saved[0] : id
+    return { reviewId, mine: mine[reviewId], merged_ids: [id, ...aliases] }
+  }
   const platsbanken: Row[] = d.ads.ads.flatMap((ad): Row[] => {
-    if (!((!ad.removed_at && !ad.expired && !ad.duplicate_of) || mine[ad.id]))
+    const record = review(ad.id, ad.review_aliases)
+    if (!((!ad.removed_at && !ad.expired && !ad.duplicate_of) || record.mine))
       return []
     const facts = parseFacts(d.features.facts?.[ad.id], ad.workplace_model)
     const src: VacancySource = {
@@ -553,7 +563,7 @@ export function rows(
       {
         ad,
         facts,
-        mine: mine[ad.id],
+        ...record,
         features:
           d.features.ads[ad.id]?.map((i) => names[i]) ??
           (names.length ? [] : undefined),
@@ -565,7 +575,6 @@ export function rows(
         intermediary: middle.has(ad.organisation_number ?? ''),
         source_kind: 'platsbanken',
         sources: [src],
-        merged_ids: [ad.id],
       },
     ]
   })
@@ -607,7 +616,7 @@ export function rows(
         expired: false,
         organisation_number: a.organisation_number ?? null,
       },
-      mine: mine[id],
+      ...review(id, a.review_aliases),
       facts,
       ...(facts?.required ? { required: facts.required } : {}),
       ...(facts?.preferred ? { preferred: facts.preferred } : {}),
@@ -620,7 +629,6 @@ export function rows(
       intermediary: middle.has(a.organisation_number ?? ''),
       source_kind: kind,
       sources: [src],
-      merged_ids: [id],
     }
   })
 

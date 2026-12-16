@@ -42,34 +42,51 @@ def sni_names(xlsx: bytes) -> tuple[dict[str, str], dict[str, tuple[str, str]]]:
 
 
 def rows(bulk: bytes, wanted: set[str]) -> dict[str, dict]:
-    with zipfile.ZipFile(io.BytesIO(bulk)) as z, z.open(z.namelist()[0]) as handle:
-        lines = io.TextIOWrapper(handle, encoding="cp1252", newline="")
-        header = next(lines).rstrip("\r\n").split("\t")
-        out = {}
-        for line in lines:
-            row = dict(zip(header, line.rstrip("\r\n").split("\t")))
-            number = row.get("PeOrgNr", "")
-            if number.startswith("16") and number[2:] in wanted:
-                out[number[2:]] = {"name": row.get("Namn") or None, "trade_name": row.get("Foretagsnamn") or None,
-                                   "jurform": row.get("JurForm") or None, "active": row.get("FtgStat") == "1",
-                                   "sni": [row[f"Ng{i}"] for i in range(1, 6) if row.get(f"Ng{i}", "").strip("0")]}
-        return out
+    with zipfile.ZipFile(io.BytesIO(bulk)) as z:
+        members = [m for m in z.infolist() if not m.is_dir()]
+        if len(members) != 1 or members[0].file_size > 4 * 1024**3:
+            raise ValueError("expected one SCB register file up to 4 GiB")
+        with z.open(members[0]) as handle:
+            return _read_rows(io.TextIOWrapper(handle, encoding="cp1252", newline=""), wanted)
+
+
+def _read_rows(lines, wanted: set[str]) -> dict[str, dict]:
+    header = next(lines, "").rstrip("\r\n").split("\t")
+    if "PeOrgNr" not in header:
+        raise ValueError("SCB register missing PeOrgNr")
+    out = {}
+    for line in lines:
+        row = dict(zip(header, line.rstrip("\r\n").split("\t")))
+        number = row.get("PeOrgNr", "")
+        if number.startswith("16") and number[2:] in wanted:
+            out[number[2:]] = {"name": row.get("Namn") or None, "trade_name": row.get("Foretagsnamn") or None,
+                               "jurform": row.get("JurForm") or None, "active": row.get("FtgStat") == "1",
+                               "sni": [row[f"Ng{i}"] for i in range(1, 6) if row.get(f"Ng{i}", "").strip("0")]}
+    if not out:
+        raise ValueError("SCB register matched no followed employers")
+    return out
 
 
 def main() -> None:
     path = store_dir() / "register.json"
     old = ingest_run.read_status(path)
     http = rawstore.session()
-    etags = {u: http.head(u, timeout=60, allow_redirects=True).headers.get("ETag") for u in (BULK, NAMES)}
+    etags = {}
+    for url in (BULK, NAMES):
+        response = http.head(url, timeout=60, allow_redirects=True)
+        response.raise_for_status()
+        etags[url] = response.headers.get("ETag")
     wanted = followed()
     # A file written before names were kept (schema 1) is read again.
-    if (old.get("schema_version") == 2 and old.get("etags") == etags
+    if (old.get("schema_version") == 2 and old.get("companies") and all(etags.values()) and old.get("etags") == etags
             and set(old.get("companies", {})) | set(old.get("missing", [])) >= wanted):
         print("register: unchanged")
         return
-    bulk, names = (http.get(u, timeout=600) for u in (BULK, NAMES))
+    bulk, names = (http.get(u, timeout=(15, 120)) for u in (BULK, NAMES))
     bulk.raise_for_status(), names.raise_for_status()
     detail, divisions = sni_names(names.content)
+    if not detail or not divisions:
+        raise ValueError("empty SNI classification")
     found = rows(bulk.content, wanted)
     for entry in found.values():
         entry["sni"] = [{"code": c, "text": detail.get(c)} for c in entry["sni"]]

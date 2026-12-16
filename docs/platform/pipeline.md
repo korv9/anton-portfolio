@@ -8,8 +8,8 @@ files:
 - `platform/orchestration/pipeline.py`, the command that reads it. npm scripts, local runs and GitHub
   Actions all call this command.
 
-A subject is fetched to `warehouse/raw`, built and tested by dbt into
-`platform/target/<subject>`, and exported to `frontend/public/data`. Its delivery group is then
+A publishing subject fetches into `warehouse/raw`, runs dbt with results in
+`platform/target/<subject>`, and exports to `frontend/public/data`. Its delivery group is then
 checked and published as a versioned release in R2 (`platform/helpers/publish/release.py`, specs in
 `platform/configs/delivery/`). Each release's group manifest records the dbt results of the group's
 subjects and its file row counts under `dq` and `reconcile`; a blocking dbt result or a large row
@@ -51,15 +51,15 @@ Rules the command keeps:
   the R2 credentials in the environment.
 - A step's `secrets` reach that step's command and no other step of the subject.
 
-Two gates in `platform/helpers/validation/dq_gate.py` run before the upload:
+The pre-upload gates in `platform/helpers/validation/dq_gate.py` cover these cases.
 
-- dbt results. A failing node blocks. When some of a group's subjects have results and another
-  non-manual one has none, that also blocks.
+- A failing dbt node or missing non-manual build result blocks publication. Job search also
+  needs a fresh JobStream cursor and a completed export for split workflow publication.
 - Row counts. A file of at least 100 rows in the active release may lose at most 30 % per
   release, and a file that is gone counts as zero. To let an intended drop through, name its
   logical paths, comma-separated, in `PORTFOLIO_ALLOW_ROW_DROP`; the manifest records it under
-  `reconcile.drops`. Only top-level arrays, `rows`, `data` or `items` arrays and Parquet files
-  are counted; the job-search files are objects, so their own `--check` validators are the gate.
+  `reconcile.drops`. The gate covers Parquet, JSON arrays and keyed collections including
+  ads, links and texts. Explicit `count_rows` entries also cover small files.
 
 `pull` and `push` need the R2 credentials too. Pull and push record each stored file's SHA-256
 in `warehouse/.<tree>-pulled.json` (git-ignored). When a stored file changed in the bucket after
@@ -69,11 +69,11 @@ Incremental checkpoints (`warehouse/raw/_state/checkpoints.json`), append-only s
 (`warehouse/raw/_state/source_runs.jsonl`), full-organisation ATS discovery state
 (`warehouse/raw/_state/ats_discover_state.json`) and per-board HTTP conditional polling state
 (`warehouse/raw/_state/board_state.json` for `ETag` / `If-Modified-Since` → `304 Not Modified`) are
-synced with R2 under `_state`. `ats.py` runs with `--max-boards 3000 --max-orgs ${ATS_DISCOVER_MAX_ORGS:-50}`: boards are read once a day,
-and every hourly run sweeps up to 50 due organisations. A backfill runs `run-subject.yml` for
-`job_assistant` with a larger `ats-max-orgs`; `--discover-only --max-orgs N` sweeps without reading boards. Optional budget-gated web discovery
-(`platform/bronze/job_assistant/web_discovery.py`) stays disabled unless `WEB_DISCOVERY_PROVIDER` and
-`WEB_DISCOVERY_API_KEY` are configured, enforcing per-run and monthly query caps via `checkpoints`.
+synced with R2 under `_state`. Polling has a ceiling of 3,000 boards and pauses to save
+progress. Discovery runs separately with `--discover-only`, normally up to 50 organisations.
+Use `run-subject.yml` for `job_enrichment` with `ats-max-orgs` for catch-up. Budget-gated
+web discovery stays disabled unless `WEB_DISCOVERY_PROVIDER` and
+`WEB_DISCOVERY_API_KEY` are configured. Checkpoints track per-run and monthly limits.
 
 ## Medallion layers
 
@@ -92,19 +92,18 @@ Times are UTC.
 | Subject | Workflow | Schedule | Group |
 |---|---|---|---|
 | `job_assistant` | `refresh-job-assistant.yml` | every hour at :07 | job-assistant |
+| `job_enrichment` | `refresh-job-enrichment.yml` | 00:37, 06:37, 12:37, 18:37 | raw only |
 | `market` | `run-subject.yml` | on demand | jobs |
 | `jobs_analysis` | `run-subject.yml` | manual | jobs-analysis |
 
 The `home` group holds the start page's backdrop. No subject builds it; it is republished from
 the restored copy.
 
-`build-warehouse.yml` is the full rebuild, by hand: after a dependency upgrade or to recover the
-stored warehouse. It fetches in parallel lanes first (`python platform/orchestration/pipeline_lanes.py`), one
-job per set of subjects that write the same raw sources; each lane pushes what it fetched even
-when it fails. The build job then builds every subject from the stored files, stores the
-warehouse only if every subject built, and publishes each group whose subjects came through.
-Last, `platform/helpers/publish/retention.py` plans the deletion of superseded releases and deletes
-them only when the repository variable `RETENTION_APPLY` is `true`.
+`build-warehouse.yml` is the full rebuild, run manually after a dependency upgrade or for
+warehouse recovery. Parallel ingestion lanes use one job per set of subjects that write the same raw sources. Both job subjects use one lane.
+A failed lane cannot certify its inputs. A failed warehouse upload blocks publication.
+Routine release retention runs after enrichment with a four-minute limit. It plans deletions
+by default. Keep `RETENTION_APPLY` off during rollout.
 
 `platform/bronze/jobtech/run_history_pipeline.py` keeps its own dbt build: it imports every
 archive JobTech has published from 2020, then the JobStream answers the market subject stored
@@ -119,12 +118,25 @@ stored raw files. The data workflows share the concurrency group `data-refresh`,
 write the same raw manifests or R2 keys at once. A failed or timed-out run opens an issue
 labelled `data-pipeline-failure`, or comments on the open one; the next successful run closes it.
 
-- `refresh-job-assistant.yml` calls `data-subject.yml` with its subject
-  and keeps only its schedule and lock. The called job builds and exports, stores the raw files
-  whatever the build did, and publishes only if every subject came through.
-- A source that fails leaves its subject on the raw files earlier runs stored. The run prints a
-  `::warning::`, the ingestion status records the error, and the SLA alarm fires if it lasts.
-  The run fails only when a subject does not build, or when raw files differ from their fetch log.
+- Core owns the JobStream cursor, ad state, redaction, dbt, features, exports and job release.
+  Its 45-minute job limits build and export together to 28 minutes. Ingestion shares 16 minutes
+  on a monotonic clock. Stream has 480 seconds including bootstrap. An initial complete search
+  is mandatory. Daily reconciliation can use 360 seconds with 240 seconds reserved for redaction.
+  Redaction gets up to 360 seconds. These limits overlap. Setup and storage still use job time.
+- Enrichment has 30 minutes for external ads, contracts, register, reports, discovery, history
+  and cached classifications. Commands have individual limits in `pipeline.yml`. Late steps can
+  be skipped. ATS polling gets up to 18 minutes. Annual reports get 300 seconds plus an outer
+  330-second stop. Each transfer has a 150-second deadline, 5/15-second connect/read timeouts
+  and at most one transient retry. Partial reads and listing bytes consume the 500 MB budget.
+  Alternate recent and older archives, skip failed versions for a day and commit figures and
+  ETag together only after validation. A file larger than the limit needs a separate reviewed batch.
+- Core pulls selected external inputs through `read_raw`. Both subjects restore and write
+  `job_assistant` and `_state`, so all writers queue on `data-refresh` even for manual runs.
+  Enrichment can delay a start but never runs inside the hourly job. It publishes no release.
+- An optional error records a warning. A missing initial optional snapshot can yield empty
+  staging. Older verified data remains usable subject to lifecycle and delivery checks.
+  A required failure stops that subject and its dependents. Raw persistence can still run after
+  setup. Failed persistence, dbt, export or validation prevents the workflow from publishing.
 
 After a subject's ingest steps, `pipeline.py` records the outcome in `status/ingestion.json`
 (`platform/orchestration/ingest_status.py`): the error if any, the GitHub run, and per raw source the
@@ -141,10 +153,28 @@ fraction of the stored size. It is then read with the bronze reader of its path
 Every dbt step writes its test results to
 `features/quality/dq_results/<subject>/<run>-<attempt>-<step>.jsonl` (`platform/orchestration/pipeline_quality.py`).
 
-Each subject declares `sla: {fresh_within: ...}`. Every hour `data-heartbeat.yml`
-(`platform/orchestration/heartbeat.py`) compares each subject's last successful ingestion and the
-`published_at` of its group's active release with its SLA; past either, one issue labelled
-`data-freshness` opens, and it closes when all are fresh again.
+### Freshness and recovery
+
+The hourly heartbeat checks the last successful ingestion and active publication for each
+configured SLA. For jobs it verifies the manifest and status bytes and checks the Stockholm
+JobStream cursor as a third clock. Any clock beyond eight hours or unreadable evidence fails
+the check. Enrichment has a separate 48-hour ingestion objective. Check annual report
+`last_success_at` (complete scan), `source_updated_at` (committed data), remaining files and
+failed versions separately. A green run can include optional warnings or an unchanged release.
+Heartbeat gaps can hide stale products. Compare actual starts with cron slots.
+
+1. Inspect the Actions summary, ingestion status, last good pointer and cursor. Check whether
+   publication finished before a timeout. Preserve the active release during diagnosis.
+2. On interruption, start in a clean workspace and pull the affected subject again.
+   Upload order is payloads, manifests, state and checkpoints. Conditional writes reject
+   concurrent changes. A multi-file raw upload can stop partway. Compare recorded hashes
+   before replay. Do not copy a later cursor over missing data or force a conflicting upload.
+3. For an integrity error, compare the SHA-256 and length of a single GET with its metadata
+   and the source manifest. Preserve both versions. If the mismatch persists, stop writers,
+   locate a verified backup and review a repair separately. A fresh LIST alone proves nothing.
+4. For a bad release, use the [rollback procedure](r2-delivery-contract.md#bootstrap-and-rollback)
+   with a retained approved ID. Check the pointer, restore the group into an empty directory
+   and run the heartbeat. Rollback may recover valid but stale data. Resume ingestion afterwards.
 
 ## Secrets and variables
 
@@ -154,7 +184,7 @@ All in the `anton-portfolio` environment. The callers of `data-subject.yml` pass
 | Workflow | Secrets | Variables |
 |---|---|---|
 | every data workflow | `R2_ACCOUNT_ID`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `R2_BUCKET` | `R2_PUBLIC_BASE`, `RETENTION_APPLY` (optional) |
-| `refresh-job-assistant.yml` | the four above, `CLOUDFLARE_AI_TOKEN` (optional, preferred over `CLOUDFLARE_API_TOKEN`) or `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` (industry labels), `BOLAGSVERKET_CLIENT_ID` and `BOLAGSVERKET_CLIENT_SECRET` (optional, `companies.py`), `JSEARCH_API_KEY` (optional, `jsearch.py`) | `CLOUDFLARE_ACCOUNT_ID` (optional fallback for `secrets.CLOUDFLARE_ACCOUNT_ID`) |
+| `refresh-job-enrichment.yml` | the four above, `CLOUDFLARE_AI_TOKEN` (optional, preferred over `CLOUDFLARE_API_TOKEN`) or `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` (industry labels), `BOLAGSVERKET_CLIENT_ID` and `BOLAGSVERKET_CLIENT_SECRET` (optional, `companies.py`), `JSEARCH_API_KEY` (optional, `jsearch.py`) | `CLOUDFLARE_ACCOUNT_ID` (optional fallback for `secrets.CLOUDFLARE_ACCOUNT_ID`) |
 
 `R2_PUBLIC_BASE` is `https://data.antonernstsson.com/`.
 
