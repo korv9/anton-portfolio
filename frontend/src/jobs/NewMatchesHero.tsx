@@ -382,6 +382,15 @@ export default function NewMatchesHero({
                 'Utforska alla lediga techjobb i Sverige, följ arbetsgivare efter bransch och se nya kontrakt innan rekryteringen drar igång.',
               )}
             </p>
+            <div className="ov-hero-actions">
+              <button
+                type="button"
+                className="ov-hero-cta"
+                onClick={() => onTab('')}
+              >
+                {l('Open the map →', 'Öppna kartan →')}
+              </button>
+            </div>
           </div>
         </section>
 

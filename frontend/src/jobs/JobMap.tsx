@@ -133,10 +133,11 @@ export default function JobMap({
           groups={groups}
           brickGroups={brickGroups}
           chosenSet={chosenSet}
+          hasPopup={Boolean(previewId)}
           focusedGroupKey={focusKey || null}
           onOpenCard={(id) => setPreviewId(id)}
           onCloseCard={() => setPreviewId(null)}
-          onFocusGroup={onFocus}
+          onFocusGroup={brickGroups ? () => {} : onFocus}
           empty={empty}
         />
       ) : (

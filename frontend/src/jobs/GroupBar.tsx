@@ -210,7 +210,7 @@ export default function GroupBar({
           onClick={() => setCollapsed(false)}
           aria-expanded="false"
         >
-          {l('MAP', 'KARTA')} · {l('Filters', 'Filter')}
+          {l('Filters', 'Filter')}
         </button>
       </div>
     )
@@ -246,7 +246,7 @@ export default function GroupBar({
     >
       <div className="jm-ed-section">
         <div className="jm-ed-head-row">
-          <h2 className="jm-ed-heading">{l('MAP', 'KARTA')}</h2>
+          <h2 className="jm-ed-heading">{l('Map', 'Karta')}</h2>
           <button
             type="button"
             className="jm-ed-hide"
@@ -306,7 +306,7 @@ export default function GroupBar({
       </div>
 
       <div className="jm-ed-section">
-        <h2 className="jm-ed-heading">{l('GROUP BY', 'GRUPPERA')}</h2>
+        <h2 className="jm-ed-heading">{l('Group by', 'Gruppera')}</h2>
         <div
           className="jm-ed-list"
           role="group"
@@ -378,7 +378,7 @@ export default function GroupBar({
       </div>
 
       <div className="jm-ed-section">
-        <h2 className="jm-ed-heading">{l('SORT BY', 'SORTERA')}</h2>
+        <h2 className="jm-ed-heading">{l('Sort by', 'Sortera')}</h2>
         <div
           className="jm-ed-inline"
           role="group"
@@ -456,7 +456,7 @@ export default function GroupBar({
       </div>
 
       <div className="jm-ed-section">
-        <h2 className="jm-ed-heading">{l('FILTER BY', 'FILTRERA')}</h2>
+        <h2 className="jm-ed-heading">{l('Filter by', 'Filtrera')}</h2>
 
         <div className="jm-ed-group">
           <span className="jm-ed-label">{l('Role', 'Roll')}</span>
