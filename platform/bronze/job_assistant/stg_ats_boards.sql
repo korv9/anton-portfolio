@@ -9,7 +9,9 @@ select
     coalesce(from_json(json -> 'sources', '["VARCHAR"]'), []) as sources,
     json ->> 'status' as status,
     try_cast(json ->> 'positions' as integer) as positions,
-    try_cast(json ->> 'truncated' as boolean) as truncated
+    try_cast(json ->> 'truncated' as boolean) as truncated,
+    cast(null as varchar) as source_file,
+    cast(null as timestamptz) as ingested_at
 from {{ raw_or_empty('job_ats', 'boards', 'job_ats/boards/*.jsonl.gz') }}
 -- A stopped upload can leave one half of a day. An empty positions file is valid.
 where parse_filename(filename) in (

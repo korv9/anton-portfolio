@@ -1,14 +1,29 @@
 version: 2
 
 models:
+  - name: stg_market_ads
+    description: Ads and vacancies per publication month, occupation group and county per archive.
+    columns:
+      - name: ingested_at
+        data_tests: [not_in_future]
+  - name: stg_market_conditions
+    description: Ads per publication month and occupation field by employment conditions per archive.
+    columns:
+      - name: ingested_at
+        data_tests: [not_in_future]
   - name: stg_market_daily
     description: Ads and vacancies per publication day and occupation field from JobTech's stream.
     data_tests:
       - unique_combination:
           arguments:
             columns: [publication_date, field_id]
+    columns:
+      - name: ingested_at
+        data_tests: [not_in_future]
   - name: stg_market_manifests
     description: One record per JobTech archive counted.
     columns:
       - name: archive
         data_tests: [unique, not_null]
+      - name: ingested_at
+        data_tests: [not_in_future]

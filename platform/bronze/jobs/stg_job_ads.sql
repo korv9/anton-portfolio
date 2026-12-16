@@ -36,6 +36,7 @@ with identified as (
     from latest
 )
 select *,
+    cast(null as varchar) as source_file,
     md5(coalesce('org:' || organization_number, 'name:' || lower(employer_name), 'unknown')) as employer_id,
     md5(to_json(list_value(country, municipality_code, municipality, region))) as location_id,
     md5(coalesce('code:' || occupation_code, 'label:' || lower(occupation), 'unknown')) as occupation_id

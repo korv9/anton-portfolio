@@ -13,8 +13,9 @@ with source as (
 select
     month, field_id, field, group_id, ssyk, occupation_group, region, archive,
     sum(ads)::bigint as ads,
-    sum(vacancies)::bigint as vacancies
+    sum(vacancies)::bigint as vacancies,
+    max(ingested_at) as ingested_at
 from source
 where month between date '2020-01-01' and date_trunc('month', current_date)
   and {{ market_in_own_period('source') }}
-group by all
+group by 1, 2, 3, 4, 5, 6, 7, 8

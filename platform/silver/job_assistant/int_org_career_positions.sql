@@ -22,6 +22,8 @@ select
     workplace_model,
     application_deadline,
     compensation,
+    source_file,
+    ingested_at,
     coalesce(in_sweden, true) as in_sweden_active,
     data_it and coalesce(in_sweden, true) as counts
 from {{ ref('stg_ats_positions') }}

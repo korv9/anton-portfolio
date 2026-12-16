@@ -1,6 +1,7 @@
 -- One row per Bronze source run recorded in warehouse/raw/_state/source_runs.jsonl.
 select
     json ->> 'run_id' as run_id,
+    json ->> 'github_run_id' as github_run_id,
     json ->> 'source_id' as source_id,
     coalesce(json ->> 'partition_key', 'default') as partition_key,
     try_cast(json ->> 'started_at' as timestamptz) as started_at,
@@ -15,5 +16,7 @@ select
     json ->> 'cursor_after' as cursor_after,
     try_cast(json ->> 'http_status' as integer) as http_status,
     json ->> 'error_code' as error_code,
-    json ->> 'error_message' as error_message
+    json ->> 'error_message' as error_message,
+    cast(null as varchar) as source_file,
+    coalesce(try_cast(json ->> 'finished_at' as timestamptz), try_cast(json ->> 'started_at' as timestamptz)) as ingested_at
 from {{ raw_or_empty('job_assistant_state', 'source_runs', '_state/source_runs.jsonl') }}

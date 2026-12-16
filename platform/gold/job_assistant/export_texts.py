@@ -1,5 +1,5 @@
 """texts-remaining.json: the full public text of every open, non-duplicate ad, read on demand by
-the board, from gold.mart_job_assistant_texts. The ads names.py has not checked yet are withheld
+the board, from gold.fact_job_ad. The ads names.py has not checked yet are withheld
 (their ids under `withheld`); the board links them to Platsbanken meanwhile.
 """
 from __future__ import annotations
@@ -20,8 +20,17 @@ def iso(value):
 
 
 def build(db, generated_at: str, unchecked: set[str]) -> dict:
-    texts = {t.pop("ad_id"): t
-             for t in rows(db, "select * from gold.mart_job_assistant_texts order by ad_id")}
+    texts = {
+        t.pop("ad_id"): t
+        for t in rows(
+            db,
+            """select external_job_id as ad_id, description, text_origin, contact_redactions, content_hash
+               from gold.fact_job_ad
+               where source = 'platsbanken' and source_origin = 'store'
+                 and is_open and not is_duplicate
+               order by external_job_id""",
+        )
+    }
     return {"schema_version": 1, "generated_at": generated_at,
             "texts": {k: v for k, v in texts.items() if k not in unchecked}, "withheld": sorted(unchecked)}
 

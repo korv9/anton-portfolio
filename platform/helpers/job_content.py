@@ -16,7 +16,7 @@ SKILLS = {r['skill']: (r['kind'], r['pattern']) for r in csv.DictReader(
 
 
 def skill_match(pattern, text):
-    """A vocabulary pattern read as dbt reads it (bridge_job_skills, int_ad_skills): on the lower-cased
+    """A vocabulary pattern read as dbt reads it (bridge_job_skills, bridge_job_ad_skill): on the lower-cased
     text, with ASCII word boundaries as DuckDB's RE2 has them, so search and trends agree."""
     return re.search(pattern, text.lower(), re.ASCII)
 PREFERRED = r'meriterande|önskvärt|en fördel|ett plus|gärna|nice.to.have|preferred|a plus|an advantage'

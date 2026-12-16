@@ -1,4 +1,4 @@
-"""Tests for Steg 4: mart_source_intelligence SQL metrics, budget-gated web_discovery.py
+"""Tests for Steg 4: mart_source_performance SQL metrics, budget-gated web_discovery.py
 (query rotation, caps, SSRF filtering, safe no-op), and adaptive ATS polling."""
 from __future__ import annotations
 
@@ -15,8 +15,8 @@ from helpers.storage import checkpoints, rawstore
 ROOT = Path(__file__).resolve().parents[3]
 
 
-def test_mart_source_intelligence_metrics_on_synthetic_dataset():
-    sql_path = ROOT / "platform/gold/job_assistant/mart_source_intelligence.sql"
+def test_mart_source_performance_metrics_on_synthetic_dataset():
+    sql_path = ROOT / "platform/gold/job_assistant/mart_source_performance.sql"
     raw_sql = sql_path.read_text(encoding="utf-8")
     sql = re.sub(r"\{\{\s*config\([^)]*\)\s*\}\}", "", raw_sql)
     sql = re.sub(r"\{\{\s*ref\(\s*'([^']+)'\s*\)\s*\}\}", r"\1", sql)
@@ -35,14 +35,15 @@ def test_mart_source_intelligence_metrics_on_synthetic_dataset():
             ('j2', '2026-12-06T08:00:00', '2026-12-06T12:00:00', 1, 0.8),
             ('j3', '2026-12-06T08:00:00', '2026-12-06T18:00:00', 1, 0.6);
 
-        create table int_job_source_references (
-            canonical_job_id varchar, source varchar, external_job_id varchar, first_seen_at varchar
+        create table fact_job_ad (
+            canonical_job_id varchar, source varchar, external_job_id varchar,
+            first_seen_at timestamp, first_seen_date date
         );
-        insert into int_job_source_references values
-            ('j1', 'platsbanken', 'pb-1', '2026-12-06T10:00:00'),
-            ('j1', 'ats', 'ats-1', '2026-12-06T14:00:00'),
-            ('j2', 'platsbanken', 'pb-2', '2026-12-06T12:00:00'),
-            ('j3', 'jsearch', 'js-3', '2026-12-06T18:00:00');
+        insert into fact_job_ad values
+            ('j1', 'platsbanken', 'pb-1', '2026-12-06T10:00:00', '2026-12-06'),
+            ('j1', 'ats', 'ats-1', '2026-12-06T14:00:00', '2026-12-06'),
+            ('j2', 'platsbanken', 'pb-2', '2026-12-06T12:00:00', '2026-12-06'),
+            ('j3', 'jsearch', 'js-3', '2026-12-06T18:00:00', '2026-12-06');
 
         create table int_source_runs (source_id varchar, run_day date, outcome varchar);
         insert into int_source_runs values

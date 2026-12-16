@@ -2,22 +2,13 @@
 
     python platform/gold/market/export_market.py
 
-Writes frontend/public/data/jobs/market.json from the gold market models (dbt tag:market):
-
-    monthly      new ads and vacancies per month, per occupation field and for all fields
-    fields       the occupation fields
-    occupations  every occupation group (SSYK 4) with its ads per year, in full and over the
-                 months the latest year covers (year to date)
-    regions      ads per county and year, for all fields and per field, in full and year to date
-    conditions   per year and field: ads by employment type, working hours, required experience
-    archives     the archives counted, with their source and SHA-256
-    daily        new ads per publication day and field from JobTech's stream, for the days
-                 it has read whole (preliminary until the quarter's archive is published)
-    preliminary  the months counted from the stream rather than an archive
-
-and frontend/public/data/jobs/market-weekly.json from gold.mart_market_weekly: new ads per ISO
-week (Monday start) and field from the same stream, one row per week and field, with `complete`
-false for a week the stream has not read all seven days of (never compared).
+Writes frontend/public/data/jobs/market.json and frontend/public/data/jobs/market-weekly.json
+from the five gold market models (dbt tag:market):
+  - gold.dim_occupation
+  - gold.fact_market_ad_monthly
+  - gold.fact_market_ad_daily
+  - gold.fact_market_condition_monthly
+  - gold.mart_source_file
 """
 from __future__ import annotations
 
@@ -36,16 +27,54 @@ def rows(connection, sql: str) -> list[tuple]:
 
 
 def weekly(connection) -> dict:
-    """The weekly file: one row per ISO week and field, oldest first."""
+    """The weekly file: one row per ISO week and field, oldest first.
+
+    A week is complete only when all seven days are present in fact_market_ad_daily.
+    Unknown-field rows stay in the 'all' total and are omitted as a separate field row.
+    """
     keys = ("week_start", "iso_week", "field_id", "ads", "vacancies", "days_covered", "complete")
     found = [dict(zip(keys, r)) for r in rows(connection, """
-        select strftime(week_start, '%Y-%m-%d'), iso_week, field_id, ads, vacancies, days_covered, complete
-        from gold.mart_market_weekly order by week_start, field_id""")]
+        with days as (
+            select
+                date_trunc('week', date_day)::date as week_start,
+                count(distinct date_day)::bigint as days_covered
+            from gold.fact_market_ad_daily
+            group by 1
+        ),
+        per_field as (
+            select
+                date_trunc('week', d.date_day)::date as week_start,
+                d.occupation_field_id as field_id,
+                sum(d.ad_count)::bigint as ads,
+                sum(d.vacancy_count)::bigint as vacancies
+            from gold.fact_market_ad_daily as d
+            where d.occupation_field_id <> 'unknown'
+            group by 1, 2
+            union all
+            select
+                date_trunc('week', d.date_day)::date as week_start,
+                'all' as field_id,
+                sum(d.ad_count)::bigint as ads,
+                sum(d.vacancy_count)::bigint as vacancies
+            from gold.fact_market_ad_daily as d
+            group by 1
+        )
+        select
+            strftime(w.week_start, '%Y-%m-%d'),
+            strftime(w.week_start, '%G-W%V'),
+            p.field_id,
+            p.ads,
+            p.vacancies,
+            w.days_covered,
+            w.days_covered = 7
+        from per_field as p
+        join days as w using (week_start)
+        order by w.week_start, p.field_id""")]
     complete = [r["week_start"] for r in found if r["complete"] and r["field_id"] == "all"]
     return {
         "schema_version": 1,
         "generated_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
-        "source": "gold.mart_market_weekly (JobTech JobStream, from mart_market_daily)",
+        "source": "gold.fact_market_ad_daily (JobTech JobStream)",
         "latest_complete_week": complete[-1] if complete else None,
         "method": ("New ads per ISO week, Monday to Sunday, summed from the days JobTech's stream "
                    "has read whole, per occupation field and for the whole market (field_id all). "
@@ -59,29 +88,55 @@ def weekly(connection) -> dict:
 def main() -> None:
     connection = db.warehouse(DATABASE)
     latest_year, last_month = rows(connection, """
-        select latest_year, last_month_of_latest_year from gold.mart_market_period""")[0]
+        with last_complete as (
+            select max(month_start_date) as m
+            from gold.fact_market_ad_monthly
+            where is_ytd_comparable
+        )
+        select year(m)::integer, month(m)::integer from last_complete""")[0]
     years = [y for (y,) in rows(connection, """
-        select distinct year(month) from gold.mart_market_field_monthly_total order by 1""")]
+        select distinct year(month_start_date)::integer
+        from gold.fact_market_ad_monthly
+        order by 1""")]
 
     fields = [{"id": f, "name": n, "groups": g} for f, n, g in rows(connection, """
-        select field_id, field, occupation_groups from gold.dim_market_field order by field""")]
+        select occupation_id, occupation_name, occupation_group_count
+        from gold.dim_occupation
+        where level = 'field'
+        order by occupation_name""")]
 
     monthly: dict[str, list] = defaultdict(list)
-    # Complete months only: the marts also hold the running month from the stream, which the
-    # delivery check refuses ("incomplete or future period"); the period table leaves it out.
     for month, field, ads, vacancies in rows(connection, f"""
-            select strftime(month, '%Y-%m'), field_id, ads, vacancies from gold.mart_market_field_monthly
-            where month <= make_date({latest_year}, {last_month}, 1)
+            select strftime(month_start_date, '%Y-%m'), occupation_field_id,
+                   sum(ad_count)::bigint, sum(vacancy_count)::bigint
+            from gold.fact_market_ad_monthly
+            where occupation_field_id <> 'unknown'
+              and month_start_date <= make_date({latest_year}, {last_month}, 1)
+            group by 1, 2
             union all
-            select strftime(month, '%Y-%m'), 'all', ads, vacancies from gold.mart_market_field_monthly_total
-            where month <= make_date({latest_year}, {last_month}, 1)
+            select strftime(month_start_date, '%Y-%m'), 'all',
+                   sum(ad_count)::bigint, sum(vacancy_count)::bigint
+            from gold.fact_market_ad_monthly
+            where month_start_date <= make_date({latest_year}, {last_month}, 1)
+            group by 1
             order by 1, 2"""):
         monthly[field].append([month, ads, vacancies])
 
     occupations: dict[str, dict] = {}
     for year, group, ssyk, name, field, ads, ads_ytd in rows(connection, """
-            select year, group_id, ssyk, occupation_group, field_id, ads, ads_ytd
-            from gold.mart_market_occupation_yearly order by group_id, year"""):
+            select
+                year(f.month_start_date)::integer as year,
+                f.occupation_group_id,
+                g.ssyk,
+                g.occupation_name,
+                g.parent_occupation_id,
+                sum(f.ad_count)::bigint as ads,
+                coalesce(sum(f.ad_count) filter (where f.is_ytd_comparable), 0)::bigint as ads_ytd
+            from gold.fact_market_ad_monthly as f
+            join gold.dim_occupation as g
+              on g.occupation_id = f.occupation_group_id and g.level = 'group'
+            group by 1, 2, 3, 4, 5
+            order by f.occupation_group_id, year"""):
         o = occupations.setdefault(group, {"id": group, "ssyk": ssyk, "name": name,
                                            "field": field, "ads": {}, "ytd": {}})
         o["ads"][year] = ads
@@ -89,9 +144,23 @@ def main() -> None:
 
     regions: dict[str, dict] = {}
     for year, region, field, ads, ads_ytd in rows(connection, """
-            select year, region, field_id, ads, ads_ytd from gold.mart_market_region_yearly
+            select
+                year(month_start_date)::integer as year,
+                region,
+                occupation_field_id as field_id,
+                sum(ad_count)::bigint as ads,
+                coalesce(sum(ad_count) filter (where is_ytd_comparable), 0)::bigint as ads_ytd
+            from gold.fact_market_ad_monthly
+            group by 1, 2, 3
             union all
-            select year, region, 'all', ads, ads_ytd from gold.mart_market_region_yearly_total
+            select
+                year(month_start_date)::integer as year,
+                region,
+                'all' as field_id,
+                sum(ad_count)::bigint as ads,
+                coalesce(sum(ad_count) filter (where is_ytd_comparable), 0)::bigint as ads_ytd
+            from gold.fact_market_ad_monthly
+            group by 1, 2
             order by region, year, field_id"""):
         r = regions.setdefault(region, {"region": region, "ads": {}, "ytd": {}})
         r["ads"].setdefault(field, {})[year] = ads
@@ -100,11 +169,25 @@ def main() -> None:
     conditions: dict = defaultdict(lambda: defaultdict(lambda: {
         "employment": defaultdict(int), "hours": defaultdict(int), "experience": defaultdict(int)}))
     for year, field, employment, hours, experience, ads in rows(connection, """
-            select year, field_id, employment_type, working_hours, experience_required, ads
-            from gold.mart_market_conditions_yearly
+            select
+                year(month_start_date)::integer as year,
+                occupation_field_id as field_id,
+                employment_type,
+                working_hours,
+                is_experience_required,
+                sum(ad_count)::bigint as ads
+            from gold.fact_market_condition_monthly
+            group by 1, 2, 3, 4, 5
             union all
-            select year, 'all', employment_type, working_hours, experience_required, ads
-            from gold.mart_market_conditions_yearly_total
+            select
+                year(month_start_date)::integer as year,
+                'all' as field_id,
+                employment_type,
+                working_hours,
+                is_experience_required,
+                sum(ad_count)::bigint as ads
+            from gold.fact_market_condition_monthly
+            group by 1, 3, 4, 5
             order by 1, 2, 3, 4, 5"""):
         c = conditions[year][field]
         c["employment"][employment] += ads
@@ -113,16 +196,29 @@ def main() -> None:
 
     daily: dict[str, list] = defaultdict(list)
     for day, field, ads, vacancies in rows(connection, """
-            select strftime(day, '%Y-%m-%d'), field_id, ads, vacancies
-            from gold.mart_market_daily order by day, field_id"""):
+            select strftime(date_day, '%Y-%m-%d'), occupation_field_id, ad_count, vacancy_count
+            from gold.fact_market_ad_daily
+            where occupation_field_id <> 'unknown'
+            union all
+            select strftime(date_day, '%Y-%m-%d'), 'all',
+                   sum(ad_count)::bigint, sum(vacancy_count)::bigint
+            from gold.fact_market_ad_daily
+            group by date_day
+            order by 1, 2"""):
         daily[field].append([day, ads, vacancies])
+
     preliminary = [m for (m,) in rows(connection, f"""
-        select distinct strftime(month, '%Y-%m') from gold.mart_market_field_monthly_total
-        where preliminary and month <= make_date({latest_year}, {last_month}, 1) order by 1""")]
+        select distinct strftime(month_start_date, '%Y-%m')
+        from gold.fact_market_ad_monthly
+        where is_preliminary
+          and month_start_date <= make_date({latest_year}, {last_month}, 1)
+        order by 1""")]
 
     archives = [{"archive": a, "source_url": u, "sha256": s, "ads": n}
                 for a, u, s, n in rows(connection, """
-                    select archive, source_url, sha256, ads from gold.mart_market_archives
+                    select archive, url, sha256, ad_count
+                    from gold.mart_source_file
+                    where record_kind = 'market_archive'
                     order by archive""")]
 
     io.write_json(OUT, {

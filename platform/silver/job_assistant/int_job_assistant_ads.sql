@@ -28,6 +28,9 @@ with base as (
         removed_at,
         duplicate_of,
         content_hash,
+        history,
+        source_file,
+        ingested_at,
         coalesce(
             application_deadline < cast(timezone('Europe/Stockholm', now()) as timestamp),
             false

@@ -2,7 +2,7 @@
 
 Uses platform/helpers/vacancy_dedup.py so backend models and exports share the same 3-tier
 deduplication hierarchy (Platsbanken/ATS requisition ID -> canonical job URL -> employer + title
-+ location + 45d window), while preserving source provenance for int_job_source_references.
++ location + 45d window), while preserving source provenance for int_job_ad / fact_job_ad.
 """
 from __future__ import annotations
 

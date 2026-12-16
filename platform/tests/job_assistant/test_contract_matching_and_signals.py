@@ -17,10 +17,24 @@ ROOT = Path(__file__).resolve().parents[3]
 
 
 def test_contract_job_matches_subscores_and_evidence_tiers():
-    sql_path = ROOT / "platform/silver/job_assistant/int_contract_job_matches.sql"
+    sql_path = ROOT / "platform/gold/job_assistant/fact_contract_job_match.sql"
     raw_sql = sql_path.read_text(encoding="utf-8")
     sql = re.sub(r"\{\{\s*config\([^)]*\)\s*\}\}", "", raw_sql)
     sql = re.sub(r"\{\{\s*ref\(\s*'([^']+)'\s*\)\s*\}\}", r"\1", sql)
+    sql = sql.replace("{{ run_started_at }}", "2026-12-16T12:00:00+00:00")
+    sql = re.sub(
+        r"\{\{\s*surrogate_key\(\[([^\]]+)\]\)\s*\}\}",
+        lambda m: "md5(" + " || '|' || ".join(
+            f"coalesce(nullif(trim(cast({c.strip().strip(chr(39))} as varchar)), ''), '__missing__')"
+            for c in m.group(1).split(",")
+        ) + ")",
+        sql,
+    )
+    sql = re.sub(
+        r"\{\{\s*organisation_sk\(.*?\)\s*\}\}",
+        "md5('org:' || coalesce(organisation_number, 'unknown'))",
+        sql,
+    )
 
     con = duckdb.connect(":memory:")
     con.execute("""
@@ -37,10 +51,15 @@ def test_contract_job_matches_subscores_and_evidence_tiers():
         create table int_ted_notice_skills (publication_number varchar, skill varchar);
         insert into int_ted_notice_skills values ('834667-2026', 'Python'), ('834667-2026', 'Snowflake');
 
-        create table int_ad_skills (ad_id varchar, skill varchar);
-        insert into int_ad_skills values ('job-strong', 'Python'), ('job-strong', 'Snowflake');
+        create table technology_patterns (skill varchar, pattern varchar);
+        insert into technology_patterns values ('Python', '\\bpython\\b'), ('Snowflake', '\\bsnowflake\\b');
 
-        create table int_job_source_references (canonical_job_id varchar, external_job_id varchar);
+        create table int_job_ad (
+            source varchar, canonical_job_id varchar, external_job_id varchar, is_duplicate boolean,
+            title varchar, description varchar, brief varchar, competencies varchar[]
+        );
+        insert into int_job_ad values
+            ('platsbanken', 'job-strong', 'job-strong', false, 'Senior Data Engineer', 'Build Python and Snowflake pipelines in Stockholm.', null, null);
 
         create table int_canonical_jobs (
             canonical_job_id varchar, organisation_number varchar, headline varchar,
@@ -54,11 +73,11 @@ def test_contract_job_matches_subscores_and_evidence_tiers():
             ('job-too-late', '5560360793', 'Data Engineer', 'data engineer', 'Stockholms län', 'Stockholm', '2027-03-15', true),
             ('job-other-org', '5560000001', 'Data Engineer', 'data engineer', 'Stockholms län', 'Stockholm', '2026-11-15', true);
 
-        create table int_job_assistant_ads (ad_id varchar, description varchar);
+        create table int_job_assistant_ads (ad_id varchar, description varchar, ingested_at timestamptz);
         insert into int_job_assistant_ads values
-            ('job-verified', 'Work on our new public sector delivery under TED 834667-2026.'),
-            ('job-strong', 'Build Python and Snowflake pipelines in Stockholm.'),
-            ('job-weak', 'Support HR operations in Malmö.');
+            ('job-verified', 'Work on our new public sector delivery under TED 834667-2026.', null),
+            ('job-strong', 'Build Python and Snowflake pipelines in Stockholm.', null),
+            ('job-weak', 'Support HR operations in Malmö.', null);
     """)
 
     rows = {

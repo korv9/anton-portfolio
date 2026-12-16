@@ -3,11 +3,11 @@
     python platform/gold/job_assistant/export.py                  # writes frontend/public/data/job-assistant/
     python platform/gold/job_assistant/export.py --check <root>   # the delivery check of the group
 
-ads.json holds mart_job_assistant_ads (current ads and those removed in the last 30 days, without the
+ads.json holds Platsbanken store ads from fact_job_ad (current ads and those removed in the last 30 days, without the
 text). status.json holds what moves on every run: the cursor, the last fetch, the latency and the
-last week of mart_job_assistant_runs_daily, which is the record of scheduled operation. Kept apart,
+last week of fact_source_run, which is the record of scheduled operation. Kept apart,
 ads.json stays the same while no ad changes, so an unchanged release keeps its bytes.
-time-to-close.json holds mart_job_assistant_time_to_close (days from
+time-to-close.json holds mart_job_ad_time_to_close (days from
 publication to removal of the removed ads, per occupation and outcome). texts-remaining.json comes
 from export_texts.py. The
 marts are built by `dbt build --select tag:job_assistant` (platform/{bronze,silver,gold}/job_assistant).
@@ -86,7 +86,21 @@ def status(db, state: dict, now: datetime) -> dict:
     """status.json: the cursor, the pipeline's freshness and the last week of runs."""
     since = (now - timedelta(days=RUN_DAYS)).date()
     runs = [{k: iso(v) for k, v in r.items()}
-            for r in rows(db, f"select * from gold.mart_job_assistant_runs_daily where day >= '{since}' order by day")]
+            for r in rows(db, f"""
+                select
+                    date_day as day,
+                    count(*)::integer as runs,
+                    count(*) filter (where outcome in ('succeeded', 'partial_success', 'skipped_cached'))::integer as runs_ok,
+                    count(*) filter (where outcome in ('failed', 'degraded'))::integer as runs_failed,
+                    coalesce(sum(records_new), 0)::integer as ads_new,
+                    coalesce(sum(records_updated), 0)::integer as ads_changed,
+                    coalesce(sum(records_closed), 0)::integer as ads_removed,
+                    max(finished_at) as last_finished
+                from gold.fact_source_run
+                where source = 'jobtech_jobstream' and date_day >= '{since}'
+                group by 1
+                order by 1
+            """)]
     return {"schema_version": 1, "generated_at": now.isoformat(timespec="seconds"),
             "fetched_until": state.get("fetched_until"), "pipeline": pipeline(state), "runs": runs}
 
@@ -95,13 +109,40 @@ def build(db, now: datetime) -> dict:
     canonical_apply: dict[str, str] = {}
     try:
         for r in rows(db, """select canonical_job_id, application_url
-                             from gold.mart_canonical_jobs
+                             from gold.dim_job
                              where canonical_source = 'platsbanken' and application_url is not null"""):
             canonical_apply[r["canonical_job_id"]] = r["application_url"]
     except Exception:
         pass
     ads = []
-    for r in rows(db, "select * from gold.mart_job_assistant_ads order by published desc nulls last, ad_id desc"):
+    for r in rows(db, """
+        select
+            external_job_id as ad_id,
+            title as headline,
+            employer_as_written as employer,
+            organisation_number,
+            municipality,
+            region,
+            occupation,
+            employment_type,
+            working_hours,
+            workplace_model,
+            published_at as published,
+            source_updated_at as changed,
+            first_seen_at as first_seen,
+            application_deadline_at as application_deadline,
+            removed_at,
+            duplicate_of,
+            source_url,
+            application_url,
+            content_hash,
+            is_expired as expired
+        from gold.fact_job_ad
+        where source = 'platsbanken'
+          and source_origin = 'store'
+          and (removed_at is null or removed_at >= now() - interval 30 days)
+        order by published_at desc nulls last, external_job_id desc
+    """):
         item = {"id" if k == "ad_id" else k: iso(v) for k, v in r.items()}
         if not item.get("application_url") and item["id"] in canonical_apply:
             item["application_url"] = canonical_apply[item["id"]]
@@ -120,13 +161,13 @@ def build(db, now: datetime) -> dict:
 
 def time_to_close(db, now: datetime) -> dict:
     """Days from publication to removal, per occupation ('all' for every one) and outcome."""
-    found = rows(db, """select occupation, outcome, ads, median_days_open
-        from gold.mart_job_assistant_time_to_close
-        order by occupation = 'all' desc, ads desc, occupation, outcome""")
+    found = rows(db, """select occupation, outcome, ad_count as ads, median_days_open
+        from gold.mart_job_ad_time_to_close
+        order by occupation = 'all' desc, ad_count desc, occupation, outcome""")
     return {
         "schema_version": 1,
         "generated_at": now.isoformat(timespec="seconds"),
-        "source": "gold.mart_job_assistant_time_to_close (JobTech JobStream, Data/IT ads)",
+        "source": "gold.mart_job_ad_time_to_close (JobTech JobStream, Data/IT ads)",
         "window_days": 30,
         "min_ads": MIN_ADS,
         "method": ("The Data/IT ads JobTech removed in the last 30 days, each counted once (later "
@@ -141,21 +182,25 @@ def time_to_close(db, now: datetime) -> dict:
 
 
 def _ats_listings(db, where) -> list[dict]:
-    """Current open Swedish Data/IT career-board positions from fct_org_career_positions."""
+    """Current open Swedish Data/IT career-board positions from fact_job_ad."""
     import hashlib
     try:
         pos_rows = rows(db, """
-            with seen as (select url, min(day) as first_seen from gold.fct_org_career_positions group by 1),
-                 org_names as (select organisation_number, name from gold.mart_organisation_current)
+            with org_names as (
+                select organisation_number, name
+                from gold.dim_organisation
+                where organisation_number is not null
+            )
             select p.organisation_number, coalesce(o.name, p.board) as employer, p.board,
-                   p.title, p.location, p.url, p.published, s.first_seen,
-                   p.description, p.employment_type, p.application_deadline
-            from gold.fct_org_career_positions as p
-            join seen as s using (url)
+                   p.title, p.location_raw as location, p.source_url as url,
+                   p.published_date as published, p.first_seen_date as first_seen,
+                   p.description, p.employment_type, p.application_deadline_date as application_deadline
+            from gold.fact_job_ad as p
             left join org_names as o using (organisation_number)
-            where p.day = (select max(day) from gold.fct_org_career_positions)
-              and p.counts
-            order by p.published desc nulls last, s.first_seen desc, p.title""")
+            where p.source = 'ats'
+              and p.is_open
+              and p.is_data_it
+            order by p.published_date desc nulls last, p.first_seen_date desc, p.title""")
     except Exception:
         return []
     out = []
@@ -266,37 +311,61 @@ def _jsearch_listings(where) -> list[dict]:
 
 def links_only(db, now: datetime) -> dict:
     """links.json: canonical external vacancies from JobAd Links, ATS boards and JSearch,
-    deduplicated against Platsbanken and each other via gold.mart_canonical_jobs."""
+    deduplicated against Platsbanken and each other via gold.dim_job."""
     where = matcher(dict(db.execute(
-        "select municipality, any_value(region) from gold.fct_org_job_ads "
+        "select municipality, any_value(region) from gold.dim_location "
         "where municipality is not null and region is not null group by 1").fetchall()))
     by_ext_id: dict[str, dict] = {}
-    for r in rows(db, "select * from gold.mart_job_links_only order by published desc nulls last, link_id"):
+    for r in rows(db, """
+        select
+            raw_external_id as link_id,
+            title as headline,
+            employer_as_written as employer,
+            municipality,
+            region,
+            employment_type,
+            published_date as published,
+            first_seen_date as first_seen,
+            application_deadline_date as application_deadline,
+            brief,
+            competencies,
+            experience,
+            links_json,
+            organisation_number
+        from gold.fact_job_ad
+        where source = 'job_links' and is_links_only
+        order by published_date desc nulls last, raw_external_id
+    """):
         brief = redact(r.get("brief") or "")[0] or None
         said = "\n".join([r["headline"] or "", brief or "", *(r.get("competencies") or [])])
-        item = {**{k: iso(v) for k, v in r.items() if k not in ("links", "brief", "competencies", "experience")},
+        raw_links = json.loads(r["links_json"]) if r.get("links_json") else []
+        item = {**{k: iso(v) for k, v in r.items() if k not in ("links_json", "brief", "competencies", "experience")},
                 "source_kind": "job_links",
                 "brief": brief, "features": sorted({s for s, _ in find_skills(said)}),
                 "facts": facts(r["headline"] or "", "\n".join([brief or "", r.get("experience") or ""])),
-                "links": [{"site": x.get("site"), "url": x["url"]} for x in (r["links"] or [])
+                "links": [{"site": x.get("site"), "url": x["url"]} for x in raw_links
                           if isinstance(x, dict) and public_url(x.get("url"))]}
         by_ext_id[safe_external_id("links-", str(r["link_id"]))] = item
     for extra in _ats_listings(db, where) + _jsearch_listings(where):
         by_ext_id.setdefault(extra["link_id"], extra)
 
     canonical_rows = rows(db, """
-        select canonical_job_id, canonical_source, organisation_number, employer, headline,
-               municipality, region, published_at, first_seen_at, application_deadline,
+        select canonical_job_id, canonical_source, organisation_number,
+               employer_name as employer, title as headline,
+               municipality, region,
+               published_date as published_at,
+               first_seen_date as first_seen_at,
+               application_deadline_date as application_deadline,
                source_url, application_url, merged_ids_json
-        from gold.mart_canonical_jobs
-        where canonical_source <> 'platsbanken' and current_status = 'open' and data_it
-        order by published_at desc nulls last, canonical_job_id
+        from gold.dim_job
+        where canonical_source <> 'platsbanken' and current_status = 'open' and is_data_it
+        order by published_date desc nulls last, canonical_job_id
     """)
     refs_by_cid: dict[str, list[dict]] = {}
     for ref in rows(db, """
         select canonical_job_id, source, source_url, application_url
-        from gold.bridge_job_source_references
-        where is_active
+        from gold.fact_job_ad
+        where canonical_job_id is not null and is_open
     """):
         refs_by_cid.setdefault(ref["canonical_job_id"], []).append(ref)
 
@@ -329,9 +398,9 @@ def links_only(db, now: datetime) -> dict:
                 "municipality": c.get("municipality"),
                 "region": c.get("region"),
                 "employment_type": None,
-                "published": c.get("published_at"),
-                "first_seen": c.get("first_seen_at"),
-                "application_deadline": c.get("application_deadline"),
+                "published": iso(c.get("published_at")),
+                "first_seen": iso(c.get("first_seen_at")),
+                "application_deadline": iso(c.get("application_deadline")),
                 "brief": None,
                 "features": sorted({s for s, _ in find_skills(title)}),
                 "facts": facts(title, ""),
@@ -358,8 +427,9 @@ def attach_review_aliases(db, ads: list[dict], external: list[dict]) -> None:
     claims: dict[str, set[str]] = {}
     for cid, source, source_id in db.execute("""
         select canonical_job_id, source, external_job_id
-        from gold.bridge_job_source_references
-        where source <> 'platsbanken'
+        from gold.fact_job_ad
+        where canonical_job_id is not null
+          and source <> 'platsbanken'
           and match_rule in ('platsbanken_id', 'ats_requisition_id', 'application_url')
     """).fetchall():
         # Clients have always prefixed every links.json key, including ATS and JSearch.
@@ -430,12 +500,12 @@ def status_problems(status: dict) -> list[str]:
 def source_intelligence(db, now: datetime) -> dict:
     """source-intelligence.json: per-source coverage, exclusivity, overlap, latency and gaps."""
     sources = []
-    for r in rows(db, "select * from gold.mart_source_intelligence"):
+    for r in rows(db, "select * from gold.mart_source_performance"):
         item = {k: v for k, v in r.items() if k != "overlap_matrix_json"}
         item["overlap_matrix"] = json.loads(r.get("overlap_matrix_json") or "{}")
         sources.append(item)
     gaps = [
-        r for r in rows(db, "select * from gold.mart_market_coverage_gaps")
+        r for r in rows(db, "select * from gold.mart_source_coverage_gap")
         if str(r.get("dimension_key") or "").strip()
     ]
     return {

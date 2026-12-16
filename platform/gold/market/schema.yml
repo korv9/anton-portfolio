@@ -1,352 +1,252 @@
 version: 2
 
-# The whole job market since 2020, from counts of every ad in JobTech's archives
-# (platform/bronze/jobtech/ingest_market.py). An ad is not a hire, and one ad can seek several
-# people: vacancies counts an ad without a number as one.
-
 models:
-  - name: dim_market_field
-    description: Occupation fields (yrkesområden), with their latest label.
+  - name: dim_occupation
+    description: >
+      JobTech occupation taxonomy tree covering levels 'field', 'group', and 'unknown'
+      (level 'occupation' is added in Phase 5). Replaces dim_market_field and
+      dim_market_occupation_group. Always filter explicitly on `level` when joining.
     config:
-      contract: {enforced: true}
+      contract:
+        enforced: true
     columns:
-      - name: field_id
-        description: 'Key: JobTech taxonomy concept id of the occupation field.'
-        data_type: VARCHAR
-        data_tests: [not_null, unique]
-      - name: field
-        description: 'Attribute: occupation field label (Swedish) in its latest month.'
-        data_type: VARCHAR
-        data_tests: [not_null]
-      - name: occupation_groups
-        description: 'Measure, non-additive: distinct count of occupation groups seen in the field across all months.'
-        data_type: BIGINT
-  - name: dim_market_occupation_group
-    description: Occupation groups (SSYK 4) as the ads name them, each in its occupation field.
-    columns:
-      - name: group_id
-        data_tests: [not_null, unique]
-      - name: occupation_group
-        data_tests: [not_null]
-      - name: field_id
-        data_tests:
-          - relationships:
-              arguments:
-                to: ref('dim_market_field')
-                field: field_id
-  - name: mart_market_field_monthly
-    description: New ads and vacancies per month and occupation field; the whole market is in mart_market_field_monthly_total.
-    config:
-      contract: {enforced: true}
-    data_tests:
-      - unique_combination:
-          arguments:
-            columns: [month, field_id]
-    columns:
-      - name: field_id
-        description: 'Key, references dim_market_field: occupation field id.'
-        data_type: VARCHAR
-        data_tests:
-          - relationships: {arguments: {to: ref('dim_market_field'), field: field_id}}
-      - name: ads
-        description: 'Measure, additive: count of new ads, each counted once in its archive''s period.'
-        data_type: BIGINT
-        data_tests: [not_null]
-      - name: month
-        description: 'Key: publication month as its first day (ISO date).'
-        data_type: DATE
-      - name: field
-        description: 'Attribute: occupation field label from dim_market_field.'
-        data_type: VARCHAR
-      - name: vacancies
-        description: 'Measure, additive: positions sought; an ad without a valid number of vacancies counts as one.'
-        data_type: BIGINT
-      - name: preliminary
-        description: 'Attribute: true when the month is counted from the daily stream rather than an archive (preliminary).'
-        data_type: BOOLEAN
-  - name: mart_market_field_monthly_total
-    description: New ads and vacancies per month over the whole market, ads without an occupation field included.
-    config:
-      contract: {enforced: true}
-    columns:
-      - name: month
-        description: 'Key: publication month as its first day (ISO date).'
-        data_type: DATE
-        data_tests: [not_null, unique]
-      - name: ads
-        description: 'Measure, additive: count of new ads over the whole market, ads without a field included.'
-        data_type: BIGINT
-        data_tests: [not_null]
-      - name: vacancies
-        description: 'Measure, additive: positions sought; an ad without a valid number of vacancies counts as one.'
-        data_type: BIGINT
-      - name: preliminary
-        description: 'Attribute: true when the month is counted from the daily stream rather than an archive (preliminary).'
-        data_type: BOOLEAN
-  - name: mart_market_daily
-    description: New ads and vacancies per publication day and occupation field ('all' is the whole market), from JobTech's stream, for the days it has read whole. Preliminary.
-    config:
-      contract: {enforced: true}
-    data_tests:
-      - unique_combination:
-          arguments:
-            columns: [day, field_id]
-    columns:
-      - name: day
-        description: 'Key: publication date (ISO date), from the stream''s first run to yesterday.'
-        data_type: DATE
-        data_tests: [not_null]
-      - name: ads
-        description: 'Measure, additive: count of new ads published that day (preliminary).'
-        data_type: BIGINT
-        data_tests: [not_null]
-      - name: field_id
-        description: 'Key, references dim_market_field: occupation field id, or all for the whole market.'
-        data_type: VARCHAR
-      - name: field
-        description: 'Attribute: occupation field label from dim_market_field; Hela arbetsmarknaden for all.'
-        data_type: VARCHAR
-      - name: vacancies
-        description: 'Measure, additive: positions sought that day; an ad without a valid number counts as one (preliminary).'
-        data_type: BIGINT
-  - name: mart_market_weekly
-    description: New ads and vacancies per ISO week (Monday start) and occupation field ('all' is the whole market), summed from mart_market_daily. complete is true only when the stream read all seven days; an incomplete week is never compared. Preliminary.
-    config:
-      contract: {enforced: true}
-    data_tests:
-      - unique_combination:
-          arguments:
-            columns: [week_start, field_id]
-    columns:
-      - name: week_start
-        description: 'Key: the Monday that starts the ISO week.'
-        data_type: DATE
-        data_tests: [not_null]
-      - name: iso_week
-        description: 'Attribute: ISO year and week, as 2026-W42.'
-        data_type: VARCHAR
-        data_tests: [not_null]
-      - name: field_id
-        description: 'Key, references dim_market_field: occupation field id, or all for the whole market.'
-        data_type: VARCHAR
-      - name: field
-        description: 'Attribute: occupation field label from dim_market_field; Hela arbetsmarknaden for all.'
-        data_type: VARCHAR
-      - name: ads
-        description: 'Measure, additive over fields: new ads published in the week''s covered days (preliminary).'
-        data_type: BIGINT
-        data_tests: [not_null]
-      - name: vacancies
-        description: 'Measure, additive over fields: positions sought in the week''s covered days (preliminary).'
-        data_type: BIGINT
-      - name: days_covered
-        description: 'Measure, non-additive: days of the week the stream read whole, from 1 to 7.'
-        data_type: BIGINT
+      - name: occupation_id
+        data_type: varchar
+        description: Primary key (natural key). JobTech taxonomy concept id, or 'unknown'.
+        meta: {key: pk}
+        data_tests: [unique, not_null]
+      - name: level
+        data_type: varchar
+        description: Taxonomy level ('field', 'group', or 'unknown').
         data_tests:
           - not_null
           - accepted_values:
               arguments:
-                values: [1, 2, 3, 4, 5, 6, 7]
-                quote: false
-      - name: complete
-        description: 'Attribute: true when days_covered is 7; only complete weeks may be compared.'
-        data_type: BOOLEAN
+                values: [field, group, unknown]
+      - name: occupation_name
+        data_type: varchar
+        description: Latest Swedish label of the occupation field or group.
         data_tests: [not_null]
-  - name: mart_market_occupation_yearly
-    description: Ads per occupation group and year, in full and over the months the latest year covers (ads_ytd), with the year before over the same months.
-    config:
-      contract: {enforced: true}
-    data_tests:
-      - unique_combination:
-          arguments:
-            columns: [year, group_id]
-    columns:
-      - name: group_id
-        description: 'Key, references dim_market_occupation_group: JobTech concept id of the occupation group.'
-        data_type: VARCHAR
+      - name: parent_occupation_id
+        data_type: varchar
+        description: Foreign key to parent occupation_id (field id for groups; null for fields and unknown).
+        meta: {key: fk}
         data_tests:
           - relationships:
               arguments:
-                to: ref('dim_market_occupation_group')
-                field: group_id
-      - name: year
-        description: 'Key: publication year of the ads.'
-        data_type: BIGINT
+                to: ref('dim_occupation')
+                field: occupation_id
       - name: ssyk
-        description: 'Attribute: SSYK 4 code of the group (JobTech''s legacy taxonomy id), from its latest month.'
-        data_type: VARCHAR
-      - name: occupation_group
-        description: 'Attribute: occupation group label (Swedish), from its latest month.'
-        data_type: VARCHAR
-      - name: field_id
-        description: 'Foreign key to dim_market_field: the group''s occupation field in its latest month.'
-        data_type: VARCHAR
-      - name: field
-        description: 'Attribute: the group''s occupation field label in its latest month.'
-        data_type: VARCHAR
-      - name: ads
-        description: 'Measure, additive: count of new ads, each counted once in its archive''s period.'
-        data_type: BIGINT
-      - name: vacancies
-        description: 'Measure, additive: positions sought; an ad without a valid number of vacancies counts as one.'
-        data_type: BIGINT
-      - name: ads_ytd
-        description: 'Measure, additive: ads in the year''s months up to the latest year''s last complete month; 0 when none.'
-        data_type: BIGINT
-      - name: months
-        description: 'Measure, non-additive: distinct count of months with ads for the group in the year.'
-        data_type: BIGINT
-      - name: ads_ytd_previous_year
-        description: 'Measure, additive: ads_ytd of the group''s previous row (normally the year before); NULL for its first year.'
-        data_type: HUGEINT
-  - name: mart_market_region_yearly
-    description: Ads per county, occupation field and year; all fields together are in mart_market_region_yearly_total.
+        data_type: varchar
+        description: SSYK 4-digit code for 'group' rows; null for 'field' and 'unknown'.
+      - name: occupation_group_count
+        data_type: bigint
+        description: Distinct occupation groups under a 'field' row; null for 'group' and 'unknown'.
+      - name: first_month_date
+        data_type: date
+        description: Earliest publication month observed for this occupation node.
+      - name: last_month_date
+        data_type: date
+        description: Latest publication month observed for this occupation node.
+      - name: ingested_at
+        data_type: timestamptz
+        description: Latest ingestion timestamp among source rows for this node.
+        data_tests: [not_in_future]
+      - name: built_at
+        data_type: timestamptz
+        description: dbt run_started_at timestamp when this table was built.
+        data_tests: [not_null]
+
+  - name: fact_market_ad_monthly
+    description: >
+      Monthly job market ads and vacancies at finest available grain: month, occupation group,
+      occupation field, county, and archive. Missing group or field maps to 'unknown' so summing
+      all rows gives the whole market total. Flag `is_ytd_comparable` marks complete months up to
+      the latest year's last complete month across every year.
     config:
-      contract: {enforced: true}
+      contract:
+        enforced: true
     data_tests:
       - unique_combination:
           arguments:
-            columns: [year, region, field_id]
+            columns: [month_start_date, occupation_group_id, occupation_field_id, region, archive]
     columns:
-      - name: year
-        description: 'Key: publication year of the ads.'
-        data_type: BIGINT
+      - name: month_start_date
+        data_type: date
+        description: First day of the publication month.
+        data_tests: [not_null]
+      - name: occupation_group_id
+        data_type: varchar
+        description: Foreign key to dim_occupation.occupation_id (restricted to level 'group' or 'unknown').
+        meta: {key: fk}
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('dim_occupation')
+                field: occupation_id
+      - name: occupation_field_id
+        data_type: varchar
+        description: Foreign key to dim_occupation.occupation_id (restricted to level 'field' or 'unknown').
+        meta: {key: fk}
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('dim_occupation')
+                field: occupation_id
       - name: region
-        description: 'Key: the ad''s workplace county; Okänt län when none or unspecified.'
-        data_type: VARCHAR
-      - name: field_id
-        description: 'Key, references dim_market_field: occupation field id; unknown when the ad has none.'
-        data_type: VARCHAR
-      - name: ads
-        description: 'Measure, additive: count of new ads, each counted once in its archive''s period.'
-        data_type: BIGINT
-      - name: vacancies
-        description: 'Measure, additive: positions sought; an ad without a valid number of vacancies counts as one.'
-        data_type: BIGINT
-      - name: ads_ytd
-        description: 'Measure, additive: ads in the year''s months up to the latest year''s last complete month; 0 when none.'
-        data_type: BIGINT
-  - name: mart_market_region_yearly_total
-    description: Ads per county and year over every occupation field.
-    config:
-      contract: {enforced: true}
-    data_tests:
-      - unique_combination:
-          arguments:
-            columns: [year, region]
-    columns:
-      - name: year
-        description: 'Key: publication year of the ads.'
-        data_type: BIGINT
-      - name: region
-        description: 'Key: the ad''s workplace county; Okänt län when none or unspecified.'
-        data_type: VARCHAR
-      - name: ads
-        description: 'Measure, additive: count of new ads, each counted once in its archive''s period.'
-        data_type: BIGINT
-      - name: vacancies
-        description: 'Measure, additive: positions sought; an ad without a valid number of vacancies counts as one.'
-        data_type: BIGINT
-      - name: ads_ytd
-        description: 'Measure, additive: ads in the year''s months up to the latest year''s last complete month; 0 when none.'
-        data_type: BIGINT
-  - name: mart_market_conditions_yearly
-    description: Ads per occupation field and year by employment type, working hours and required experience; all fields together are in mart_market_conditions_yearly_total.
-    config:
-      contract: {enforced: true}
-    data_tests:
-      - unique_combination:
-          arguments:
-            columns: [year, field_id, employment_type, working_hours, experience_required]
-            # Null when the ad does not say whether experience is required.
-            nullable: [experience_required]
-    columns:
-      - name: year
-        description: 'Key: publication year of the ads.'
-        data_type: BIGINT
-      - name: field_id
-        description: 'Key, references dim_market_field: occupation field id; unknown when the ad has none.'
-        data_type: VARCHAR
-      - name: employment_type
-        description: 'Key: employment type label (such as Vanlig anställning); Okänd when not stated.'
-        data_type: VARCHAR
-      - name: working_hours
-        description: 'Key: working hours: Heltid, Deltid, or Okänd when not stated.'
-        data_type: VARCHAR
-      - name: experience_required
-        description: 'Key: whether the ad requires experience; NULL when the ad does not say.'
-        data_type: BOOLEAN
-      - name: ads
-        description: 'Measure, additive: count of new ads, each counted once in its archive''s period.'
-        data_type: BIGINT
-      - name: vacancies
-        description: 'Measure, additive: positions sought; an ad without a valid number of vacancies counts as one.'
-        data_type: BIGINT
-  - name: mart_market_conditions_yearly_total
-    description: Ads per year by employment type, working hours and required experience over every occupation field.
-    config:
-      contract: {enforced: true}
-    data_tests:
-      - unique_combination:
-          arguments:
-            columns: [year, employment_type, working_hours, experience_required]
-            nullable: [experience_required]
-    columns:
-      - name: year
-        description: 'Key: publication year of the ads.'
-        data_type: BIGINT
-      - name: employment_type
-        description: 'Key: employment type label (such as Vanlig anställning); Okänd when not stated.'
-        data_type: VARCHAR
-      - name: working_hours
-        description: 'Key: working hours: Heltid, Deltid, or Okänd when not stated.'
-        data_type: VARCHAR
-      - name: experience_required
-        description: 'Key: whether the ad requires experience; NULL when the ad does not say.'
-        data_type: BOOLEAN
-      - name: ads
-        description: 'Measure, additive: count of new ads, each counted once in its archive''s period.'
-        data_type: BIGINT
-      - name: vacancies
-        description: 'Measure, additive: positions sought; an ad without a valid number of vacancies counts as one.'
-        data_type: BIGINT
-  - name: mart_market_archives
-    description: The archives counted, with their source URL, SHA-256 and number of ads.
-    config:
-      contract: {enforced: true}
-    columns:
+        data_type: varchar
+        description: Workplace county name ('Okänt län' when missing or unspecified).
+        data_tests: [not_null]
       - name: archive
-        description: 'Key: JobTech archive counted, named by its year or quarter (such as 2024 or 2026-Q1).'
-        data_type: VARCHAR
-        data_tests: [not_null, unique]
-      - name: source_url
-        description: 'Attribute: URL the archive was downloaded from.'
-        data_type: VARCHAR
-      - name: sha256
-        description: 'Attribute: SHA-256 hex digest of the archive file.'
-        data_type: VARCHAR
-      - name: ads_read
-        description: 'Measure, additive: count of ad lines read from the archive, repeats included.'
-        data_type: BIGINT
-      - name: duplicates
-        description: 'Measure, additive: count of ad lines skipped because their ad id had already been read.'
-        data_type: BIGINT
-      - name: ads
-        description: 'Measure, additive: count of distinct ad ids counted from the archive.'
-        data_type: BIGINT
-      - name: counted_at
-        description: 'Attribute: when the archive was counted (UTC).'
-        data_type: TIMESTAMP
-  - name: mart_market_period
-    description: One row with the latest year and its last complete month, for year-to-date comparisons; int_market_periods for the export.
+        data_type: varchar
+        description: Source archive identifier (year, quarter, or 'stream').
+        data_tests: [not_null]
+      - name: ad_count
+        data_type: bigint
+        description: Number of job ads counted in this cell.
+        data_tests: [not_null]
+      - name: vacancy_count
+        data_type: bigint
+        description: Number of vacancies counted in this cell.
+        data_tests: [not_null]
+      - name: is_preliminary
+        data_type: boolean
+        description: True when the row comes from the JobStream ('stream') rather than a published archive.
+        data_tests: [not_null]
+      - name: is_ytd_comparable
+        data_type: boolean
+        description: True for complete months up to the latest year's last complete month, across all years.
+        data_tests: [not_null]
+      - name: ingested_at
+        data_type: timestamptz
+        description: Latest source ingestion timestamp for this cell.
+        data_tests: [not_in_future]
+      - name: built_at
+        data_type: timestamptz
+        description: dbt run_started_at timestamp when this table was built.
+        data_tests: [not_null]
+
+  - name: fact_market_ad_daily
+    description: >
+      Daily new ads and vacancies per occupation field from JobTech's stream. Includes 'unknown'
+      (all minus sum of known fields) so summing all rows for a day equals the whole market total.
+      Weekly rollups are computed in export_market.py (complete only with 7 days).
     config:
-      contract: {enforced: true}
+      contract:
+        enforced: true
+    data_tests:
+      - unique_combination:
+          arguments:
+            columns: [date_day, occupation_field_id]
     columns:
-      - name: latest_year
-        description: 'Key: the latest year with ads, by its last complete month.'
-        data_type: BIGINT
-        data_tests: [not_null, unique]
-      - name: last_month_of_latest_year
-        description: 'Attribute: month number 1-12 of the latest year''s last complete month, the year-to-date cut-off.'
-        data_type: BIGINT
+      - name: date_day
+        data_type: date
+        description: Publication date covered whole by JobTech's stream.
+        data_tests: [not_null]
+      - name: occupation_field_id
+        data_type: varchar
+        description: Foreign key to dim_occupation.occupation_id (restricted to level 'field' or 'unknown').
+        meta: {key: fk}
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('dim_occupation')
+                field: occupation_id
+      - name: ad_count
+        data_type: bigint
+        description: Number of new ads on this day for this occupation field.
+        data_tests: [not_null]
+      - name: vacancy_count
+        data_type: bigint
+        description: Number of vacancies on this day for this occupation field.
+        data_tests: [not_null]
+      - name: ingested_at
+        data_type: timestamptz
+        description: Stream manifest counted_at timestamp.
+        data_tests: [not_in_future]
+      - name: built_at
+        data_type: timestamptz
+        description: dbt run_started_at timestamp when this table was built.
+        data_tests: [not_null]
+
+  - name: fact_market_condition_monthly
+    description: >
+      Monthly job market ads and vacancies by occupation field, employment type, working hours,
+      and whether experience is required. Replaces mart_market_conditions_yearly and
+      mart_market_conditions_yearly_total.
+    config:
+      contract:
+        enforced: true
+    data_tests:
+      - unique_combination:
+          arguments:
+            columns: [month_start_date, occupation_field_id, employment_type, working_hours, is_experience_required]
+            nullable: [is_experience_required]
+    columns:
+      - name: month_start_date
+        data_type: date
+        description: First day of the publication month.
+        data_tests: [not_null]
+      - name: occupation_field_id
+        data_type: varchar
+        description: Foreign key to dim_occupation.occupation_id (restricted to level 'field' or 'unknown').
+        meta: {key: fk}
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('dim_occupation')
+                field: occupation_id
+      - name: employment_type
+        data_type: varchar
+        description: Conformed Swedish employment type label.
+        data_tests: [not_null]
+      - name: working_hours
+        data_type: varchar
+        description: Conformed working hours label ('Heltid', 'Deltid', or 'Okänd').
+        data_tests: [not_null]
+      - name: is_experience_required
+        data_type: boolean
+        description: Whether the ad states experience is required; null when unspecified.
+      - name: ad_count
+        data_type: bigint
+        description: Number of ads in this cell.
+        data_tests: [not_null]
+      - name: vacancy_count
+        data_type: bigint
+        description: Number of vacancies in this cell.
+        data_tests: [not_null]
+      - name: ingested_at
+        data_type: timestamptz
+        description: Latest source ingestion timestamp for this cell.
+        data_tests: [not_in_future]
+      - name: built_at
+        data_type: timestamptz
+        description: dbt run_started_at timestamp when this table was built.
+        data_tests: [not_null]
+
+  - name: mart_source_file
+    description: >
+      All stored raw files (from _manifest.jsonl via stg_raw_file) and JobTech market archive
+      manifests (via stg_market_manifests). Replaces mart_market_archives.
+    data_tests:
+      - unique_combination:
+          arguments:
+            columns: [record_kind, source_file]
+    columns:
+      - name: record_kind
+        description: Either 'raw_file' or 'market_archive'.
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: [raw_file, market_archive]
+      - name: source_file
+        description: Relative path under warehouse/raw/.
+        data_tests: [not_null]
+      - name: built_at
+        description: dbt run_started_at timestamp when this table was built.
         data_tests: [not_null]

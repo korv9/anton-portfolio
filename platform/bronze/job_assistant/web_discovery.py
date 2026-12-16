@@ -65,15 +65,18 @@ def _warehouse_hints() -> tuple[list[str], list[tuple[str, str]]]:
     try:
         with warehouse_db.connect(DATABASE) as con:
             reg_rows = con.execute(
-                "select dimension_key from gold.mart_market_coverage_gaps "
+                "select dimension_key from gold.mart_source_coverage_gap "
                 "where dimension_type = 'region' and dimension_key <> 'Okänt län' "
                 "order by gap_rank asc limit 10"
             ).fetchall()
             regions = [str(r[0]) for r in reg_rows if r and r[0]]
             emp_rows = con.execute(
-                "select organisation_number, name from gold.dim_organisation "
-                "where name is not null and domain is null and career_boards = 0 "
-                "order by (ted_awards + ads) desc, name asc limit 25"
+                "select d.organisation_number, d.name "
+                "from gold.dim_organisation as d "
+                "join gold.mart_organisation_current as m using (organisation_sk) "
+                "where d.organisation_number is not null and d.name is not null "
+                "and d.domain is null and m.career_board_count = 0 "
+                "order by (m.ted_award_count + m.ad_count) desc, d.name asc limit 25"
             ).fetchall()
             employers = [(str(r[0]), str(r[1])) for r in emp_rows if r and r[0] and r[1]]
     except Exception:

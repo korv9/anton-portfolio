@@ -19,7 +19,9 @@ select
     json ->> 'employment_type' as employment_type,
     json ->> 'workplace_model' as workplace_model,
     try_cast(json ->> 'application_deadline' as date) as application_deadline,
-    json ->> 'compensation' as compensation
+    json ->> 'compensation' as compensation,
+    cast(null as varchar) as source_file,
+    cast(null as timestamptz) as ingested_at
 from {{ raw_or_empty('job_ats', 'positions', 'job_ats/positions/*.jsonl.gz') }}
 -- A stopped upload can leave one half of a day. An empty positions file is valid.
 where parse_filename(filename) in (

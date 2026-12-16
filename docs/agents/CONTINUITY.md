@@ -4,18 +4,15 @@ The handover for the next session, nothing older. Status and next steps: `docs/a
 Under 30 lines; replace lines, do not append history.
 
 ## Now
-- 2026-12-16 [USER] Beta reliability sprint. No commit, push, deployment, production mutation or checkpoint reset.
-- 2026-12-16 [CODE] Uncommitted on reliability/jobbricks-public-beta from origin/main 7d08770c. See docs/platform/pipeline.md. Hourly JobStream, six-hour raw enrichment, shared writer lock. Required failures block releases. Conditional storage writes, recoverable snapshots and stronger freshness checks.
-- 2026-12-16 [CODE] Preserve review IDs via strong aliases only. See docs/products/jobs/job-assistant.md before any D1 migration. Keep the existing OAuth, CV and seniority features.
-- 2026-12-16 [TOOL] All five requested cancellations and 49716776085 had 45-minute annotations. 49582796197 published before timeout. Last observed cursor 15 Dec 15:57 UTC, stale. Only 2 of 10 scheduled successes in week ending 15 Dec 20:39 UTC.
-- 2026-12-16 [TOOL] Isolated verify:full and verify:delivery passed. Local dbt 275 nodes (217 tests). Old local export blocked as stale. Ignored tmp/beta* holds evidence. No live write tests or CI for this branch.
+- 2026-12-16 [USER] Warehouse refactoring (jobBricks table model, lineage, naming standard): **Fas 4B (Händelser, körloggar, återstående namnbyten & UI/docs) complete** (uncommitted on `dev`). Waiting for user approval ("kör fas 5").
+- 2026-12-16 [CODE] Migrated 4,439 legacy `runs.jsonl` entries into `warehouse/raw/_state/source_runs.jsonl`; removed `stg_job_assistant_ad_events`, `stg_job_assistant_runs`, `int_job_assistant_runs`, `int_job_lifecycle_events`, `int_contract_job_matches`, and `fct_ted_award_lines`.
+- 2026-12-16 [CODE] Built gold facts with `contract: {enforced: true}`: `fact_source_run`, `fact_job_lifecycle_event` (unpacking `history` directly), `fact_contract_job_match`, `fact_career_board_daily`, `fact_organisation_ads_yearly`, `fact_ted_award`; renamed remaining marts (`mart_job_ad_time_to_close`, `mart_organisation_skill`, `mart_source_performance`, `mart_source_coverage_gap`). Updated exports, `ats.py`, `web_discovery.py`, `ArchitectureView.tsx`, `job-assistant.md`, and tests.
+- 2026-12-16 [TOOL] `dbt build tag:job_assistant` 328/328 PASS; `dbt build tag:market` 83/83 PASS; `pytest` 315/315 PASS; `npm run data:check` valid; `status.json` + exports match baseline (only model-name metadata `$.source`/`$.method`, 1-ad Jokkmokk `dim_location` fix, 2-ad 30d drift, pre-existing tie-breakers).
+- 2026-12-16 [TOOL] Tables now: gold 31 (44→31), silver 20 (24→20), bronze 21 (22→21), seeds 3, raw 2 (**77 total**, down from 95). Untracked `sprint/data-platform` leftovers still untouched.
 
 ## Open
-- [USER-PENDING] Review and authorize rollout. Verify conditional writes in isolation, record prior release, observe core then enrichment then core. Investigate missed schedules independently of heartbeat. Track 30 days of freshness, failures and review continuity.
-- [USER-PENDING] Apply D1 migration `0004_multi_user_accounts.sql` (`npx wrangler d1 migrations apply job-assistant --remote`) and set `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, and optional `OWNER_GOOGLE_EMAIL` in Cloudflare Worker secrets.
-- [USER-PENDING] Retire Allegora's cloud resources by hand (Cloud Run search service, `QUOTA` KV, `ALLEGORA_SEARCH_KEY`/`ANTHROPIC_API_KEY` secrets, `releases/allegora/` & `releases/home/` in R2).
-- [USER-PENDING] Dispatch `run-subject.yml` with `subjects=jobs_analysis`: `skill-trends.json` still comes from code before the one vocabulary and the text-source split.
-- [USER-PENDING] Check repeated 401s for optional Bolagsverket API credentials (`BOLAGSVERKET_CLIENT_ID`/`_SECRET`) for `companies.py` only; free bulk register and annual reports are live.
-- [TOOL] Workers Builds previews fail: build token lacks preview permission.
+- [USER-PENDING] Approve **Fas 5: Historiken (beslutsplan — ingen kodändring)** ("kör fas 5").
+- [USER-PENDING] Apply D1 migration `0004_multi_user_accounts.sql` and set OAuth Worker secrets in Cloudflare.
+- [USER-PENDING] Retire Allegora's cloud resources by hand.
 
 Python here: `PYTHONPATH=platform`. Start with `docs/agents/PROJECTS.md`, then `git status`.

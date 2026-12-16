@@ -26,5 +26,13 @@ select
     try_cast(json ->> 'removed_at' as timestamp) as removed_at,
     json ->> 'duplicate_of' as duplicate_of,
     json ->> 'content_hash' as content_hash,
-    json -> 'history' as history
+    json -> 'history' as history,
+    cast(null as varchar) as source_file,
+    coalesce(
+        list_max(list_transform(
+            coalesce(from_json(json -> 'history', '[{"at": "VARCHAR"}]'), []),
+            lambda h: try_cast(h.at as timestamptz)
+        )),
+        try_cast(json ->> 'first_seen' as timestamptz)
+    ) as ingested_at
 from {{ source('job_assistant', 'ads') }}

@@ -28,15 +28,17 @@ with source as (
         experience_required,
         ads,
         vacancies,
-        archive
+        archive,
+        ingested_at
     from {{ ref('stg_market_conditions') }}
 )
 select
     month, field_id, employment_type, working_hours, experience_required,
     sum(ads)::bigint as ads,
-    sum(vacancies)::bigint as vacancies
+    sum(vacancies)::bigint as vacancies,
+    max(ingested_at) as ingested_at
 from source
 where month >= date '2020-01-01'
   and month <= (select max(month) from {{ ref('int_market_ads') }})
   and {{ market_in_own_period('source') }}
-group by all
+group by 1, 2, 3, 4, 5

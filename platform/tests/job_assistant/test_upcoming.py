@@ -294,16 +294,17 @@ def test_history_counts_each_fact_from_the_day_it_was_public():
     import duckdb
     db = duckdb.connect()
     db.execute("create schema gold")
-    db.execute("create table gold.fct_org_job_ads as select '5560360793' as organisation_number, "
-               "date '2026-05-01' as published_date, 'store' as source, date '2026-05-01' as first_seen_date")
-    db.execute("create table gold.fct_org_year_ads (organisation_number varchar, year int, ads int)")
-    db.execute("create table gold.fct_org_ted_awards as select '5560360793' as organisation_number, "
+    db.execute("create table gold.fact_job_ad as "
+               "select 'platsbanken' as source, 'store' as source_origin, '5560360793' as organisation_number, "
+               "date '2026-05-01' as published_date, date '2026-05-01' as first_seen_date, false as is_duplicate, true as is_on_platsbanken "
+               "union all "
+               "select 'job_links', 'store', '5560360793', date '2026-06-05', date '2026-06-05', false, false")
+    db.execute("create table gold.fact_organisation_ads_yearly (organisation_number varchar, year int, ad_count int)")
+    db.execute("create table gold.fact_ted_award as select '5560360793' as organisation_number, "
                "date '2026-06-10' as published_date, date '2026-04-01' as winner_decision_date, "
                "date '2026-04-20' as contract_signed_date")
-    db.execute("create table gold.fct_org_link_ads as select '5560360793' as organisation_number, "
-               "date '2026-06-05' as first_seen_date, false as on_platsbanken")
     db.execute("create table gold.mart_organisation_current (organisation_number varchar, "
-               "career_board_open int, career_board_day date)")
+               "career_board_open_count int, career_board_day date)")
     db.execute("create table gold.dim_organisation as select '5560360793' as organisation_number, 'SAAB AB' as name")
     s = signals.star(db, date(2026, 12, 1))
     assert s["ted"] == {"5560360793": ["2026-06-10"]}  # published, not decided or signed
