@@ -40,3 +40,10 @@ migrations_dir = "worker/migrations"
 
 # Branch previews (`npx wrangler preview`, run by Workers Builds for pull requests); empty is enough.
 [previews]
+
+# Optional owner diagnostics. Configure OWNER_USER_ID as google:<sub> in Worker secrets,
+# enable PLATFORM_OWNER_DIAGNOSTICS in the private warehouse workflow, then uncomment
+# this binding. Keep public access disabled on the warehouse bucket.
+# [[r2_buckets]]
+# binding = "PLATFORM_DIAGNOSTICS"
+# bucket_name = "anton-portfolio-warehouse"

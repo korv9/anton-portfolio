@@ -81,8 +81,12 @@ test('the built site loads under CSP and blocks injected scripts', async ({
   // Legacy #jobs route redirects cleanly to #jobbricks.
   await page.goto('/#jobs')
   await expect(page).toHaveURL(/#jobbricks$/)
-  // A removed project's address leads to the start page.
   await page.goto('/#platform')
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText(
+    'Explore the data behind jobBricks',
+  )
+  // An unknown project's address still leads to the start page.
+  await page.goto('/#removed-project')
   await expect(page).toHaveURL(/#start$/)
   expect(violations).toEqual([])
 

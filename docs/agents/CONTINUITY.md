@@ -4,13 +4,15 @@ The handover for the next session, nothing older. Status and next steps: `docs/a
 Under 30 lines; replace lines, do not append history.
 
 ## Now
-- 2026-12-16 [USER] Warehouse refactoring (jobBricks table model, lineage, naming standard): **Fas 4B (Händelser, körloggar, återstående namnbyten & UI/docs) complete** (uncommitted on `dev`). Waiting for user approval ("kör fas 5").
-- 2026-12-16 [CODE] Migrated 4,439 legacy `runs.jsonl` entries into `warehouse/raw/_state/source_runs.jsonl`; removed `stg_job_assistant_ad_events`, `stg_job_assistant_runs`, `int_job_assistant_runs`, `int_job_lifecycle_events`, `int_contract_job_matches`, and `fct_ted_award_lines`.
-- 2026-12-16 [CODE] Built gold facts with `contract: {enforced: true}`: `fact_source_run`, `fact_job_lifecycle_event` (unpacking `history` directly), `fact_contract_job_match`, `fact_career_board_daily`, `fact_organisation_ads_yearly`, `fact_ted_award`; renamed remaining marts (`mart_job_ad_time_to_close`, `mart_organisation_skill`, `mart_source_performance`, `mart_source_coverage_gap`). Updated exports, `ats.py`, `web_discovery.py`, `ArchitectureView.tsx`, `job-assistant.md`, and tests.
-- 2026-12-16 [TOOL] `dbt build tag:job_assistant` 328/328 PASS; `dbt build tag:market` 83/83 PASS; `pytest` 315/315 PASS; `npm run data:check` valid; `status.json` + exports match baseline (only model-name metadata `$.source`/`$.method`, 1-ad Jokkmokk `dim_location` fix, 2-ad 30d drift, pre-existing tie-breakers).
-- 2026-12-16 [TOOL] Tables now: gold 31 (44→31), silver 20 (24→20), bronze 21 (22→21), seeds 3, raw 2 (**77 total**, down from 95). Untracked `sprint/data-platform` leftovers still untouched.
+- 2026-12-17 [CODE] Integrated Data Platform with dev 375ddfad for PR #371. The generated lineage view replaces ArchitectureView. Retain the deduplication, redaction and dependency fixes.
+- 2026-12-17 [TOOL] Catalog history now retains test outcomes per model and labels sample NULL percentages. Simulated 12 publications, replay and rewind. Eight catalog tests, nine platform browser cases (Chromium 1254 override) and verify:quick passed. Concurrent job pipeline edits left untouched.
+- 2026-12-16 [CODE] Warehouse phases 1–4B are in dev a37c5330, ahead of origin/main 35da99cc. The refactor moved 4,439 legacy runs to raw/_state/source_runs.jsonl. Keep the new dim_job, fact_job_ad, fact_source_run and fact_job_lifecycle_event contracts.
+- 2026-12-16 [CODE] Sprint 1.5 on sprint/platform-warehouse builds on a37c5330. Data Platform replaces the static ER view. See docs/platform/pipeline.md for catalog publishing, run history, private owner setup and recovery. Core runs every four hours and enrichment every six.
+- 2026-12-16 [TOOL] Checked 46 models, 822 columns and 25 table counts against an isolated DuckDB copy. The local job build has 281 passing tests. Platsbanken last_seen_date can precede first_seen_date because it uses the upstream change date. The inspector explains this.
+- 2026-12-16 [TOOL] Local verify:full and verify:delivery passed in tmp/control-check (331 Python, 51 Node, 21 browser journeys, one opt-in live test skipped, built CSP passed). Screenshots and engineering report in tmp/control. No cloud writes, push or deployment.
 
 ## Open
+- [NEXT] Validate release matching, public CORS, failed-run collection, private R2 isolation and owner sessions after authorised rollout. Review retention of unreferenced status/platform/ objects. Check history once multiple snapshots exist.
 - [USER-PENDING] Approve **Fas 5: Historiken (beslutsplan — ingen kodändring)** ("kör fas 5").
 - [USER-PENDING] Apply D1 migration `0004_multi_user_accounts.sql` and set OAuth Worker secrets in Cloudflare.
 - [USER-PENDING] Retire Allegora's cloud resources by hand.

@@ -5,7 +5,7 @@
  */
 import { useEffect, useState } from 'react'
 
-export type Page = 'home' | 'projects' | 'jobbricks'
+export type Page = 'home' | 'projects' | 'jobbricks' | 'platform'
 
 export type Route = {
   /** The full hash, e.g. `#jobbricks?skill=Databricks`. */
@@ -17,6 +17,7 @@ export type Route = {
 }
 
 const PAGES: Record<string, Page> = {
+  '#platform': 'platform',
   '#start': 'home',
   '#kontakt': 'home',
   '#om-mig': 'home',
@@ -39,6 +40,13 @@ export function parseHash(raw: string): Route {
   const hash = raw || '#start'
   const [rawPath, query = ''] = hash.split('?')
   const path = redirectOf(rawPath) ?? rawPath
+  if (
+    path === '#jobbricks' &&
+    ['architecture', 'market'].includes(
+      new URLSearchParams(query).get('tab') ?? '',
+    )
+  )
+    return parseHash('#platform?view=lineage')
   return { hash, path, params: new URLSearchParams(query), page: PAGES[path] }
 }
 

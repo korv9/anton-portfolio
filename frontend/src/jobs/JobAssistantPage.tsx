@@ -12,7 +12,6 @@ import { setHashParams, type Route } from '../router'
 import AdDetail from './AdDetail'
 import { Notes } from './Bar'
 import Filters, { FilterControls, activeFilterCount, type Tab } from './Filters'
-import ArchitectureView from './ArchitectureView'
 import JobMap from './JobMap'
 import GroupBar from './GroupBar'
 import JobBackdrop from './JobBackdrop'
@@ -208,13 +207,11 @@ export default function JobAssistantPage({ route }: { route: Route }) {
         ? 'employers'
         : tabParam === 'upcoming'
           ? 'upcoming'
-          : tabParam === 'architecture' || tabParam === 'market'
-            ? 'architecture'
-            : tabParam === 'profile' || tabParam === 'about'
-              ? 'profile'
-              : tabParam === 'ads' || hasDirectAdsIntent
-                ? ''
-                : 'overview'
+          : tabParam === 'profile' || tabParam === 'about'
+            ? 'profile'
+            : tabParam === 'ads' || hasDirectAdsIntent
+              ? ''
+              : 'overview'
   const adId = route.params.get('ad')
   const deferredQuery = useDeferredValue(query)
   const isFilterPending = query !== deferredQuery
@@ -642,8 +639,6 @@ export default function JobAssistantPage({ route }: { route: Route }) {
           onSkill={(skill) => setQuery({ ...query, skill, list: 'all' }, true)}
           onBack={() => history.back()}
         />
-      ) : tab === 'architecture' ? (
-        <ArchitectureView data={data} />
       ) : tab === 'profile' ? (
         <ProfileView
           data={data}

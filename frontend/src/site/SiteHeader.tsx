@@ -16,7 +16,7 @@ const JOBS_VIEWS: [JobsTab, [string, string]][] = [
   ['map', ['Map', 'Karta']],
   ['employers', ['Employers', 'Arbetsgivare']],
   ['upcoming', ['Upcoming', 'Kommande']],
-  ['architecture', ['ER & Pipeline', 'ER & Pipeline']],
+  ['architecture', ['Data Platform', 'Data Platform']],
   ['profile', ['Profile', 'Profil']],
 ]
 
@@ -72,7 +72,11 @@ export default function SiteHeader({ route }: { route: Route }) {
   const [jsTheme, setJsTheme] = useJsTheme()
   const [menuOpen, setMenuOpen] = useState(false)
   const product =
-    route.page === 'jobbricks' ? 'jobBricks' : l('Projects', 'Projekt')
+    route.page === 'jobbricks'
+      ? 'jobBricks'
+      : route.page === 'platform'
+        ? 'Data Platform'
+        : l('Projects', 'Projekt')
 
   useEffect(() => {
     setMenuOpen(false)
@@ -82,6 +86,10 @@ export default function SiteHeader({ route }: { route: Route }) {
     route.page === 'jobbricks' ? activeJobsTab(route.params) : null
 
   const goJobsTab = (t: JobsTab) => {
+    if (t === 'architecture') {
+      location.hash = '#platform'
+      return
+    }
     const p = new URLSearchParams(route.params)
     if (t === 'map') {
       p.set('tab', 'ads')
@@ -187,12 +195,15 @@ export default function SiteHeader({ route }: { route: Route }) {
         aria-label={l('Main navigation', 'Huvudnavigation')}
       >
         {route.page !== 'jobbricks' && <a href="#jobbricks">jobBricks</a>}
+        {route.page === 'platform' && (
+          <a href="#jobbricks?tab=profile">{l('Profile', 'Profil')}</a>
+        )}
         <a href="#om-mig">{l('About me', 'Om mig')}</a>
         {profile.cv && <CvButton label="CV" />}
         <a href="https://github.com/korv9" target="_blank" rel="noreferrer">
           GitHub ↗
         </a>
-        {route.page === 'jobbricks' && (
+        {(route.page === 'jobbricks' || route.page === 'platform') && (
           <button
             type="button"
             className="site-theme-toggle"

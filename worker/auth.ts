@@ -400,7 +400,7 @@ export async function resolveActor(
     const row = await env.JOBS_DB.prepare(AUTH_SQL.getSessionUser)
       .bind(sessionHash)
       .first<AuthUser & { expires_at: string }>()
-    if (row && row.expires_at > now.toISOString()) {
+    if (row && Date.parse(row.expires_at) > now.getTime()) {
       return {
         kind: 'session',
         userId: row.id,

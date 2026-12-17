@@ -74,8 +74,7 @@ const NAMES: Record<
 const optionName = (f: Facet, v: string) =>
   l(...(NAMES[f].options?.[v] ?? [v, v]))
 
-export type Tab =
-  '' | 'overview' | 'employers' | 'upcoming' | 'architecture' | 'profile'
+export type Tab = '' | 'overview' | 'employers' | 'upcoming' | 'profile'
 
 export function activeFilterCount(query: Query): number {
   const selects = FACETS.filter(

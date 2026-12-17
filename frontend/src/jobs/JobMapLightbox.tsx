@@ -136,6 +136,12 @@ export default function JobMapLightbox({
         </div>
 
         <footer className="jm-expanded-actions">
+          <a
+            className="btn-quiet"
+            href={'#platform?view=inspect&id=' + encodeURIComponent(ad.id)}
+          >
+            {l('How was this job processed?', 'Hur behandlades annonsen?')}
+          </a>
           {apply && (
             <a className="btn" href={apply} target="_blank" rel="noreferrer">
               {l('Apply / Original ad ↗', 'Ansök / Originalannons ↗')}

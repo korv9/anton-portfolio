@@ -9,13 +9,15 @@ hired. The CV matching it started with was removed on 2026-12-01.
 
 | Layer                | What                                                                                                                                                                                                                                                                                                                                            | Where                                                                                    |
 | -------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------- |
-| Sources              | JobTech JobSearch and JobStream (hourly), JobAd Links (daily), JobTech's archives (yearly and quarterly), SCB's company register and Bolagsverket's annual reports (weekly bulk files), Arbetsförmedlingen's varsel statistics (monthly), employers' career boards (daily), TED contract awards (monthly), JSearch (daily, with a key) | `platform/bronze/job_assistant/`                                                         |
+| Sources              | JobTech JobSearch (daily reconciliation) and JobStream (every four hours), JobAd Links (daily), JobTech's archives (yearly and quarterly), SCB's company register and Bolagsverket's annual reports (weekly bulk files), Arbetsförmedlingen's varsel statistics (monthly), employers' career boards (daily), TED contract awards (monthly), JSearch (daily, with a key) | `platform/bronze/job_assistant/`                                                         |
 | Raw                  | Every answer with its provenance line; the ad store, the run log and the derived files below                                                                                                                                                                                                                                                    | `warehouse/raw/job_assistant/`                                                           |
 | Bronze, silver, gold | Ads, ad events, runs, the Links snapshots and their tie to the store                                                                                                                                                                                                                                                                            | `platform/{bronze,silver,gold}/job_assistant/`                                           |
 | Delivery             | `job-assistant/{ads,status,texts-remaining,time-to-close,features,employers,links,signals,organisations}.json`, checked, released as the group `job-assistant`                                                                                                                                                                                                | `export.py`, `features.py`, `signals.py`, `organisations.py`, `platform/configs/delivery/job-assistant.json` |
 | Owner records        | The owner's marks (saved, applied, closed)                                                                                                                                                                                                                                                                                                      | Worker and D1                                                                            |
 
-The hourly `job_assistant` build reads stored secondary data. A separate `job_enrichment`
+Open [Data Platform](../../platform/pipeline.md#data-platform) from jobBricks or follow "How was this job processed?" on an ad. The inspector links available source references, match rules and classification outputs to the published job. A missing trace means evidence was unavailable. The former architecture route opens generated model lineage.
+
+The `job_assistant` build runs every four hours and reads stored secondary data. A separate `job_enrichment`
 run every six hours updates those inputs. Both use the same writer lock. See the
 [pipeline guide](../../platform/pipeline.md) for budgets, failure handling and recovery.
 
@@ -69,7 +71,7 @@ run every six hours updates those inputs. Both use the same writer lock. See the
 
 ## Ingestion, duplicates and removal
 
-`platform/bronze/job_assistant/ads.py` is scheduled every hour in `refresh-job-assistant.yml`, as the
+`platform/bronze/job_assistant/ads.py` is scheduled every four hours in `refresh-job-assistant.yml`, as the
 `job_assistant` subject of `platform/orchestration/pipeline.yml`. The first run reads every current Data/IT ad
 from JobSearch, one publication day at a time over the last 190 days, longer than an ad stays
 open, with the client in `platform/bronze/jobtech/ingest_jobs.py`. JobStream's snapshot is not used: it ignores the
@@ -690,4 +692,4 @@ builds and exports without publishing and uploads the files as an artifact.
   Bolagsverket bulk annual reports (`annual_reports.py`), industry varsel (`varsel.py`), Watch
   employers (`?tab=upcoming`, ATS boards + `ats_discover.py`, TED eForms awards via
   `ted_results.py`, hiring signals `signals.py`), unified `organisations.json`
-  (`organisations.py`), and hourly GitHub Actions refresh (`7 * * * *`, Airflow retired).
+  (`organisations.py`), and four-hour GitHub Actions refresh (`7 */4 * * *`, Airflow retired).

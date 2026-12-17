@@ -12,6 +12,7 @@ import './site/editorial.css'
 
 // The projects load on navigation, so the start page ships none of them.
 const ProjectsHub = lazy(() => import('./projects/ProjectsHub'))
+const PlatformPage = lazy(() => import('./platform/PlatformPage'))
 const JobBricksPage = lazy(() => import('./jobs/JobAssistantPage'))
 
 export default function App() {
@@ -59,7 +60,9 @@ export default function App() {
       <div
         className={`site-shell${page === 'home' ? ' home-shell' : ' project-shell'}`}
         data-workspace={page === 'home' ? undefined : 'engineering'}
-        data-js-theme={page === 'jobbricks' ? jsTheme : undefined}
+        data-js-theme={
+          page === 'jobbricks' || page === 'platform' ? jsTheme : undefined
+        }
       >
         <a
           className="skip-link"
@@ -92,6 +95,7 @@ export default function App() {
                 }
               >
                 {page === 'home' && <HomePage path={path} />}
+                {page === 'platform' && <PlatformPage route={route} />}
                 {page === 'projects' && <ProjectsHub />}
                 {page === 'jobbricks' && <JobBricksPage route={route} />}
               </Suspense>

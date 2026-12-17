@@ -78,6 +78,11 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: Start recording pipeline stages
+        if: (inputs.subjects == 'job_assistant' || inputs.subjects == 'job_enrichment')
+        run: |
+          echo "PLATFORM_STARTED=$(date -u +%FT%TZ)" >> "$GITHUB_ENV"
+          echo "PLATFORM_STEPS=$RUNNER_TEMP/platform-steps.jsonl" >> "$GITHUB_ENV"
       # Same writer lock as build-warehouse.yml: shared raw manifests and R2 keys.
       - name: Set up and restore the stored raw files
         id: setup
@@ -132,6 +137,7 @@ jobs:
           R2_BUCKET: ${{ secrets.R2_BUCKET }}
         run: python platform/orchestration/pipeline.py push $STORE
       - name: Data contracts, then publish and verify the group in R2
+        id: publication
         if: inputs.subjects != 'job_enrichment'
         env:
           R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
@@ -154,6 +160,45 @@ jobs:
         run: |
           plan=$(python -m helpers.publish.retention $APPLY)
           { echo '### Release retention'; echo '```json'; echo "$plan"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Record public run history
+        if: always() && (inputs.subjects == 'job_assistant' || inputs.subjects == 'job_enrichment')
+        continue-on-error: true
+        timeout-minutes: 3
+        env:
+          PYTHONPATH: platform
+          R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
+          R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY || secrets.R2_SECRET_ACCESS_KEY_ID }}
+          R2_BUCKET: ${{ secrets.R2_BUCKET }}
+          DATA_RESULT: ${{ job.status }}
+          SETUP_RESULT: ${{ steps.setup.outcome }}
+          PUBLICATION_RESULT: ${{ steps.publication.outcome }}
+        run: python -m orchestration.pipeline_quality
+      - name: Publish job catalog
+        if: inputs.subjects == 'job_assistant' && steps.publication.outcome == 'success'
+        continue-on-error: true
+        timeout-minutes: 3
+        env:
+          PYTHONPATH: platform
+          R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
+          R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY || secrets.R2_SECRET_ACCESS_KEY_ID }}
+          R2_BUCKET: ${{ secrets.R2_BUCKET }}
+        run: python -m helpers.observability.publish_catalog
+      - name: Store private owner diagnostics
+        if: always() && vars.PLATFORM_OWNER_DIAGNOSTICS == 'true' && (inputs.subjects == 'job_assistant' || inputs.subjects == 'job_enrichment')
+        continue-on-error: true
+        timeout-minutes: 3
+        env:
+          PYTHONPATH: platform
+          PLATFORM_OWNER_DIAGNOSTICS: ${{ vars.PLATFORM_OWNER_DIAGNOSTICS }}
+          PLATFORM_PUBLICATION_OK: ${{ steps.publication.outcome == 'success' }}
+          R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
+          R2_ACCESS_KEY_ID: ${{ secrets.PLATFORM_OWNER_R2_ACCESS_KEY_ID }}
+          R2_SECRET_ACCESS_KEY: ${{ secrets.PLATFORM_OWNER_R2_SECRET_ACCESS_KEY }}
+          R2_BUCKET: anton-portfolio-warehouse
+        run: python -m helpers.observability.owner
 
   # A failed or timed-out run opens (or comments on) an issue; a successful one closes it.
   alert:

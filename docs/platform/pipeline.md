@@ -91,7 +91,7 @@ Times are UTC.
 
 | Subject | Workflow | Schedule | Group |
 |---|---|---|---|
-| `job_assistant` | `refresh-job-assistant.yml` | every hour at :07 | job-assistant |
+| `job_assistant` | `refresh-job-assistant.yml` | every four hours at :07 | job-assistant |
 | `job_enrichment` | `refresh-job-enrichment.yml` | 00:37, 06:37, 12:37, 18:37 | raw only |
 | `market` | `run-subject.yml` | on demand | jobs |
 | `jobs_analysis` | `run-subject.yml` | manual | jobs-analysis |
@@ -119,7 +119,7 @@ write the same raw manifests or R2 keys at once. A failed or timed-out run opens
 labelled `data-pipeline-failure`, or comments on the open one; the next successful run closes it.
 
 - Core owns the JobStream cursor, ad state, redaction, dbt, features, exports and job release.
-  Its 45-minute job limits build and export together to 28 minutes. Ingestion shares 16 minutes
+  Both job workflows set a 360-minute outer timeout. Ingestion shares 16 minutes
   on a monotonic clock. Stream has 480 seconds including bootstrap. An initial complete search
   is mandatory. Daily reconciliation can use 360 seconds with 240 seconds reserved for redaction.
   Redaction gets up to 360 seconds. These limits overlap. Setup and storage still use job time.
@@ -132,7 +132,7 @@ labelled `data-pipeline-failure`, or comments on the open one; the next successf
   ETag together only after validation. A file larger than the limit needs a separate reviewed batch.
 - Core pulls selected external inputs through `read_raw`. Both subjects restore and write
   `job_assistant` and `_state`, so all writers queue on `data-refresh` even for manual runs.
-  Enrichment can delay a start but never runs inside the hourly job. It publishes no release.
+  Enrichment can delay a start but never runs inside the core job. It publishes no release.
 - An optional error records a warning. A missing initial optional snapshot can yield empty
   staging. Older verified data remains usable subject to lifecycle and delivery checks.
   A required failure stops that subject and its dependents. Raw persistence can still run after
@@ -175,6 +175,30 @@ Heartbeat gaps can hide stale products. Compare actual starts with cron slots.
 4. For a bad release, use the [rollback procedure](r2-delivery-contract.md#bootstrap-and-rollback)
    with a retained approved ID. Check the pointer, restore the group into an empty directory
    and run the heartbeat. Rollback may recover valid but stale data. Resume ingestion afterwards.
+
+## Data Platform
+
+Open `#platform` for the jobBricks catalog. Use `#platform?view=catalog&table=int_canonical_jobs&tab=schema` to inspect a model. Select a column to see its profile, documented tests and any explicit SQL assignment of NULL. Follow upstream references in Lineage. The old ER link opens this view.
+
+### What the measurements mean
+
+- The catalog covers successful job models in one dbt invocation. `helpers/observability/catalog.py` joins `manifest.json` and `run_results.json` with DuckDB columns. Only test nodes count as tests. Tests in failed attempts appear in Runs when results survived. A passed snapshot says nothing about a later failed attempt.
+- dbt dependencies describe transformations. Reviewed export edges describe delivery contracts. Neither establishes foreign keys or automatic column lineage. To add a model, include it in the job build, describe its grain and columns in dbt and test the keys. Review any new export mapping, sample projection and value validator separately. Run `platform/tests/architecture/test_platform_catalog.py` before publishing.
+- Row counts cover materialized tables and selected views. Other views can have unknown totals. Profiles use the first 250 rows of Bronze and other unapproved views or up to 5,000 elsewhere. NULL rates and distinct counts describe that prefix. Row order can change. Filters search at most 40 approved rows per sample. Never infer a population rate from these rows.
+- Open jobs count distinct open Data/IT IDs in `gold.dim_job`. Identified employers have a nonempty organisation number. Each source contributes a job once through stored, nonduplicate references. Exclusive means exactly one contributing source. Overlap counts the rest. Source totals can overlap. Board counts describe observed fetch outcomes, including successful empty boards. An OK result alone cannot distinguish cached and downloaded responses.
+- `max(first_seen_at)` measures the latest timestamped first observation. For Platsbanken, `int_job_ad` derives `last_seen_date` from the source change date with a first-seen fallback. It can precede collection. Use the three job clocks above to assess freshness. Match rules and delivered classifications show only retained evidence. The public trace contains up to 12,000 approved references.
+
+### Publication and recovery
+
+After successful publication, `helpers.observability.publish_catalog` matches the active job manifest to the dbt invocation. It runs a bounded generator (100 seconds, 30-second soft profiling budget, two DuckDB threads, 512 MB), uploads immutable details under `status/platform/<invocation>/`, rechecks the release and conditionally updates `status/platform-catalog.json`. The index retains ten previous summaries. History shows per-model test outcomes, type changes and sample NULL percentages. Older summaries without test counters show no result. A timeout can leave missing profiles or the previous index. Check the release ID before using it. A safe local check after a matching dbt build is `PYTHONPATH=platform python -m helpers.observability.catalog tmp/catalog-preview` from the repository root.
+
+`status/platform-runs.json` retains 60 attempts keyed by run and attempt. The workflow tries to write it even after failure. The reported outcome covers data steps through that point. Hard stops, missing setup or unavailable storage can leave gaps. Compare Actions when an attempt is missing. Check the optional three-minute steps and public status CORS if metadata stops updating. They share the refresh lock and can delay queued work. Retry on the next scheduled refresh. Never reset data checkpoints for missing metadata. Review retention for unreferenced invocation directories separately and protect the active index and its files.
+
+### Owner diagnostics
+
+Public artifacts contain selected metadata and approved projections only. Keep the optional owner path disabled until D1 sessions and Google OAuth work. Verify `anton-portfolio-warehouse` has no public domain or public development URL. Bind that private bucket as `PLATFORM_DIAGNOSTICS` in Wrangler and set the Worker secret `OWNER_USER_ID` to the exact `google:<sub>` account ID. Configure Actions secrets `PLATFORM_OWNER_R2_ACCESS_KEY_ID` and `PLATFORM_OWNER_R2_SECRET_ACCESS_KEY` scoped to the private bucket and set the repository variable `PLATFORM_OWNER_DIAGNOSTICS=true`. The writer uses the existing R2 account ID.
+
+`GET /api/platform/diagnostics` reads fixed projections under `control/v1/`. An optional numeric `id` requests Platsbanken evidence. Verify denial for anonymous, expired and other accounts, then verify private non-cacheable responses for the owner. Missing bindings or identity must deny access. Disable the writer and remove the binding to turn off diagnostics. Never copy these objects to public delivery.
 
 ## Secrets and variables
 
