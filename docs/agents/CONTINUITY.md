@@ -4,6 +4,7 @@ The handover for the next session, nothing older. Status and next steps: `docs/a
 Under 30 lines; replace lines, do not append history.
 
 ## Now
+- 2026-12-17 [CODE] Rebased onto dev and synced main. Re-export stored texts with the updated phone check. The board keeps a source link for withheld text. Team signals now use the shared contact detector. Existing published bytes need the next validated refresh.
 - 2026-12-17 [CODE] Integrated Data Platform with dev 375ddfad for PR #371. The generated lineage view replaces ArchitectureView. Retain the deduplication, redaction and dependency fixes.
 - 2026-12-17 [TOOL] Catalog history now retains test outcomes per model and labels sample NULL percentages. Simulated 12 publications, replay and rewind. Eight catalog tests, nine platform browser cases (Chromium 1254 override) and verify:quick passed. Concurrent job pipeline edits left untouched.
 - 2026-12-16 [CODE] Warehouse phases 1–4B are in dev a37c5330, ahead of origin/main 35da99cc. The refactor moved 4,439 legacy runs to raw/_state/source_runs.jsonl. Keep the new dim_job, fact_job_ad, fact_source_run and fact_job_lifecycle_event contracts.

@@ -26,7 +26,7 @@ from pathlib import Path
 
 from bronze.job_assistant import history  # noqa: E402
 from bronze.job_assistant.ads import duplicates, load_ads, store_dir, write_atomic  # noqa: E402
-from helpers.job_content import required_languages, requirements, requires_clearance, team_building_signal, work_mode  # noqa: E402
+from helpers.job_content import redact, required_languages, requirements, requires_clearance, team_building_signal, work_mode  # noqa: E402
 from helpers.job_roles import facts, role  # noqa: E402
 from helpers.job_skills import SKILLS, find_skills  # noqa: E402
 from silver.job_assistant.seniority import load_cached as load_ai_seniority  # noqa: E402
@@ -255,8 +255,7 @@ def _fact_problems(features: dict) -> list[str]:
             sig = fact["team_signal"]
             if not isinstance(sig, str) or not sig.strip():
                 return [f"features.json: invalid team_signal for {ad_id}"]
-            from helpers.job_content import EMAIL, PHONE, redact_names
-            if re.search(EMAIL, sig) or re.search(PHONE, sig) or redact_names(sig)[1]:
+            if redact(sig)[1]:
                 return [f"features.json: PII leaked in team_signal for {ad_id}"]
         skills_for_ad = ad_skills.get(ad_id, set())
         for key in ("required", "preferred"):

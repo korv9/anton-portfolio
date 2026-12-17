@@ -245,6 +245,11 @@ def test_pii_guards_toctou_features_and_international_phone():
     }
     f_unchecked = features.ad_facts(row, set())
     assert "team_signal" not in f_unchecked
+    signal = {"team_signal": "Vi bygger ett nytt team"}
+    payload = {"facts": {"ad-1": signal}}
+    assert features._fact_problems(payload) == []
+    signal["team_signal"] += " +44 7700 900123"
+    assert features._fact_problems(payload) == ["features.json: PII leaked in team_signal for ad-1"]
 
     # 3. International phone numbers and 8-digit Swedish landlines must be redacted, while times stay intact
     cleaned, count = redact("Call +45 12 34 56 78, +47 912 34 567, or 08-123 456 between 08.00-17.00.")
