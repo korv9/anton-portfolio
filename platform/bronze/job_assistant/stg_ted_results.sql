@@ -17,6 +17,7 @@ with notices as (
         try_cast(json -> 'framework_max_value' ->> 'amount' as double) as framework_max_value,
         json -> 'framework_max_value' ->> 'currency' as framework_currency,
         json,
+        {{ raw_source_file('filename') }} as raw_path,
         unnest(from_json(json -> 'lots', '[{"result_id": "VARCHAR", "lot_id": "VARCHAR", "status": "VARCHAR",
             "title": "VARCHAR", "places": [{"nuts": "VARCHAR", "anywhere": "VARCHAR", "city": "VARCHAR"}], "tenders": ["VARCHAR"], "contracts": ["VARCHAR"],
             "framework_max_value": {"amount": "DOUBLE"}}]')) as lot
@@ -91,5 +92,8 @@ select
     notice_value,
     notice_currency,
     framework_max_value,
-    framework_currency
+    framework_currency,
+    rf.source_file,
+    coalesce(rf.fetched_at, try_cast(json ->> 'first_observed' as timestamptz)) as ingested_at
 from tenderers
+left join {{ ref('stg_raw_file') }} as rf on rf.source_file = tenderers.raw_path

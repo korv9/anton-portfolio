@@ -9,13 +9,15 @@ hired. The CV matching it started with was removed on 2026-12-01.
 
 | Layer                | What                                                                                                                                                                                                                                                                                                                                            | Where                                                                                    |
 | -------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------- |
-| Sources              | JobTech JobSearch and JobStream (hourly), JobAd Links (daily), JobTech's archives (yearly and quarterly), SCB's company register and Bolagsverket's annual reports (weekly bulk files), Arbetsförmedlingen's varsel statistics (monthly), employers' career boards (daily), TED contract awards (monthly), JSearch (daily, with a key) | `platform/bronze/job_assistant/`                                                         |
+| Sources              | JobTech JobSearch (daily reconciliation) and JobStream (every four hours), JobAd Links (daily), JobTech's archives (yearly and quarterly), SCB's company register and Bolagsverket's annual reports (weekly bulk files), Arbetsförmedlingen's varsel statistics (monthly), employers' career boards (daily), TED contract awards (monthly), JSearch (daily, with a key) | `platform/bronze/job_assistant/`                                                         |
 | Raw                  | Every answer with its provenance line; the ad store, the run log and the derived files below                                                                                                                                                                                                                                                    | `warehouse/raw/job_assistant/`                                                           |
 | Bronze, silver, gold | Ads, ad events, runs, the Links snapshots and their tie to the store                                                                                                                                                                                                                                                                            | `platform/{bronze,silver,gold}/job_assistant/`                                           |
 | Delivery             | `job-assistant/{ads,status,texts-remaining,time-to-close,features,employers,links,signals,organisations}.json`, checked, released as the group `job-assistant`                                                                                                                                                                                                | `export.py`, `features.py`, `signals.py`, `organisations.py`, `platform/configs/delivery/job-assistant.json` |
 | Owner records        | The owner's marks (saved, applied, closed)                                                                                                                                                                                                                                                                                                      | Worker and D1                                                                            |
 
-The hourly `job_assistant` build reads stored secondary data. A separate `job_enrichment`
+Open [Data Platform](../../platform/pipeline.md#data-platform) from jobBricks or follow "How was this job processed?" on an ad. The inspector links available source references, match rules and classification outputs to the published job. A missing trace means evidence was unavailable. The former architecture route opens generated model lineage.
+
+The `job_assistant` build runs every four hours and reads stored secondary data. A separate `job_enrichment`
 run every six hours updates those inputs. Both use the same writer lock. See the
 [pipeline guide](../../platform/pipeline.md) for budgets, failure handling and recovery.
 
@@ -69,7 +71,7 @@ run every six hours updates those inputs. Both use the same writer lock. See the
 
 ## Ingestion, duplicates and removal
 
-`platform/bronze/job_assistant/ads.py` is scheduled every hour in `refresh-job-assistant.yml`, as the
+`platform/bronze/job_assistant/ads.py` is scheduled every four hours in `refresh-job-assistant.yml`, as the
 `job_assistant` subject of `platform/orchestration/pipeline.yml`. The first run reads every current Data/IT ad
 from JobSearch, one publication day at a time over the last 190 days, longer than an ad stays
 open, with the client in `platform/bronze/jobtech/ingest_jobs.py`. JobStream's snapshot is not used: it ignores the
@@ -413,8 +415,8 @@ Two kinds of evidence for a technology are kept apart, both read with the one vo
   search answer (`title-proc`, `description-proc`, `title-lot`, `description-lot`;
   `int_ted_notice_skills`), with the words found. On 2026-12-03, 144 of 2,548 notices named one;
   procurement texts mostly describe services, not tools.
-- In the supplier's own ads: the technologies its Platsbanken ads named (`int_ad_skills`,
-  `mart_org_skills`): store ads from their whole text, archive ads from `history.py`'s tags.
+- In the supplier's own ads: the technologies its Platsbanken ads named (`bridge_job_ad_skill`,
+  `mart_organisation_skill`): store ads from their whole text, archive ads from `history.py`'s tags.
 
 With a stack (`?stack=`), only awards matching it on either evidence are listed, and each says
 whether the supplier has an open ad naming the stack now, per source (Platsbanken, other boards
@@ -439,7 +441,7 @@ source link (`source_url`, the notice in TED) and when this pipeline first held 
   its number or a verified domain, as events beside the awards in `organisations.json`; a name
   match alone stays unresolved.
 
-What to measure, per month, from `fct_ted_award_lines`, `mart_org_skills` and `fct_org_job_ads`:
+What to measure, per month, from `int_ted_award_lines`, `mart_organisation_skill` and `fact_job_ad`:
 
 - unique relevant awards: notice and supplier pairs whose procurement documents or supplier ads
   name the stack;
@@ -470,7 +472,7 @@ supplier, after a median 27 days (quartiles 7 and 71), counted from the publicat
   Personio, Varbi, Workday CXS, Jobylon, Breezy HR, ReachMee and public schema.org `JobPosting`
   (`jsonld_career_page`) feeds. Postings strip HTML and redact contact PII (`job_content.redact`)
   before storing `description`, `department`, `employment_type`, `workplace_model`,
-  `application_deadline` and `compensation`; `int_ad_skills` and `export.py` extract skills and
+  `application_deadline` and `compensation`; `bridge_job_ad_skill` and `export.py` extract skills and
   facts from both title and redacted description while keeping `links.json` compact (`brief <= 280`
   chars).
   - **Prioritized full-organisation discovery (`ats_discover.py`):** maintains a stateful queue across
@@ -488,7 +490,7 @@ supplier, after a median 27 days (quartiles 7 and 71), counted from the publicat
     `304 Not Modified` boards reuse cached positions without re-parsing. Default capacity is
     `--max-boards 3000` with tightened Tier 0 (`percent >= 70`, `horizons.7d >= 45`,
     `horizons.14d >= 55`, or `verified_reference`/`strong_inferred` contract matches).
-  All Swedish ATS roles are kept in `mart_canonical_jobs` with `data_it: bool` (`links.py` supports
+  All Swedish ATS roles are kept in `dim_job` with `is_data_it: bool` (`links.py` supports
   `--all-ssyk` / `JOB_LINKS_SCOPE=all`, defaulting to Data/IT).
 - TED (`ted.py`): contract award notices (`notice-type=can-standard`; corrections and contract
   modifications are not read) with a Swedish buyer under CPV 72000000 or 48000000 (the term
@@ -525,26 +527,26 @@ checked; a person's number is never a key). Gold, tag `job_assistant`:
 | Model                       | Grain                                 | Source                              |
 | --------------------------- | ------------------------------------- | ----------------------------------- |
 | `dim_organisation`          | organisation number                   | every fact below and SCB's register |
-| `dim_calendar_day`          | day, to 60 days ahead                 | generated                           |
-| `fct_org_job_ads`           | Data/IT ad (store and archives, once) | `ads.py`, `history.py`              |
-| `fct_org_year_ads`          | organisation number and year          | `history.py` counts from 2021       |
-| `fct_org_ted_awards`        | TED notice and winning organisation   | `ted_results.py`, else `ted.py`     |
-| `fct_ted_award_lines`       | notice, lot, winning tender, tenderer | `ted_results.py`                    |
-| `fct_org_career_board_days` | career board and day                  | `ats.py`                            |
-| `fct_org_career_positions`  | career-board position and day         | `ats.py`                            |
-| `mart_canonical_jobs`       | unique vacancy across all sources     | `vacancy_dedup.py` (Silver/Gold)    |
-| `bridge_job_source_references` | canonical job and source listing   | `int_job_source_references`         |
-| `fct_job_lifecycle_events`  | canonical/source lifecycle event      | `int_job_lifecycle_events`          |
-| `mart_source_intelligence`  | source and window (`7d`/`30d`/`all`)  | `int_job_source_references`, `int_source_runs` |
-| `mart_market_coverage_gaps` | region, SNI section or occupation     | `mart_canonical_jobs` vs official reference |
-| `fct_contract_job_matches`  | TED award and canonical job (`-7..90d`) | `int_contract_job_matches` (non-causal) |
+| `dim_date`                  | calendar day, to at least 60d ahead   | generated                           |
+| `dim_location`              | country, municipality, region (+ unknown) | `int_job_ad`                    |
+| `dim_job`                   | unique vacancy across all sources     | `vacancy_dedup.py` (`int_canonical_jobs`) |
+| `fact_job_ad`               | ad per source (Platsbanken, Links, ATS, JSearch) | `int_job_ad`             |
+| `bridge_job_ad_skill`       | ad and detected technology skill      | `int_job_ad` + `technology_patterns` |
+| `fact_organisation_ads_yearly` | organisation number and year       | `history.py` counts from 2021       |
+| `fact_ted_award`            | TED notice and winning organisation   | `ted_results.py`, else `ted.py`     |
+| `fact_career_board_daily`   | career board and day                  | `ats.py`                            |
+| `fact_job_lifecycle_event`  | canonical/source lifecycle event      | `int_job_assistant_ads`, ATS, Links, JSearch |
+| `fact_source_run`           | Bronze source run log                 | `int_source_runs`                   |
+| `fact_contract_job_match`   | TED award and canonical job (`-7..90d`) | non-causal explainable scoring    |
+| `mart_source_performance`   | source and window (`7d`/`30d`/`all`)  | `fact_job_ad`, `int_source_runs`    |
+| `mart_source_coverage_gap`  | region, SNI section or occupation     | `dim_job` vs official reference     |
 
 `dim_organisation` carries the name and its source, the registered name, every alias, sector
 from the group digit, legal form, SNI and section (`register.py`), the latest annual report's
 turnover, result and employees (`annual_reports.py`), the kind that passed `industry.py`'s gate,
 and counts of ads, open ads, career boards and awards. `mart_organisation_current` adds what is
 open now per source and the day each was read; `signals.py` and `organisations.py` both read it. dbt tests: unique
-keys, every fact's number in `dim_organisation`, every ad's day in `dim_calendar_day`, one
+keys, every fact's key in `dim_organisation`, every ad's day in `dim_date`, one
 `mart_organisation_current` row per organisation, and the eForms awards reconciled with their
 award lines (`platform/tests/job_assistant/assert_*.sql`).
 
@@ -554,7 +556,7 @@ A local build on 2026-12-03 from the R2 raw files (JobStream store, 364 JobAd Li
 - 9,255 organisations, 9,198 with a name (ads 2,547, TED 2,121, register 4,530); 248 with both
   ads and TED awards, 3,033 with an annual report. The 57 without a name are known only from an
   annual report or the industry file.
-- 45,034 JobAd Links ads, each once in `fct_org_link_ads`: 6,103 take the linked JobStream ad's
+- 45,034 JobAd Links ads, each once in `fact_job_ad` (`source = 'job_links'`): 6,103 take the linked JobStream ad's
   number, 36,118 a name tie, 2,813 stay unresolved; 66 of the 188 ads only other boards carry
   open the employer panel.
 - TED: 14,802 award lines over 3,016 notices; 8,635 winning organisation and notice pairs, the
@@ -580,7 +582,7 @@ lookup read by the board, the employer panel and Watch employers:
   `value`, `currency`, `source`, `title`, `kind` (`framework`/`signed`/`award`), `lot_titles`,
   `skills`, `url`, `first_observed`, `place` (`{scope, counties}`), `roles`), `skills` (`asked`: up
   to 12 technologies most named in its Platsbanken ads; `open`: per technology `[open_platsbanken,
-  open_elsewhere, open_career_board]` from `mart_org_skills`), and `positions` (up to 20 open
+  open_elsewhere, open_career_board]` from `mart_organisation_skill`), and `positions` (up to 20 open
   career-board Data/IT positions with `title`, `url`, `first_seen`, `role`, `location`,
   `municipality`, `county`).
 
@@ -639,7 +641,7 @@ whose file is missing, or whose figure falls under its volume limit, is left out
 | Card                                      | File                                                                             | Built by                                             |
 | ----------------------------------------- | -------------------------------------------------------------------------------- | ---------------------------------------------------- |
 | New ads this week against the week before | `jobs/market-weekly.json`                                                        | `mart_market_weekly`, `export_market.py`             |
-| Median days from publication to removal   | `job-assistant/time-to-close.json`                                               | `mart_job_assistant_time_to_close`, `export.py`      |
+| Median days from publication to removal   | `job-assistant/time-to-close.json`                                               | `mart_job_ad_time_to_close`, `export.py`             |
 | Largest rise in a technology's share      | `jobs/skill-trends.json`                                                         | `mart_skill_trends_monthly`, `export_job_history.py` |
 | New ads per week, month and year          | `jobs/market-weekly.json`, `jobs/market.json`, `jobs/ads-{week,month,year}.json` | `mart_job_ads_periods`                               |
 | Technologies rising and falling           | `jobs/skill-trends.json`                                                         | as above                                             |
@@ -690,4 +692,4 @@ builds and exports without publishing and uploads the files as an artifact.
   Bolagsverket bulk annual reports (`annual_reports.py`), industry varsel (`varsel.py`), Watch
   employers (`?tab=upcoming`, ATS boards + `ats_discover.py`, TED eForms awards via
   `ted_results.py`, hiring signals `signals.py`), unified `organisations.json`
-  (`organisations.py`), and hourly GitHub Actions refresh (`7 * * * *`, Airflow retired).
+  (`organisations.py`), and four-hour GitHub Actions refresh (`7 */4 * * *`, Airflow retired).

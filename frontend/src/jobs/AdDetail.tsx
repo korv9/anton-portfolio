@@ -281,6 +281,12 @@ export default function AdDetail({
           <AdText id={ad.id} opened={opened} source={source} />
         )}
 
+        <a
+          className="btn-quiet"
+          href={'#platform?view=inspect&id=' + encodeURIComponent(ad.id)}
+        >
+          {l('How was this job processed?', 'Hur behandlades annonsen?')}
+        </a>
         {row.sources && row.sources.length > 1 && (
           <section aria-labelledby="ja-sources">
             <h3 id="ja-sources">

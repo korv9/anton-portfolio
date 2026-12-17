@@ -21,7 +21,8 @@ with notices as (
                                                '["VARCHAR"]'), []), ' '),
             array_to_string(coalesce(from_json(coalesce(json -> 'description-lot' -> 'swe',
                                                         json -> 'description-lot' -> 'eng'), '["VARCHAR"]'), []), ' ')
-        ) as notice_text
+        ) as notice_text,
+        {{ raw_source_file('filename') }} as source_file
     from {{ raw_or_empty('ted', 'awards', 'ted/awards/*.json') }}
 )
 select
@@ -38,6 +39,10 @@ select
     notice_value,
     currency,
     ojs_number,
-    notice_title,
-    notice_text
-from notices, unnest(winners) as w(winner_raw)
+    notices.notice_title,
+    notices.notice_text,
+    notices.source_file,
+    rf.fetched_at as ingested_at
+from notices
+cross join unnest(notices.winners) as w(winner_raw)
+left join {{ ref('stg_raw_file') }} as rf on rf.source_file = notices.source_file

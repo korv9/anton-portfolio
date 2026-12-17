@@ -80,7 +80,14 @@ def report_step(argv: list[str], status: str, duration: float) -> None:
              "subject": os.environ.get("PORTFOLIO_SUBJECT"), "step": step, "status": status,
              "started_at": (completed - timedelta(seconds=duration)).isoformat(timespec="seconds"),
              "completed_at": completed.isoformat(timespec="seconds"), "duration_seconds": round(duration, 2)}
-    print("pipeline_step " + json.dumps(event), flush=True)
+    line = json.dumps(event)
+    print("pipeline_step " + line, flush=True)
+    if path := os.environ.get("PLATFORM_STEPS"):
+        try:
+            with open(path, "a", encoding="utf-8") as events:
+                events.write(line + "\n")
+        except OSError:
+            print("::warning::Could not save pipeline timing")
     write_summary(f"- `{step}` {status} ({duration:.1f}s)")
 
 
@@ -103,3 +110,9 @@ def record_dq(features: Path, subject: str, target_dir: Path, step: int, since: 
     path.write_text("".join(json.dumps(row, ensure_ascii=False) + "\n" for row in rows),
                     encoding="utf-8", newline="\n")
     return path
+
+
+if __name__ == "__main__":
+    from helpers.observability.runs import publish
+
+    publish()

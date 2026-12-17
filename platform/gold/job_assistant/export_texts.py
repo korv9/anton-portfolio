@@ -1,5 +1,5 @@
 """texts-remaining.json: the full public text of every open, non-duplicate ad, read on demand by
-the board, from gold.mart_job_assistant_texts. The ads names.py has not checked yet are withheld
+the board, from gold.fact_job_ad. Texts pending name checks or still containing a phone number are withheld
 (their ids under `withheld`); the board links them to Platsbanken meanwhile.
 """
 from __future__ import annotations
@@ -19,11 +19,33 @@ def iso(value):
     return value.isoformat() if hasattr(value, "isoformat") else value
 
 
-def build(db, generated_at: str, unchecked: set[str]) -> dict:
-    texts = {t.pop("ad_id"): t
-             for t in rows(db, "select * from gold.mart_job_assistant_texts order by ad_id")}
+def build(
+    db,
+    generated_at: str,
+    unchecked: set[str],
+    checked_hashes: dict[str, str] | None = None,
+) -> dict:
+    texts = {
+        t.pop("ad_id"): t
+        for t in rows(
+            db,
+            """select external_job_id as ad_id, description, text_origin, contact_redactions, content_hash
+               from gold.fact_job_ad
+               where source = 'platsbanken' and source_origin = 'store'
+                 and is_open and not is_duplicate
+               order by external_job_id""",
+        )
+    }
+    withheld = set(unchecked)
+    if checked_hashes is not None:
+        for k, v in texts.items():
+            if checked_hashes.get(k) != v.get("content_hash"):
+                withheld.add(k)
+    # A stored hash can still match after the phone detector changes. Keep the approved
+    # bytes intact and link to the source until the text has been reprocessed.
+    withheld.update(k for k, v in texts.items() if re.search(PHONE, v.get("description") or ""))
     return {"schema_version": 1, "generated_at": generated_at,
-            "texts": {k: v for k, v in texts.items() if k not in unchecked}, "withheld": sorted(unchecked)}
+            "texts": {k: v for k, v in texts.items() if k not in withheld}, "withheld": sorted(withheld)}
 
 
 def contacts(texts: dict) -> list[str]:

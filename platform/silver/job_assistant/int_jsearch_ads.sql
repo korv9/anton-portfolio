@@ -17,7 +17,9 @@ with snapshots as (
         publisher_url,
         brief,
         apply_options,
-        links
+        links,
+        source_file,
+        ingested_at
     from {{ ref('stg_jsearch_ads') }}
     where upper(coalesce(country, '')) = 'SE'
       and jsearch_id is not null
@@ -64,6 +66,8 @@ select
     latest.brief,
     latest.apply_options,
     latest.links,
+    latest.source_file,
+    latest.ingested_at,
     spans.first_seen_at,
     spans.last_seen_at,
     spans.snapshots_seen,

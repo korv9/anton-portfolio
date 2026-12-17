@@ -1,0 +1,215 @@
+"""Bounded public run history. Never copy CLI arguments, messages, credentials, rows or test SQL."""
+
+from __future__ import annotations
+
+import json
+import os
+import re
+from collections import Counter
+from datetime import UTC, datetime
+from pathlib import Path
+from zoneinfo import ZoneInfo
+
+from helpers.core.config import PLATFORM, RAW
+from helpers.publish import release
+from helpers.storage.ingest_run import read_status
+
+KEY = "status/platform-runs.json"
+# Each command has a stable public label. Unknown argv must never become public.
+SOURCES = {
+    "ads.py --stream-only": "job_assistant", "ads.py --reconcile-only": "job_search",
+    "ats.py --max-boards": "job_ats", "ats.py --discover-only": "ats_discovery",
+    "links.py": "job_links", "jsearch.py": "job_jsearch",
+    **{f"{name}.py": name for name in (
+        "ted", "ted_results", "register", "annual_reports", "varsel", "companies", "web_discovery",
+        "history", "industry", "seniority", "ted_nlp",
+    )},
+}
+STEPS = {
+    "helpers.storage.warehouse_store pull": "restore", "helpers.storage.warehouse_store push": "store",
+    "dbt.cli.main build": "dbt", "helpers.publish.release publish": "validate_publish",
+    **{f"{name}.py": name for name in ("names", "export", "features", "signals", "organisations")},
+    **SOURCES,
+}
+LOG_IDS = {
+    "jobtech_jobstream": "job_assistant", "jobtech_jobsearch": "job_search", "ats_boards": "job_ats",
+    "jobtech_links": "job_links", "jsearch": "job_jsearch", "ted_awards": "ted",
+    "web_discovery": "web_discovery", "ats_discovery": "ats_discovery",
+}
+OUTCOMES = {"success", "failed", "degraded", "warning", "time_budget_exceeded"}
+IDENTIFIER = re.compile(r"[a-zA-Z_][a-zA-Z0-9_]{0,255}")
+
+
+def stamp(value, *, stockholm=False):
+    """Only emit timezone-aware ISO timestamps. JobStream cursors use local civil time."""
+    try:
+        dt = datetime.fromisoformat(value)
+        if dt.tzinfo is None:
+            if not stockholm:
+                return None
+            dt = dt.replace(tzinfo=ZoneInfo("Europe/Stockholm"))
+        return dt.astimezone(UTC).isoformat(timespec="seconds")
+    except (TypeError, ValueError, OverflowError):
+        return None
+
+
+def tail(path: Path):
+    if path.is_file():
+        with path.open("rb") as f:
+            f.seek(max(0, path.stat().st_size - 256_000))
+            for line in f:
+                try:
+                    row = json.loads(line)
+                    if isinstance(row, dict):
+                        yield row
+                except ValueError:
+                    continue  # torn last line or partial first line at the seek boundary
+
+
+def counts(data, *keys):
+    return {k: data[k] for k in keys if type(data.get(k)) is int and data[k] >= 0}
+
+
+def source_metrics(run, stage, history):
+    source = stage["source"]
+    metrics = {}
+    for row in reversed(history):
+        if LOG_IDS.get(row.get("source_id")) != source:
+            continue
+        finished = stamp(row.get("finished_at"))
+        if not finished:
+            continue
+        cached = row.get("outcome") == "skipped_cached"
+        if row.get("outcome") == "succeeded" and finished <= stage["completed_at"]:
+            stage.setdefault("last_success_at", finished)
+        if not (stage["started_at"] <= finished <= stage["completed_at"]):
+            if "last_success_at" in stage:
+                break
+            continue
+        if source == "job_assistant":
+            for key, name in (("cursor_before", "previous_cursor"), ("cursor_after", "cursor")):
+                if value := stamp(row.get(key), stockholm=True):
+                    run[name] = value
+        if cached:
+            if stage["status"] == "success":
+                stage["status"] = "cached"
+            continue
+        if stage["status"] == "success" and row.get("outcome") in {"partial_success", "degraded", "failed"}:
+            stage["status"] = "degraded"
+        if row.get("outcome") in {"partial_success", "succeeded"}:
+            if source == "job_links" and "records_fetched" in counts(row, "records_fetched"):
+                metrics["days_fetched"] = row["records_fetched"]
+            elif source != "ats_discovery":
+                metrics.update(counts(row, "records_fetched"))
+                if source == "job_assistant":
+                    metrics.update(counts(row, "records_new", "records_updated", "records_closed", "records_unchanged"))
+            if source == "job_ats":
+                data = read_status(RAW / "job_ats/status.json")
+                metrics.update(counts(data, "boards", "failed", "not_modified", "positions", "carried_forward"))
+    if source == "annual_reports":
+        data = read_status(RAW / "job_assistant/annual_reports_status.json")
+        if value := stamp(data.get("last_success_at")):
+            stage["last_success_at"] = value
+        if stage["started_at"] <= (stamp(data.get("started_at")) or "") <= stage["completed_at"]:
+            metrics.update(counts(data, "files_attempted", "files_read", "files_remaining", "bytes_received", "retry_count"))
+            if data.get("status") != "succeeded" and stage["status"] == "success":
+                stage["status"] = "degraded"
+    if metrics:
+        stage["metrics"] = metrics
+
+
+def quality(run, target):
+    """Use only the current dbt invocation. Test names are identifiers, never error text."""
+    result = read_status(target / "run_results.json")
+    executed = stamp(result.get("metadata", {}).get("generated_at"))
+    if not executed or not run["started_at"] <= executed <= run["completed_at"]:
+        return
+    nodes = read_status(target / "manifest.json").get("nodes", {})
+    for row in result.get("results", []):
+        uid, status = row["unique_id"], row["status"]
+        if not uid.startswith(("test.", "unit_test.")) or status not in {"pass", "fail", "error", "skipped", "warn"}:
+            continue
+        run["tests"][status] += 1
+        if status in {"pass", "skipped"} or len(run["failures"]) >= 20:
+            continue
+        node = nodes.get(uid, {})
+        table = nodes.get(node.get("attached_node"), {})
+        issue = {"name": "dbt", "status": status, **counts(row, "failures")}
+        for key, value in (("name", node.get("name")), ("table", table.get("name")), ("column", node.get("column_name"))):
+            if IDENTIFIER.fullmatch(value or ""):
+                issue[key] = value
+        run["failures"].append(issue)
+
+
+def publication(s3, bucket, run):
+    data, _ = release.read(s3, bucket, release.CURRENT)
+    pointer = json.loads(data)["groups"]["job-assistant"]
+    manifest = release.group_manifest(s3, bucket, pointer)
+    if manifest["group"] != "job-assistant" or not re.fullmatch("[a-f0-9]{64}", manifest["release"]):
+        raise ValueError("Invalid job release")
+    run["release"] = manifest["release"]
+    run["published_at"] = stamp(manifest["published_at"])
+    rows = manifest["reconcile"]["rows"]
+    for key in ("ads", "links", "employers", "organisations"):
+        path = f"job-assistant/{key}.json"
+        if path in counts(rows, path):
+            run["metrics"][key] = rows[path]
+
+
+def collect(s3, bucket):
+    workflow, status = os.environ["SUBJECTS"], os.environ["DATA_RESULT"]
+    if workflow not in {"job_assistant", "job_enrichment"} or status not in {"success", "failure", "cancelled"}:
+        raise ValueError("Unknown workflow or status")
+    start = datetime.fromisoformat(os.environ["PLATFORM_STARTED"])
+    end = datetime.now(UTC)
+    run = dict(id=os.environ["GITHUB_RUN_ID"], attempt=int(os.environ["GITHUB_RUN_ATTEMPT"]),
+               workflow=workflow, status=status, trigger=os.environ["GITHUB_EVENT_NAME"],
+               sha=os.environ["GITHUB_SHA"], started_at=stamp(start.isoformat()), completed_at=stamp(end.isoformat()),
+               duration_seconds=round((end - start).total_seconds(), 2), metrics={}, stages=[], tests=Counter(), failures=[])
+    if os.environ.get("SETUP_RESULT") == "failure":
+        run["stages"].append(dict(step="setup_restore", status="failed", started_at=run["started_at"],
+                                  completed_at=run["completed_at"], duration_seconds=run["duration_seconds"]))
+        return run
+    history = list(tail(RAW / "_state/source_runs.jsonl"))
+    for event in tail(Path(os.environ["PLATFORM_STEPS"])):
+        step = event.get("step")
+        if step not in STEPS or event.get("status") not in OUTCOMES or event.get("run_id") != run["id"]:
+            continue
+        stage = {"step": STEPS[step], "status": event["status"], "started_at": stamp(event["started_at"]),
+                 "completed_at": stamp(event["completed_at"]), "duration_seconds": float(event["duration_seconds"])}
+        if step in SOURCES:
+            stage["source"] = SOURCES[step]
+            source_metrics(run, stage, history)
+        if stage["status"] in {"degraded", "failed", "time_budget_exceeded", "warning"} and status == "success":
+            run["status"] = "degraded"
+        run["stages"].append(stage)
+    if workflow == "job_assistant":
+        quality(run, PLATFORM / "target/job_assistant")
+        if os.environ.get("PUBLICATION_RESULT") == "success":
+            try:
+                publication(s3, bucket, run)
+            except Exception:
+                # The command timeline remains valuable if verification is unavailable.
+                print("::warning::Could not verify the active release for this run")
+    return run
+
+
+def merge(body, run):
+    """A replay of the same GitHub attempt replaces its snapshot, never a later attempt."""
+    doc = json.loads(body) if body else {"version": 1, "runs": []}
+    if doc["version"] != 1:
+        raise ValueError("Unsupported run history")
+    previous = [r for r in doc["runs"] if (r["id"], r["attempt"]) != (run["id"], run["attempt"])]
+    rows = sorted([run, *previous], key=lambda r: r["started_at"], reverse=True)
+    return {"version": 1, "runs": rows[:60]}
+
+
+def publish():
+    """The workflow holds the warehouse writer lock. Reject unexpected concurrent changes."""
+    s3, bucket = release.client()
+    run = collect(s3, bucket)
+    previous, etag = release.read(s3, bucket, KEY)
+    condition = {"IfMatch": etag} if etag else {"IfNoneMatch": "*"}
+    body = json.dumps(merge(previous, run), allow_nan=False, separators=(",", ":")).encode()
+    s3.put_object(Bucket=bucket, Key=KEY, Body=body, ContentType="application/json",
+                  CacheControl=release.SHORT, **condition)

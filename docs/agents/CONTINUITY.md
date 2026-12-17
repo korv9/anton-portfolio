@@ -4,18 +4,18 @@ The handover for the next session, nothing older. Status and next steps: `docs/a
 Under 30 lines; replace lines, do not append history.
 
 ## Now
-- 2026-12-16 [USER] Beta reliability sprint. No commit, push, deployment, production mutation or checkpoint reset.
-- 2026-12-16 [CODE] Uncommitted on reliability/jobbricks-public-beta from origin/main 7d08770c. See docs/platform/pipeline.md. Hourly JobStream, six-hour raw enrichment, shared writer lock. Required failures block releases. Conditional storage writes, recoverable snapshots and stronger freshness checks.
-- 2026-12-16 [CODE] Preserve review IDs via strong aliases only. See docs/products/jobs/job-assistant.md before any D1 migration. Keep the existing OAuth, CV and seniority features.
-- 2026-12-16 [TOOL] All five requested cancellations and 49716776085 had 45-minute annotations. 49582796197 published before timeout. Last observed cursor 15 Dec 15:57 UTC, stale. Only 2 of 10 scheduled successes in week ending 15 Dec 20:39 UTC.
-- 2026-12-16 [TOOL] Isolated verify:full and verify:delivery passed. Local dbt 275 nodes (217 tests). Old local export blocked as stale. Ignored tmp/beta* holds evidence. No live write tests or CI for this branch.
+- 2026-12-17 [CODE] Rebased onto dev and synced main. Re-export stored texts with the updated phone check. The board keeps a source link for withheld text. Team signals now use the shared contact detector. Existing published bytes need the next validated refresh.
+- 2026-12-17 [CODE] Integrated Data Platform with dev 375ddfad for PR #371. The generated lineage view replaces ArchitectureView. Retain the deduplication, redaction and dependency fixes.
+- 2026-12-17 [TOOL] Catalog history now retains test outcomes per model and labels sample NULL percentages. Simulated 12 publications, replay and rewind. Eight catalog tests, nine platform browser cases (Chromium 1254 override) and verify:quick passed. Concurrent job pipeline edits left untouched.
+- 2026-12-16 [CODE] Warehouse phases 1–4B are in dev a37c5330, ahead of origin/main 35da99cc. The refactor moved 4,439 legacy runs to raw/_state/source_runs.jsonl. Keep the new dim_job, fact_job_ad, fact_source_run and fact_job_lifecycle_event contracts.
+- 2026-12-16 [CODE] Sprint 1.5 on sprint/platform-warehouse builds on a37c5330. Data Platform replaces the static ER view. See docs/platform/pipeline.md for catalog publishing, run history, private owner setup and recovery. Core runs every four hours and enrichment every six.
+- 2026-12-16 [TOOL] Checked 46 models, 822 columns and 25 table counts against an isolated DuckDB copy. The local job build has 281 passing tests. Platsbanken last_seen_date can precede first_seen_date because it uses the upstream change date. The inspector explains this.
+- 2026-12-16 [TOOL] Local verify:full and verify:delivery passed in tmp/control-check (331 Python, 51 Node, 21 browser journeys, one opt-in live test skipped, built CSP passed). Screenshots and engineering report in tmp/control. No cloud writes, push or deployment.
 
 ## Open
-- [USER-PENDING] Review and authorize rollout. Verify conditional writes in isolation, record prior release, observe core then enrichment then core. Investigate missed schedules independently of heartbeat. Track 30 days of freshness, failures and review continuity.
-- [USER-PENDING] Apply D1 migration `0004_multi_user_accounts.sql` (`npx wrangler d1 migrations apply job-assistant --remote`) and set `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, and optional `OWNER_GOOGLE_EMAIL` in Cloudflare Worker secrets.
-- [USER-PENDING] Retire Allegora's cloud resources by hand (Cloud Run search service, `QUOTA` KV, `ALLEGORA_SEARCH_KEY`/`ANTHROPIC_API_KEY` secrets, `releases/allegora/` & `releases/home/` in R2).
-- [USER-PENDING] Dispatch `run-subject.yml` with `subjects=jobs_analysis`: `skill-trends.json` still comes from code before the one vocabulary and the text-source split.
-- [USER-PENDING] Check repeated 401s for optional Bolagsverket API credentials (`BOLAGSVERKET_CLIENT_ID`/`_SECRET`) for `companies.py` only; free bulk register and annual reports are live.
-- [TOOL] Workers Builds previews fail: build token lacks preview permission.
+- [NEXT] Validate release matching, public CORS, failed-run collection, private R2 isolation and owner sessions after authorised rollout. Review retention of unreferenced status/platform/ objects. Check history once multiple snapshots exist.
+- [USER-PENDING] Approve **Fas 5: Historiken (beslutsplan — ingen kodändring)** ("kör fas 5").
+- [USER-PENDING] Apply D1 migration `0004_multi_user_accounts.sql` and set OAuth Worker secrets in Cloudflare.
+- [USER-PENDING] Retire Allegora's cloud resources by hand.
 
 Python here: `PYTHONPATH=platform`. Start with `docs/agents/PROJECTS.md`, then `git status`.

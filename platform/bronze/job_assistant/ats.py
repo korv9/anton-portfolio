@@ -18,7 +18,7 @@ Per day, read once (the subject runs hourly):
                                           status (ok or failed), positions and `truncated`
     raw/job_ats/positions/<day>.jsonl.gz  one row per position: title, location, country, remote,
                                           published, url, in Sweden, a Data/IT title
-stg_ats_boards and stg_ats_positions read them (fct_org_career_positions). A board that fails is
+stg_ats_boards and stg_ats_positions read them (int_org_career_positions / fact_job_ad). A board that fails is
 logged in the manifest and marked failed. When no board answers, the failure goes to
 raw/job_ats/status.json and the run exits 3, which the pipeline tolerates.
 """
@@ -648,7 +648,7 @@ def _priority_orgs(today_date: date) -> tuple[set[str], set[str]]:
         try:
             with warehouse_db.connect(DATABASE) as con:
                 for (org,) in con.execute(
-                    "select distinct organisation_number from gold.fct_contract_job_matches "
+                    "select distinct organisation_number from gold.fact_contract_job_match "
                     "where evidence_tier in ('verified_reference', 'strong_inferred')"
                 ).fetchall():
                     if org:

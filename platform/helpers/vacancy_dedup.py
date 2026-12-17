@@ -28,7 +28,7 @@ MATCH_CONFIDENCE = {
 
 TRACKING_PARAMS = frozenset({
     "utm_source", "utm_medium", "utm_campaign", "utm_term", "utm_content",
-    "gh_src", "gh_jid", "ref", "source", "src", "trk", "fbclid", "gclid",
+    "gh_src", "ref", "source", "src", "trk", "fbclid", "gclid",
 })
 GENERIC_PATHS = frozenset({
     "", "/", "/jobs", "/careers", "/career", "/karriar", "/lediga-jobb",
@@ -83,7 +83,11 @@ def canonical_job_url(url: str | None) -> str | None:
     path = parsed.path.rstrip("/") or "/"
     if path.casefold() in GENERIC_PATHS:
         return None
-    kept = [(k, v) for k, v in parse_qsl(parsed.query) if k.lower() not in TRACKING_PARAMS]
+    kept = [
+        (k, v)
+        for k, v in parse_qsl(parsed.query, keep_blank_values=True)
+        if k.lower() not in TRACKING_PARAMS
+    ]
     return urlunparse((
         "https",
         parsed.netloc.lower(),
@@ -92,6 +96,16 @@ def canonical_job_url(url: str | None) -> str | None:
         urlencode(sorted(kept)),
         "",
     ))
+
+
+def _url_has_job_identifier(url: str) -> bool:
+    """True if the canonical URL carries an ATS requisition, query string, numeric ID, or UUID."""
+    if extract_ats_requisition(url) is not None:
+        return True
+    parsed = urlparse(url)
+    if parsed.query:
+        return True
+    return bool(re.search(r"(?:\d{3,}|[0-9a-f]{8}-[0-9a-f]{4}-)", parsed.path, re.I))
 
 
 def _days_apart(a: str | None, b: str | None) -> int | None:
@@ -201,7 +215,13 @@ def deduplicate_listings(listings: list[dict], *, max_days_apart: int = 45) -> l
         if match_idx is None:
             for cu in norm_urls:
                 if cu in by_url:
-                    match_idx = by_url[cu]
+                    cand_idx = by_url[cu]
+                    cand = canonical[cand_idx]
+                    # Generic landing pages without an ID/query (e.g. /emerging-talent) must not
+                    # collapse unrelated job titles into one canonical job.
+                    if not _url_has_job_identifier(cu) and fold_text(cand.get("headline")) != title_key:
+                        continue
+                    match_idx = cand_idx
                     evidence = "application_url"
                     break
         if match_idx is None and emp_id and title_key:

@@ -1,4 +1,4 @@
-"""Keep the job assistant's Data/IT ads current from JobTech's JobStream, once an hour.
+"""Keep the job assistant's Data/IT ads current from JobTech's JobStream, every four hours.
 
     python platform/bronze/job_assistant/ads.py [--stream-only | --reconcile-only] [--until 2026-10-23T14:00]
 
@@ -354,6 +354,8 @@ def run(until: datetime, http=None, now=None, overlap: timedelta = timedelta(0),
     cursor_key = "reconciled_on" if reconcile else "fetched_until"
     cursor_before = state.get(cursor_key)
     if reconcile and cursor_before == until.date().isoformat() and ads and state.get("fetched_until"):
+        checkpoints.record_source_run(source_id="jobtech_jobsearch", run_id=run_id, started_at=now(),
+                                      finished_at=now(), outcome="skipped_cached")
         return {"outcome": "skipped_cached", "windows": [], "ads": len(ads),
                 "current": sum(1 for r in ads.values() if not r.get("removed_at"))}
     record = {"run_id": run_id, "started": now(), "windows": [], "outcome": "running"}

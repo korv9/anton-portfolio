@@ -8,6 +8,7 @@ advancing the cursor.
 from __future__ import annotations
 
 import json
+import os
 import uuid
 from datetime import datetime, timezone
 from pathlib import Path
@@ -149,6 +150,7 @@ def record_source_run(
     started_at: str,
     finished_at: str | None = None,
     run_id: str | None = None,
+    github_run_id: str | None = None,
     partition_key: str = "default",
     records_fetched: int = 0,
     records_new: int = 0,
@@ -166,6 +168,7 @@ def record_source_run(
         raise ValueError(f"Unsupported run outcome: {outcome!r}")
     row: dict[str, Any] = {
         "run_id": run_id or new_run_id(),
+        "github_run_id": github_run_id if github_run_id is not None else (os.environ.get("GITHUB_RUN_ID") or None),
         "source_id": source_id,
         "partition_key": partition_key,
         "started_at": started_at,

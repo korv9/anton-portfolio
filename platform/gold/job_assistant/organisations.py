@@ -4,7 +4,7 @@
     python platform/gold/job_assistant/organisations.py --check <root>
 
 One entry per organisation in gold.dim_organisation, from gold.mart_organisation_current and
-gold.fct_org_ted_awards. It is the one place the board takes an organisation's name from, so an
+gold.fact_ted_award. It is the one place the board takes an organisation's name from, so an
 ad, the employer panel, Upcoming roles and a contract award show the same name for the same number:
 
     name, name_source   dim_organisation's precedence: its own ads' most used name, else its career
@@ -27,7 +27,7 @@ ad, the employer panel, Upcoming roles and a contract award show the same name f
                         the role the title reads as and the municipality its location names, if any
     skills              asked: the technologies its own Platsbanken ads named most, with how many ads;
                         open: per technology its open ads that name it now, [Platsbanken, other job
-                        boards, its career board] (gold.mart_org_skills, the job search's vocabulary)
+                        boards, its career board] (gold.mart_organisation_skill, the job search's vocabulary)
 
 `sources` gives the day each source was last observed, `ted_coverage` how many award notices have
 their eForms results read; `unnamed` counts the organisations known only
@@ -66,16 +66,15 @@ def career_positions(db) -> dict[str, list]:
     title, link, the day first seen there, the role its title reads as (helpers.job_roles), and its
     municipality and county where its location text names a municipality the ads name; else none."""
     where = matcher(dict(db.execute(
-        "select municipality, any_value(region) from gold.fct_org_job_ads "
+        "select municipality, any_value(region) from gold.dim_location "
         "where municipality is not null and region is not null group by 1").fetchall()))
     out: dict[str, list] = {}
     for r in rows(db, """
-            with seen as (select url, min(day) as first_seen from gold.fct_org_career_positions group by 1)
-            select p.organisation_number, p.title, p.location, p.url, s.first_seen
-            from gold.fct_org_career_positions as p join seen as s using (url)
-            where p.day = (select max(day) from gold.fct_org_career_positions)
-              and p.counts and p.organisation_number is not null
-            order by p.organisation_number, s.first_seen desc, p.title"""):
+            select u.organisation_number, p.title, p.location_raw as location, p.source_url as url, p.first_seen_date as first_seen
+            from gold.fact_job_ad as p,
+                 unnest(coalesce(p.board_organisation_numbers, [])) as u(organisation_number)
+            where p.source = 'ats' and p.is_open and p.is_data_it
+            order by u.organisation_number, p.first_seen_date desc, p.title"""):
         place = where(r["location"])
         out.setdefault(r["organisation_number"], []).append({
             "title": r["title"], "url": r["url"], "first_seen": iso(r["first_seen"]),
@@ -91,7 +90,7 @@ def contract_matches_by_org(db) -> dict[str, list[dict]]:
         found = rows(db, """
             select organisation_number, publication_number, canonical_job_id,
                    days_after_award, match_score, evidence_tier, matched_skills_json, explanation
-            from gold.fct_contract_job_matches
+            from gold.fact_contract_job_match
             order by match_score desc, job_published_date desc
         """)
     except Exception:
@@ -117,7 +116,7 @@ def build(db, now: datetime) -> dict:
     ted_nlp = load_ted_nlp()
     awards: dict[str, list] = {}
     for r in rows(db, f"""
-            select * from gold.fct_org_ted_awards
+            select * from gold.fact_ted_award
             qualify row_number() over (partition by organisation_number
                                        order by published_date desc, publication_number desc) <= {AWARDS}
             order by organisation_number, published_date desc, publication_number desc"""):
@@ -130,11 +129,14 @@ def build(db, now: datetime) -> dict:
         if not det_roles and nlp.get("roles"):
             quote = nlp.get("quote") or "AI"
             det_roles = [[rk, quote] for rk in nlp["roles"][:3]]
+        lots_list = json.loads(r["lots_json"]) if r.get("lots_json") else []
+        places_list = json.loads(r["places_json"]) if r.get("places_json") else []
+        skills_list = json.loads(r["notice_skills_json"]) if r.get("notice_skills_json") else []
         award_entry = {
             "publication_number": pub_num,
             "published": iso(r["published_date"]), "decided": iso(r["winner_decision_date"]),
             "signed": iso(r["contract_signed_date"]), "buyer": r["buyer_name"],
-            "buyer_number": r["buyer_organisation_number"], "lots": r["lots_won"],
+            "buyer_number": r["buyer_organisation_number"], "lots": r["lot_count"],
             "winners": r["winners_on_notice"], "framework": r["is_framework_agreement"],
             "value": r["awarded_value"], "currency": r["awarded_value_currency"], "source": r["result_source"],
             "title": r["notice_title"],
@@ -148,11 +150,11 @@ def build(db, now: datetime) -> dict:
                 if r.get("winners_on_notice") == 1
                 else "medium"
             ),
-            "lot_titles": [{"id": x["lot_id"], "title": x["title"]} for x in (r["lots"] or [])],
-            "skills": [{"skill": x["skill"], "matched": x["matched"]} for x in (r["notice_skills"] or [])],
-            "url": NOTICE.format(pub_num), "first_observed": iso(r["first_observed"]),
+            "lot_titles": [{"id": x["lot_id"], "title": x["title"]} for x in lots_list],
+            "skills": [{"skill": x["skill"], "matched": x["matched"]} for x in skills_list],
+            "url": NOTICE.format(pub_num), "first_observed": iso(r["first_observed_at"]),
             # Where it is performed (not where buyer or supplier sit), and the roles its text reads as.
-            "place": performed(r["places"]),
+            "place": performed(places_list),
             "roles": det_roles,
         }
         if nlp.get("category"):
@@ -164,7 +166,7 @@ def build(db, now: datetime) -> dict:
     matches = contract_matches_by_org(db)
     asked: dict[str, list] = {}
     open_skills: dict[str, dict] = {}
-    for r in rows(db, "select * from gold.mart_org_skills order by organisation_number, asked desc, skill"):
+    for r in rows(db, "select * from gold.mart_organisation_skill order by organisation_number, asked desc, skill"):
         n = r["organisation_number"]
         if r["asked"]:
             asked.setdefault(n, []).append([r["skill"], r["asked"]])
@@ -172,7 +174,28 @@ def build(db, now: datetime) -> dict:
             open_skills.setdefault(n, {})[r["skill"]] = [r["open_platsbanken"], r["open_elsewhere"],
                                                          r["open_career_board"]]
     out, unnamed = {}, 0
-    for r in rows(db, "select * from gold.mart_organisation_current order by organisation_number"):
+    for r in rows(db, """
+            select
+                d.organisation_number,
+                d.name,
+                d.name_source,
+                d.legal_name,
+                d.aliases,
+                d.sector,
+                d.is_intermediary as intermediary,
+                d.registered_date,
+                d.has_insolvency_warning as insolvency_warning,
+                d.business_description,
+                d.hq_city,
+                m.open_ad_count as open_ads,
+                m.last_ad_date as last_ad,
+                m.open_elsewhere_count as open_elsewhere,
+                m.career_board_count as career_boards,
+                m.career_board_open_count as career_board_open
+            from gold.dim_organisation as d
+            join gold.mart_organisation_current as m using (organisation_sk)
+            where d.organisation_number is not null
+            order by d.organisation_number"""):
         number = r["organisation_number"]
         if not r["name"]:  # known only by number (no ad, board, register or TED name): not findable by name
             unnamed += 1
@@ -202,16 +225,16 @@ def build(db, now: datetime) -> dict:
         out[number] = entry
     (day,) = db.execute("select max(career_board_day) from gold.mart_organisation_current").fetchone()
     (links,) = db.execute("select max(links_day) from gold.mart_organisation_current").fetchone()
-    (ted,) = db.execute("select max(published_date) from gold.fct_org_ted_awards").fetchone()
-    (ads,) = db.execute("select max(first_seen_date) from gold.fct_org_job_ads where source = 'store'").fetchone()
+    (ted,) = db.execute("select max(published_date) from gold.fact_ted_award").fetchone()
+    (ads,) = db.execute("select max(first_seen_date) from gold.fact_job_ad where source = 'platsbanken' and source_origin = 'store' and not is_duplicate").fetchone()
     (notices, eforms) = db.execute("select count(distinct publication_number), count(distinct publication_number) "
-                                   "filter (where result_source = 'eforms') from gold.fct_org_ted_awards").fetchone()
+                                   "filter (where result_source = 'eforms') from gold.fact_ted_award").fetchone()
     return {"schema_version": 1, "generated_at": now.isoformat(timespec="seconds"),
             "sources": {"ads": iso(ads), "elsewhere": iso(links), "career_board": iso(day), "ted": iso(ted)},
             # How many award notices have their lots, winners and contracts read from eForms; the rest
             # have only TED's search answer (source: search).
             "ted_coverage": {"notices": notices, "eforms": eforms},
-            "method": "gold.dim_organisation, gold.mart_organisation_current, gold.fct_org_ted_awards "
+            "method": "gold.dim_organisation, gold.mart_organisation_current, gold.fact_ted_award "
                       "(platform/gold/job_assistant/organisations.py)",
             "unnamed": unnamed, "organisations": out}
 

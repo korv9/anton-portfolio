@@ -55,20 +55,22 @@ def star(db, today: date) -> dict:
     """What the model reads from the employer star, canonical jobs, TED awards and skills."""
     start = today - timedelta(days=YEAR)
     q = lambda sql, *a: db.execute(sql, list(a)).fetchall()  # noqa: E731
-    days = grouped(q("select organisation_number, published_date from gold.fct_org_job_ads "
-                     "where organisation_number is not null and published_date >= ?", start))
-    end, covered = q("select max(published_date) filter (where source = 'archive'), "
-                     "min(first_seen_date) filter (where source = 'store') from gold.fct_org_job_ads")[0]
+    days = grouped(q("select organisation_number, published_date from gold.fact_job_ad "
+                     "where source = 'platsbanken' and not is_duplicate "
+                     "and organisation_number is not null and published_date >= ?", start))
+    end, covered = q("select max(published_date) filter (where source_origin = 'archive'), "
+                     "min(first_seen_date) filter (where source_origin = 'store') "
+                     "from gold.fact_job_ad where source = 'platsbanken' and not is_duplicate")[0]
     years = defaultdict(dict)
-    for number, year, ads in q("select organisation_number, year, ads from gold.fct_org_year_ads"):
+    for number, year, ads in q("select organisation_number, year, ad_count from gold.fact_organisation_ads_yearly"):
         years[number][str(year)] = ads
     try:
         ted_rows = q(
             "select organisation_number, published_date, awarded_value, coalesce(is_framework_agreement, false) "
-            "from gold.fct_org_ted_awards"
+            "from gold.fact_ted_award"
         )
     except Exception:
-        ted_rows = [(r[0], r[1], 0.0, False) for r in q("select organisation_number, published_date from gold.fct_org_ted_awards")]
+        ted_rows = [(r[0], r[1], 0.0, False) for r in q("select organisation_number, published_date from gold.fact_ted_award")]
     ted = grouped([(r[0], r[1]) for r in ted_rows])
     ted_meta: dict[str, list[tuple[str, float, bool]]] = defaultdict(list)
     for num, pday, val, fw in ted_rows:
@@ -76,17 +78,25 @@ def star(db, today: date) -> dict:
     for num in ted_meta:
         ted_meta[num].sort(key=lambda t: t[0])
 
-    links = grouped(q("select organisation_number, first_seen_date from gold.fct_org_link_ads "
-                      "where organisation_number is not null and first_seen_date is not null"))
-    elsewhere = grouped(q("select organisation_number, first_seen_date from gold.fct_org_link_ads "
-                          "where organisation_number is not null and first_seen_date is not null "
-                          "and not on_platsbanken"))
+    links = grouped(q("select organisation_number, first_seen_date from gold.fact_job_ad "
+                      "where source = 'job_links' and organisation_number is not null and first_seen_date is not null"))
+    elsewhere = grouped(q("select organisation_number, first_seen_date from gold.fact_job_ad "
+                          "where source = 'job_links' and organisation_number is not null "
+                          "and first_seen_date is not null and not is_on_platsbanken"))
 
     skill_dates: dict[str, list[tuple[str, str]]] = defaultdict(list)
     try:
         for num, pday, sk in q(
-            "select organisation_number, published_date, skill from silver.int_ad_skills "
-            "where organisation_number is not null and published_date >= ?", start
+            """select organisation_number, published_date, skill
+               from gold.bridge_job_ad_skill
+               where source = 'platsbanken' and organisation_number is not null and published_date >= ?
+               union all
+               select u.organisation_number, s.published_date, s.skill
+               from gold.bridge_job_ad_skill as s
+               join gold.fact_job_ad as a using (job_ad_sk),
+                    unnest(coalesce(a.board_organisation_numbers, [])) as u(organisation_number)
+               where s.source = 'ats' and s.published_date >= ?""",
+            start, start,
         ):
             skill_dates[num].append((str(pday), str(sk)))
     except Exception:
@@ -95,8 +105,8 @@ def star(db, today: date) -> dict:
     day = q("select max(career_board_day) from gold.mart_organisation_current")[0][0]
     boards = {}
     if day and (today - day).days <= STALE:
-        boards = dict(q("select organisation_number, career_board_open from gold.mart_organisation_current "
-                        "where career_board_open is not null"))
+        boards = dict(q("select organisation_number, career_board_open_count from gold.mart_organisation_current "
+                        "where career_board_open_count is not null"))
     return {
         "start": str(start),
         "days": days,
@@ -109,7 +119,8 @@ def star(db, today: date) -> dict:
         "gap": (str(end), str(covered)) if end and covered and end < covered else None,
         "ats_day": str(day) if boards else None,
         "boards": boards,
-        "names": dict(q("select organisation_number, name from gold.dim_organisation where name is not null")),
+        "names": dict(q("select organisation_number, name from gold.dim_organisation "
+                        "where organisation_number is not null and name is not null")),
     }
 
 

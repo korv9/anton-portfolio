@@ -4,10 +4,12 @@
  * with a clean HIDE/Filters toggle and reusable Section / Field / Option primitives
  * used across Ads, Employers, and Upcoming.
  */
-import { useState, type ReactNode } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
 import { l } from '../i18n'
 
 type RailProps = {
+  openLabel?: string
+  closeOnSelect?: boolean
   /** Large uppercase section heading at the top of the rail (e.g. "EMPLOYERS", "UPCOMING", "ADS"). */
   title: string
   /** Optional small counter / status line at the bottom of the rail. */
@@ -22,6 +24,8 @@ type RailProps = {
 
 export function EditorialRail({
   title,
+  openLabel,
+  closeOnSelect,
   footer,
   onReset,
   ariaLabel,
@@ -33,6 +37,13 @@ export function EditorialRail({
       : false,
   )
 
+  useEffect(() => {
+    if (!closeOnSelect) return
+    const media = window.matchMedia('(max-width: 959px)')
+    const update = () => setCollapsed(media.matches)
+    media.addEventListener('change', update)
+    return () => media.removeEventListener('change', update)
+  }, [closeOnSelect])
   if (collapsed) {
     return (
       <div className="jm-editorial-collapsed">
@@ -42,14 +53,35 @@ export function EditorialRail({
           onClick={() => setCollapsed(false)}
           aria-expanded="false"
         >
-          {l('Filters', 'Filter')}
+          {openLabel ?? l('Filters', 'Filter')}
         </button>
       </div>
     )
   }
 
   return (
-    <aside className="jm-editorial-rail" aria-label={ariaLabel}>
+    <aside
+      onClick={
+        closeOnSelect
+          ? (e) => {
+              if (
+                window.matchMedia('(max-width: 959px)').matches &&
+                (e.target as Element).closest('a,button.jm-ed-item')
+              )
+                setCollapsed(true)
+            }
+          : undefined
+      }
+      onKeyDown={
+        closeOnSelect
+          ? (e) => {
+              if (e.key === 'Escape') setCollapsed(true)
+            }
+          : undefined
+      }
+      className="jm-editorial-rail"
+      aria-label={ariaLabel}
+    >
       <div className="jm-ed-section">
         <div className="jm-ed-head-row">
           <h2 className="jm-ed-heading">{title}</h2>

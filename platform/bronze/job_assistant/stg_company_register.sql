@@ -4,12 +4,14 @@
 -- (which returns the root document on every row), carried the file on every row and ran the
 -- refresh out of memory.
 with file as (
-    select json -> 'companies' as companies
+    select
+        json -> 'companies' as companies,
+        try_cast(json ->> 'fetched_at' as timestamptz) as ingested_at
     from {{ raw_or_empty('job_assistant_companies', 'register', 'job_assistant/register.json') }}
 ),
 numbers as (
-    select e.key as number, e.value as company
-    from (select unnest(map_entries(cast(companies as map(varchar, json)))) as e from file)
+    select e.key as number, e.value as company, ingested_at
+    from (select unnest(map_entries(cast(companies as map(varchar, json)))) as e, ingested_at from file)
 )
 select
     number as organisation_number_raw,
@@ -20,5 +22,7 @@ select
     company -> 'sni' -> 0 ->> 'code' as sni_code,
     company -> 'sni' -> 0 ->> 'text' as sni_text,
     company -> 'section' ->> 'code' as section_code,
-    company -> 'section' ->> 'text' as section_text
+    company -> 'section' ->> 'text' as section_text,
+    cast(null as varchar) as source_file,
+    ingested_at
 from numbers

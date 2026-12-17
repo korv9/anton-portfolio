@@ -17,5 +17,7 @@ select
     json ->> 'publisher_url' as publisher_url,
     json ->> 'brief' as brief,
     json -> 'apply_options' as apply_options,
-    json -> 'links' as links
+    json -> 'links' as links,
+    cast(null as varchar) as source_file,
+    try_cast(json ->> 'retrieved_at' as timestamptz) as ingested_at
 from {{ raw_or_empty('job_jsearch', 'positions', 'job_jsearch/positions/*.jsonl.gz') }}

@@ -7,7 +7,7 @@ import type { Delivered } from './data'
 import { clock } from './labels'
 
 type Props = {
-  data: Delivered
+  data: Pick<Delivered, 'status'>
 }
 
 export default function Sections({ data }: Props) {
@@ -20,7 +20,7 @@ export default function Sections({ data }: Props) {
             'Schemalagda körningar, senaste sju dagarna',
           )}
         </h2>
-        <Freshness ads={data.ads} status={data.status} />
+        <Freshness status={data.status} />
         <div className="ja-table-wrap">
           <table className="ja-table">
             <thead>
@@ -51,13 +51,7 @@ export default function Sections({ data }: Props) {
 }
 
 /** The last successful fetch and publication, and the measured delay from the source's change time. */
-function Freshness({
-  ads,
-  status,
-}: {
-  ads: Delivered['ads']
-  status: Delivered['status']
-}) {
+function Freshness({ status }: { status: Delivered['status'] }) {
   const fetch = status.pipeline?.last_fetch
   const median = status.pipeline?.latency_minutes.median
   const runs = status.pipeline?.last_day
@@ -72,13 +66,11 @@ function Freshness({
           <time dateTime={fetch.at}>{clock(fetch.at, day)}</time>.{' '}
         </>
       )}
-      {l('Last publication', 'Senaste publicering')}{' '}
-      <time dateTime={ads.generated_at}>{clock(ads.generated_at, day)}</time>.
       {median != null &&
         ' ' +
           l(
-            `Median delay from an ad's change at the source to publication, last day: ${Math.round(median)} min (scheduled runs every hour).`,
-            `Mediantid från att en annons ändras hos källan till publicering, senaste dygnet: ${Math.round(median)} min (schemalagd körning varannan timme).`,
+            `Median delay from an ad's change at the source to publication, last day: ${Math.round(median)} min (scheduled every four hours).`,
+            `Mediantid från att en annons ändras hos källan till publicering, senaste dygnet: ${Math.round(median)} min (schemalagd körning var fjärde timme).`,
           )}
       {runs &&
         runs.runs + runs.failed > 0 &&

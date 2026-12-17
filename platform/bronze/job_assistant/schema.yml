@@ -10,21 +10,9 @@ models:
         data_tests: [not_null]
       - name: source_url
         data_tests: [not_null]
-  - name: stg_job_assistant_ad_events
-    description: One row per observed new, changed or removed event of an ad.
-    data_tests:
-      - unique_combination:
-          arguments:
-            columns: [ad_id, event_number]
-    columns:
-      - name: event
-        data_tests:
-          - accepted_values: {arguments: {values: [new, changed, removed]}}
-  - name: stg_job_assistant_runs
-    description: One row per hourly run of ads.py.
-    columns:
-      - name: started
-        data_tests: [unique, not_null]
+      - name: ingested_at
+        description: UTC timestamp of the latest observed history event for this ad.
+        data_tests: [not_in_future]
   - name: stg_job_links_snapshots
     description: One row per JobAd Links ad and snapshot day, typed from the day's Data/IT extract.
     data_tests:
@@ -36,6 +24,15 @@ models:
         data_tests: [not_null]
       - name: link_id
         data_tests: [not_null]
+      - name: source_file
+        description: Foreign key to stg_raw_file.source_file.
+        data_tests:
+          - relationships:
+              arguments:
+                to: ref('stg_raw_file')
+                field: source_file
+      - name: ingested_at
+        data_tests: [not_in_future]
   - name: stg_jsearch_ads
     description: One row per JSearch job and daily snapshot (jsearch.py).
     data_tests:
@@ -47,11 +44,15 @@ models:
         data_tests: [not_null]
       - name: jsearch_id
         data_tests: [not_null]
+      - name: ingested_at
+        data_tests: [not_in_future]
   - name: stg_source_runs
     description: Append-only structured run log across all job_assistant Bronze sources.
     columns:
       - name: run_id
         data_tests: [unique, not_null]
+      - name: github_run_id
+        description: GitHub Actions run id (GITHUB_RUN_ID) linking source_runs.jsonl to raw fetch manifests; null for older rows.
       - name: source_id
         data_tests: [not_null]
       - name: outcome
@@ -59,3 +60,73 @@ models:
           - not_null
           - accepted_values:
               arguments: {values: [succeeded, partial_success, degraded, failed, skipped_cached]}
+      - name: ingested_at
+        data_tests: [not_in_future]
+  - name: stg_ted_awards
+    description: One row per TED contract award notice and named winner from the search answer.
+    columns:
+      - name: source_file
+        description: Foreign key to stg_raw_file.source_file.
+        data_tests:
+          - relationships:
+              arguments:
+                to: ref('stg_raw_file')
+                field: source_file
+      - name: ingested_at
+        data_tests: [not_in_future]
+  - name: stg_ted_results
+    description: One row per TED contract award notice, lot result, winning tender and organisation in the tendering party.
+    columns:
+      - name: source_file
+        description: Foreign key to stg_raw_file.source_file when logged in ted/_manifest.jsonl; null for older unlogged files.
+        data_tests:
+          - relationships:
+              arguments:
+                to: ref('stg_raw_file')
+                field: source_file
+      - name: ingested_at
+        data_tests: [not_in_future]
+  - name: stg_job_assistant_archived_ads
+    description: One row per Data/IT ad from JobTech yearly/quarterly archives.
+    columns:
+      - name: source_file
+        description: Foreign key to stg_raw_file.source_file.
+        data_tests:
+          - relationships:
+              arguments:
+                to: ref('stg_raw_file')
+                field: source_file
+      - name: ingested_at
+        data_tests: [not_in_future]
+  - name: stg_job_assistant_employer_years
+    description: Data/IT ads per organisation number and publication year, per archive.
+    columns:
+      - name: source_file
+        description: Foreign key to stg_raw_file.source_file.
+        data_tests:
+          - relationships:
+              arguments:
+                to: ref('stg_raw_file')
+                field: source_file
+      - name: ingested_at
+        data_tests: [not_in_future]
+  - name: stg_company_annual_reports
+    description: One row per employer and financial year from Bolagsverket digital annual reports.
+    columns:
+      - name: ingested_at
+        data_tests: [not_in_future]
+  - name: stg_company_api
+    description: Bolagsverket API company records, one row per fetched legal entity.
+    columns:
+      - name: ingested_at
+        data_tests: [not_in_future]
+  - name: stg_company_industry
+    description: Employer industry classification records from industry.py.
+    columns:
+      - name: ingested_at
+        data_tests: [not_in_future]
+  - name: stg_company_register
+    description: Employer register records from SCB company register bulk file.
+    columns:
+      - name: ingested_at
+        data_tests: [not_in_future]

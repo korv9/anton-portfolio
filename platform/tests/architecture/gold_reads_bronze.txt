@@ -2,10 +2,8 @@
 # The list may only shrink (platform/tests/architecture/test_medallion_layers.py). To remove a
 # line, give the gold model a silver input that carries the rules, keys and tests.
 dim_employer stg_job_ads
-dim_location stg_job_ads
-dim_occupation stg_job_ads
+dim_history_location stg_job_ads
+dim_history_occupation stg_job_ads
 mart_job_ads_periods stg_collection_coverage
 mart_job_employer_top stg_collection_coverage
 mart_job_trends_monthly stg_collection_coverage
-mart_market_archives stg_market_manifests
-mart_market_daily stg_market_daily

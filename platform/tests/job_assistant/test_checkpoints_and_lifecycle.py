@@ -94,23 +94,41 @@ def test_ads_run_migrates_legacy_state_and_does_not_advance_cursor_on_error(tmp_
 
 def test_lifecycle_events_sql_transitions_across_sources():
     """Verify discovered -> updated -> missing_in_feed -> closed -> reopened -> merged in DuckDB."""
-    sql_path = ROOT / "platform/silver/job_assistant/int_job_lifecycle_events.sql"
+    sql_path = ROOT / "platform/gold/job_assistant/fact_job_lifecycle_event.sql"
     raw_sql = sql_path.read_text(encoding="utf-8")
-    # Strip Jinja config and replace {{ ref('name') }} with table name
+    # Strip Jinja config and replace {{ ref('name') }} and macros
     sql = re.sub(r"\{\{\s*config\([^)]*\)\s*\}\}", "", raw_sql)
     sql = re.sub(r"\{\{\s*ref\(\s*'([^']+)'\s*\)\s*\}\}", r"\1", sql)
+    sql = sql.replace("{{ run_started_at }}", "2026-12-16T12:00:00+00:00")
+    sql = re.sub(
+        r"\{\{\s*surrogate_key\(\[([^\]]+)\]\)\s*\}\}",
+        lambda m: "md5(" + " || '|' || ".join(
+            f"coalesce(nullif(trim(cast({c.strip().strip(chr(39))} as varchar)), ''), '__missing__')"
+            for c in m.group(1).split(",")
+        ) + ")",
+        sql,
+    )
+    sql = re.sub(
+        r"\{\{\s*safe_external_id\(\s*\"'([^']+)'\"\s*,\s*'([^']+)'\s*\)\s*\}\}",
+        lambda m: (
+            f"case when regexp_full_match('{m.group(1)}' || cast({m.group(2)} as varchar), '^[0-9A-Za-z_-]{{1,80}}$') "
+            f"then '{m.group(1)}' || cast({m.group(2)} as varchar) "
+            f"else '{m.group(1)}' || left(sha256(cast({m.group(2)} as varchar)), 16) end"
+        ),
+        sql,
+    )
 
     con = duckdb.connect(":memory:")
     # 1. Platsbanken: new -> changed (updated) -> removed (closed) -> changed (reopened)
     con.execute("""
-        create table stg_job_assistant_ad_events (ad_id varchar, event_number int, observed_at timestamptz, event varchar, content_hash varchar);
-        insert into stg_job_assistant_ad_events values
-            ('pb1', 1, '2026-12-01T08:00:00Z', 'new', 'h1'),
-            ('pb1', 2, '2026-12-02T08:00:00Z', 'changed', 'h2'),
-            ('pb1', 3, '2026-12-03T08:00:00Z', 'removed', null),
-            ('pb1', 4, '2026-12-04T08:00:00Z', 'changed', 'h3');
-        create table int_job_assistant_ads (ad_id varchar, duplicate_of varchar, published timestamp);
-        insert into int_job_assistant_ads values ('pb1', null, '2026-12-01 08:00:00');
+        create table int_job_assistant_ads (ad_id varchar, duplicate_of varchar, published timestamp, history varchar);
+        insert into int_job_assistant_ads values (
+            'pb1', null, '2026-12-01 08:00:00',
+            '[{"at":"2026-12-01T08:00:00Z","event":"new","hash":"h1"},'
+            '{"at":"2026-12-02T08:00:00Z","event":"changed","hash":"h2"},'
+            '{"at":"2026-12-03T08:00:00Z","event":"removed","hash":null},'
+            '{"at":"2026-12-04T08:00:00Z","event":"changed","hash":"h3"}]'
+        );
     """)
 
     # 2. ATS: ok on day 1 (present), failed on day 2 (ignored!), ok day 3 (absent -> missing_in_feed),
@@ -137,36 +155,63 @@ def test_lifecycle_events_sql_transitions_across_sources():
     con.execute("""
         create table int_job_links_ads (
             link_id varchar, first_snapshot date, last_snapshot date, content_versions int,
-            removed_on date, published date, content_hash varchar
+            removed_on date, published date, content_hash varchar, ingested_at timestamptz
         );
-        create table int_jsearch_ads (jsearch_id varchar, first_seen_at date, posted date);
-        insert into int_jsearch_ads values ('js1', '2026-12-01', '2026-12-01');
+        create table int_jsearch_ads (jsearch_id varchar, first_seen_at date, posted date, ingested_at timestamptz);
+        insert into int_jsearch_ads values ('js1', '2026-12-01', '2026-12-01', null);
         create table int_canonical_jobs (canonical_job_id varchar, current_status varchar, closed_at varchar);
         insert into int_canonical_jobs values ('jsearch-js1', 'open', null);
-        create table int_job_source_references (
+        create table int_job_ad (
             canonical_job_id varchar, source varchar, external_job_id varchar,
-            match_rule varchar, match_confidence double, first_seen_at varchar, last_seen_at varchar
+            match_rule varchar, match_confidence double, first_seen_at timestamptz,
+            first_seen_date date, last_seen_date date, published_date date, ingested_at timestamptz
         );
-        insert into int_job_source_references values
-            ('pb1', 'jsearch', 'jsearch-js2', 'application_url', 0.95, '2026-12-02', '2026-12-02');
+        insert into int_job_ad values
+            ('pb1', 'jsearch', 'jsearch-js2', 'application_url', 0.95, null, '2026-12-02', '2026-12-02', '2026-12-02', null);
+        create table int_source_runs (
+            run_id varchar, source_id varchar, run_day date, started_at timestamptz, finished_at timestamptz
+        );
+        insert into int_source_runs values
+            ('run-pb-1', 'jobtech_jobstream', '2026-12-01', '2026-12-01T07:59:00Z', '2026-12-01T08:05:00Z'),
+            ('run-ats-1', 'ats_boards', '2026-12-01', '2026-12-01T06:00:00Z', '2026-12-01T06:15:00Z');
     """)
 
-    rows = con.execute(f"select source_id, event_type, event_at from ({sql}) order by source_id, event_at, event_type").fetchall()
-    pb_types = [t for s, t, _ in rows if s == "platsbanken"]
+    rows = con.execute(f"select source, event_type, cast(event_date as varchar), run_id from ({sql}) order by source, event_date, event_type").fetchall()
+    pb_types = [t for s, t, _, _ in rows if s == "platsbanken"]
     assert pb_types == ["discovered", "updated", "closed", "reopened"]
+    assert [r for s, t, _, r in rows if s == "platsbanken" and t == "discovered"] == ["run-pb-1"]
 
-    ats_seq = [(t, d) for s, t, d in rows if s == "ats"]
+    ats_seq = [(t, d) for s, t, d, _ in rows if s == "ats"]
     assert ats_seq == [
         ("discovered", "2026-12-01"),
         ("missing_in_feed", "2026-12-03"),
         ("closed", "2026-12-04"),
         ("reopened", "2026-12-05"),
     ]
+    assert [r for s, t, _, r in rows if s == "ats" and t == "discovered"] == ["run-ats-1"]
 
-    js_types = [t for s, t, _ in rows if s == "jsearch"]
+    js_types = [t for s, t, _, _ in rows if s == "jsearch"]
     assert "discovered" in js_types
     assert "merged" in js_types
     assert "closed" not in js_types  # top-10 absence never closes JSearch
+
+
+def test_record_source_run_persists_github_run_id(tmp_path, monkeypatch):
+    monkeypatch.setattr(checkpoints.rawstore, "RAW", tmp_path)
+    monkeypatch.setenv("GITHUB_RUN_ID", "99887766")
+    row = checkpoints.record_source_run(
+        source_id="jobtech_jobstream",
+        outcome="succeeded",
+        started_at="2026-12-16T10:00:00+00:00",
+    )
+    assert row["github_run_id"] == "99887766"
+    monkeypatch.delenv("GITHUB_RUN_ID", raising=False)
+    row_local = checkpoints.record_source_run(
+        source_id="jobtech_jobstream",
+        outcome="succeeded",
+        started_at="2026-12-16T11:00:00+00:00",
+    )
+    assert row_local["github_run_id"] is None
 
 
 def test_warehouse_store_syncs_state_and_blocks_local_only_pii(tmp_path, monkeypatch):

@@ -1,0 +1,28 @@
+version: 2
+
+models:
+  - name: stg_raw_file
+    description: One row per stored raw file across all raw/<source>/_manifest.jsonl fetch logs (latest entry per path). Excludes request bodies and HTTP headers.
+    columns:
+      - name: source
+        description: Raw source folder name directly under warehouse/raw/.
+        data_tests: [not_null]
+      - name: source_file
+        description: Primary key. Relative path of the raw file under warehouse/raw/ (forward slashes).
+        meta: {key: pk}
+        data_tests: [unique, not_null]
+      - name: url
+        description: Source URL or local input path recorded at fetch time.
+      - name: sha256
+        description: SHA-256 hex digest of the stored raw file.
+      - name: bytes
+        description: Byte size of the stored raw file.
+      - name: fetched_at
+        description: UTC timestamp when the file was last fetched or verified.
+        data_tests: [not_in_future]
+      - name: content_changed_at
+        description: UTC timestamp when the stored file content last changed according to the fetch log.
+      - name: source_modified_at
+        description: Last-Modified timestamp reported by the upstream server, when present.
+      - name: run_id
+        description: GitHub Actions run id (GITHUB_RUN_ID) or local runner id recorded by rawstore.

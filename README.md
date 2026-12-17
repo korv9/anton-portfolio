@@ -23,7 +23,7 @@ This repository contains both my portfolio site and **jobBricks**, an end-to-end
 
 ## Data Sources
 
-The [pipeline](docs/platform/pipeline.md) schedules core jobs hourly and secondary work every six hours.
+The [pipeline](docs/platform/pipeline.md) schedules core jobs every four hours and secondary work every six hours.
 Actual starts depend on GitHub Actions. Each secondary source can reuse an earlier snapshot.
 
 | Source | Refresh policy | What it provides |
@@ -47,7 +47,7 @@ Cloudflare Worker + D1 (OAuth PKCE, reviews, CVs) <-> React / Vite UI
 
 - **Entity resolution** links ads, boards, reports and tenders to Swedish organisation numbers when the evidence supports a match. Some employers remain unresolved.
 - **Rules first, AI as cached fallback:** Deterministic rules extract 140+ technologies, experience ranges, required/preferred skills, work mode, and roles. Only ads left unspecified are classified by Gemma on Cloudflare Workers AI (cached by text hash inside a daily free-tier neuron budget).
-- **Quality gates** check dbt results, delivery schemas and row counts before switching the R2 manifest. A job build on 16 December 2026 passed 275 execution nodes, including 217 tests.
+- **Quality gates** check dbt results, delivery schemas and row counts before switching the R2 manifest. [Data Platform](docs/platform/pipeline.md#data-platform) shows executed dbt tests separately from models and seeds. Open `#platform` to inspect the catalog, source coverage, run history and lineage.
 - **Zero always-on warehouse cost:** DuckDB builds run in GitHub Actions; static compressed JSON artifacts serve from Cloudflare R2; user state runs on Cloudflare Workers + D1.
 
 ---

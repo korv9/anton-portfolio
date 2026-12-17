@@ -10,7 +10,7 @@ publication month, raw/ted/awards/<YYYY-MM>.json: a JSON array, one object per n
 fields in FIELDS, kept with its provenance line (the exact query and pages). A month is fetched
 again until it has been complete for a week, then never.
 
-Silver and gold read the files (stg_ted_awards, fct_org_ted_awards): one row per notice and winner,
+Silver and gold read the files (stg_ted_awards, fact_ted_award): one row per notice and winner,
 keyed by the winner's organisation number. winner-identifier is as TED gives it: a Swedish
 organisation number with or without its hyphen, or a VAT number SE<number>01.
 

@@ -53,6 +53,8 @@ def test_isolated_stream_and_reconciliation_replay(store, monkeypatch):
     assert checkpoints.get_checkpoint("jobtech_jobstream", "reconcile")["status"] == "failed"
     ads.run(until, http=http, mode="reconcile")
     assert ads.run(until, http=http, mode="reconcile")["outcome"] == "skipped_cached"
+    last = json.loads((store.parent / "_state/source_runs.jsonl").read_text().splitlines()[-1])
+    assert (last["source_id"], last["outcome"]) == ("jobtech_jobsearch", "skipped_cached")
     assert sweep.call_count == 2 and http.get.call_count == 1
     rows = ads.load_ads(store / "ads.json")
     assert rows["42"]["headline"] == "Developer" and rows["43"]["region"] == "Vastra"

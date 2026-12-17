@@ -2,11 +2,13 @@
  * The site's Worker: static assets, plus /api/jobs/*, the job assistant's owner records
  * (worker/jobs.ts): token-protected reads and writes, rate limited per visitor.
  */
+import { diagnostics, type PrivateBucket } from './platform.ts'
 import { auth, type AuthEnv } from './auth.ts'
 import { jobs, reply, type JobsEnv } from './jobs.ts'
 
 export type Env = JobsEnv &
   AuthEnv & {
+    PLATFORM_DIAGNOSTICS?: PrivateBucket
     ASSETS: { fetch: (request: Request) => Promise<Response> }
     RATE_LIMITER?: {
       limit: (o: { key: string }) => Promise<{ success: boolean }>
@@ -31,13 +33,20 @@ export default {
   async fetch(request: Request, env: Env): Promise<Response> {
     const { pathname } = new URL(request.url)
     if (!pathname.startsWith('/api/')) return asset(request, env, pathname)
-    if (pathname.startsWith('/api/auth/')) {
+    const platform = pathname === '/api/platform/diagnostics'
+    if (platform || pathname.startsWith('/api/auth/')) {
       if (!env.RATE_LIMITER)
         return json({ error: 'rate limiter is not configured' }, 503)
       const ip = request.headers.get('CF-Connecting-IP') ?? 'anonymous'
-      if (!(await env.RATE_LIMITER.limit({ key: `auth:${ip}` })).success)
+      if (
+        !(
+          await env.RATE_LIMITER.limit({
+            key: `${platform ? 'platform' : 'auth'}:${ip}`,
+          })
+        ).success
+      )
         return json({ error: 'too many requests' }, 429)
-      return auth(request, env)
+      return platform ? diagnostics(request, env) : auth(request, env)
     }
     if (!pathname.startsWith('/api/jobs/'))
       return json({ error: 'not found' }, 404)

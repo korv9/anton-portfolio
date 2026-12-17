@@ -24,13 +24,13 @@ models:
     columns:
       - name: employer_id
         data_tests: [not_null, unique]
-  - name: dim_location
-    description: Location dimension keyed by the complete source location tuple, including country to distinguish non-Swedish locations.
+  - name: dim_history_location
+    description: Location dimension keyed by the complete source location tuple, including country to distinguish non-Swedish locations (history database; renamed from dim_location until Phase 5).
     columns:
       - name: location_id
         data_tests: [not_null, unique]
-  - name: dim_occupation
-    description: Type 1 occupation dimension retaining source taxonomy identifiers.
+  - name: dim_history_occupation
+    description: Type 1 occupation dimension retaining source taxonomy identifiers (history database; renamed from dim_occupation until Phase 5).
     columns:
       - name: occupation_id
         data_tests: [not_null, unique]
@@ -51,14 +51,14 @@ models:
           - not_null
           - relationships:
               arguments:
-                to: ref('dim_location')
+                to: ref('dim_history_location')
                 field: location_id
       - name: occupation_id
         data_tests:
           - not_null
           - relationships:
               arguments:
-                to: ref('dim_occupation')
+                to: ref('dim_history_occupation')
                 field: occupation_id
       - name: ingestion_id
         description: Monotonic ingestion watermark, independent of publication date. Gaps are harmless.

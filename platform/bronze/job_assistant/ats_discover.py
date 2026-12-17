@@ -509,8 +509,11 @@ def collect_org_candidates(
         try:
             with warehouse_db.connect(DATABASE) as con:
                 rows = con.execute(
-                    "select organisation_number, name, domain, employees, revenue, ads, ted_awards "
-                    "from gold.dim_organisation where organisation_number is not null"
+                    "select d.organisation_number, d.name, d.domain, d.employees, d.revenue, "
+                    "coalesce(m.ad_count, 0), coalesce(m.ted_award_count, 0) "
+                    "from gold.dim_organisation as d "
+                    "left join gold.mart_organisation_current as m using (organisation_sk) "
+                    "where d.organisation_number is not null"
                 ).fetchall()
                 for num, name, domain, emp_cnt, rev, ad_cnt, ted_cnt in rows:
                     rec = ensure(str(num), name)
