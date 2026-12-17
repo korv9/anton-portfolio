@@ -57,8 +57,12 @@ def now() -> str:
 
 def number(text: str, fmt: str, scale: str | None, sign: str | None) -> float:
     """An iXBRL nonFraction value: thousands separators out, the format's decimal mark, scale, sign."""
-    raw = re.sub(r"[\s   ]", "", text)
+    raw = re.sub(r"[\s\u00a0\u2009\u202f]", "", text).replace("\u2212", "-")
+    if raw in ("", "-", "\u2013", "\u2014") or re.search(r"zero-?dash|num-?dash", fmt or "", re.I):
+        return 0.0
     comma_decimal = bool(re.search(r"comma(decimal)?$|numspacecomma|numdotcomma|num-comma-decimal", fmt or "", re.I))
+    if not comma_decimal and not fmt and re.fullmatch(r"-?\d+,\d{1,2}", raw):
+        comma_decimal = True
     raw = raw.replace(".", "").replace(",", ".") if comma_decimal else raw.replace(",", "")
     value = float(raw) * 10.0 ** int(scale or 0)
     if not math.isfinite(value):

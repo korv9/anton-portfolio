@@ -23,7 +23,11 @@ select
     try_cast(json ->> 'published' as timestamp) as published,
     try_cast(json ->> 'changed' as timestamp) as changed,
     cast(json ->> 'first_seen' as timestamptz) as first_seen,
-    try_cast(json ->> 'removed_at' as timestamp) as removed_at,
+    case
+        when regexp_matches(coalesce(json ->> 'removed_at', ''), '(Z|[+-][0-9]{2}:[0-9]{2})$')
+        then cast(try_cast(json ->> 'removed_at' as timestamptz) at time zone 'Europe/Stockholm' as timestamp)
+        else try_cast(json ->> 'removed_at' as timestamp)
+    end as removed_at,
     json ->> 'duplicate_of' as duplicate_of,
     json ->> 'content_hash' as content_hash,
     json -> 'history' as history,

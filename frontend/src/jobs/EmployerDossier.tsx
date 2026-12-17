@@ -11,7 +11,7 @@ import {
   evidenceLevelLabel,
   intervalLabel,
 } from './contractLinks'
-import type { Row } from './data'
+import { https, type Row } from './data'
 import { day, expLabel, expTone } from './labels'
 import {
   ROLE_NAMES,
@@ -110,8 +110,14 @@ export default function EmployerDossier({
       (p) => !adTitles.has(p.title.trim().toLowerCase()),
     )
   }, [rawPositions, openAds])
-  const pbOpen = org?.open?.ads ?? emp?.open ?? openAds.length
-  const elsewhereOpen = org?.open?.elsewhere ?? 0
+  const pbOpen =
+    openAds.length > 0
+      ? openAds.filter((r) => r.source_kind === 'platsbanken').length
+      : (org?.open?.ads ?? emp?.open ?? 0)
+  const elsewhereOpen =
+    openAds.length > 0
+      ? openAds.filter((r) => r.source_kind !== 'platsbanken').length
+      : (org?.open?.elsewhere ?? 0)
   const hasFinancials = Boolean(
     (emp?.years && emp.years.length > 0) ||
     (emp?.section && employersFile?.varsel?.sections[emp.section.code]),
@@ -552,21 +558,24 @@ export default function EmployerDossier({
                   )
                 })}
                 {openAds.length < 8 &&
-                  positions.slice(0, 8 - openAds.length).map((p) => (
-                    <li key={p.url}>
-                      <BrickCard
-                        tone="junior"
-                        title={p.title}
-                        subtitle={
-                          p.location ?? l('Career board', 'Karriärsida')
-                        }
-                        tags={[positionTag(p.role)]}
-                        metric="↗"
-                        href={p.url}
-                        external
-                      />
-                    </li>
-                  ))}
+                  positions.slice(0, 8 - openAds.length).map((p) => {
+                    const safeUrl = https(p.url)
+                    return (
+                      <li key={p.url}>
+                        <BrickCard
+                          tone="junior"
+                          title={p.title}
+                          subtitle={
+                            p.location ?? l('Career board', 'Karriärsida')
+                          }
+                          tags={[positionTag(p.role)]}
+                          metric={safeUrl ? '↗' : undefined}
+                          href={safeUrl ?? undefined}
+                          external={Boolean(safeUrl)}
+                        />
+                      </li>
+                    )
+                  })}
               </ul>
             </section>
           )}
@@ -601,19 +610,22 @@ export default function EmployerDossier({
                   </li>
                 )
               })}
-              {positions.map((p) => (
-                <li key={p.url}>
-                  <BrickCard
-                    tone="junior"
-                    title={p.title}
-                    subtitle={p.location ?? l('Career board', 'Karriärsida')}
-                    tags={[positionTag(p.role)]}
-                    metric="↗"
-                    href={p.url}
-                    external
-                  />
-                </li>
-              ))}
+              {positions.map((p) => {
+                const safeUrl = https(p.url)
+                return (
+                  <li key={p.url}>
+                    <BrickCard
+                      tone="junior"
+                      title={p.title}
+                      subtitle={p.location ?? l('Career board', 'Karriärsida')}
+                      tags={[positionTag(p.role)]}
+                      metric={safeUrl ? '↗' : undefined}
+                      href={safeUrl ?? undefined}
+                      external={Boolean(safeUrl)}
+                    />
+                  </li>
+                )
+              })}
             </ul>
           )}
         </div>

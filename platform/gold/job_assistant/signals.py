@@ -51,6 +51,30 @@ def grouped(rows) -> dict[str, list[str]]:
     return {k: sorted(v) for k, v in out.items()}
 
 
+_FX_TO_SEK = {
+    "SEK": 1.0,
+    "EUR": 11.4,
+    "USD": 10.6,
+    "NOK": 0.98,
+    "DKK": 1.53,
+    "GBP": 13.4,
+    "CHF": 12.1,
+}
+
+
+def _to_sek(val, currency: str | None) -> float:
+    if val is None:
+        return 0.0
+    try:
+        f = float(val)
+    except (TypeError, ValueError):
+        return 0.0
+    if not math.isfinite(f) or f <= 0.0:
+        return 0.0
+    rate = _FX_TO_SEK.get((currency or "SEK").upper())
+    return f * rate if rate is not None else 0.0
+
+
 def star(db, today: date) -> dict:
     """What the model reads from the employer star, canonical jobs, TED awards and skills."""
     start = today - timedelta(days=YEAR)
@@ -66,37 +90,62 @@ def star(db, today: date) -> dict:
         years[number][str(year)] = ads
     try:
         ted_rows = q(
-            "select organisation_number, published_date, awarded_value, coalesce(is_framework_agreement, false) "
-            "from gold.fact_ted_award"
+            "select organisation_number, published_date, awarded_value, awarded_value_currency, "
+            "coalesce(is_framework_agreement, false) "
+            "from gold.fact_ted_award "
+            "where organisation_number is not null and published_date is not null"
         )
     except Exception:
-        ted_rows = [(r[0], r[1], 0.0, False) for r in q("select organisation_number, published_date from gold.fact_ted_award")]
+        ted_rows = [
+            (r[0], r[1], 0.0, "SEK", False)
+            for r in q(
+                "select organisation_number, published_date from gold.fact_ted_award "
+                "where organisation_number is not null and published_date is not null"
+            )
+        ]
     ted = grouped([(r[0], r[1]) for r in ted_rows])
     ted_meta: dict[str, list[tuple[str, float, bool]]] = defaultdict(list)
-    for num, pday, val, fw in ted_rows:
-        ted_meta[num].append((str(pday), float(val or 0.0), bool(fw)))
+    for num, pday, val, cur, fw in ted_rows:
+        ted_meta[num].append((str(pday), _to_sek(val, cur), bool(fw)))
     for num in ted_meta:
         ted_meta[num].sort(key=lambda t: t[0])
 
     links = grouped(q("select organisation_number, first_seen_date from gold.fact_job_ad "
                       "where source = 'job_links' and organisation_number is not null and first_seen_date is not null"))
-    elsewhere = grouped(q("select organisation_number, first_seen_date from gold.fact_job_ad "
-                          "where source = 'job_links' and organisation_number is not null "
-                          "and first_seen_date is not null and not is_on_platsbanken"))
+    try:
+        elsewhere = grouped(q(
+            """select j.organisation_number, j.first_seen_date
+               from gold.fact_job_ad as j
+               where j.source = 'job_links'
+                 and j.organisation_number is not null
+                 and j.first_seen_date is not null
+                 and (
+                     not j.is_on_platsbanken
+                     or (
+                         j.canonical_job_id is not null
+                         and not exists (
+                             select 1 from gold.fact_job_ad as pb
+                             where pb.source = 'platsbanken'
+                               and pb.canonical_job_id = j.canonical_job_id
+                               and pb.published_date <= j.first_seen_date
+                         )
+                     )
+                 )"""
+        ))
+    except Exception:
+        elsewhere = grouped(q("select organisation_number, first_seen_date from gold.fact_job_ad "
+                              "where source = 'job_links' and organisation_number is not null "
+                              "and first_seen_date is not null and not is_on_platsbanken"))
 
+    # Use Platsbanken historical skills only so skill_shift has identical coverage at training
+    # origins and inference time (ATS skills in bridge_job_ad_skill only hold the current snapshot).
     skill_dates: dict[str, list[tuple[str, str]]] = defaultdict(list)
     try:
         for num, pday, sk in q(
             """select organisation_number, published_date, skill
                from gold.bridge_job_ad_skill
-               where source = 'platsbanken' and organisation_number is not null and published_date >= ?
-               union all
-               select u.organisation_number, s.published_date, s.skill
-               from gold.bridge_job_ad_skill as s
-               join gold.fact_job_ad as a using (job_ad_sk),
-                    unnest(coalesce(a.board_organisation_numbers, [])) as u(organisation_number)
-               where s.source = 'ats' and s.published_date >= ?""",
-            start, start,
+               where source = 'platsbanken' and organisation_number is not null and published_date >= ?""",
+            start,
         ):
             skill_dates[num].append((str(pday), str(sk)))
     except Exception:
@@ -174,7 +223,7 @@ def describe(number: str, o: date, s: dict) -> list[float]:
         math.log1p(max(0.0, ted_val_max)),
         ted_fw,
         min(since_ted, 365) / 365.0,
-        float(number[0] == "2"),
+        float(bool(number) and number[0] == "2"),
         math.log1p(between(s.get("links", {}).get(number, []), o - timedelta(LOOKBACK), o)),
         math.log1p(between(s.get("elsewhere", {}).get(number, []), o - timedelta(LOOKBACK), o)),
         skill_shift,

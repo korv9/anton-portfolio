@@ -129,7 +129,14 @@ function compactValue(
   currency: string | null,
 ): { num: string; unit: string } | null {
   if (value == null || value <= 0) return null
-  const unit = currency === 'EUR' ? '€' : currency === 'USD' ? '$' : 'kr'
+  const unit =
+    currency === 'EUR'
+      ? '€'
+      : currency === 'USD'
+        ? '$'
+        : !currency || currency === 'SEK'
+          ? 'kr'
+          : currency
   if (value >= 1_000_000_000) {
     const b = value / 1_000_000_000
     return { num: `${b >= 10 ? Math.round(b) : b.toFixed(1)}B`, unit }

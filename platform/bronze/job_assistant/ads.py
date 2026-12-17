@@ -63,6 +63,14 @@ SPACING = 61  # seconds between JobStream requests; its rate limit is one a minu
 pause = time.sleep
 
 
+def _to_local_stamp(value: str) -> str:
+    """Normalize an ISO timestamp string to Stockholm local time (matching JobTech's STAMP format)."""
+    parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
+    if parsed.tzinfo is not None:
+        parsed = parsed.astimezone(LOCAL)
+    return parsed.strftime(STAMP)
+
+
 def fold(text: str) -> str:
     return " ".join((text or "").split()).casefold()
 
@@ -194,7 +202,7 @@ def apply(ads: dict, items: list[dict], seen: str) -> dict:
         if field and field != IT_FIELD:
             # An ad moved out of Data/IT is no longer current here; without removed_at it would stay forever.
             if old and not old.get("removed_at"):
-                old["removed_at"] = seen
+                old["removed_at"] = _to_local_stamp(seen)
                 old["history"].append({"at": seen, "event": "left_field"})
                 counts["removed"] += 1
                 times.append(at)
@@ -249,12 +257,13 @@ def workplace_models(ads: dict, found: list[dict]) -> int:
 
 
 def duplicates(ads: dict) -> None:
-    """Rows with the same employer, headline and text under several ids point at the lowest id."""
+    """Rows with the same employer, headline and text under several ids point at the lowest id.
+    Removed ads preserve any previously recorded duplicate_of so historical counts do not double-count."""
     first: dict[str, str] = {}
     for key in sorted(ads, key=lambda k: (len(k), k)):
         row = ads[key]
         if row.get("removed_at"):
-            row["duplicate_of"] = None
+            row.setdefault("duplicate_of", None)
             continue
         row["duplicate_of"] = first.setdefault(row["duplicate_key"], key)
         if row["duplicate_of"] == key:

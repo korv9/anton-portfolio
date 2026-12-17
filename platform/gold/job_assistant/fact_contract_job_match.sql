@@ -52,8 +52,7 @@ job_skills as (
         list(distinct s.skill order by s.skill) as skills
     from {{ ref('int_job_ad') }} as a
     cross join {{ ref('technology_patterns') }} as s
-    where a.source = 'platsbanken'
-      and a.canonical_job_id is not null
+    where a.canonical_job_id is not null
       and not a.is_duplicate
       and regexp_matches(
           lower(concat_ws(' ', a.title, a.description, a.brief, array_to_string(coalesce(a.competencies, []), ' '))),
@@ -134,12 +133,9 @@ scored as (
         end::double as skill_overlap_score,
         cast(to_json(matched_skills) as varchar) as matched_skills_json,
         case
-            when array_to_string(coalesce(cpv_codes, []), ' ') like '%7231%'
-                 or array_to_string(coalesce(cpv_codes, []), ' ') like '%7232%'
-                 or array_to_string(coalesce(cpv_codes, []), ' ') like '%7230%'
-                then case when regexp_matches(coalesce(normalized_title, ''), 'data|analyt|bi|ml|ai|scientist') then 1.0 when data_it then 0.6 else 0.0 end
-            when array_to_string(coalesce(cpv_codes, []), ' ') like '%72%'
-                 or array_to_string(coalesce(cpv_codes, []), ' ') like '%48%'
+            when regexp_matches(array_to_string(coalesce(cpv_codes, []), ' '), '(^| )723[012]')
+                then case when regexp_matches(coalesce(normalized_title, ''), '\b(data|bi|ml|ai|scientist)\b|\banalyt') then 1.0 when data_it then 0.6 else 0.0 end
+            when regexp_matches(array_to_string(coalesce(cpv_codes, []), ' '), '(^| )(72|48)')
                 then case when data_it then 0.8 else 0.2 end
             else 0.0
         end::double as role_cpv_alignment_score,

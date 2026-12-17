@@ -225,18 +225,25 @@ def deduplicate_listings(listings: list[dict], *, max_days_apart: int = 45) -> l
                     evidence = "application_url"
                     break
         if match_idx is None and emp_id and title_key:
+            rec_source = rec.get("source") or "unknown"
             for idx in by_key.get((emp_id, title_key), []):
                 cand = canonical[idx]
+                # Never merge two listings from the same source via Tier 3 (fuzzy match is cross-source only)
+                if any(s["source"] == rec_source for s in cand.get("sources", [])):
+                    continue
                 # Never merge two jobs that both carry distinct employer-scoped requisition IDs
                 if req and req_sets[idx] and req not in req_sets[idx]:
                     continue
                 if not _location_compatible(cand, rec):
                     continue
-                gap = _days_apart(cand.get("published"), rec.get("published"))
+                gap = _days_apart(
+                    cand.get("published") or cand.get("first_seen"),
+                    rec.get("published") or rec.get("first_seen"),
+                )
                 if gap is not None and gap > max_days_apart:
                     continue
                 # Conservative: never merge ambiguous intermediary listings without strong URL/req match
-                if (cand.get("intermediary") or rec.get("intermediary")) and not rec.get("organisation_number"):
+                if cand.get("intermediary") or rec.get("intermediary"):
                     continue
                 match_idx = idx
                 evidence = "employer_title_location"

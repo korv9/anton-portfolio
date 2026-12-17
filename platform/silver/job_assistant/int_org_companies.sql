@@ -6,24 +6,31 @@ with register as (
     select {{ organisation_number('organisation_number_raw') }} as organisation_number,
            legal_name, trade_name, legal_form, active, sni_code, sni_text, section_code, section_text
     from {{ ref('stg_company_register') }}
+    where {{ organisation_number('organisation_number_raw') }} is not null
+    qualify row_number() over (partition by {{ organisation_number('organisation_number_raw') }} order by organisation_number_raw) = 1
 ),
 api as (
     select {{ organisation_number('organisation_number_raw') }} as organisation_number,
            legal_name, registered_date, legal_form, active, insolvency_warning,
            deregistered_reason, business_description, hq_city, sni_code, sni_text
     from {{ ref('stg_company_api') }}
+    where {{ organisation_number('organisation_number_raw') }} is not null
+    qualify row_number() over (partition by {{ organisation_number('organisation_number_raw') }} order by organisation_number_raw) = 1
 ),
 report as (
     select {{ organisation_number('organisation_number_raw') }} as organisation_number,
            year_end as report_year_end, revenue, profit, employees
     from {{ ref('stg_company_annual_reports') }}
-    qualify row_number() over (partition by organisation_number_raw order by year_end desc) = 1
+    where {{ organisation_number('organisation_number_raw') }} is not null
+    qualify row_number() over (partition by {{ organisation_number('organisation_number_raw') }} order by year_end desc, organisation_number_raw) = 1
 ),
 kind as (
     select {{ organisation_number('organisation_number_raw') }} as organisation_number,
            case when kind_published then kind end as kind,
            coalesce(kind_published and kind = 'intermediary', false) as intermediary
     from {{ ref('stg_company_industry') }}
+    where {{ organisation_number('organisation_number_raw') }} is not null
+    qualify row_number() over (partition by {{ organisation_number('organisation_number_raw') }} order by organisation_number_raw) = 1
 ),
 domain_candidates as (
     select

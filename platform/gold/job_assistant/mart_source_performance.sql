@@ -18,7 +18,7 @@ refs as (
         r.canonical_job_id,
         r.source,
         r.external_job_id,
-        coalesce(cast(r.first_seen_at as timestamp), cast(r.first_seen_date as timestamp)) as ref_first_seen_ts,
+        cast(r.first_seen_at as timestamp) as exact_first_seen_ts,
         try_cast(left(c.published_at, 19) as timestamp) as pub_ts,
         coalesce(r.first_seen_date, try_cast(left(c.first_seen_at, 10) as date)) as obs_date,
         c.source_count,
@@ -28,13 +28,15 @@ refs as (
     where r.canonical_job_id is not null
 ),
 first_finder as (
+    -- Compare at calendar-day granularity first so date-only sources (ATS/Links) do not
+    -- artificially beat timestamped sources (Platsbanken) at 00:00:00 on the same day.
     select
         canonical_job_id,
         source as first_source
     from refs
     qualify row_number() over (
         partition by canonical_job_id
-        order by ref_first_seen_ts asc nulls last, source asc
+        order by obs_date asc nulls last, exact_first_seen_ts asc nulls last, source asc
     ) = 1
 ),
 windowed_refs as (
@@ -43,9 +45,9 @@ windowed_refs as (
         r.*,
         (ff.first_source = r.source) as is_first_finder,
         case
-            when r.pub_ts is not null and r.ref_first_seen_ts is not null
-                 and r.ref_first_seen_ts >= r.pub_ts
-            then date_diff('minute', r.pub_ts, r.ref_first_seen_ts) / 60.0
+            when r.pub_ts is not null and r.exact_first_seen_ts is not null
+                 and r.exact_first_seen_ts >= r.pub_ts
+            then date_diff('minute', r.pub_ts, r.exact_first_seen_ts) / 60.0
         end as latency_hours
     from windows as w
     join refs as r

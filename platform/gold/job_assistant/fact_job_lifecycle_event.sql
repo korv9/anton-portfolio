@@ -126,6 +126,12 @@ ats_numbered as (
         end as missed_runs
     from ats_streaks
 ),
+ats_with_prev as (
+    select
+        *,
+        lag(missed_runs) over (partition by board, url order by day) as prev_missed_runs
+    from ats_numbered
+),
 ats_events as (
     select
         coalesce(r.canonical_job_id, n.external_job_id) as canonical_job_id,
@@ -134,7 +140,7 @@ ats_events as (
         rd.run_id,
         case
             when n.day = n.first_day then 'discovered'
-            when n.is_present and n.prev_present = false then 'reopened'
+            when n.is_present and coalesce(n.prev_missed_runs, 0) >= 2 then 'reopened'
             when n.missed_runs = 1 then 'missing_in_feed'
             when n.missed_runs = 2 then 'closed'
         end as event_type,
@@ -149,13 +155,13 @@ ats_events as (
             else json_object('board', n.board)::varchar
         end as details_json,
         cast(null as timestamptz) as ingested_at
-    from ats_numbered as n
+    from ats_with_prev as n
     left join {{ ref('int_job_ad') }} as r
       on r.source = 'ats' and r.external_job_id = n.external_job_id and r.canonical_job_id is not null
     left join runs_by_day as rd
       on rd.source_id = 'ats_boards' and rd.run_day = n.day
     where n.day = n.first_day
-       or (n.is_present and n.prev_present = false)
+       or (n.is_present and coalesce(n.prev_missed_runs, 0) >= 2)
        or n.missed_runs in (1, 2)
 ),
 links_base as (

@@ -152,7 +152,7 @@ def build(db, now: datetime) -> dict:
         "generated_at": now.isoformat(timespec="seconds"),
         "source": {"name": "Arbetsförmedlingen JobTech, JobSearch and JobStream", "url": STREAM_URL,
                    "licence": "CC0 1.0", "occupation_field": {"id": IT_FIELD, "label": "Data/IT"}},
-        "counts": {"current": sum(1 for r in ads if not r["removed_at"] and not r["expired"]),
+        "counts": {"current": sum(1 for r in ads if not r["removed_at"] and not r["expired"] and not r["duplicate_of"]),
                    "removed": sum(1 for r in ads if r["removed_at"]),
                    "duplicates": sum(1 for r in ads if r["duplicate_of"])},
         "ads": ads,
@@ -376,6 +376,7 @@ def links_only(db, now: datetime) -> dict:
         merged_ids = json.loads(c["merged_ids_json"]) if c.get("merged_ids_json") else [cid]
         if base:
             item = dict(base)
+            item["canonical_id"] = cid
             if not item.get("organisation_number") and c.get("organisation_number"):
                 item["organisation_number"] = c["organisation_number"]
             if len(merged_ids) > 1:
@@ -391,6 +392,7 @@ def links_only(db, now: datetime) -> dict:
                     links_list.append({"site": ref.get("source") or c["canonical_source"], "url": u})
             item = {
                 "link_id": cid.removeprefix("links-") if c["canonical_source"] == "job_links" else cid,
+                "canonical_id": cid,
                 "source_kind": c["canonical_source"],
                 "headline": title,
                 "employer": c.get("employer"),

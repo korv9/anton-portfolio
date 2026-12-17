@@ -256,3 +256,89 @@ def test_pii_guards_toctou_features_and_international_phone():
     assert count == 3
     assert "+45" not in cleaned and "+47" not in cleaned and "08-123 456" not in cleaned
     assert "08.00-17.00" in cleaned
+
+
+def test_high_bug_regressions_duplicates_currency_and_ixbrl():
+    """Regression: removed ads keep duplicate_of, signals._to_sek converts currencies & rejects NaN/Inf,
+    and iXBRL number() handles zerodash, unicode minus, and Swedish comma decimals."""
+    import math
+    from bronze.job_assistant import ads as ads_mod
+    from helpers.vacancy_dedup import deduplicate_listings
+    from bronze.job_assistant import companies
+    from gold.job_assistant import signals
+
+    # 1. Removed duplicate keeps its duplicate_of pointer (#3)
+    store = {
+        "100": {"duplicate_key": "k1", "removed_at": None, "duplicate_of": None},
+        "101": {"duplicate_key": "k1", "removed_at": "2026-12-10T10:00:00", "duplicate_of": "100"},
+    }
+    ads_mod.duplicates(store)
+    assert store["101"]["duplicate_of"] == "100"
+
+    # 2. signals._to_sek converts EUR to SEK, ignores unknown currency, and guards NaN/Inf (#5)
+    assert signals._to_sek(1_000_000, "EUR") > signals._to_sek(1_000_000, "SEK")
+    assert signals._to_sek(3_000_000, "SVC") == 0.0
+    assert signals._to_sek(float("nan"), "SEK") == 0.0
+    assert signals._to_sek(float("inf"), "SEK") == 0.0
+
+    # 3. iXBRL number() handles zerodash, unicode minus, and Swedish comma decimal without format (#8)
+    assert companies.number("-", "ixt:zerodash", None, None) == 0.0
+    assert companies.number("\u2013", "", None, None) == 0.0
+    assert companies.number("\u2212125", "", "3", None) == -125_000.0
+    assert companies.number("12,5", "", None, None) == 12.5
+
+
+def test_medium_bug_regressions_timezone_and_tier3_dedup():
+    """Regression: ads._to_local_stamp normalizes UTC to Stockholm (#10), and Tier 3 dedup blocks
+    intermediary merges even with org.nr, blocks same-source merges, and falls back to first_seen (#12)."""
+    from bronze.job_assistant import ads as ads_mod
+    from helpers.vacancy_dedup import deduplicate_listings
+
+    # 1. UTC -> Europe/Stockholm conversion (#10)
+    assert ads_mod._to_local_stamp("2026-10-23T08:00:00+00:00") == "2026-10-23T10:00:00"
+    assert ads_mod._to_local_stamp("2026-12-17T08:00:00Z") == "2026-12-17T09:00:00"
+
+    # 2. Intermediary listings with organisation_number must not merge via Tier 3 (#12)
+    intermediary_res = deduplicate_listings([
+        {
+            "id": "pb-1", "source": "platsbanken", "headline": "Data Engineer",
+            "employer": "Academic Work", "organisation_number": "5565599288",
+            "municipality": "Stockholm", "published": "2026-12-01", "intermediary": True,
+        },
+        {
+            "id": "ats-1", "source": "ats", "headline": "Data Engineer",
+            "employer": "Academic Work", "organisation_number": "5565599288",
+            "municipality": "Stockholm", "published": "2026-12-02", "intermediary": True,
+        },
+    ])
+    assert len(intermediary_res) == 2
+
+    # 3. Same-source listings must not merge via Tier 3 (#12)
+    same_src = deduplicate_listings([
+        {
+            "id": "pb-10", "source": "platsbanken", "headline": "Backend Developer",
+            "employer": "Acme AB", "organisation_number": "5560000001",
+            "municipality": "Stockholm", "published": "2026-12-01",
+        },
+        {
+            "id": "pb-11", "source": "platsbanken", "headline": "Backend Developer",
+            "employer": "Acme AB", "organisation_number": "5560000001",
+            "municipality": "Stockholm", "published": "2026-12-02",
+        },
+    ])
+    assert len(same_src) == 2
+
+    # 4. Missing published falls back to first_seen for the 45-day window (#12)
+    far_apart = deduplicate_listings([
+        {
+            "id": "pb-20", "source": "platsbanken", "headline": "Data Analyst",
+            "employer": "Beta AB", "organisation_number": "5560000002",
+            "municipality": "Lund", "published": None, "first_seen": "2026-01-01",
+        },
+        {
+            "id": "ats-20", "source": "ats", "headline": "Data Analyst",
+            "employer": "Beta AB", "organisation_number": "5560000002",
+            "municipality": "Lund", "published": None, "first_seen": "2026-06-01",
+        },
+    ])
+    assert len(far_apart) == 2

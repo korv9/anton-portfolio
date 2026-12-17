@@ -43,6 +43,7 @@ import re
 import sys
 from datetime import datetime, timezone
 from pathlib import Path
+from urllib.parse import quote
 
 from bronze.job_assistant.ads import write_atomic  # noqa: E402
 from gold.job_assistant.export_texts import iso, rows  # noqa: E402
@@ -73,7 +74,7 @@ def career_positions(db) -> dict[str, list]:
             select u.organisation_number, p.title, p.location_raw as location, p.source_url as url, p.first_seen_date as first_seen
             from gold.fact_job_ad as p,
                  unnest(coalesce(p.board_organisation_numbers, [])) as u(organisation_number)
-            where p.source = 'ats' and p.is_open and p.is_data_it
+            where p.source = 'ats' and p.is_open and p.is_data_it and p.source_url like 'https://%'
             order by u.organisation_number, p.first_seen_date desc, p.title"""):
         place = where(r["location"])
         out.setdefault(r["organisation_number"], []).append({
@@ -146,13 +147,15 @@ def build(db, now: datetime) -> dict:
             "intensity": (
                 "framework"
                 if r["is_framework_agreement"]
+                else "unknown"
+                if r["result_source"] == "search"
                 else "high"
                 if r.get("winners_on_notice") == 1
                 else "medium"
             ),
             "lot_titles": [{"id": x["lot_id"], "title": x["title"]} for x in lots_list],
             "skills": [{"skill": x["skill"], "matched": x["matched"]} for x in skills_list],
-            "url": NOTICE.format(pub_num), "first_observed": iso(r["first_observed_at"]),
+            "url": NOTICE.format(quote(str(pub_num), safe="")), "first_observed": iso(r["first_observed_at"]),
             # Where it is performed (not where buyer or supplier sit), and the roles its text reads as.
             "place": performed(places_list),
             "roles": det_roles,
