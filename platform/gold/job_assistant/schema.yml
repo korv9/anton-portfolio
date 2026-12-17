@@ -383,7 +383,7 @@ models:
         data_tests:
           - not_null
           - accepted_values:
-              arguments: {values: [succeeded, partial_success, degraded, failed, skipped_cached]}
+              arguments: {values: [succeeded, partial_success, degraded, failed, skipped_cached, skipped_disabled]}
       - name: records_fetched
         data_type: INTEGER
         description: 'Measure: Total records fetched in the run.'

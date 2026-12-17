@@ -120,7 +120,7 @@ run_stats as (
         w.window_label,
         r.source,
         count(*)::bigint as total_runs,
-        round(count(*) filter (where r.outcome in ('succeeded', 'partial_success', 'skipped_cached'))::double / nullif(count(*), 0), 4) as run_success_rate,
+        round(count(*) filter (where r.outcome in ('succeeded', 'partial_success', 'skipped_cached', 'skipped_disabled'))::double / nullif(count(*), 0), 4) as run_success_rate,
         round(count(*) filter (where r.outcome in ('failed', 'degraded'))::double / nullif(count(*), 0), 4) as error_rate
     from windows as w
     join mapped_runs as r

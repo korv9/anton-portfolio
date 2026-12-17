@@ -160,4 +160,4 @@ models:
         data_tests:
           - not_null
           - accepted_values:
-              arguments: {values: [succeeded, partial_success, degraded, failed, skipped_cached]}
+              arguments: {values: [succeeded, partial_success, degraded, failed, skipped_cached, skipped_disabled]}
