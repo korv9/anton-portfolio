@@ -229,7 +229,7 @@ const TABLES: TableNode[] = [
     source: 'Gold · Hub dimension (contract)',
     columns: [
       { name: 'organisation_sk', type: 'varchar', key: 'PK' },
-      { name: 'organisation_number', type: 'varchar', key: 'NK' },
+      { name: 'organisation_number', type: 'varchar' },
       { name: 'name', type: 'varchar' },
       { name: 'sector', type: 'varchar' },
       { name: 'section_code', type: 'varchar' },

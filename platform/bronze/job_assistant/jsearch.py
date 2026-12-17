@@ -69,7 +69,7 @@ def project(
     primary = public_url(job.get("job_apply_link"))
     links = [primary] + [o["apply_link"] for o in apply_options]
     raw_desc = (job.get("job_description") or "").strip()
-    brief = redact(raw_desc[:320])[0][:280] if raw_desc else None
+    brief = redact(raw_desc)[0][:280] if raw_desc else None
     employer = job.get("employer_name")
     org_num = (org_by_name or {}).get(fold_employer(employer)) if employer else None
     stamped = retrieved_at or datetime.now(timezone.utc).isoformat(timespec="seconds")

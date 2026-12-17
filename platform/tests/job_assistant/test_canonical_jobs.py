@@ -174,3 +174,78 @@ def test_export_texts_withholds_unchecked_ads_for_pii_guard():
         assert "ad-dup" not in out["texts"]
         assert "ad-closed" not in out["texts"]
         assert "ats-1" not in out["texts"]
+
+
+def test_vacancy_dedup_preserves_gh_jid_zerolime_uuid_and_generic_landing_pages():
+    """Regression: gh_jid, valueless UUID query params (Zerolime), and generic landing pages must not over-merge."""
+    from helpers.vacancy_dedup import canonical_job_url, deduplicate_listings
+
+    # 1. Greenhouse gh_jid must be preserved
+    u1 = canonical_job_url("https://databricks.com/company/careers/open-positions/job?gh_jid=8860663002&utm_source=x")
+    u2 = canonical_job_url("https://databricks.com/company/careers/open-positions/job?gh_jid=8855879002")
+    assert u1 != u2
+    assert "gh_jid=8860663002" in (u1 or "")
+
+    # 2. Valueless UUID query params (Zerolime) must be preserved
+    z1 = canonical_job_url("https://tng.zerolime.se/ams/?3b1de740-a4e4-44cd-973a-5725704f9806&utm_source=AMS")
+    z2 = canonical_job_url("https://tng.zerolime.se/ams/?d8c9a7dc-67f8-4a6f-9cc6-a2f434fd42a8")
+    assert z1 != z2
+    assert "3b1de740-a4e4-44cd-973a-5725704f9806" in (z1 or "")
+
+    # 3. Distinct jobs sharing a generic landing page without job ID must not merge across different titles
+    merged = deduplicate_listings([
+        {
+            "id": "pb1", "source": "platsbanken", "headline": "Graduate GPU Verification Engineer",
+            "employer": "ARM Sweden AB", "organisation_number": "5560000001",
+            "municipality": "Lund", "published": "2026-12-01",
+            "url": "https://arbetsformedlingen.se/platsbanken/annonser/1",
+            "application_url": "https://careers.arm.com/emerging-talent",
+        },
+        {
+            "id": "pb2", "source": "platsbanken", "headline": "Graduate ML Software Engineer",
+            "employer": "ARM Sweden AB", "organisation_number": "5560000001",
+            "municipality": "Lund", "published": "2026-12-02",
+            "url": "https://arbetsformedlingen.se/platsbanken/annonser/2",
+            "application_url": "https://careers.arm.com/emerging-talent",
+        },
+    ])
+    assert len(merged) == 2
+
+
+def test_pii_guards_toctou_features_and_international_phone():
+    """Regression: TOCTOU checked_hashes in export_texts, unchecked team_signal in features, and intl/8-digit PHONE."""
+    from gold.job_assistant import export_texts
+    from helpers.job_content import redact
+    from silver.job_assistant import features
+
+    # 1. TOCTOU: DuckDB has stale content_hash != checked_hashes -> must be withheld
+    with duckdb.connect() as db:
+        db.execute("create schema gold")
+        db.execute("""
+            create table gold.fact_job_ad as
+            select 'platsbanken' as source, 'store' as source_origin, 'ad-stale' as external_job_id,
+                   'Unredacted stale text' as description, 'description.text' as text_origin,
+                   0 as contact_redactions, 'old-hash' as content_hash, true as is_open, false as is_duplicate
+        """)
+        out = export_texts.build(
+            db, "2026-12-16T12:00:00+00:00", unchecked=set(), checked_hashes={"ad-stale": "new-hash"}
+        )
+        assert "ad-stale" not in out["texts"]
+        assert "ad-stale" in out["withheld"]
+
+    # 2. features.ad_facts must not emit verbatim team_signal for unchecked ads
+    row = {
+        "id": "ad-1",
+        "headline": "Data Engineer",
+        "description": "Vi bygger ett helt nytt datateam från grunden i Stockholm, kontakta Anna Svensson.",
+        "content_hash": "h1",
+        "names_checked": None,
+    }
+    f_unchecked = features.ad_facts(row, set())
+    assert "team_signal" not in f_unchecked
+
+    # 3. International phone numbers and 8-digit Swedish landlines must be redacted, while times stay intact
+    cleaned, count = redact("Call +45 12 34 56 78, +47 912 34 567, or 08-123 456 between 08.00-17.00.")
+    assert count == 3
+    assert "+45" not in cleaned and "+47" not in cleaned and "08-123 456" not in cleaned
+    assert "08.00-17.00" in cleaned

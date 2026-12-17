@@ -19,7 +19,12 @@ def iso(value):
     return value.isoformat() if hasattr(value, "isoformat") else value
 
 
-def build(db, generated_at: str, unchecked: set[str]) -> dict:
+def build(
+    db,
+    generated_at: str,
+    unchecked: set[str],
+    checked_hashes: dict[str, str] | None = None,
+) -> dict:
     texts = {
         t.pop("ad_id"): t
         for t in rows(
@@ -31,8 +36,13 @@ def build(db, generated_at: str, unchecked: set[str]) -> dict:
                order by external_job_id""",
         )
     }
+    withheld = set(unchecked)
+    if checked_hashes is not None:
+        for k, v in texts.items():
+            if checked_hashes.get(k) != v.get("content_hash"):
+                withheld.add(k)
     return {"schema_version": 1, "generated_at": generated_at,
-            "texts": {k: v for k, v in texts.items() if k not in unchecked}, "withheld": sorted(unchecked)}
+            "texts": {k: v for k, v in texts.items() if k not in withheld}, "withheld": sorted(withheld)}
 
 
 def contacts(texts: dict) -> list[str]:

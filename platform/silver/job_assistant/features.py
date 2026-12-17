@@ -113,7 +113,10 @@ def ad_facts(row: dict, skill_names: set[str], ai_entry: dict | None = None) -> 
         out["clearance"] = True
     if langs := required_languages(text):
         out["languages"] = langs
-    if signal_quote := team_building_signal(description):
+    if (
+        (not row.get("content_hash") or row.get("names_checked") == row.get("content_hash"))
+        and (signal_quote := team_building_signal(description))
+    ):
         out["team_signal"] = signal_quote
     if skill_names or row.get("must_have") or row.get("nice_to_have"):
         subset = {s: SKILLS[s] for s in skill_names if s in SKILLS}
@@ -248,8 +251,13 @@ def _fact_problems(features: dict) -> list[str]:
             or not all(isinstance(lang, str) and len(lang) >= 2 for lang in fact["languages"])
         ):
             return [f"features.json: invalid languages for {ad_id}"]
-        if "team_signal" in fact and (not isinstance(fact["team_signal"], str) or not fact["team_signal"].strip()):
-            return [f"features.json: invalid team_signal for {ad_id}"]
+        if "team_signal" in fact:
+            sig = fact["team_signal"]
+            if not isinstance(sig, str) or not sig.strip():
+                return [f"features.json: invalid team_signal for {ad_id}"]
+            from helpers.job_content import EMAIL, PHONE, redact_names
+            if re.search(EMAIL, sig) or re.search(PHONE, sig) or redact_names(sig)[1]:
+                return [f"features.json: PII leaked in team_signal for {ad_id}"]
         skills_for_ad = ad_skills.get(ad_id, set())
         for key in ("required", "preferred"):
             if key in fact:

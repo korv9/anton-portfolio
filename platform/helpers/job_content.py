@@ -26,8 +26,9 @@ REQUIRED = r'\bkrav\b|måste|du (?:ska|skall|har)|vi (?:kräver|söker dig som h
 EMAIL = r'[\w.+-]+@[\w.-]+\.[A-Za-z]{2,}'
 _GAP = r"[ \t\u00a0\u202f]*"
 _SEP = rf"(?:{_GAP}[.\u2013\u2014-]?{_GAP}\)?{_GAP})"
-PHONE = (rf"(?<!\w)(?:(?:\+46\)?{_GAP}(?:\(0\))?{_SEP}\(?|00{_GAP}46{_SEP}\(?|\(?0)(?:\d{_SEP}){{7,10}}"
-         rf"|46{_GAP}(?:\d{_SEP}){{8}})\d(?!\w)")
+PHONE = (rf"(?<!\w)(?:(?:\+[1-9]\d{{0,2}}\)?{_GAP}(?:\(0\))?{_SEP}\(?|00{_GAP}[1-9]\d{{0,2}}{_SEP}\(?|\(?0)(?:\d{_SEP}){{7,10}}"
+         rf"|46{_GAP}(?:\d{_SEP}){{8}}"
+         rf"|\(?0[1-9]\d{{0,2}}\)?{_GAP}[-\u2013\u2014 ]{_GAP}(?:\d{_SEP}){{5,6}})\d(?!\w)")
 # A person's name in a contact sentence (redact_names). Capitalised words, so names after a contact
 # word are caught without touching the rest of the ad; a one-word name is left, since it cannot be
 # told from an employer ("Kontakta Försvarsmakten").

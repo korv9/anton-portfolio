@@ -538,8 +538,9 @@ def main() -> None:
         others = links_only(db, now)
         attach_review_aliases(db, data["ads"], others["ads"])
         intel = source_intelligence(db, now)
-        remaining = export_texts.build(db, data["generated_at"],
-                                       {k for k, r in store.items() if r.get("names_checked") != r["content_hash"]})
+        unchecked = {k for k, r in store.items() if r.get("names_checked") != r["content_hash"]}
+        checked_hashes = {k: r["names_checked"] for k, r in store.items() if r.get("names_checked") == r["content_hash"]}
+        remaining = export_texts.build(db, data["generated_at"], unchecked, checked_hashes=checked_hashes)
     found = (problems(data, now) + status_problems(current) + export_texts.problems(remaining, data)
              + links_problems(others))
     if found:
