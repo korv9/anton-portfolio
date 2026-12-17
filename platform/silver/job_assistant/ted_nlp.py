@@ -27,7 +27,7 @@ from pathlib import Path
 from bronze.job_assistant.ads import store_dir, write_atomic  # noqa: E402
 from helpers import workers_ai  # noqa: E402
 from helpers.job_roles import ROLE_PATTERNS  # noqa: E402
-from helpers.storage import ingest_run, rawstore  # noqa: E402
+from helpers.storage import rawstore  # noqa: E402
 
 AGENT = "job-assistant-ted-nlp"
 # Shared project daily neuron cap (of the 10,000 free neurons/day on Workers AI).
@@ -248,7 +248,7 @@ def load_ted_nlp(path: Path | None = None) -> dict[str, dict]:
 
 def iter_ted_notices(awards_dir: Path | None = None) -> list[tuple[str, str]]:
     """Return unique (publication_number, snippet) pairs from stored TED monthly files, newest first."""
-    root = awards_dir or (rawstore.dir("ted") / "awards")
+    root = awards_dir or (rawstore.RAW / "ted" / "awards")
     if not root.exists():
         return []
     seen: set[str] = set()
@@ -317,10 +317,8 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument("--limit", type=int, default=PER_RUN)
     parser.add_argument("--cap", type=float, default=CAP)
     args = parser.parse_args(argv)
-    with ingest_run(AGENT) as log:
-        result = run(limit=args.limit, cap=args.cap)
-        log.update(result)
-        print(f"ted_nlp: {result['cached']} cached ({result['classified']} new, {result['asked']} asked)")
+    result = run(limit=args.limit, cap=args.cap)
+    print(f"ted_nlp: {result['cached']} cached ({result['classified']} new, {result['asked']} asked)")
 
 
 if __name__ == "__main__":

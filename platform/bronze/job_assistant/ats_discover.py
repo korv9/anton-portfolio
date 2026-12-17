@@ -594,6 +594,40 @@ def collect_org_candidates(
             if isinstance(u, str) and u.startswith("http") and u not in rec["ad_urls"]:
                 rec["ad_urls"].append(u)
 
+    # 6. Domain-only candidates from web_discovery.py (previously dropped by ats.web_candidates())
+    web_path = rawstore.RAW / "job_ats" / "web_candidates.json"
+    if web_path.is_file():
+        try:
+            web_items = json.loads(web_path.read_text(encoding="utf-8")).get("candidates") or []
+            for c in web_items:
+                if not isinstance(c, dict) or c.get("system"):
+                    continue
+                num = c.get("organisation_number") or name_to_org.get(plain(c.get("employer")))
+                if not num or num not in by_org:
+                    continue
+                rec = by_org[num]
+                rec["priority"] = 1
+                if c.get("domain") and not rec["domain"]:
+                    rec["domain"] = str(c["domain"])
+                u = c.get("url")
+                if isinstance(u, str) and u.startswith("http") and u not in rec["ad_urls"]:
+                    rec["ad_urls"].append(u)
+        except (OSError, ValueError):
+            pass
+
+    # 7. All-occupation employer domains extracted from JobAd Links before SSYK filtering
+    links_disc_path = rawstore.RAW / "job_links" / "ats_discovery_latest.json"
+    if links_disc_path.is_file():
+        try:
+            for d in json.loads(links_disc_path.read_text(encoding="utf-8")).get("domains") or []:
+                if not isinstance(d, dict) or not d.get("domain"):
+                    continue
+                num = name_to_org.get(plain(d.get("employer")))
+                if num and num in by_org and not by_org[num]["domain"]:
+                    by_org[num]["domain"] = str(d["domain"])
+        except (OSError, ValueError):
+            pass
+
     return list(by_org.values())
 
 

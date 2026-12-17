@@ -124,14 +124,6 @@ def instant(value, *, deadline=False):
         return None
 
 
-def active(ad, at):
-    deadline = instant(ad.get('application_deadline'), deadline=True)
-    country = (ad.get('workplace_address') or {}).get('country_code')
-    # JobSearch uses its legacy country taxonomy code 199 for Sverige, not ISO SE.
-    return (ad.get('removed') is not True and country in (None, 'SE', '199')
-            and (deadline is None or deadline >= at))
-
-
 def redact_names(text):
     """(text with people's names replaced where a contact word or contact detail marks them, how many)."""
     count = 0
@@ -352,30 +344,3 @@ def requirements(text, ad, skills=None):
 
 def label(value):
     return value.get('label') if isinstance(value, dict) else value if isinstance(value, str) else None
-
-
-def detail(ad, card):
-    text, origin, redactions = public_text(ad)
-    analysis = requirements(text, ad)
-    remote = []
-    for line in text.splitlines():
-        if re.search(r'distans|hybrid|remote', line, re.I):
-            remote.append(line)
-    return {**{k: card[k] for k in ('job_id', 'document_hash', 'source_url')},
-            'description_text': text, 'text_origin': origin, 'contact_redactions': redactions,
-            'application_url': public_url((ad.get('application_details') or {}).get('url')),
-            'employment_type': label(ad.get('employment_type')), 'working_hours': label(ad.get('working_hours_type')),
-            'duration': label(ad.get('duration')), 'salary': (ad.get('salary_description') or None),
-            'salary_type': label(ad.get('salary_type')), 'remote_evidence': remote,
-            'analysis': analysis}
-
-
-def package(ads, cards, generated_at, valid_until, registry_hash, *, remaining=False):
-    by_id = {str(a['id']): a for a in ads}
-    newest = sorted(cards, key=lambda c: c['job_id'])
-    newest.sort(key=lambda c: instant(c['publication_date']), reverse=True)
-    return {'schema_version': 1, 'state': 'available', 'generated_at': generated_at,
-            'valid_until': valid_until, 'registry_hash': registry_hash,
-            'selection': ('Remaining observed active Data/IT advertisements, fetched only when selected.' if remaining else
-                'Latest 50 active Data/IT advertisements in the observed JobSearch window; publication instant descending, job_id ascending.'),
-            'jobs': [detail(by_id[c['job_id']], c) for c in (newest[50:] if remaining else newest[:50])]}

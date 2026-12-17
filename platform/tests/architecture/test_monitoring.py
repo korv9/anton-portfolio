@@ -67,3 +67,52 @@ def test_cursor_comes_from_verified_active_release(monkeypatch):
     objects[status["key"]] += b" "
     with pytest.raises(ValueError):
         heartbeat.published(heartbeat.JOB_STATUS, current)
+
+
+def test_enrichment_operational_states_in_heartbeat(tmp_path, monkeypatch):
+    """Incident A regression: preserve distinct states for all-optional enrichment without hiding hard crashes or staleness."""
+    monkeypatch.setattr(ingest_status.rawstore, "RAW", tmp_path)
+    subject = {"sla": {"fresh_within": "48h"}, "steps": [{"ingest": "cmd1", "optional": True}, {"ingest": "cmd2", "optional": True}]}
+    subjects = {"job_enrichment": subject}
+
+    # 1. Never collected -> missing
+    assert "missing" in heartbeat.stale(subjects, {"subjects": {}}, NOW)["job_enrichment"]
+
+    # 2. Soft exit-3 degradation with verified progress -> fresh (no false alert), keeps outcome='degraded'
+    soft = ingest_status.entry(
+        subject, FRESH, None, ["exit 3: annual_reports.py"],
+        step_outcomes=[
+            {"step": "cmd1", "status": "success", "optional": True},
+            {"step": "cmd2", "status": "degraded", "optional": True},
+        ],
+    )
+    assert soft["outcome"] == "degraded"
+    assert soft["last_completed_at"] == soft["recorded_at"]
+    assert "last_success_at" not in soft
+    assert not heartbeat.stale(subjects, {"subjects": {"job_enrichment": {**soft, "last_completed_at": FRESH}}}, NOW)
+
+    # 3. Hard exit-1 crash (like ted_nlp TypeError) -> MUST alert even if other steps succeeded
+    hard = ingest_status.entry(
+        subject, FRESH, None, ["exit 1: ted_nlp.py"],
+        step_outcomes=[
+            {"step": "cmd1", "status": "success", "optional": True},
+            {"step": "cmd2", "status": "failed", "optional": True},
+        ],
+    )
+    assert hard["steps_failed"] == 1
+    assert "step failure" in heartbeat.stale(subjects, {"subjects": {"job_enrichment": hard}}, NOW)["job_enrichment"]
+
+    # 4. Total failure (0 optional steps succeeded) -> outcome='failure' and alerts
+    total_fail = ingest_status.entry(
+        subject, FRESH, None, ["exit 3: cmd1", "exit 3: cmd2"],
+        step_outcomes=[
+            {"step": "cmd1", "status": "degraded", "optional": True},
+            {"step": "cmd2", "status": "degraded", "optional": True},
+        ],
+    )
+    assert total_fail["outcome"] == "failure"
+    assert "job_enrichment" in heartbeat.stale(subjects, {"subjects": {"job_enrichment": total_fail}}, NOW)
+
+    # 5. Stale (>48h old last_completed_at) -> alerts
+    stale_entry = {"outcome": "degraded", "recorded_at": OLD, "last_completed_at": OLD, "steps_succeeded": 1, "steps_failed": 0}
+    assert "job_enrichment" in heartbeat.stale(subjects, {"subjects": {"job_enrichment": stale_entry}}, NOW)

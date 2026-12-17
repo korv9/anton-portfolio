@@ -12,9 +12,8 @@ import {
   intervalLabel,
 } from './contractLinks'
 import { https, type Row } from './data'
-import { day, expLabel, expTone } from './labels'
+import { day, expLabel, expTone, prettyRole } from './labels'
 import {
-  ROLE_NAMES,
   type Employer,
   type Employers,
   type Organisation,
@@ -33,11 +32,6 @@ const SECTORS: Record<string, [string, string]> = {
   foreign: ['Foreign company', 'Utländskt företag'],
   other: ['Other legal form', 'Annan juridisk form'],
 }
-
-const prettyRole = (r: string) =>
-  ROLE_NAMES[r]
-    ? l(...ROLE_NAMES[r])
-    : r.replace(/_/g, ' ').replace(/\b\w/g, (ch) => ch.toUpperCase())
 
 type DossierTab = 'overview' | 'ads' | 'contracts' | 'financials'
 

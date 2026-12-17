@@ -94,7 +94,7 @@ def spent() -> float:
 
 def session():
     """A Workers AI session with retry/backoff, or None without credentials."""
-    token = os.environ.get("CLOUDFLARE_API_TOKEN", "").strip()
+    token = (os.environ.get("CLOUDFLARE_AI_TOKEN") or os.environ.get("CLOUDFLARE_API_TOKEN") or "").strip()
     if not token or not os.environ.get("CLOUDFLARE_ACCOUNT_ID", "").strip():
         return None
     http = rawstore.session()

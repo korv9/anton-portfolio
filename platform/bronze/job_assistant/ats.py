@@ -70,7 +70,10 @@ NON_CUSTOM_ATS_HOSTS = frozenset({
     "arbetsformedlingen.se", "studentjob.se", "thehub.io", "ingenjorsjobb.se",
     "ledigajobb.se", "offentligajobb.se", "linkedin.com", "indeed.com",
     "glassdoor.com", "monster.se", "jobbsafari.se", "careerbuilder.se",
+    "onecruiter.com", "soknytt.se", "jappa.jobs", "captohr.se",
 })
+UNSUPPORTED_POLL_PROVIDERS = frozenset({"reachmee"})
+GONE_RECHECK_DAYS = 30
 CARRY_FORWARD_DAYS = 3
 NOT_A_BOARD = {"app", "www", "career", "careers", "jobs", "api"}
 TT = "{https://teamtailor.com/locations}"
@@ -82,8 +85,37 @@ IT_TITLE = re.compile(
     r"(?:engineer|ingenjör|utvecklare|developer|architect|arkitekt|tekniker|technician|specialist)"
     r"|utvecklare|developer|devops|sre|test ?automation|testautomatisering|cyber ?security|"
     r"informationssäkerhet|it[- ](?:support|säkerhet|security))", re.I)
-SWEDEN = re.compile(r"\b(?:sweden|sverige|se)\b|stockholm|göteborg|gothenburg|malmö|uppsala|linköping|"
-                    r"lund|umeå|västerås|örebro|norrköping|jönköping|helsingborg|luleå|karlstad|sundsvall", re.I)
+SWEDEN_COUNTRIES = frozenset({"se", "swe", "sweden", "sverige"})
+SWEDEN = re.compile(
+    r"\b(?:"
+    r"sweden|sverige|se|gothenburg|stockholm|göteborg|malmö|uppsala|linköping|lund|umeå|västerås|"
+    r"örebro|norrköping|jönköping|helsingborg|luleå|karlstad|sundsvall|solna|sundbyberg|kista|"
+    r"nacka|täby|järfälla|södertälje|huddinge|lidingö|sollentuna|danderyd|bromma|botkyrka|haninge|"
+    r"tyresö|upplands väsby|vallentuna|värmdö|österåker|nynäshamn|ekerö|salem|sigtuna|märsta|"
+    r"norrtälje|knivsta|mölndal|partille|kungälv|kungsbacka|lerum|alingsås|borås|trollhättan|"
+    r"vänersborg|uddevalla|skövde|lidköping|stenungsund|halmstad|varberg|falkenberg|växjö|"
+    r"kalmar|västervik|oskarshamn|visby|gotland|karlskrona|karlshamn|kristianstad|hässleholm|"
+    r"landskrona|trelleborg|ängelholm|ystad|eslöv|staffanstorp|lomma|kävlinge|höganäs|båstad|"
+    r"gävle|sandviken|hudiksvall|bollnäs|söderhamn|eskilstuna|nyköping|katrineholm|strängnäs|"
+    r"enköping|köping|arboga|sala|borlänge|falun|ludvika|avesta|mora|östersund|örnsköldsvik|"
+    r"härnösand|kramfors|sollefteå|timrå|skellefteå|piteå|boden|kalix|kiruna|gällivare|motala|"
+    r"mjölby|finspång|kumla|karlskoga|lindesberg|arvika|kristinehamn|värnamo|nässjö|vetlanda|"
+    r"tranås|älmhult|ljungby|skåne|västra götaland|östergötland|västmanland|södermanland|"
+    r"halland|blekinge|kronoberg|dalarna|värmland|västernorrland|jämtland|västerbotten|norrbotten"
+    r")\b",
+    re.I,
+)
+
+
+def is_sweden(location: str | None, country: str | None) -> bool | None:
+    """Structured country takes precedence over text matching; returns None when both are missing."""
+    c = (country or "").strip()
+    if c:
+        return c.casefold() in SWEDEN_COUNTRIES
+    loc = (location or "").strip()
+    if not loc:
+        return None
+    return bool(SWEDEN.search(loc))
 
 
 def boards_in(text: str | None) -> tuple[str, str] | None:
@@ -193,7 +225,6 @@ def posting(
     compensation: str | None = None,
     external_path: str | None = None,
 ) -> dict:
-    where = " ".join(filter(None, [location, country]))
     desc, redactions = ats_adapters.clean_description(description)
     clean_title = " ".join((title or "").split())
     row: dict = {
@@ -203,7 +234,7 @@ def posting(
         "remote": remote,
         "published": (published or "")[:10] or None,
         "url": url,
-        "sweden": bool(SWEDEN.search(where)) if where else None,
+        "sweden": is_sweden(location, country),
         "data_it": role(clean_title, desc or "")[0] != "other" or bool(IT_TITLE.search(clean_title)),
     }
     if requisition_id:
@@ -396,6 +427,14 @@ def breezy(raw: bytes) -> list[dict]:
     return ats_adapters.parse_breezy(raw, posting)
 
 
+def pinpoint(raw: bytes) -> list[dict]:
+    return ats_adapters.parse_pinpoint(raw, posting)
+
+
+def bamboohr(raw: bytes, slug: str = "") -> list[dict]:
+    return ats_adapters.parse_bamboohr(raw, slug, posting)
+
+
 FEEDS = {
     "teamtailor": ("https://{slug}.teamtailor.com/jobs.rss", teamtailor),
     "teamtailor_custom": ("https://{slug}/jobs.rss", teamtailor),
@@ -410,6 +449,8 @@ FEEDS = {
     "varbi": ("https://{slug}.varbi.com/se/", varbi),
     "jobylon": ("https://developer.jobylon.com/feeds/{slug}/?format=json", jobylon),
     "breezy": ("https://{slug}.breezy.hr/json", breezy),
+    "pinpoint": ("https://{slug}.pinpointhq.com/postings.json", pinpoint),
+    "bamboohr": ("https://{slug}.bamboohr.com/careers/list", bamboohr),
     "workday": ("workday://{slug}", None),
     "jsonld_career_page": ("jsonld://{slug}", None),
 }
@@ -424,12 +465,13 @@ def _get_with_retry(http, url: str, *, etag: str | None = None, last_modified: s
         headers["If-Modified-Since"] = last_modified
     kwargs = {"timeout": 10, **({"headers": headers} if headers else {})}
     response = http.get(url, **kwargs)
-    if getattr(response, "status_code", None) == 429:
-        try:
-            wait = int(response.headers.get("Retry-After", "2"))
-        except (ValueError, TypeError):
-            wait = 2
-        time.sleep(max(0, min(wait, 5)))
+    code = getattr(response, "status_code", None)
+    if code == 429:
+        wait = ats_adapters._retry_after_seconds(getattr(response, "headers", None), default=2.0, cap=5.0)
+        time.sleep(wait)
+        response = http.get(url, **kwargs)
+    elif code in (502, 503, 504):
+        time.sleep(1.5)
         response = http.get(url, **kwargs)
     if response.status_code == 304 and headers:
         return response
@@ -522,7 +564,7 @@ def read_board_conditional(
                 etag or prev.get("etag"),
                 lm or prev.get("last_modified"),
             )
-        found = parse(response.content)
+        found = parse(response.content, slug) if system == "bamboohr" else parse(response.content)
         if not _valid_positions(found) or (system == "varbi" and not found):
             raise ValueError("Unverifiable ATS listings")
     except Exception as error:  # one board's failure is logged and leaves the others
@@ -598,6 +640,9 @@ def adaptive_rank(
             return None
 
     for key_tuple in found:
+        if key_tuple[0] in UNSUPPORTED_POLL_PROVIDERS:
+            throttled.append(key_tuple)
+            continue
         info = found[key_tuple]
         bkey = f"{key_tuple[0]}/{key_tuple[1]}"
         st = board_state.get(bkey) or {}
@@ -606,6 +651,22 @@ def adaptive_rank(
         active_age = _days_since(st.get("last_active_at"))
         inactive_age = _days_since(st.get("inactive_since"))
         last_ok_age = _days_since(st.get("last_complete_at"))
+        last_checked_age = _days_since(st.get("last_checked_at"))
+        consec_fail = int(st.get("consecutive_failures") or 0)
+
+        # Cooldown permanently dead (404/410) or repeatedly failing boards to prevent chronic noise.
+        if st.get("gone"):
+            if st.get("last_complete_at") is None and consec_fail >= 3:
+                throttled.append(key_tuple)
+                continue
+            if last_checked_age is not None and last_checked_age < GONE_RECHECK_DAYS:
+                throttled.append(key_tuple)
+                continue
+        elif consec_fail >= 3 and last_checked_age is not None:
+            cooldown_days = min(14, 2 ** min(consec_fail - 2, 4))
+            if last_checked_age < cooldown_days:
+                throttled.append(key_tuple)
+                continue
 
         if (not is_hot and inactive_age is not None and inactive_age >= INACTIVE_THRESHOLD_DAYS
                 and last_ok_age is not None and last_ok_age < INACTIVE_POLL_INTERVAL_DAYS):
@@ -672,11 +733,8 @@ def _priority_orgs(today_date: date) -> tuple[set[str], set[str]]:
 
 
 def write_rows(path: Path, rows: list[dict]) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    data = "".join(json.dumps(r, ensure_ascii=False, sort_keys=True) + "\n" for r in rows).encode("utf-8")
-    tmp = path.with_suffix(".tmp")
-    tmp.write_bytes(gzip.compress(data, mtime=0))
-    tmp.replace(path)
+    from helpers.core.io import write_jsonl_gz
+    write_jsonl_gz(path, rows, sort_keys=True, ensure_ascii=False, allow_nan=False, atomic=True)
 
 
 def _load_board_state(folder: Path) -> tuple[Path, dict]:
@@ -723,6 +781,22 @@ def run(
         })
         if "web_discovery" not in entry["sources"]:
             entry["sources"].append("web_discovery")
+    # Also register ATS boards discovered across all-occupation JobAd Links snapshots.
+    links_disc = rawstore.RAW / "job_links" / "ats_discovery_latest.json"
+    if links_disc.is_file():
+        try:
+            for b in json.loads(links_disc.read_text(encoding="utf-8")).get("boards") or []:
+                if isinstance(b, dict) and b.get("system") and b.get("slug"):
+                    key_tuple = (b["system"], b["slug"])
+                    entry = found.setdefault(key_tuple, {
+                        "organisation_number": None,
+                        "employer": b.get("employer"),
+                        "sources": [],
+                    })
+                    if "job_links_all" not in entry["sources"]:
+                        entry["sources"].append("job_links_all")
+        except (OSError, ValueError):
+            pass
     state_path, board_state = _load_board_state(folder)
     failed_orgs = {
         info["organisation_number"]
@@ -822,6 +896,8 @@ def run(
                 "etag": etag,
                 "last_modified": lm,
                 "gone": False,
+                "consecutive_failures": 0,
+                "last_error_status": None,
                 "verified": True,
                 "suspected_empty": False,
                 "not_modified": not_mod,
@@ -835,14 +911,17 @@ def run(
             status_code = getattr(getattr(error, "response", None), "status_code", None)
             err = prev_state.get("pending_error") if prev_state.get("last_checked_at") == day else None
             row.update(status="failed", positions=None, truncated=row.get("truncated"), error=err or type(error).__name__)
+            is_gone = status_code in (404, 410) or prev_state.get("gone", False)
             board_state[key] = {
                 **prev_state, "last_checked_at": day, "pending_error": row["error"],
                 "pending_truncated": row["truncated"],
-                "gone": status_code in (404, 410) or prev_state.get("gone", False),
+                "gone": is_gone,
+                "consecutive_failures": int(prev_state.get("consecutive_failures") or 0) + 1,
+                "last_error_status": status_code,
             }
             last_ok = prev_state.get("last_complete_at")
             prev_pos = prev_state.get("positions") or []
-            if last_ok and prev_pos and _valid_positions(prev_pos):
+            if not is_gone and last_ok and prev_pos and _valid_positions(prev_pos):
                 try:
                     age = (today_date - date.fromisoformat(last_ok)).days
                 except ValueError:
@@ -906,10 +985,13 @@ def main() -> None:
         sys.exit(DEGRADED)
     if "skipped" not in found:
         write_atomic(status_path, {**status, "last_ok": stamp, **found})
+        failed_cnt = int(found.get("failed") or 0)
+        boards_cnt = int(found.get("boards") or 0)
+        degraded_boards = failed_cnt > max(3, int(boards_cnt * 0.05))
         ingest_run.commit_checkpoint(
             source, checkpoint_type="last_successful_run",
             checkpoint_value=found.get("day"), last_run_id=run_id,
-            status="degraded" if found.get("failed") else "ok",
+            status="degraded" if degraded_boards else "ok",
         )
         ingest_run.record_source_run(
             run_id=run_id, source_id=source, started_at=started,

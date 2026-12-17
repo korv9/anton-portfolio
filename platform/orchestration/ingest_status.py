@@ -32,21 +32,53 @@ def sources(subject: dict) -> list[str]:
                               + subject.get("sources", [])))
 
 
-def entry(subject: dict, started: str, error: str | None, warnings: list[str] | None = None) -> dict:
+def entry(
+    subject: dict,
+    started: str,
+    error: str | None,
+    warnings: list[str] | None = None,
+    *,
+    step_outcomes: list[dict] | None = None,
+) -> dict:
     server, repository, run = (os.environ.get(k) for k in
                                ("GITHUB_SERVER_URL", "GITHUB_REPOSITORY", "GITHUB_RUN_ID"))
     now = datetime.now(UTC)
     required = any("ingest" in step and not step.get("optional") for step in subject.get("steps", []))
+    warn_list = warnings or []
+    outcomes = step_outcomes or []
+    if outcomes:
+        steps_succeeded = sum(1 for s in outcomes if s.get("status") in ("success", "warning"))
+        steps_degraded = sum(1 for s in outcomes if s.get("status") in ("degraded", "time_budget_exceeded"))
+        steps_failed = sum(1 for s in outcomes if s.get("status") == "failed")
+    else:
+        steps_degraded = sum(1 for w in warn_list if w.startswith(("exit 3:", "time_budget_exceeded")))
+        steps_failed = sum(1 for w in warn_list if w.startswith("exit ") and not w.startswith("exit 3:"))
+        steps_succeeded = 0
+    all_optional_failed = (not required) and bool(outcomes) and steps_succeeded == 0
+    outcome = (
+        "failure"
+        if error or all_optional_failed
+        else "degraded"
+        if warn_list and not required
+        else "success"
+    )
+    recorded_at = now.isoformat(timespec="seconds")
     value = {
-        "recorded_at": now.isoformat(timespec="seconds"),
+        "recorded_at": recorded_at,
         "started_at": started,
         "duration_seconds": round((now - datetime.fromisoformat(started)).total_seconds(), 2),
-        "outcome": "failure" if error else "degraded" if warnings and not required else "success",
+        "outcome": outcome,
         "error": error,
-        "warnings": warnings or [],
+        "warnings": warn_list,
         "github_run": f"{server}/{repository}/actions/runs/{run}" if run else None,
         "sources": [rawstore.fetch_summary(s, since=started) for s in sources(subject)],
     }
+    if outcomes:
+        value["steps_succeeded"] = steps_succeeded
+        value["steps_degraded"] = steps_degraded
+        value["steps_failed"] = steps_failed
+    if outcome == "success" or (outcome == "degraded" and steps_succeeded > 0 and steps_failed == 0):
+        value["last_completed_at"] = recorded_at
     if any("/annual_reports.py" in step.get("ingest", "") for step in subject.get("steps", [])):
         # Keep the source's own timestamps. An interrupted run may leave an older report.
         report = ingest_run.read_status(rawstore.RAW / "job_assistant/annual_reports_status.json")
@@ -68,6 +100,8 @@ def merged(current: bytes | None, name: str, value: dict) -> dict:
     previous = subjects.get(name) if isinstance(subjects.get(name), dict) else {}
     if since := last_success(value) or last_success(previous):
         value = {**value, "last_success_at": since}
+    if completed := value.get("last_completed_at") or previous.get("last_completed_at"):
+        value = {**value, "last_completed_at": completed}
     return {"subjects": {**subjects, name: value}}
 
 
@@ -95,8 +129,16 @@ def write_merged(s3, bucket: str, name: str, value: dict, attempts: int = 5) -> 
             time.sleep(1 + attempt)
 
 
-def record(name: str, subject: dict, started: str, error: str | None, warnings: list[str] | None = None) -> None:
-    value = entry(subject, started, error, warnings)
+def record(
+    name: str,
+    subject: dict,
+    started: str,
+    error: str | None,
+    warnings: list[str] | None = None,
+    *,
+    step_outcomes: list[dict] | None = None,
+) -> None:
+    value = entry(subject, started, error, warnings, step_outcomes=step_outcomes)
     LOCAL.parent.mkdir(parents=True, exist_ok=True)
     local = merged(LOCAL.read_bytes() if LOCAL.is_file() else None, name, value)
     LOCAL.write_text(json.dumps(local, indent=1) + "\n", encoding="utf-8")

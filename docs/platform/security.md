@@ -1,15 +1,14 @@
 # Security checks
 
-The site is static files behind a Cloudflare Worker, which also answers the Workers AI and job
-assistant APIs (`worker/`). Production credentials belong in the GitHub
+The site is static files behind a Cloudflare Worker (`worker/`), which serves `/api/auth/*`,
+`/api/jobs/*`, and owner-only `/api/platform/diagnostics`. Production credentials belong in the GitHub
 `anton-portfolio` environment and Cloudflare secrets. PR CI has no R2 credentials.
 Data publication jobs accept only `main` and use the separate environment.
 
 ## The Worker
 
-The Worker fails closed. Both `/api/embed` and `/api/answer` take POST only, answer 403 to a request
-with another site's `Origin`, and answer 503 when the `RATE_LIMITER` binding is missing, because
-Workers AI spends the account's neurons. `/api/jobs/*` and `/api/auth/*` also answer 503 without the limiter.
+The Worker fails closed. `/api/jobs/*`, `/api/auth/*`, and `/api/platform/diagnostics` answer 503
+when the `RATE_LIMITER` binding is missing, and refuse foreign `Origin` headers.
 
 Multi-user authentication (`worker/auth.ts`) implements Google OAuth 2.0 Authorization Code Flow with PKCE (`S256`) using Web Crypto APIs only:
 - `GET /api/auth/google/login` issues an HMAC-signed `__Host-oauth_state` cookie (`HttpOnly`, `Secure`, `SameSite=Lax`, `Path=/`, `Max-Age=600`).
@@ -81,7 +80,6 @@ GitHub settings verified and updated on 15 October 2026:
 - `main` requires both CI jobs, Dependency audit and Secret scan from GitHub
   Actions, an up-to-date branch and resolved review conversations. The protections
   also apply to administrators; force pushes and branch deletion are disabled.
-  The `ML tests` job added to `ci.yml` on 2026-11-01 is not a required check.
 - No R2 access or secret key was present in repository secrets. R2 credentials
   were present in the separate environment. Their bucket permissions have not
   been checked in Cloudflare.

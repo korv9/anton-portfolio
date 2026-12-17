@@ -1,6 +1,7 @@
 /** Display names for the job assistant's marks, numbers and dates. */
 import { currentLocale, l } from '../i18n'
 import { type Facts, type Mine } from './data'
+import { ROLE_NAMES } from './model'
 import { parseTimestamp } from './query'
 
 const MARK: Record<Mine, [string, string]> = {
@@ -42,6 +43,13 @@ export function clock(iso: string, today: string) {
   })
 }
 export { expTone } from './model'
+
+/** Human-readable localized role label from a role code. */
+export function prettyRole(code: string): string {
+  return ROLE_NAMES[code]
+    ? l(...ROLE_NAMES[code])
+    : code.replace(/_/g, ' ').replace(/\b\w/g, (m) => m.toUpperCase())
+}
 
 /** Short experience summary from extracted ad facts, e.g. "1–3 yrs", "2+ yrs", "Junior (0–2 yrs)", "Senior". */
 export function expLabel(facts?: Facts): string {

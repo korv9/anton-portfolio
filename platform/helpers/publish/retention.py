@@ -69,6 +69,36 @@ def plan(s3, bucket: str, keep: int = 2, min_age: timedelta = timedelta(days=7),
     return result
 
 
+def plan_platform_catalog(s3, bucket: str, keep: int = 2, min_age: timedelta = timedelta(days=7), now=None) -> dict:
+    """Plan deletion of superseded status/platform/<dataset>/ detail prefixes while protecting the active dataset."""
+    now = now or datetime.now(timezone.utc)
+    data, _ = release.read(s3, bucket, "status/platform-catalog.json")
+    if data is None:
+        return {"active": None, "kept": [], "deleted": [], "keys": []}
+    cat = release.strict_json(data)
+    active = cat.get("dataset")
+    if not isinstance(active, str) or not active:
+        return {"active": None, "kept": [], "deleted": [], "keys": []}
+    objects: dict[str, list[dict]] = {}
+    for obj in listing(s3, bucket, "status/platform/"):
+        parts = obj["Key"].split("/")
+        if len(parts) >= 4 and parts[2]:
+            objects.setdefault(parts[2], []).append(obj)
+    by_age = sorted(
+        (ds for ds in objects if ds != active),
+        key=lambda ds: max(o["LastModified"] for o in objects[ds]),
+        reverse=True,
+    )
+    kept = {active} | set(by_age[:keep])
+    cutoff = now - min_age
+    deleted = sorted(
+        ds for ds, objs in objects.items()
+        if ds not in kept and max(o["LastModified"] for o in objs) < cutoff
+    )
+    keys = sorted(o["Key"] for ds in deleted for o in objects[ds])
+    return {"active": active, "kept": sorted(kept & objects.keys()), "deleted": deleted, "keys": keys}
+
+
 def delete(s3, bucket: str, keys: list[str]):
     for start in range(0, len(keys), 1000):
         batch = [{"Key": key} for key in keys[start:start + 1000]]
@@ -89,10 +119,14 @@ def main():
             raise ValueError("--keep and --min-age-days must be at least 1")
         s3, bucket = release.client()
         result = plan(s3, bucket, args.keep, timedelta(days=args.min_age_days))
+        catalog_plan = plan_platform_catalog(s3, bucket, args.keep, timedelta(days=args.min_age_days))
         if args.apply:
-            delete(s3, bucket, [key for group in result.values() for key in group["keys"]])
-        print(json.dumps({"applied": args.apply, "groups": {
-            group: {**entry, "keys": len(entry["keys"])} for group, entry in result.items()}}))
+            delete(s3, bucket, [key for group in result.values() for key in group["keys"]] + catalog_plan["keys"])
+        print(json.dumps({
+            "applied": args.apply,
+            "groups": {group: {**entry, "keys": len(entry["keys"])} for group, entry in result.items()},
+            "platform_catalog": {**catalog_plan, "keys": len(catalog_plan["keys"])},
+        }))
     except Exception as error:
         parser.exit(1, f"Retention stopped: {error}\n")
 

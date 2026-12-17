@@ -47,15 +47,6 @@ h3 {
 main {
   overflow-x: clip;
 }
-.report {
-  max-width: none;
-  margin: auto;
-  padding: clamp(3.5rem, 6vw, 6rem) clamp(1rem, 6vw, 6rem);
-  scroll-margin-top: 70px;
-}
-.report + .report {
-  border-top: 1px solid var(--line);
-}
 select {
   min-width: 120px;
   padding: 0.5rem 2rem 0.5rem 0.6rem;
@@ -63,17 +54,6 @@ select {
   background: var(--paper);
   border-radius: 3px;
   color: var(--ink);
-}
-.chart-wrap {
-  padding: 0.5rem 1rem 1rem;
-}
-.grid-line {
-  stroke: var(--line);
-  stroke-width: 1;
-}
-.axis-label {
-  fill: var(--muted);
-  font-size: 0.75rem;
 }
 button:focus-visible,
 a:focus-visible,
@@ -84,27 +64,11 @@ summary:focus-visible {
 }
 
 @media (max-width: 680px) {
-  .report {
-    padding-top: 5rem;
-  }
   select {
     width: 100%;
-  }
-  .chart-wrap {
-    overflow-x: auto;
-    padding-left: 0;
-    padding-right: 0;
   }
   footer {
     flex-direction: column;
     gap: 0.5rem;
-  }
-}
-@media (prefers-reduced-motion: reduce) {
-  html {
-    scroll-behavior: auto;
-  }
-  * {
-    transition: none !important;
   }
 }

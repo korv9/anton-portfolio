@@ -232,6 +232,7 @@ def main() -> int:
         pending = [f for f in eligible if state["read"].get(f[0]) != f[1]]
         result["files_remaining"] = len(pending)
         queue = deque(sorted(pending, key=lambda f: order(f[0])))
+        cooled_down = 0
         while queue and result["files_attempted"] < args.max_files:
             # A large archive may need the whole window. Leave it queued for next time
             # instead of charging a failed download to the next small slice of time.
@@ -240,7 +241,7 @@ def main() -> int:
             key, etag, size = queue.popleft() if oldest else queue.pop()
             failed = failures.get(key, {})
             if failed.get("etag") == etag and failed["retry_after"] > now:
-                result["error_category"] = failed["category"]
+                cooled_down += 1
                 continue
             if size > budget.bytes_left:
                 continue
@@ -272,7 +273,7 @@ def main() -> int:
             result["files_remaining"] -= 1
             print(f"{key}: committed, {limit - budget.bytes_left} bytes received this run", flush=True)
         if pending and not result["files_attempted"] and not result["error_category"]:
-            result["error_category"] = "byte_budget_exceeded"
+            result["error_category"] = "cooldown" if cooled_down else "byte_budget_exceeded"
     except SOURCE_ERRORS as error:
         result["error_category"] = category(error) if budget.bytes_left else "byte_budget_exceeded"
         print(f"annual reports: {result['error_category']} ({type(error).__name__})", flush=True)

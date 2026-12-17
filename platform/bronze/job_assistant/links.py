@@ -130,7 +130,45 @@ def project(row: dict, *, all_ssyk: bool = False) -> dict | None:
     }
 
 
-def extract(archive: bytes, *, all_ssyk: bool = False) -> tuple[list[dict], int]:
+def _accumulate_discovery(raw: dict, discovery: dict) -> None:
+    """Extract lightweight ATS board & employer domain metadata BEFORE occupational filtering."""
+    from urllib.parse import urlparse
+    from bronze.job_assistant import ats_discover
+
+    posting = raw.get("originalJobPosting") or {}
+    org = posting.get("hiringOrganization") or {}
+    employer = (org.get("name") or "").strip() or None
+    urls: list[str] = []
+    if isinstance(org.get("url"), str) and org["url"].startswith("http"):
+        urls.append(org["url"])
+    for link in raw.get("sourceLinks") or ():
+        if isinstance(link, dict) and isinstance(link.get("link"), str) and link["link"].startswith("http"):
+            urls.append(link["link"])
+    boards = discovery.setdefault("boards", {})
+    domains = discovery.setdefault("domains", {})
+    for u in urls:
+        detected = ats_discover.detect_board_from_url(u)
+        if detected:
+            bkey = f"{detected[0]}/{detected[1]}"
+            rec = boards.setdefault(bkey, {
+                "system": detected[0],
+                "slug": detected[1],
+                "employer": employer,
+                "ad_count": 0,
+            })
+            rec["ad_count"] += 1
+            if employer and not rec["employer"]:
+                rec["employer"] = employer
+            continue
+        host = (urlparse(u).hostname or "").lower().removeprefix("www.")
+        if host and not ats_discover._is_non_company_host(host):
+            drec = domains.setdefault(host, {"domain": host, "employer": employer, "ad_count": 0})
+            drec["ad_count"] += 1
+            if employer and not drec["employer"]:
+                drec["employer"] = employer
+
+
+def extract(archive: bytes, *, all_ssyk: bool = False, discovery: dict | None = None) -> tuple[list[dict], int]:
     """The projected rows of one day's archive, and the archive's row count."""
     rows, total, seen = [], 0, set()
     with tarfile.open(fileobj=io.BytesIO(archive), mode="r:gz") as tar:
@@ -141,7 +179,10 @@ def extract(archive: bytes, *, all_ssyk: bool = False) -> tuple[list[dict], int]
             if not line.strip():
                 continue
             total += 1
-            row = project(json.loads(line), all_ssyk=all_ssyk)
+            raw = json.loads(line)
+            if discovery is not None:
+                _accumulate_discovery(raw, discovery)
+            row = project(raw, all_ssyk=all_ssyk)
             if row is None:
                 continue
             if row["link_id"] in seen:
@@ -174,14 +215,28 @@ def ingest(day: str, http, *, all_ssyk: bool = False) -> Path:
     if getattr(response, "status_code", 200) != 200:
         raise OSError("Incomplete JobAd Links transfer")
     archive = response.content
-    rows, total = extract(archive, all_ssyk=all_ssyk)
+    discovery: dict = {"boards": {}, "domains": {}}
+    rows, total = extract(archive, all_ssyk=all_ssyk, discovery=discovery)
     check(rows, previous_rows(day), day)
     payload = "".join(json.dumps(r, ensure_ascii=False, sort_keys=True) + "\n" for r in rows).encode("utf-8")
     body = {"filter": "all_ssyk" if all_ssyk else "ssyk_lvl4 in Data/IT",
             "archive_sha256": hashlib.sha256(archive).hexdigest(),
             "archive_bytes": len(archive), "archive_rows": total, "rows": len(rows)}
     path = rawstore.store(SOURCE, relative(day), payload, url=url, body=body, served=response.headers)
-    print(f"{day}: {len(rows)} of {total} ads kept ({body['filter']})", flush=True)
+    # Persist all-occupation employer & ATS discovery metadata (no descriptions) for ats.py / ats_discover.py.
+    from helpers.core.io import write_json
+    write_json(
+        rawstore.RAW / SOURCE / "ats_discovery_latest.json",
+        {
+            "day": day,
+            "archive_rows": total,
+            "boards": list(discovery["boards"].values()),
+            "domains": list(discovery["domains"].values()),
+        },
+        atomic=True,
+    )
+    print(f"{day}: {len(rows)} of {total} ads kept ({body['filter']}); "
+          f"{len(discovery['boards'])} ATS boards & {len(discovery['domains'])} employer domains discovered", flush=True)
     return path
 
 

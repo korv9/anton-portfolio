@@ -267,21 +267,6 @@ img {
 .btn-text:hover {
   color: var(--ink);
 }
-.feature-pick button {
-  transition:
-    background-color var(--dur) var(--ease),
-    color var(--dur) var(--ease),
-    transform 100ms var(--ease);
-}
-.feature-pick button:hover {
-  background: var(--color-panel);
-}
-.feature-pick button[aria-pressed='true'] {
-  border-color: var(--ink);
-  background: var(--ink);
-  color: var(--color-ink-inverse);
-}
-.feature-pick button:active,
 .btn:active,
 .btn-quiet:active {
   transform: scale(0.98);

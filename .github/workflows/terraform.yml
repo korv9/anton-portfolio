@@ -9,7 +9,6 @@ on:
     branches: [main]
     paths:
       - 'infra/**'
-      - 'infra/cloudflare/r2-cors.json'
       - '.github/workflows/terraform.yml'
   workflow_dispatch:
     inputs:

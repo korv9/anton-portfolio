@@ -19,6 +19,7 @@ from helpers.observability.runs import LOG_IDS, stamp
 from helpers.storage.warehouse_store import git_commit
 
 PROFILE_ROWS = 5_000
+FULL_PROFILE_TABLES = frozenset({"dim_job", "dim_organisation", "fact_ted_award", "fact_source_run"})
 BRONZE_ROWS = 250  # JSON views may materialize large nested values even with a small projection.
 SAMPLE_ROWS = 40
 LAYERS = ("bronze", "silver", "gold")
@@ -169,6 +170,8 @@ def permitted(field: str, value):
 
 
 def profile_limit(table: dict) -> int:
+    if table["name"] in FULL_PROFILE_TABLES and table["materialization"] == "table":
+        return 50_000
     if table["layer"] == "bronze" or (table["materialization"] == "view" and table["name"] not in PROJECT):
         return BRONZE_ROWS
     return PROFILE_ROWS
@@ -308,8 +311,10 @@ def generate(db, target: Path, out: Path, release: str | None = None, seconds: f
     except (duckdb.Error, ValueError, OSError) as exc:
         print(f"Coverage or evidence incomplete ({type(exc).__name__})")
     # Prioritise the canonical models when only part of the profiling budget remains.
+    catalog["profile_incomplete"] = False
     for table in sorted(catalog["tables"], key=lambda t: t["name"] not in PROJECT):
         if time.monotonic() >= deadline:
+            catalog["profile_incomplete"] = True
             break
         if table["layer"] == "published":
             continue
@@ -319,8 +324,6 @@ def generate(db, target: Path, out: Path, release: str | None = None, seconds: f
             if table["materialization"] == "table":
                 table["rows"] = db.execute(f"select count(*) from {relation}").fetchone()[0]
             detail = profile(db, table, catalog["dataset"])
-            save(details / f"{name}.json", detail)
-            table["sample_rows"] = len(detail["sample"])
             n = detail["profile_rows"]
             if table["rows"] is None:
                 limit = profile_limit(table)
@@ -328,6 +331,11 @@ def generate(db, target: Path, out: Path, release: str | None = None, seconds: f
                     table["rows"] = n
                 elif name in PROJECT:
                     table["rows"] = db.execute(f"select count(*) from {relation}").fetchone()[0]
+            detail["profile_method"] = (
+                "full" if (table["rows"] is not None and n >= table["rows"]) else "bounded_prefix"
+            )
+            save(details / f"{name}.json", detail)
+            table["sample_rows"] = len(detail["sample"])
             if n:
                 catalog["null_rates"][name] = {k: round(v["nulls"] / n, 5) for k, v in detail["profiles"].items()}
         except (duckdb.Error, ValueError, OSError) as exc:

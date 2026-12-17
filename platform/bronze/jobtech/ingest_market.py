@@ -23,7 +23,6 @@ harmonises the older upper-case codes (2020-2021) with the later labels.
 from __future__ import annotations
 
 import argparse
-import hashlib
 import json
 import re
 import time
@@ -99,11 +98,8 @@ def publication_day(ad: dict) -> str:
 
 
 def sha256(path: Path) -> str:
-    digest = hashlib.sha256()
-    with path.open("rb") as handle:
-        for chunk in iter(lambda: handle.read(1 << 20), b""):
-            digest.update(chunk)
-    return digest.hexdigest()
+    from helpers.core.io import sha256_file
+    return sha256_file(path)
 
 
 ADS_COLUMNS = ["publication_month", "field_id", "field", "group_id", "ssyk",

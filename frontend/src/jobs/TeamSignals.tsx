@@ -8,23 +8,14 @@ import { l } from '../i18n'
 import { loaded, useJson } from '../useJson'
 import BrickSurface from './BrickSurface'
 import { https } from './data'
+import { prettyRole } from './labels'
 import type { BrickGroup } from './mapBricks'
-import {
-  ROLE_NAMES,
-  type Delivered,
-  type ExpTone,
-  type Features,
-} from './model'
+import { type Delivered, type ExpTone, type Features } from './model'
 
 type Props = {
   since: string
   onEmployer: (number: string) => void
 }
-
-const prettyRole = (r: string) =>
-  ROLE_NAMES[r]
-    ? l(...ROLE_NAMES[r])
-    : r.replace(/_/g, ' ').replace(/\b\w/g, (ch) => ch.toUpperCase())
 
 export default function TeamSignals({ since, onEmployer }: Props) {
   const adsFile = loaded(useJson<Delivered['ads']>('job-assistant/ads.json'))

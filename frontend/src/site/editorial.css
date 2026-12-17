@@ -8,7 +8,7 @@
 .project-shell #main {
   padding: 0 var(--gutter) var(--sp-7);
 }
-.project-shell #main :is(.ds-container, .politik-main) {
+.project-shell #main .ds-container {
   padding-inline: 0;
   max-width: none;
 }
@@ -29,35 +29,8 @@
   letter-spacing: -0.035em;
   text-wrap: balance;
 }
-.project-shell #main .dk-kpis {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 1.5rem 3rem;
-  margin-block: 1rem 3rem;
-}
-.project-shell #main .dk-kpi {
-  flex: 1 1 12rem;
-  background: transparent;
-  border: 0;
-  padding: 0.75rem 0;
-}
-.project-shell #main .dk-kpi dd {
-  font-size: 1.8rem;
-}
-.project-shell #main .report {
-  margin-block: var(--sp-section);
-  border: 0;
-  padding: 0;
-}
 .project-shell #main [id] {
   scroll-margin-top: 110px;
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .project-shell #main * {
-    animation: none;
-    scroll-behavior: auto;
-  }
 }
 
 /* The loading line while a lazy page arrives (App.tsx). */

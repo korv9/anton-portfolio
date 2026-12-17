@@ -9,6 +9,8 @@ from __future__ import annotations
 import html as html_lib
 import json
 import re
+import time
+from email.utils import parsedate_to_datetime
 from xml.etree import ElementTree
 
 from helpers.job_content import redact
@@ -31,6 +33,8 @@ JOBYLON_FEED_URL = re.compile(
 )
 BREEZY_URL = re.compile(r"https://(?P<slug>[\w-]+)\.breezy\.hr(?:/|$)", re.I)
 REACHMEE_URL = re.compile(r"https://web\d*\.reachmee\.com/ext/(?P<slug>[A-Za-z0-9_-]+/\d+)", re.I)
+PINPOINT_URL = re.compile(r"https://(?P<slug>[\w-]+)\.pinpointhq\.com(?:/|$)", re.I)
+BAMBOOHR_URL = re.compile(r"https://(?P<slug>[\w-]+)\.bamboohr\.com/careers(?:/|$)", re.I)
 
 
 def clean_description(raw: str | None, *, max_chars: int = 12_000) -> tuple[str | None, int]:
@@ -66,6 +70,16 @@ def detect_extended_board(text: str | None) -> tuple[str, str] | None:
     rm = REACHMEE_URL.search(text)
     if rm:
         return ("reachmee", rm.group("slug"))
+    pm = PINPOINT_URL.search(text)
+    if pm:
+        slug = pm.group("slug").lower()
+        if slug not in ("app", "www", "api"):
+            return ("pinpoint", slug)
+    bhm = BAMBOOHR_URL.search(text)
+    if bhm:
+        slug = bhm.group("slug").lower()
+        if slug not in ("app", "www", "api"):
+            return ("bamboohr", slug)
     return None
 
 
@@ -144,6 +158,20 @@ def enrich_workday_detail(row: dict, raw: bytes) -> dict:
     return row
 
 
+def _retry_after_seconds(headers, default: float = 2.0, cap: float = 15.0) -> float:
+    raw = (headers or {}).get("Retry-After") or (headers or {}).get("retry-after")
+    if not raw:
+        return default
+    try:
+        return max(0.0, min(float(raw), cap))
+    except (ValueError, TypeError):
+        try:
+            dt = parsedate_to_datetime(str(raw))
+            return max(0.0, min(dt.timestamp() - time.time(), cap))
+        except (ValueError, TypeError, OverflowError):
+            return default
+
+
 def fetch_workday(
     http,
     slug: str,
@@ -160,13 +188,25 @@ def fetch_workday(
     first_raw = b"{}"
     total = 0
     for page in range(max_pages):
+        if page > 0:
+            time.sleep(0.25)
         offset = page * WORKDAY_PAGE_SIZE
-        resp = http.post(
-            endpoint,
-            json={"appliedFacets": {}, "limit": WORKDAY_PAGE_SIZE, "offset": offset, "searchText": ""},
-            headers=headers,
-            timeout=10,
-        )
+        resp = None
+        for attempt in range(3):
+            resp = http.post(
+                endpoint,
+                json={"appliedFacets": {}, "limit": WORKDAY_PAGE_SIZE, "offset": offset, "searchText": ""},
+                headers=headers,
+                timeout=10,
+            )
+            code = getattr(resp, "status_code", None)
+            if code == 429 and attempt < 2:
+                time.sleep(_retry_after_seconds(getattr(resp, "headers", None), default=2.0 * (attempt + 1), cap=15.0))
+                continue
+            if code in (502, 503, 504) and attempt < 1:
+                time.sleep(1.5)
+                continue
+            break
         resp.raise_for_status()
         if resp.status_code != 200:
             raise ValueError("Incomplete Workday response")
@@ -298,9 +338,75 @@ def _iter_job_postings(obj) -> list[dict]:
         graph = obj.get("@graph")
         if graph:
             out.extend(_iter_job_postings(graph))
-        for key in ("itemListElement", "mainEntity"):
+        for key in ("itemListElement", "mainEntity", "item"):
             if key in obj:
                 out.extend(_iter_job_postings(obj[key]))
+    return out
+
+
+def parse_pinpoint(raw: bytes, make_posting) -> list[dict]:
+    """Parse Pinpoint public JSON feed (https://{slug}.pinpointhq.com/postings.json)."""
+    data = json.loads(raw)
+    items = feed_items(data, "data")
+    out: list[dict] = []
+    for j in items:
+        if not isinstance(j, dict):
+            continue
+        title = j.get("title")
+        url = j.get("url")
+        if not title or not url:
+            continue
+        loc = j.get("location") if isinstance(j.get("location"), dict) else {}
+        city = loc.get("city") or loc.get("name")
+        country = loc.get("country")
+        wp = str(j.get("workplace_type") or "").lower()
+        workplace_model = "remote" if "remote" in wp else ("hybrid" if "hybrid" in wp else ("onsite" if "onsite" in wp or "on_site" in wp else None))
+        is_remote = True if workplace_model == "remote" else (False if workplace_model else None)
+        out.append(make_posting(
+            title,
+            city,
+            country,
+            is_remote,
+            j.get("published_at") or j.get("created_at"),
+            url,
+            j.get("id"),
+            description=j.get("description"),
+            department=(j.get("job") or {}).get("department", {}).get("name") if isinstance(j.get("job"), dict) and isinstance((j.get("job") or {}).get("department"), dict) else None,
+            employment_type=j.get("employment_type_text") or j.get("employment_type"),
+            workplace_model=workplace_model,
+            application_deadline=j.get("deadline_at"),
+        ))
+    return out
+
+
+def parse_bamboohr(raw: bytes, slug: str, make_posting) -> list[dict]:
+    """Parse BambooHR public careers JSON list (https://{slug}.bamboohr.com/careers/list)."""
+    data = json.loads(raw)
+    items = feed_items(data, "result")
+    out: list[dict] = []
+    for j in items:
+        if not isinstance(j, dict):
+            continue
+        title = j.get("jobOpeningName") or j.get("title")
+        jid = j.get("id")
+        if not title or not jid:
+            continue
+        loc = j.get("location") if isinstance(j.get("location"), dict) else {}
+        city = loc.get("city") or loc.get("state")
+        country = loc.get("country")
+        is_remote = bool(j.get("isRemote")) if j.get("isRemote") is not None else None
+        out.append(make_posting(
+            title,
+            city,
+            country,
+            is_remote,
+            None,
+            f"https://{slug}.bamboohr.com/careers/{jid}",
+            jid,
+            department=j.get("departmentLabel"),
+            employment_type=j.get("employmentStatusLabel"),
+            workplace_model="remote" if is_remote else None,
+        ))
     return out
 
 
@@ -309,11 +415,14 @@ def parse_jsonld_career_page(raw: bytes, make_posting, *, page_url: str = "") ->
     html = raw.decode("utf-8", errors="replace")
     postings: list[dict] = []
     for block in JSONLD_SCRIPT_RE.findall(html):
-        data = json.loads(block.strip())
+        try:
+            data = json.loads(block.strip())
+        except ValueError:
+            continue
         for jp in _iter_job_postings(data):
             title = jp.get("title") or jp.get("name")
             if not title:
-                raise ValueError("Missing JobPosting title")
+                continue
             loc_obj = jp.get("jobLocation")
             if isinstance(loc_obj, list):
                 loc_obj = loc_obj[0] if loc_obj else None

@@ -77,12 +77,12 @@ web discovery stays disabled unless `WEB_DISCOVERY_PROVIDER` and
 
 ## Medallion layers
 
-- Bronze (`models/bronze`, `stg_*`) reads one source as it is: one row per source record, every
+- Bronze (`bronze/`, `stg_*`) reads one source as it is: one row per source record, every
   column typed and named, the file it came from kept as a column.
-- Silver (`models/silver`, `int_*`) holds the entities and events at a declared grain. It
+- Silver (`silver/`, `int_*`) holds the entities and events at a declared grain. It
   deduplicates, applies the source's rules and joins sources that describe the same thing. A rule
   used by several models is written once, as a silver model or a macro (`macros/market.sql`).
-- Gold (`models/gold`, `dim_*`, `fct_*`, `mart_*`) shapes silver for a product: the marts the
+- Gold (`gold/`, `dim_*`, `fact_*`, `bridge_*`, `mart_*`) shapes silver for a product: the marts the
   exports read.
 
 ## Subjects

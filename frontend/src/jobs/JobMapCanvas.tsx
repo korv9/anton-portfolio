@@ -6,7 +6,7 @@
 import { useCallback, useEffect, useMemo, useRef, type ReactNode } from 'react'
 import { l } from '../i18n'
 import type { AdGroup } from './grouping'
-import { expLabel, expTone, num } from './labels'
+import { expTone, num } from './labels'
 import type { ExpTone, Row } from './model'
 import type { BrickGroup } from './mapBricks'
 import type { TechEvaluation } from './techMatch'
@@ -106,9 +106,6 @@ type CardBox = {
   w: number
   h: number
   tone: ExpTone
-  orgPlace: string
-  exp: string
-  techLine: string
   skills: { name: string; matched: boolean }[]
   yearsBadge: { num: string; unit: string }
 }
@@ -171,9 +168,6 @@ function layoutScene(
             w: CARD_W,
             h: CARD_H,
             tone: item.tone,
-            orgPlace: item.subtitle,
-            exp: '',
-            techLine: item.skills.map((s) => s.name).join(' · '),
             skills: item.skills,
             yearsBadge: item.badge,
           })
@@ -222,15 +216,6 @@ function layoutScene(
           let rowIdx = 0
           for (const r of rows) {
             const tone = expTone(r.facts)
-            const place =
-              r.ad.municipality ?? r.ad.region ?? l('Sweden', 'Sverige')
-            const wm = r.work_mode ?? r.facts?.work_mode
-            const modeTag =
-              wm === 'remote'
-                ? l(' · Remote', ' · Distans')
-                : wm === 'hybrid'
-                  ? l(' · Hybrid', ' · Hybrid')
-                  : ''
             const skills = r.features ?? []
             const matched = skills.filter((f) => chosenSet.has(f))
             const ordered = [
@@ -248,9 +233,6 @@ function layoutScene(
               w: CARD_W,
               h: CARD_H,
               tone,
-              orgPlace: `${r.ad.employer} · ${place}${modeTag}`,
-              exp: expLabel(r.facts),
-              techLine: ordered.join(' · '),
               skills: ordered.map((name) => ({
                 name,
                 matched: matchedSet.has(name),

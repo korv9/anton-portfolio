@@ -20,6 +20,7 @@ select
     json ->> 'workplace_model' as workplace_model,
     try_cast(json ->> 'application_deadline' as date) as application_deadline,
     json ->> 'compensation' as compensation,
+    coalesce(try_cast(json ->> 'carried_forward' as boolean), false) as carried_forward,
     cast(null as varchar) as source_file,
     cast(null as timestamptz) as ingested_at
 from {{ raw_or_empty('job_ats', 'positions', 'job_ats/positions/*.jsonl.gz') }}

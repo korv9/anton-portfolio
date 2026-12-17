@@ -43,7 +43,8 @@ import re
 import sys
 from datetime import datetime, timezone
 from pathlib import Path
-from urllib.parse import quote
+
+import duckdb
 
 from bronze.job_assistant.ads import write_atomic  # noqa: E402
 from gold.job_assistant.export_texts import iso, rows  # noqa: E402
@@ -94,7 +95,8 @@ def contract_matches_by_org(db) -> dict[str, list[dict]]:
             from gold.fact_contract_job_match
             order by match_score desc, job_published_date desc
         """)
-    except Exception:
+    except duckdb.CatalogException as exc:
+        print(f"organisations: fact_contract_job_match unavailable ({exc})", file=sys.stderr)
         return {}
     for r in found:
         num = r["organisation_number"]
@@ -190,6 +192,7 @@ def build(db, now: datetime) -> dict:
                 d.has_insolvency_warning as insolvency_warning,
                 d.business_description,
                 d.hq_city,
+                d.domain,
                 m.open_ad_count as open_ads,
                 m.last_ad_date as last_ad,
                 m.open_elsewhere_count as open_elsewhere,

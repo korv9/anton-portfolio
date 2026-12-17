@@ -180,6 +180,8 @@ def collect(s3, bucket):
         if step in SOURCES:
             stage["source"] = SOURCES[step]
             source_metrics(run, stage, history)
+            if not stage.get("last_success_at") and stage["status"] == "success":
+                stage["last_success_at"] = stage["completed_at"]
         if stage["status"] in {"degraded", "failed", "time_budget_exceeded", "warning"} and status == "success":
             run["status"] = "degraded"
         run["stages"].append(stage)

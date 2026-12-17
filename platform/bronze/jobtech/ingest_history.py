@@ -11,9 +11,6 @@ import time
 import zipfile
 
 import duckdb
-import requests
-from requests.adapters import HTTPAdapter
-from urllib3.util.retry import Retry
 
 from helpers.archive_tls import VERIFY
 
@@ -31,9 +28,8 @@ def download(year, directory, on_checkpoint=None):
         print(f'Using cached {target}', flush=True)
         return target, url
     partial = target.with_suffix('.zip.part')
-    with requests.Session() as session:
-        session.mount('https://', HTTPAdapter(max_retries=Retry(total=4, backoff_factor=2,
-            status_forcelist=[429, 500, 502, 503, 504])))
+    from helpers.storage import rawstore
+    with rawstore.session(retries=4) as session:
         offset = partial.stat().st_size if partial.exists() else 0
         headers = {'Range': f'bytes={offset}-'} if offset else {}
         with session.get(url, headers=headers, stream=True, timeout=(30, 120), verify=VERIFY) as response:

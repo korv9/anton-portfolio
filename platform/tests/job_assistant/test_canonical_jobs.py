@@ -2,7 +2,6 @@
 import json
 import sys
 from datetime import datetime, timezone
-from pathlib import Path
 from unittest.mock import Mock, patch
 
 import duckdb
@@ -261,9 +260,7 @@ def test_pii_guards_toctou_features_and_international_phone():
 def test_high_bug_regressions_duplicates_currency_and_ixbrl():
     """Regression: removed ads keep duplicate_of, signals._to_sek converts currencies & rejects NaN/Inf,
     and iXBRL number() handles zerodash, unicode minus, and Swedish comma decimals."""
-    import math
     from bronze.job_assistant import ads as ads_mod
-    from helpers.vacancy_dedup import deduplicate_listings
     from bronze.job_assistant import companies
     from gold.job_assistant import signals
 
@@ -342,3 +339,100 @@ def test_medium_bug_regressions_timezone_and_tier3_dedup():
         },
     ])
     assert len(far_apart) == 2
+
+
+def test_sprint16_ats_cooldown_and_retry_after():
+    """Incident C regression: adaptive_rank skips unsupported reachmee, cools down gone/failing boards, and parses Retry-After."""
+    from datetime import date
+    from bronze.job_assistant import ats, ats_adapters
+
+    today = date(2026, 12, 17)
+    found = {
+        ("reachmee", "acme"): {"organisation_number": "5560000001", "sources": ["x"]},
+        ("lever", "dead-co"): {"organisation_number": "5560000002", "sources": ["x"]},
+        ("teamtailor_custom", "broken.se"): {"organisation_number": "5560000003", "sources": ["x"]},
+        ("greenhouse", "healthy-co"): {"organisation_number": "5560000004", "sources": ["x"]},
+    }
+    board_state = {
+        "lever/dead-co": {"gone": True, "last_complete_at": None, "last_checked_at": "2026-12-16", "consecutive_failures": 3},
+        "teamtailor_custom/broken.se": {"gone": False, "last_checked_at": "2026-12-16", "consecutive_failures": 4},
+        "greenhouse/healthy-co": {"gone": False, "last_complete_at": "2026-12-16", "last_active_at": "2026-12-16", "consecutive_failures": 0},
+    }
+    order, throttled = ats.adaptive_rank(found, board_state, today)
+    assert ("greenhouse", "healthy-co") in order
+    assert ("reachmee", "acme") in throttled
+    assert ("lever", "dead-co") in throttled
+    assert ("teamtailor_custom", "broken.se") in throttled
+    assert ats_adapters._retry_after_seconds({"Retry-After": "4"}, cap=15.0) == 4.0
+    assert ats_adapters._retry_after_seconds({"Retry-After": "999"}, cap=15.0) == 15.0
+
+
+def test_sprint25_geography_discovery_adapters_and_silent_loss_guard():
+    """Sprint 2.5 regression: Swedish municipalities, all-occupation Links discovery, domain-only web candidates,
+    Pinpoint/BambooHR adapters, resilient JSON-LD ItemList parsing, and export._ats_listings silent-loss guard."""
+    import json
+    import duckdb
+    import pytest
+    from bronze.job_assistant import ats, ats_adapters, links, web_discovery
+    from gold.job_assistant import export
+
+    # 1. Swedish geography covers Swedish municipalities & respects explicit non-SE country
+    for city in ("Solna", "Sundbyberg", "Kista", "Nacka", "Täby", "Mölndal", "Borås", "Gävle", "Skellefteå", "Växjö"):
+        assert ats.is_sweden(city, None) is True
+    assert ats.is_sweden("Stockholm", "United States") is False
+    assert ats.is_sweden("London, United Kingdom", None) is False
+    assert ats.is_sweden(None, None) is None
+
+    # 2. All-occupation Links discovery extracts ATS boards & company domains before SSYK filter
+    disc = {"boards": {}, "domains": {}}
+    links._accumulate_discovery({
+        "ssyk_lvl4": "2411",  # Accountant (non-Data/IT)
+        "originalJobPosting": {"hiringOrganization": {"name": "Nordic Bank AB", "url": "https://nordicbank.se/karriar"}},
+        "sourceLinks": [{"link": "https://nordicbank.pinpointhq.com/postings/123"}],
+    }, disc)
+    assert "pinpoint/nordicbank" in disc["boards"]
+    assert "nordicbank.se" in disc["domains"]
+
+    # 3. web_discovery.extract_candidates skips aggregators & prefers career-path URL for domain-only candidates
+    cands = web_discovery.extract_candidates(
+        ["https://linkedin.com/jobs/1", "https://acme.se/", "https://acme.se/karriar"],
+        org_num="5560000001",
+        employer="Acme AB",
+    )
+    assert len(cands) == 1
+    assert cands[0]["domain"] == "acme.se"
+    assert cands[0]["url"] == "https://acme.se/karriar"
+
+    # 4. Pinpoint & BambooHR detection + parsing
+    assert ats_adapters.detect_extended_board("https://acme.pinpointhq.com/postings/1") == ("pinpoint", "acme")
+    assert ats_adapters.detect_extended_board("https://acme.bamboohr.com/careers/42") == ("bamboohr", "acme")
+    pp_raw = json.dumps({"data": [{
+        "id": "p1", "title": "Data Engineer", "url": "https://acme.pinpointhq.com/postings/p1",
+        "location": {"city": "Solna", "country": "Sweden"}, "workplace_type": "hybrid",
+    }]}).encode()
+    pp_rows = ats_adapters.parse_pinpoint(pp_raw, ats.posting)
+    assert len(pp_rows) == 1 and pp_rows[0]["sweden"] is True and pp_rows[0]["workplace_model"] == "hybrid"
+
+    bh_raw = json.dumps({"result": [{
+        "id": "42", "jobOpeningName": "Analytics Engineer",
+        "location": {"city": "Stockholm", "country": "Sweden"}, "isRemote": False,
+    }]}).encode()
+    bh_rows = ats_adapters.parse_bamboohr(bh_raw, "acme", ats.posting)
+    assert len(bh_rows) == 1 and bh_rows[0]["url"] == "https://acme.bamboohr.com/careers/42"
+
+    # 5. JSON-LD ItemList -> ListItem -> item -> JobPosting + malformed block resilience
+    html = (
+        b'<script type="application/ld+json">{broken json</script>'
+        b'<script type="application/ld+json">'
+        b'{"@type":"ItemList","itemListElement":[{"@type":"ListItem","item":{"@type":"JobPosting",'
+        b'"title":"ML Engineer","url":"https://acme.se/jobs/ml","jobLocation":{"address":{"addressLocality":"Kista"}}}}]}'
+        b'</script>'
+    )
+    jld_rows = ats_adapters.parse_jsonld_career_page(html, ats.posting, page_url="https://acme.se/karriar")
+    assert len(jld_rows) == 1 and jld_rows[0]["title"] == "ML Engineer" and jld_rows[0]["sweden"] is True
+
+    # 6. export._ats_listings fails loudly on schema mismatch (BinderException) instead of silently returning []
+    con = duckdb.connect()
+    con.execute("create schema gold; create table gold.fact_job_ad (wrong_col varchar); create table gold.dim_organisation (organisation_number varchar, name varchar);")
+    with pytest.raises(duckdb.BinderException):
+        export._ats_listings(con, lambda loc: (None, None))

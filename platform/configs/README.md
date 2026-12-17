@@ -1,7 +1,6 @@
 # configs
 
-Settings read by the pipeline and the Workers AI tools. Each YAML file starts
-with a comment that names its reader.
+Delivery group specifications (JSON) read by the release publisher and pipeline.
 
 | Folder | What it holds | Read by |
 |---|---|---|

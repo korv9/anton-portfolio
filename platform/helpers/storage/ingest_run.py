@@ -6,7 +6,7 @@ preserving previously stored raw files so downstream dbt builds and releases kee
 from __future__ import annotations
 
 import json
-from datetime import date, datetime, timezone
+from datetime import date
 from pathlib import Path
 from typing import Any
 
@@ -19,11 +19,7 @@ get_checkpoint = checkpoints.get_checkpoint
 commit_checkpoint = checkpoints.commit_checkpoint
 record_checkpoint_failure = checkpoints.record_checkpoint_failure
 record_source_run = checkpoints.record_source_run
-
-
-def utc_now() -> str:
-    """Current UTC timestamp in ISO-8601 seconds precision."""
-    return datetime.now(timezone.utc).isoformat(timespec="seconds")
+utc_now = checkpoints.utc_now
 
 
 def read_status(path: Path) -> dict[str, Any]:

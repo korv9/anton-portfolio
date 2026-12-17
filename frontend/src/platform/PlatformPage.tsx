@@ -21,10 +21,10 @@ import {
 import { Missing, Select } from './parts'
 import { Overview, Sources, feed, type Ingestion } from './Operations'
 import CatalogView from './CatalogView'
+import { CoverageView } from './CoverageView'
 import { Quality } from './Quality'
 import { Runs } from './Runs'
 import Lineage from './Lineage'
-import '../ui/bricks/bricks.css'
 import '../jobs/job-map.css'
 import './platform.css'
 
@@ -41,6 +41,7 @@ export default function PlatformPage({ route }: { route: Route }) {
   const get = (k: string) => params.get(k) || ''
   const views: Record<string, string> = {
     overview: l('Overview', 'Översikt'),
+    coverage: l('Coverage', 'Täckning'),
     catalog: l('Catalog', 'Katalog'),
     sources: l('Sources', 'Källor'),
     quality: l('Data quality', 'Datakvalitet'),
@@ -76,7 +77,7 @@ export default function PlatformPage({ route }: { route: Route }) {
       alive = false
       clearInterval(timer)
     }
-  }, [])
+  }, [refresh])
   const cat = useFile<Catalog>(
     base + 'platform-catalog.json?v=' + refresh,
     (v) =>
@@ -266,6 +267,7 @@ export default function PlatformPage({ route }: { route: Route }) {
             published={snapshot?.published_at}
           />
         )}
+        {view === 'coverage' && <CoverageView cat={cat} go={go} />}
         {view === 'sources' && <Sources {...ops} selected={get('source')} />}
         {view === 'runs' && (
           <>
@@ -317,7 +319,7 @@ export default function PlatformPage({ route }: { route: Route }) {
           </>
         )}
         {cat === undefined &&
-          ['catalog', 'quality', 'lineage'].includes(view) && (
+          ['coverage', 'catalog', 'quality', 'lineage'].includes(view) && (
             <Missing loading />
           )}
         <footer>

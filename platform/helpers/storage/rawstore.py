@@ -38,7 +38,6 @@ from helpers.core.config import WAREHOUSE
 from helpers.core.io import write_bytes_retrying
 from helpers.validation import raw_contract
 from helpers.validation import rawstore_validate as checks
-from helpers.validation.rawstore_validate import json_document  # noqa: F401 - callers import it here
 
 # Read here rather than taken from config, so a test that sets the variable and reloads sees it.
 RAW = Path(os.environ.get("PORTFOLIO_RAW", WAREHOUSE / "raw"))
@@ -143,19 +142,6 @@ def reusable(source: str, relative: str, url: str, *, method: str = "GET",
     return bool(record and fresh(record, max_age_days) and record.get("url") == url
                 and record.get("method") == method and record.get("body") == body
                 and record.get("headers") == headers)
-
-
-def complete(source: str, group: str, paths: list[Path], request: object) -> None:
-    """Seal a paginated collection only after its terminal page was validated."""
-    files = {}
-    for path in paths:
-        relative = path.relative_to(RAW / source).as_posix()
-        record = verified_record(source, relative)
-        if not record:
-            raise ValueError(f"Unverified collection: {source}/{group}")
-        files[relative] = record["sha256"]
-    payload = json.dumps({"version": 1, "request": request, "files": files}).encode()
-    store(source, f"_checkpoints/{group}.json", payload, url="checkpoint:" + group)
 
 
 def store(source: str, relative: str, payload: bytes, *, url: str, method: str = "GET",

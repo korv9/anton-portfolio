@@ -198,7 +198,7 @@ test('history separates previous test outcomes and sampled NULL rates @mobile', 
   await expect(
     page.getByText('No verified data available for this view.'),
   ).toBeVisible()
-  await page.getByText('Sample NULL rates').click()
+  await page.getByText('Profile NULL rates').click()
   await expect(page.getByText('25.00%')).toBeVisible()
 })
 
