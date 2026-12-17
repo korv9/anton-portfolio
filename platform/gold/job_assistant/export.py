@@ -92,7 +92,7 @@ def status(db, state: dict, now: datetime) -> dict:
                 select
                     date_day as day,
                     count(*)::integer as runs,
-                    count(*) filter (where outcome in ('succeeded', 'partial_success', 'skipped_cached'))::integer as runs_ok,
+                    count(*) filter (where outcome in ('succeeded', 'partial_success', 'skipped_cached', 'skipped_disabled'))::integer as runs_ok,
                     count(*) filter (where outcome in ('failed', 'degraded'))::integer as runs_failed,
                     coalesce(sum(records_new), 0)::integer as ads_new,
                     coalesce(sum(records_updated), 0)::integer as ads_changed,

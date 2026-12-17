@@ -107,7 +107,7 @@ jobs:
         with:
           path: ~/.cache/huggingface
           key: hf-${{ hashFiles('platform/silver/job_assistant/names.py') }}
-      - name: Fetch, build, test and export
+      - name: Fetch sources
         timeout-minutes: ${{ inputs.timeout-minutes }}
         env:
           R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
@@ -120,13 +120,23 @@ jobs:
           CLOUDFLARE_API_TOKEN: ${{ inputs.enrichment && (secrets.CLOUDFLARE_AI_TOKEN || secrets.CLOUDFLARE_API_TOKEN) || '' }}
           CLOUDFLARE_ACCOUNT_ID: ${{ inputs.enrichment && (secrets.CLOUDFLARE_ACCOUNT_ID || vars.CLOUDFLARE_ACCOUNT_ID) || '' }}
           # Bolagsverket's open API for the employers' register facts (platform/bronze/job_assistant/companies.py).
+          # Intentionally disabled by default until valid credentials are provisioned (set repo var BOLAGSVERKET_ENABLED=true).
+          BOLAGSVERKET_ENABLED: ${{ inputs.enrichment && (vars.BOLAGSVERKET_ENABLED || 'false') || 'false' }}
           BOLAGSVERKET_CLIENT_ID: ${{ inputs.enrichment && secrets.BOLAGSVERKET_CLIENT_ID || '' }}
           BOLAGSVERKET_CLIENT_SECRET: ${{ inputs.enrichment && secrets.BOLAGSVERKET_CLIENT_SECRET || '' }}
           # JSearch (Google for Jobs via RapidAPI) for more career boards (platform/bronze/job_assistant/jsearch.py).
           JSEARCH_API_KEY: ${{ inputs.enrichment && secrets.JSEARCH_API_KEY || '' }}
-          WEB_DISCOVERY_PROVIDER: ${{ vars.WEB_DISCOVERY_PROVIDER }}
+          WEB_DISCOVERY_PROVIDER: ${{ inputs.enrichment && vars.WEB_DISCOVERY_PROVIDER || '' }}
           WEB_DISCOVERY_API_KEY: ${{ inputs.enrichment && secrets.WEB_DISCOVERY_API_KEY || '' }}
-        run: python platform/orchestration/pipeline.py run $SUBJECTS --only ingest,dbt,export
+        run: python platform/orchestration/pipeline.py run $SUBJECTS --only ingest
+      - name: Build and test warehouse (dbt)
+        if: inputs.subjects != 'job_enrichment'
+        timeout-minutes: ${{ inputs.timeout-minutes }}
+        run: python platform/orchestration/pipeline.py run $SUBJECTS --only dbt
+      - name: Export delivery artifacts
+        if: inputs.subjects != 'job_enrichment'
+        timeout-minutes: ${{ inputs.timeout-minutes }}
+        run: python platform/orchestration/pipeline.py run $SUBJECTS --only export
       # Raw checkpoints are useful even if a source or a dbt test failed.
       - name: Store the raw files in R2
         if: ${{ always() && steps.setup.outcome == 'success' && inputs.store != '' }}

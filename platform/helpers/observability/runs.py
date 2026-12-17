@@ -35,8 +35,9 @@ LOG_IDS = {
     "jobtech_jobstream": "job_assistant", "jobtech_jobsearch": "job_search", "ats_boards": "job_ats",
     "jobtech_links": "job_links", "jsearch": "job_jsearch", "ted_awards": "ted",
     "web_discovery": "web_discovery", "ats_discovery": "ats_discovery",
+    "bolagsverket_companies": "companies",
 }
-OUTCOMES = {"success", "failed", "degraded", "warning", "time_budget_exceeded"}
+OUTCOMES = {"success", "failed", "degraded", "warning", "time_budget_exceeded", "skipped_budget", "skipped_disabled"}
 IDENTIFIER = re.compile(r"[a-zA-Z_][a-zA-Z0-9_]{0,255}")
 
 
@@ -90,12 +91,18 @@ def source_metrics(run, stage, history):
             for key, name in (("cursor_before", "previous_cursor"), ("cursor_after", "cursor")):
                 if value := stamp(row.get(key), stockholm=True):
                     run[name] = value
+        if row.get("outcome") == "skipped_disabled":
+            if stage["status"] == "success":
+                stage["status"] = "skipped_disabled"
+            continue
         if cached:
             if stage["status"] == "success":
                 stage["status"] = "cached"
             continue
         if stage["status"] == "success" and row.get("outcome") in {"partial_success", "degraded", "failed"}:
             stage["status"] = "degraded"
+        if row.get("outcome") in {"degraded", "failed"} and IDENTIFIER.fullmatch(str(row.get("error_code") or "")):
+            stage["failure_reason"] = str(row["error_code"])
         if row.get("outcome") in {"partial_success", "succeeded"}:
             if source == "job_links" and "records_fetched" in counts(row, "records_fetched"):
                 metrics["days_fetched"] = row["records_fetched"]
@@ -105,14 +112,33 @@ def source_metrics(run, stage, history):
                     metrics.update(counts(row, "records_new", "records_updated", "records_closed", "records_unchanged"))
             if source == "job_ats":
                 data = read_status(RAW / "job_ats/status.json")
-                metrics.update(counts(data, "boards", "failed", "not_modified", "positions", "carried_forward"))
+                metrics.update(counts(
+                    data, "boards", "failed", "not_modified",
+                    "positions", "carried_forward", "new_boards_polled",
+                ))
+                if "boards" in metrics and "failed" in metrics:
+                    metrics["verified_boards"] = max(0, metrics["boards"] - metrics["failed"])
+            if source == "web_discovery":
+                data = read_status(RAW / "web_discovery/status.json")
+                metrics.update(counts(
+                    data, "queries", "new_candidates", "new_boards", "total_candidates", "remaining_budget",
+                ))
     if source == "annual_reports":
         data = read_status(RAW / "job_assistant/annual_reports_status.json")
         if value := stamp(data.get("last_success_at")):
             stage["last_success_at"] = value
         if stage["started_at"] <= (stamp(data.get("started_at")) or "") <= stage["completed_at"]:
             metrics.update(counts(data, "files_attempted", "files_read", "files_remaining", "bytes_received", "retry_count"))
-            if data.get("status") != "succeeded" and stage["status"] == "success":
+            err_cat = data.get("error_category")
+            if IDENTIFIER.fullmatch(str(err_cat or "")):
+                stage["failure_reason"] = str(err_cat)
+            # Normal bounded historical backlog: partial_success with files_read > 0 and no error_category.
+            normal_backlog = (
+                data.get("status") == "partial_success"
+                and not err_cat
+                and int(data.get("files_read") or 0) > 0
+            )
+            if data.get("status") != "succeeded" and not normal_backlog and stage["status"] == "success":
                 stage["status"] = "degraded"
     if metrics:
         stage["metrics"] = metrics
@@ -182,7 +208,7 @@ def collect(s3, bucket):
             source_metrics(run, stage, history)
             if not stage.get("last_success_at") and stage["status"] == "success":
                 stage["last_success_at"] = stage["completed_at"]
-        if stage["status"] in {"degraded", "failed", "time_budget_exceeded", "warning"} and status == "success":
+        if stage["status"] in {"degraded", "failed", "time_budget_exceeded", "skipped_budget", "warning"} and status == "success":
             run["status"] = "degraded"
         run["stages"].append(stage)
     if workflow == "job_assistant":
@@ -215,3 +241,13 @@ def publish():
     body = json.dumps(merge(previous, run), allow_nan=False, separators=(",", ":")).encode()
     s3.put_object(Bucket=bucket, Key=KEY, Body=body, ContentType="application/json",
                   CacheControl=release.SHORT, **condition)
+    from orchestration import pipeline_quality
+    pipeline_quality.write_summary(
+        "\n" + pipeline_quality.format_run_summary(
+            run.get("stages", []),
+            workflow=run.get("workflow", ""),
+            status=run.get("status", ""),
+            duration_seconds=run.get("duration_seconds"),
+            tests=dict(run.get("tests") or {}),
+        )
+    )

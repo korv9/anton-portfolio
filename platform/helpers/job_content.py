@@ -22,13 +22,15 @@ def skill_match(pattern, text):
 PREFERRED = r'meriterande|önskvärt|en fördel|ett plus|gärna|nice.to.have|preferred|a plus|an advantage'
 REQUIRED = r'\bkrav\b|måste|du (?:ska|skall|har)|vi (?:kräver|söker dig som har)|required|must.have|you (?:must|have)|(?:minst|minimum|at least)\s+(?:\d+|ett|två|tre|fyra|fem|sex|sju|åtta|nio|tio|one|two|three|four|five|six|seven|eight|nine|ten)\+?\s*(?:års?|years?|yrs?)'
 # Swedish phone numbers: "070 123 45 67", "070.123.45.67", "073 - 123 45 67", "070–1234567", "(08) 123 45 67",
-# "+46 (0)70 123 45 67", "+46 (70) 1234567", "46 701-23 45 67". At least nine digits, so "08.00-17.00" stays.
+# "+46 (0)70 123 45 67", "+46 (70) 1234567", "46 701-23 45 67". Excludes times ("08.00-17.00") and
+# DD-MM-YYYY calendar dates ("01-02-2027"); 2-digit area codes only allow Stockholm ("08").
 EMAIL = r'[\w.+-]+@[\w.-]+\.[A-Za-z]{2,}'
 _GAP = r"[ \t\u00a0\u202f]*"
 _SEP = rf"(?:{_GAP}[.\u2013\u2014-]?{_GAP}\)?{_GAP})"
-PHONE = (rf"(?<!\w)(?:(?:\+[1-9]\d{{0,2}}\)?{_GAP}(?:\(0\))?{_SEP}\(?|00{_GAP}[1-9]\d{{0,2}}{_SEP}\(?|\(?0)(?:\d{_SEP}){{7,10}}"
+_DATE_DD_MM_YYYY = r"(?:0[1-9]|[12]\d|3[01])-(?:0[1-9]|1[0-2])-(?:19|20)\d{2}(?!\d)"
+PHONE = (rf"(?<!\w)(?!{_DATE_DD_MM_YYYY})(?:(?:\+[1-9]\d{{0,2}}\)?{_GAP}(?:\(0\))?{_SEP}\(?|00{_GAP}[1-9]\d{{0,2}}{_SEP}\(?|\(?0)(?:\d{_SEP}){{7,10}}"
          rf"|46{_GAP}(?:\d{_SEP}){{8}}"
-         rf"|\(?0[1-9]\d{{0,2}}\)?{_GAP}[-\u2013\u2014 ]{_GAP}(?:\d{_SEP}){{5,6}})\d(?!\w)")
+         rf"|\(?0(?:8|[1-9]\d{{1,2}})\)?{_GAP}[-\u2013\u2014 ]{_GAP}(?:\d{_SEP}){{5,6}})\d(?!\w)")
 # A person's name in a contact sentence (redact_names). Capitalised words, so names after a contact
 # word are caught without touching the rest of the ad; a one-word name is left, since it cannot be
 # told from an employer ("Kontakta Försvarsmakten").

@@ -250,11 +250,14 @@ def test_pii_guards_toctou_features_and_international_phone():
     signal["team_signal"] += " +44 7700 900123"
     assert features._fact_problems(payload) == ["features.json: PII leaked in team_signal for ad-1"]
 
-    # 3. International phone numbers and 8-digit Swedish landlines must be redacted, while times stay intact
-    cleaned, count = redact("Call +45 12 34 56 78, +47 912 34 567, or 08-123 456 between 08.00-17.00.")
-    assert count == 3
-    assert "+45" not in cleaned and "+47" not in cleaned and "08-123 456" not in cleaned
+    # 3. International phone numbers and 8-digit Swedish landlines must be redacted, while times and DD-MM-YYYY dates stay intact
+    cleaned, count = redact("Call +45 12 34 56 78, +47 912 34 567, 08-123 456, or 031-123 456 between 08.00-17.00.")
+    assert count == 4
+    assert "+45" not in cleaned and "+47" not in cleaned and "08-123 456" not in cleaned and "031-123 456" not in cleaned
     assert "08.00-17.00" in cleaned
+    date_text = "Startdatum: 01-02-2027 Slutdatum: 08-12-2027, med Option på förlängning."
+    date_cleaned, date_count = redact(date_text)
+    assert date_count == 0 and date_cleaned == date_text
 
 
 def test_high_bug_regressions_duplicates_currency_and_ixbrl():

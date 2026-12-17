@@ -43,6 +43,7 @@ import re
 import sys
 from datetime import datetime, timezone
 from pathlib import Path
+from urllib.parse import quote as url_quote
 
 import duckdb
 
@@ -130,8 +131,8 @@ def build(db, now: datetime) -> dict:
             cpv_codes=r.get("cpv_codes"),
         )
         if not det_roles and nlp.get("roles"):
-            quote = nlp.get("quote") or "AI"
-            det_roles = [[rk, quote] for rk in nlp["roles"][:3]]
+            nlp_quote = nlp.get("quote") or "AI"
+            det_roles = [[rk, nlp_quote] for rk in nlp["roles"][:3]]
         lots_list = json.loads(r["lots_json"]) if r.get("lots_json") else []
         places_list = json.loads(r["places_json"]) if r.get("places_json") else []
         skills_list = json.loads(r["notice_skills_json"]) if r.get("notice_skills_json") else []
@@ -157,7 +158,7 @@ def build(db, now: datetime) -> dict:
             ),
             "lot_titles": [{"id": x["lot_id"], "title": x["title"]} for x in lots_list],
             "skills": [{"skill": x["skill"], "matched": x["matched"]} for x in skills_list],
-            "url": NOTICE.format(quote(str(pub_num), safe="")), "first_observed": iso(r["first_observed_at"]),
+            "url": NOTICE.format(url_quote(str(pub_num), safe="")), "first_observed": iso(r["first_observed_at"]),
             # Where it is performed (not where buyer or supplier sit), and the roles its text reads as.
             "place": performed(places_list),
             "roles": det_roles,

@@ -67,14 +67,77 @@ def write_summary(text: str) -> None:
             summary.write(text + "\n")
 
 
+def step_name(argv: list[str]) -> str:
+    """Short, credential-free step label from an argv list."""
+    if argv[1:2] == ["-m"]:
+        return " ".join(argv[2:4]) if len(argv) > 3 and not argv[3].startswith("-") else argv[2]
+    step = Path(argv[1]).name
+    if step in {"ads.py", "ats.py"} and len(argv) > 2:
+        step += " " + argv[2]
+    return step
+
+
+def _md_escape(value: object) -> str:
+    return str(value).replace("|", "\\|").replace("\n", " ").replace("\r", " ")
+
+
+_SUMMARY_METRIC_KEYS = (
+    "queries", "new_candidates", "new_boards", "total_candidates", "remaining_budget",
+    "boards", "verified_boards", "failed", "new_boards_polled", "positions", "carried_forward",
+    "records_fetched", "records_new", "records_updated", "records_closed",
+    "days_fetched", "files_read", "files_remaining",
+)
+
+
+def _format_stage_details(stage: dict) -> str:
+    parts: list[str] = []
+    metrics = stage.get("metrics") or {}
+    for key in _SUMMARY_METRIC_KEYS:
+        val = metrics.get(key)
+        if isinstance(val, int):
+            parts.append(f"{key}={val}")
+    if reason := stage.get("failure_reason"):
+        parts.append(f"reason={_md_escape(reason)}")
+    return ", ".join(parts) if parts else "—"
+
+
+def format_run_summary(
+    stages: list[dict],
+    *,
+    workflow: str = "",
+    status: str = "",
+    duration_seconds: float | None = None,
+    tests: dict[str, int] | None = None,
+) -> str:
+    """Format a compact Databricks-style Markdown execution summary for GITHUB_STEP_SUMMARY."""
+    ok = sum(1 for s in stages if s.get("status") in ("success", "warning", "cached", "skipped_disabled"))
+    deg = sum(1 for s in stages if s.get("status") in ("degraded", "time_budget_exceeded", "skipped_budget"))
+    fail = sum(1 for s in stages if s.get("status") == "failed")
+    header = f"### Execution summary — {_md_escape(workflow or 'pipeline')}"
+    meta = f"**Status:** `{_md_escape(status or 'unknown')}` · **Stages:** {ok} ok, {deg} degraded/skipped, {fail} failed"
+    if duration_seconds is not None:
+        meta += f" · **Duration:** {duration_seconds:.1f}s"
+    lines = [header, "", meta, ""]
+    if stages:
+        lines += ["| Stage | Status | Duration | Details |", "|---|---|---:|---|"]
+        for s in stages:
+            st = str(s.get("status") or "unknown")
+            badge = f"**{st}**" if st not in ("success", "cached", "skipped_disabled") else st
+            dur = s.get("duration_seconds")
+            dur_str = f"{float(dur):.1f}s" if isinstance(dur, (int, float)) else "—"
+            details = _format_stage_details(s)
+            lines.append(f"| `{_md_escape(s.get('step', 'unknown'))}` | {badge} | {dur_str} | {details} |")
+    if tests:
+        t_pass = tests.get("pass", 0)
+        t_fail = tests.get("fail", 0) + tests.get("error", 0)
+        t_warn = tests.get("warn", 0)
+        lines += ["", f"**dbt tests:** {t_pass} passed, {t_warn} warn, {t_fail} failed"]
+    return "\n".join(lines)
+
+
 def report_step(argv: list[str], status: str, duration: float) -> None:
     """Keep arguments and environment values out of the metrics and job summary."""
-    if argv[1:2] == ["-m"]:
-        step = " ".join(argv[2:4]) if len(argv) > 3 and not argv[3].startswith("-") else argv[2]
-    else:
-        step = Path(argv[1]).name
-        if step in {"ads.py", "ats.py"} and len(argv) > 2:
-            step += " " + argv[2]
+    step = step_name(argv)
     completed = datetime.now(timezone.utc)
     event = {"run_id": run_id(), "workflow": os.environ.get("GITHUB_WORKFLOW"),
              "subject": os.environ.get("PORTFOLIO_SUBJECT"), "step": step, "status": status,
@@ -88,7 +151,8 @@ def report_step(argv: list[str], status: str, duration: float) -> None:
                 events.write(line + "\n")
         except OSError:
             print("::warning::Could not save pipeline timing")
-    write_summary(f"- `{step}` {status} ({duration:.1f}s)")
+    label = f"**{status}**" if status != "success" else status
+    write_summary(f"- `{step}` {label} ({duration:.1f}s)")
 
 
 def record_dq(features: Path, subject: str, target_dir: Path, step: int, since: float) -> Path | None:

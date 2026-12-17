@@ -737,6 +737,18 @@ def write_rows(path: Path, rows: list[dict]) -> None:
     write_jsonl_gz(path, rows, sort_keys=True, ensure_ascii=False, allow_nan=False, atomic=True)
 
 
+def _read_rows(path: Path) -> list[dict]:
+    if not path.is_file():
+        return []
+    rows: list[dict] = []
+    with gzip.open(path, "rt", encoding="utf-8") as fh:
+        for line in fh:
+            line = line.strip()
+            if line:
+                rows.append(json.loads(line))
+    return rows
+
+
 def _load_board_state(folder: Path) -> tuple[Path, dict]:
     state_file = rawstore.RAW / "_state" / "board_state.json"
     legacy_file = folder / "board_state.json"
@@ -763,10 +775,8 @@ def run(
     day = day or date.today().isoformat()
     today_date = date.fromisoformat(day)
     folder = rawstore.RAW / SOURCE
-    # Boards are read once a day; the organisation sweep runs on every call that has a budget.
+    # Boards are read once a day, except newly discovered unpolled boards which are appended same-day.
     read_today = all((folder / kind / f"{day}.jsonl.gz").is_file() for kind in ("boards", "positions"))
-    if read_today and not discover_only and not max_orgs and not max_probes:
-        return {"day": day, "skipped": "already read today"}
     http = http or rawstore.session(retries=0)
     ads = load_ads(store_dir() / "ads.json")
     links_rows = latest_links()
@@ -824,7 +834,7 @@ def run(
         disc_state = discover(names, known_orgs, today_date, max_probes, http=http)
     else:
         disc_state = load_discover_state()
-    if discover_only or read_today:
+    if discover_only or (read_today and (max_orgs > 0 or max_probes > 0)):
         found_count = sum(1 for e in disc_state.values() if e.get("board"))
         result = {"day": day, "orgs_tracked": len(disc_state), "boards_discovered": found_count}
         return {**result, "discover_only": True} if discover_only else {**result, "skipped": "already read today"}
@@ -838,8 +848,19 @@ def run(
                 "employer": entry.get("name"),
                 "sources": ["discovered"],
             })
+    existing_boards: list[dict] = []
+    existing_positions: list[dict] = []
+    already_polled: set[str] = set()
+    if read_today:
+        existing_boards = _read_rows(folder / "boards" / f"{day}.jsonl.gz")
+        existing_positions = _read_rows(folder / "positions" / f"{day}.jsonl.gz")
+        already_polled = {str(r.get("board")) for r in existing_boards if r.get("board")}
     signal_orgs, ted_orgs = _priority_orgs(today_date)
     order, _ = adaptive_rank(found, board_state, today_date, signal_orgs=signal_orgs, ted_orgs=ted_orgs)
+    if read_today:
+        order = [k for k in order if f"{k[0]}/{k[1]}" not in already_polled]
+        if not order:
+            return {"day": day, "skipped": "already read today"}
     if not order:
         return {"day": day, "skipped": "no boards due"}
     boards, positions = [], []
@@ -938,17 +959,31 @@ def run(
         state.pop("pending_error", None)
         state.pop("pending_truncated", None)
     write_atomic(state_path, board_state)
-    if not ok:
-        raise RuntimeError(f"no career board answered ({len(boards)} tried)")
-    if len(boards) >= 10 and ok * 2 < len(boards):
-        raise RuntimeError(f"partial ATS outage: only {ok} of {len(boards)} career boards answered")
+    if not existing_boards:
+        if not ok:
+            raise RuntimeError(f"no career board answered ({len(boards)} tried)")
+        if len(boards) >= 10 and ok * 2 < len(boards):
+            raise RuntimeError(f"partial ATS outage: only {ok} of {len(boards)} career boards answered")
+    merged_boards = existing_boards + boards
+    merged_positions = existing_positions + positions
+    merged_ok = sum(1 for b in merged_boards if b.get("status") == "ok")
+    merged_not_mod = sum(1 for b in merged_boards if b.get("not_modified"))
+    merged_carried = sum(1 for p in merged_positions if p.get("carried_forward"))
     write_atomic(folder / "board_state.json", board_state)
-    write_rows(folder / "boards" / f"{day}.jsonl.gz", boards)
-    write_rows(folder / "positions" / f"{day}.jsonl.gz", positions)
-    result = {"day": day, "boards": len(boards), "failed": len(boards) - ok, "not_modified": not_modified_count,
-              "cut": max(0, len(order) - max_boards), "positions": len(positions)}
-    if carried:
-        result["carried_forward"] = carried
+    write_rows(folder / "boards" / f"{day}.jsonl.gz", merged_boards)
+    write_rows(folder / "positions" / f"{day}.jsonl.gz", merged_positions)
+    result = {
+        "day": day,
+        "boards": len(merged_boards),
+        "failed": len(merged_boards) - merged_ok,
+        "not_modified": merged_not_mod,
+        "cut": max(0, len(order) - max_boards),
+        "positions": len(merged_positions),
+    }
+    if existing_boards:
+        result["new_boards_polled"] = len(boards)
+    if merged_carried:
+        result["carried_forward"] = merged_carried
     return result
 
 
@@ -984,7 +1019,10 @@ def main() -> None:
         print(f"career boards failed: {type(error).__name__}", file=sys.stderr, flush=True)
         sys.exit(DEGRADED)
     if "skipped" not in found:
-        write_atomic(status_path, {**status, "last_ok": stamp, **found})
+        merged_status = {**status, "last_ok": stamp, **found}
+        if "new_boards_polled" not in found:
+            merged_status.pop("new_boards_polled", None)
+        write_atomic(status_path, merged_status)
         failed_cnt = int(found.get("failed") or 0)
         boards_cnt = int(found.get("boards") or 0)
         degraded_boards = failed_cnt > max(3, int(boards_cnt * 0.05))

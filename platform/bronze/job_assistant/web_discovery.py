@@ -10,10 +10,12 @@ warehouse/raw/job_ats/web_candidates.json.
 """
 from __future__ import annotations
 
+import calendar
 import json
 import os
 import sys
-from datetime import date
+import time
+from datetime import date, timedelta
 from urllib.parse import urlparse
 
 from bronze.job_assistant import ats, ats_discover
@@ -28,6 +30,7 @@ PROVIDERS = frozenset({"brave", "serper", "exa", "tavily"})
 HARD_MAX_QUERIES_PER_RUN = 50
 DEFAULT_MAX_QUERIES = 20
 DEFAULT_MONTHLY_CAP = 400
+QUERY_COOLDOWN_DAYS = 7
 
 ATS_PATTERNS = (
     "site:teamtailor.com/jobs",
@@ -38,6 +41,11 @@ ATS_PATTERNS = (
     "site:jobs.lever.co",
     "site:jobs.ashbyhq.com",
     "site:recruitee.com",
+    "site:pinpointhq.com",
+    "site:bamboohr.com/careers",
+    "site:jobs.smartrecruiters.com",
+    "site:apply.workable.com",
+    "site:boards.greenhouse.io",
     '"/karriar"',
     '"/lediga-jobb"',
 )
@@ -49,10 +57,13 @@ SECTOR_TERMS = (
     "offentlig förvaltning OR kommun",
     "bygg OR anläggning",
     "data engineer OR utvecklare",
+    "devops OR cloud OR platform engineer",
+    "analytics engineer OR BI OR SQL",
 )
 DEFAULT_REGIONS = (
     "Stockholm", "Göteborg", "Malmö", "Uppsala", "Linköping",
     "Örebro", "Västerås", "Umeå", "Luleå", "Jönköping",
+    "Helsingborg", "Norrköping", "Lund", "Karlstad", "Sundsvall", "Växjö",
 )
 
 
@@ -89,34 +100,75 @@ def build_query_pool(
     gap_regions: list[str] | None = None,
     unresolved_employers: list[tuple[str, str]] | None = None,
 ) -> list[dict]:
-    """Deterministically build a broad Swedish labour-market discovery query pool."""
+    """Deterministically build a broad, deduplicated Swedish labour-market discovery query pool."""
     regions = gap_regions if gap_regions else list(DEFAULT_REGIONS)
     pool: list[dict] = []
-    for idx, pattern in enumerate(ATS_PATTERNS):
-        sector = SECTOR_TERMS[idx % len(SECTOR_TERMS)]
-        region = regions[idx % len(regions)]
-        pool.append({"query": f"{pattern} ({sector}) {region} Sverige", "kind": "sector_region"})
-    for region in regions[:6]:
-        pool.append({"query": f'site:varbi.com OR site:reachmee.com "{region}" lediga jobb', "kind": "public_sector"})
-    for org_num, name in (unresolved_employers or [])[:20]:
-        pool.append({
+    seen_queries: set[str] = set()
+
+    def _add(item: dict) -> None:
+        q = item["query"].strip()
+        if q and q not in seen_queries:
+            seen_queries.add(q)
+            pool.append(item)
+
+    # Prioritise unresolved Swedish employers first when warehouse hints are available.
+    for org_num, name in (unresolved_employers or [])[:25]:
+        _add({
             "query": f'"{name}" (karriär OR "lediga jobb" OR teamtailor OR workday OR jobylon)',
             "kind": "employer",
             "organisation_number": org_num,
             "employer": name,
         })
+    # Two rotated passes across ATS platforms, sectors/occupations, and underrepresented regions.
+    for pass_idx in range(2):
+        for idx, pattern in enumerate(ATS_PATTERNS):
+            sector = SECTOR_TERMS[(idx + pass_idx * 3) % len(SECTOR_TERMS)]
+            region = regions[(idx + pass_idx * 5) % len(regions)]
+            _add({"query": f"{pattern} ({sector}) {region} Sverige", "kind": "sector_region"})
+    for region in regions[:8]:
+        _add({"query": f'site:varbi.com OR site:reachmee.com "{region}" lediga jobb', "kind": "public_sector"})
     return pool
 
 
-def select_batch(pool: list[dict], cursor: int, max_queries: int) -> tuple[list[dict], int]:
-    """Select up to `max_queries` rotated queries from `pool` without repeating within a batch."""
+def select_batch(
+    pool: list[dict],
+    cursor: int,
+    max_queries: int,
+    *,
+    recent_queries: dict[str, str] | None = None,
+    today: str | None = None,
+    cooldown_days: int = QUERY_COOLDOWN_DAYS,
+) -> tuple[list[dict], int]:
+    """Select up to `max_queries` rotated queries from `pool`, skipping recently executed queries."""
     if not pool or max_queries <= 0:
         return [], cursor
     n = len(pool)
     start = cursor % n
-    take = min(max_queries, n)
-    batch = [pool[(start + i) % n] for i in range(take)]
-    return batch, (start + take) % n
+    cutoff = (date.fromisoformat(today) - timedelta(days=cooldown_days)).isoformat() if today and cooldown_days > 0 else None
+    history_map = recent_queries or {}
+    batch: list[dict] = []
+    scanned = 0
+    while scanned < n and len(batch) < max_queries:
+        item = pool[(start + scanned) % n]
+        scanned += 1
+        last_run = history_map.get(item["query"])
+        if cutoff and last_run and last_run > cutoff:
+            continue
+        batch.append(item)
+    return batch, (start + scanned) % n
+
+
+def _daily_budget_cap(day: str, remaining_month: int) -> int:
+    """Pace the remaining monthly query budget evenly across the remaining days in the month."""
+    d = date.fromisoformat(day)
+    days_in_month = calendar.monthrange(d.year, d.month)[1]
+    days_left = max(1, days_in_month - d.day + 1)
+    return max(1, (remaining_month + days_left - 1) // days_left)
+
+
+def _prune_query_history(history_map: dict[str, str], day: str, keep_days: int = 30) -> dict[str, str]:
+    cutoff = (date.fromisoformat(day) - timedelta(days=keep_days)).isoformat()
+    return {q: d for q, d in history_map.items() if isinstance(d, str) and d >= cutoff}
 
 
 def search_provider(http, provider: str, api_key: str, query: str) -> list[str]:
@@ -151,8 +203,8 @@ def search_provider(http, provider: str, api_key: str, query: str) -> list[str]:
     if provider == "tavily":
         resp = http.post(
             "https://api.tavily.com/search",
-            json={"api_key": api_key, "query": query, "max_results": 10},
-            headers={"Content-Type": "application/json"},
+            json={"query": query, "max_results": 10, "search_depth": "basic", "country": "sweden"},
+            headers={"Authorization": f"Bearer {api_key}", "Content-Type": "application/json"},
             timeout=30,
         )
         resp.raise_for_status()
@@ -204,8 +256,9 @@ def run(
     monthly_cap: int | None = None,
     today: str | None = None,
     pool: list[dict] | None = None,
+    pace: bool | None = None,
 ) -> dict | None:
-    """Run one budget-gated Web Discovery batch; returns None when disabled or capped."""
+    """Run one budget-gated Web Discovery batch; returns None when disabled, paced, or capped."""
     prov = (provider if provider is not None else os.environ.get("WEB_DISCOVERY_PROVIDER", "disabled")).strip().lower()
     key = api_key if api_key is not None else os.environ.get("WEB_DISCOVERY_API_KEY", "").strip()
     if prov not in PROVIDERS or not key:
@@ -224,12 +277,33 @@ def run(
         print(f"web_discovery: monthly cap {cap_month} reached ({used_month} used)", flush=True)
         return None
 
+    status_path = rawstore.RAW / SOURCE / "status.json"
+    prev_status = ingest_run.read_status(status_path)
+    query_history = _prune_query_history(prev_status.get("query_history") or {}, day)
+    used_today = int(prev_status.get("used_today") or 0) if prev_status.get("day") == day else 0
+
+    # Pace monthly budget smoothly across remaining days unless caller explicitly specifies max_queries.
+    use_pacing = (max_queries is None) if pace is None else pace
+    run_budget = min(cap_run, remaining)
+    if use_pacing:
+        daily_cap = _daily_budget_cap(day, remaining + used_today)
+        remaining_today = max(0, daily_cap - used_today)
+        if remaining_today <= 0:
+            print(f"web_discovery: daily pacing limit reached ({used_today}/{daily_cap} today, {remaining} left this month)", flush=True)
+            return None
+        run_budget = min(run_budget, remaining_today)
+
     cursor_cp = ingest_run.get_checkpoint(SOURCE, "query_cursor")
     cursor = int((cursor_cp or {}).get("checkpoint_value") or 0)
     if pool is None:
         gap_regions, unresolved = _warehouse_hints()
         pool = build_query_pool(gap_regions=gap_regions, unresolved_employers=unresolved)
-    batch, next_cursor = select_batch(pool, cursor, min(cap_run, remaining))
+    batch, planned_next_cursor = select_batch(
+        pool, cursor, run_budget, recent_queries=query_history, today=day,
+    )
+    if not batch:
+        print("web_discovery: all pooled queries are within cooldown window, nothing fetched", flush=True)
+        return None
 
     http = http or rawstore.session()
     candidates_path = rawstore.RAW / "job_ats" / "web_candidates.json"
@@ -238,26 +312,61 @@ def run(
 
     executed = 0
     new_boards = 0
+    new_candidates = 0
     raw_hits = []
-    for item in batch:
-        urls = search_provider(http, prov, key, item["query"])
-        executed += 1
-        found = extract_candidates(urls, org_num=item.get("organisation_number"), employer=item.get("employer"))
-        raw_hits.append({"query": item["query"], "kind": item.get("kind"), "hits": len(found)})
-        for cand in found:
-            ck = cand.get("board") or cand.get("domain")
-            if ck and ck not in by_key:
-                by_key[ck] = {**cand, "discovered_on": day}
-                if cand.get("board"):
-                    new_boards += 1
+    soft_deadline = time.monotonic() + 75.0
+    try:
+        for item in batch:
+            if executed > 0 and time.monotonic() >= soft_deadline:
+                break
+            urls = search_provider(http, prov, key, item["query"])
+            executed += 1
+            query_history[item["query"]] = day
+            found = extract_candidates(urls, org_num=item.get("organisation_number"), employer=item.get("employer"))
+            raw_hits.append({"query": item["query"], "kind": item.get("kind"), "hits": len(found)})
+            for cand in found:
+                ck = cand.get("board") or cand.get("domain")
+                if ck and ck not in by_key:
+                    by_key[ck] = {**cand, "discovered_on": day}
+                    new_candidates += 1
+                    if cand.get("board"):
+                        new_boards += 1
+    finally:
+        if executed > 0:
+            actual_next_cursor = planned_next_cursor if executed == len(batch) else (cursor + executed) % len(pool)
+            new_used_month = used_month + executed
+            new_remaining = max(0, cap_month - new_used_month)
+            payload = json.dumps({"day": day, "provider": prov, "queries": raw_hits}, ensure_ascii=False).encode("utf-8")
+            rawstore.store(SOURCE, f"{day}/results.json", payload, url=f"web-discovery://{prov}/{day}")
+            write_atomic(candidates_path, {"day": day, "candidates": sorted(by_key.values(), key=lambda c: c.get("board") or c.get("domain") or "")})
+            write_atomic(status_path, {
+                "day": day,
+                "provider": prov,
+                "queries": executed,
+                "used_today": used_today + executed,
+                "new_candidates": new_candidates,
+                "new_boards": new_boards,
+                "total_candidates": len(by_key),
+                "used_month": new_used_month,
+                "monthly_cap": cap_month,
+                "remaining_budget": new_remaining,
+                "next_cursor": actual_next_cursor,
+                "query_history": _prune_query_history(query_history, day),
+            })
+            ingest_run.commit_checkpoint(SOURCE, partition_key=month_key, checkpoint_type="cursor", checkpoint_value=str(new_used_month), status="ok")
+            ingest_run.commit_checkpoint(SOURCE, partition_key="query_cursor", checkpoint_type="cursor", checkpoint_value=str(actual_next_cursor), status="ok")
 
-    payload = json.dumps({"day": day, "provider": prov, "queries": raw_hits}, ensure_ascii=False).encode("utf-8")
-    rawstore.store(SOURCE, f"{day}/results.json", payload, url=f"web-discovery://{prov}/{day}")
-    write_atomic(candidates_path, {"day": day, "candidates": sorted(by_key.values(), key=lambda c: c.get("board") or c.get("domain") or "")})
-
-    ingest_run.commit_checkpoint(SOURCE, partition_key=month_key, checkpoint_type="cursor", checkpoint_value=str(used_month + executed), status="ok")
-    ingest_run.commit_checkpoint(SOURCE, partition_key="query_cursor", checkpoint_type="cursor", checkpoint_value=str(next_cursor), status="ok")
-    return {"day": day, "queries": executed, "new_boards": new_boards, "total_candidates": len(by_key), "next_cursor": next_cursor}
+    final_cursor = planned_next_cursor if executed == len(batch) else (cursor + executed) % len(pool)
+    return {
+        "day": day,
+        "queries": executed,
+        "new_candidates": new_candidates,
+        "new_boards": new_boards,
+        "total_candidates": len(by_key),
+        "used_month": used_month + executed,
+        "remaining_budget": max(0, cap_month - (used_month + executed)),
+        "next_cursor": final_cursor,
+    }
 
 
 def main() -> None:
