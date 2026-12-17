@@ -19,7 +19,7 @@ from helpers.storage import rawstore
 
 CHECKPOINT_TYPES = frozenset({"stream_date", "cursor", "etag", "last_modified", "last_successful_run"})
 CHECKPOINT_STATUSES = frozenset({"ok", "degraded", "failed"})
-RUN_OUTCOMES = frozenset({"succeeded", "partial_success", "degraded", "failed", "skipped_cached"})
+RUN_OUTCOMES = frozenset({"succeeded", "partial_success", "degraded", "failed", "skipped_cached", "skipped_disabled"})
 
 
 def utc_now() -> str:

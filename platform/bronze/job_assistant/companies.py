@@ -270,14 +270,25 @@ def main() -> None:
     ap.add_argument("--env", choices=sorted(HOSTS), default="prod")
     ap.add_argument("--smoke", help="fetch one 10-digit organisation number and print its schema without saving")
     args = ap.parse_args()
-    if not ((os.environ.get("BOLAGSVERKET_CLIENT_ID") or "").strip()
-            and (os.environ.get("BOLAGSVERKET_CLIENT_SECRET") or "").strip()):
-        print("companies: no Bolagsverket credentials, nothing fetched")
+    flag = (os.environ.get("BOLAGSVERKET_ENABLED") or "").strip().lower()
+    explicitly_disabled = flag in {"0", "false", "no", "off"}
+    has_creds = bool((os.environ.get("BOLAGSVERKET_CLIENT_ID") or "").strip()
+                     and (os.environ.get("BOLAGSVERKET_CLIENT_SECRET") or "").strip())
+    if explicitly_disabled or not has_creds:
+        reason = "disabled via BOLAGSVERKET_ENABLED" if explicitly_disabled else "no Bolagsverket credentials"
+        ingest_run.record_source_run(
+            run_id=ingest_run.new_run_id(),
+            source_id="bolagsverket_companies",
+            started_at=ingest_run.utc_now(),
+            outcome="skipped_disabled",
+        )
+        print(f"companies: skipped_disabled ({reason}), nothing fetched", flush=True)
         return
     if args.smoke:
         smoke(args.env, re.sub(r"[^0-9]", "", args.smoke))
         return
     from bronze.job_assistant import history
+    run_id, started = ingest_run.new_run_id(), ingest_run.utc_now()
     path = store_dir() / "companies.json"
     cache = json.loads(path.read_text(encoding="utf-8"))["companies"] if path.exists() else {}
     snapshot = {"schema_version": 1, "source": "Bolagsverket, värdefulla datamängder v1", "companies": cache}
@@ -300,9 +311,18 @@ def main() -> None:
         pass
     except (OSError, ValueError, OverflowError, ET.ParseError, zipfile.BadZipFile, zlib.error) as error:
         status_code = getattr(getattr(error, "response", None), "status_code", None)
+        ingest_run.record_source_run(
+            run_id=run_id,
+            source_id="bolagsverket_companies",
+            started_at=started,
+            outcome="degraded",
+            records_fetched=done,
+            error_code=f"HTTP_{status_code}" if status_code in (401, 403) else type(error).__name__,
+            error_message=str(error),
+        )
         if status_code in (401, 403):
             print(
-                f"companies: Bolagsverket auth failed (HTTP {status_code}); verify BOLAGSVERKET_CLIENT_ID/SECRET or unset to skip",
+                f"companies: Bolagsverket auth failed (HTTP {status_code}); verify BOLAGSVERKET_CLIENT_ID/SECRET or set BOLAGSVERKET_ENABLED=false",
                 flush=True,
             )
         else:
@@ -311,6 +331,13 @@ def main() -> None:
     finally:
         if done % 10:
             write_atomic(path, snapshot)
+    ingest_run.record_source_run(
+        run_id=run_id,
+        source_id="bolagsverket_companies",
+        started_at=started,
+        outcome="succeeded",
+        records_fetched=done,
+    )
     print(f"companies: {done} organisations refreshed in {client.calls} calls, {len(cache)} known")
 
 

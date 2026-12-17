@@ -7,6 +7,10 @@ function duration(n: number) {
     ? fmt(n) + ' s'
     : Math.floor(n / 60) + ' min ' + fmt(Math.floor(n % 60)) + ' s'
 }
+function deltaDuration(diff: number) {
+  const sign = diff > 0 ? '+' : diff < 0 ? '-' : ''
+  return sign + duration(Math.abs(diff))
+}
 const ref = (r: Run) => r.id + '.' + r.attempt
 
 export function Runs({
@@ -29,8 +33,15 @@ export function Runs({
     (r) => r.status === 'success' && (!workflow || r.workflow === workflow),
   )
   const open = (r: Run) =>
-    go({ run: r.id, attempt: String(r.attempt), stage: '', compare: '' })
-  const back = () => go({ run: '', attempt: '', compare: '', stage: '' })
+    go({
+      run: r.id,
+      attempt: String(r.attempt),
+      stage: '',
+      stageFilter: '',
+      compare: '',
+    })
+  const back = () =>
+    go({ run: '', attempt: '', compare: '', stage: '', stageFilter: '' })
   const id = params.get('run')
   if (!runs.length) return <Missing />
   if (!id)
@@ -77,6 +88,9 @@ export function Runs({
                       a && a.duration_seconds > b.duration_seconds ? a : b,
                     undefined,
                   )
+                  const issues = r.stages.filter((s) =>
+                    problem(s.status),
+                  ).length
                   return (
                     <tr key={ref(r)} onClick={() => open(r)}>
                       <td>
@@ -87,6 +101,19 @@ export function Runs({
                       <td>{r.workflow}</td>
                       <td>
                         <Badge value={r.status} />
+                        {issues > 0 && (
+                          <>
+                            {' '}
+                            <small>
+                              ({issues}{' '}
+                              {l(
+                                issues === 1 ? 'stage issue' : 'stage issues',
+                                issues === 1 ? 'stegvarning' : 'stegvarningar',
+                              )}
+                              )
+                            </small>
+                          </>
+                        )}
                       </td>
                       <td>{date(r.started_at)}</td>
                       <td>{duration(r.duration_seconds)}</td>
@@ -168,51 +195,73 @@ export function Runs({
         {compare && (
           <span>
             {duration(compare.duration_seconds)} · Δ{' '}
-            {fmt(run.duration_seconds - compare.duration_seconds)} s
+            {deltaDuration(run.duration_seconds - compare.duration_seconds)}
           </span>
         )}
       </div>
       <h3>{l('Timeline', 'Tidslinje')}</h3>
+      {(run.stages.some((s) => problem(s.status)) ||
+        params.get('stageFilter') === 'issues') && (
+        <div className="dp-bar">
+          <button
+            onClick={() =>
+              go({
+                stageFilter:
+                  params.get('stageFilter') === 'issues' ? '' : 'issues',
+              })
+            }
+          >
+            {params.get('stageFilter') === 'issues'
+              ? l('Show all stages', 'Visa alla steg')
+              : l('Show problem stages only', 'Visa bara steg med problem')}
+          </button>
+        </div>
+      )}
       {run.stages.length ? (
-        run.stages.map((s, i) => {
-          const previous = compare?.stages.find((p) => p.step === s.step)
-          return (
-            <button
-              key={i}
-              className="dp-bar"
-              onClick={() => go({ stage: s.step })}
-            >
-              <span>
-                {s.step}
-                {problem(s.status) && (
-                  <>
-                    {' '}
-                    · <Badge value={s.status} />
-                  </>
-                )}
-              </span>
-              <meter
-                min={0}
-                max={peak}
-                value={s.duration_seconds}
-                aria-label={s.step + ' (s)'}
-              />
-              <span>
-                {duration(s.duration_seconds)}
-                {compare && (
-                  <>
-                    {' '}
-                    · Δ{' '}
-                    {previous
-                      ? fmt(s.duration_seconds - previous.duration_seconds) +
-                        ' s'
-                      : '—'}
-                  </>
-                )}
-              </span>
-            </button>
+        run.stages
+          .filter(
+            (s) => params.get('stageFilter') !== 'issues' || problem(s.status),
           )
-        })
+          .map((s, i) => {
+            const previous = compare?.stages.find((p) => p.step === s.step)
+            return (
+              <button
+                key={i}
+                className="dp-bar"
+                onClick={() => go({ stage: s.step })}
+              >
+                <span>
+                  {s.step}
+                  {problem(s.status) && (
+                    <>
+                      {' '}
+                      · <Badge value={s.status} />
+                    </>
+                  )}
+                </span>
+                <meter
+                  min={0}
+                  max={peak}
+                  value={s.duration_seconds}
+                  aria-label={s.step + ' (s)'}
+                />
+                <span>
+                  {duration(s.duration_seconds)}
+                  {compare && (
+                    <>
+                      {' '}
+                      · Δ{' '}
+                      {previous
+                        ? deltaDuration(
+                            s.duration_seconds - previous.duration_seconds,
+                          )
+                        : '—'}
+                    </>
+                  )}
+                </span>
+              </button>
+            )
+          })
       ) : (
         <Missing />
       )}
@@ -246,6 +295,9 @@ export function Runs({
             items={{
               [l('Started', 'Start')]: date(stage.started_at),
               [l('Completed', 'Slut')]: date(stage.completed_at),
+              ...(stage.failure_reason
+                ? { [l('Failure reason', 'Felorsak')]: stage.failure_reason }
+                : {}),
               ...stage.metrics,
             }}
           />

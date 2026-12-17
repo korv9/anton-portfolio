@@ -200,6 +200,42 @@ Public artifacts contain selected metadata and approved projections only. Keep t
 
 `GET /api/platform/diagnostics` reads fixed projections under `control/v1/`. An optional numeric `id` requests Platsbanken evidence. Verify denial for anonymous, expired and other accounts, then verify private non-cacheable responses for the owner. Missing bindings or identity must deny access. Disable the writer and remove the binding to turn off diagnostics. Never copy these objects to public delivery.
 
+## Execution Architecture
+
+```mermaid
+flowchart LR
+  subgraph Enrich["Refresh job enrichment (every 6h, raw only)"]
+    direction TB
+    E1["1. Fast feeds: Links, JSearch, TED, eForms"] --> E2["2. Discovery: Tavily web_discovery -> ats --discover-only"]
+    E2 --> E3["3. Poll ATS boards (conditional ETag/304)"]
+    E3 --> E4["4. Register, Varsel, Bolagsverket, History, AI caches"]
+    E4 --> E5["5. Bounded annual-report backfill (last)"]
+    E5 --> E6["Store raw + _state in R2 & record run history"]
+  end
+
+  subgraph Core["Refresh the job assistant (every 4h, publishes release)"]
+    direction TB
+    C1["Restore raw + manifests (incl. job_links/ted/ats _manifest.jsonl)"] --> C2["Fetch sources (JobStream, JobSearch, PII redaction)"]
+    C2 --> C3["Build & test warehouse (dbt: Bronze -> Silver -> Gold)"]
+    C3 --> C4["Export delivery JSONs"]
+    C4 --> C5["Validate DQ gates & publish versioned R2 release"]
+    C5 --> C6["Record run history, GitHub Step Summary & Data Platform catalog"]
+  end
+
+  subgraph Health["Data heartbeat (hourly)"]
+    H1["Verify active release, ingestion SLA & JobStream cursor"]
+  end
+
+  E6 -. "R2 raw/ + _state/" .-> C1
+  C6 -. "status/ingestion.json + manifests/current.json" .-> H1
+```
+
+### Operational Quick-Check
+- **Did jobs fetch & publish?** Check `Refresh the job assistant` step summary (`Execution summary` table) or `#platform?view=runs`.
+- **Did Tavily run?** Open `Refresh job enrichment` → `Fetch sources` → `::group::web_discovery.py`, or inspect `#platform?view=sources&source=web_discovery`.
+- **Which stage took longest or failed?** Open `#platform?view=runs` (stage issue counts appear in the table; click a run for the duration-bar timeline and `Show problem stages only`).
+- **How to retry one subject or backfill?** Use Actions → *Run subjects* (`run-subject.yml`) with `subjects` and optional `ats-max-orgs`.
+
 ## Secrets and variables
 
 All in the `anton-portfolio` environment. The callers of `data-subject.yml` pass
@@ -208,7 +244,7 @@ All in the `anton-portfolio` environment. The callers of `data-subject.yml` pass
 | Workflow | Secrets | Variables |
 |---|---|---|
 | every data workflow | `R2_ACCOUNT_ID`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `R2_BUCKET` | `R2_PUBLIC_BASE`, `RETENTION_APPLY` (optional) |
-| `refresh-job-enrichment.yml` | the four above, `CLOUDFLARE_AI_TOKEN` (optional, preferred over `CLOUDFLARE_API_TOKEN`) or `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` (industry labels), `BOLAGSVERKET_CLIENT_ID` and `BOLAGSVERKET_CLIENT_SECRET` (optional, `companies.py`), `JSEARCH_API_KEY` (optional, `jsearch.py`) | `CLOUDFLARE_ACCOUNT_ID` (optional fallback for `secrets.CLOUDFLARE_ACCOUNT_ID`) |
+| `refresh-job-enrichment.yml` | the four above, `CLOUDFLARE_AI_TOKEN` (optional, preferred over `CLOUDFLARE_API_TOKEN`) or `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` (industry/seniority/TED NLP), `BOLAGSVERKET_CLIENT_ID` and `BOLAGSVERKET_CLIENT_SECRET` (optional, `companies.py`), `JSEARCH_API_KEY` (optional, `jsearch.py`), `WEB_DISCOVERY_API_KEY` (optional, `web_discovery.py`) | `CLOUDFLARE_ACCOUNT_ID` (optional fallback), `WEB_DISCOVERY_PROVIDER` (`tavily` \| `brave` \| `serper` \| `exa`), `BOLAGSVERKET_ENABLED` (`true` to enable `companies.py`; defaults to `false`, emitting `skipped_disabled` while keeping SCB and public annual-report bulk ingestion active) |
 
 `R2_PUBLIC_BASE` is `https://data.antonernstsson.com/`.
 

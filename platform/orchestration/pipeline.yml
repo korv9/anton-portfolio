@@ -62,7 +62,7 @@ subjects:
     lane: job_assistant
     # Only this subject updates ads and the JobStream cursor. External snapshots are read-only.
     raw: [job_assistant, _state]
-    read_raw: [job_links/data_it, job_ats/boards, job_ats/positions, job_jsearch/positions, job_jsearch/jobs.json, ted/awards, ted/results]
+    read_raw: [job_links/data_it, job_links/_manifest.jsonl, job_ats/boards, job_ats/positions, job_ats/_manifest.jsonl, job_jsearch/positions, job_jsearch/jobs.json, job_jsearch/_manifest.jsonl, ted/awards, ted/results, ted/_manifest.jsonl]
     ingest_timeout: 16
     steps:
       - ingest: python platform/bronze/job_assistant/ads.py --stream-only
@@ -94,8 +94,9 @@ subjects:
     write: {raw: {merge: [path]}}
     lane: job_assistant
     raw: [job_assistant, job_links, job_ats, job_jsearch, ted, web_discovery, _state]
-    ingest_timeout: 30
+    ingest_timeout: 45
     steps:
+      # 1. Fast external job & contract feeds (links.py also emits all-occupation discovery metadata).
       - ingest: python platform/bronze/job_assistant/links.py
         optional: true
         timeout_seconds: 180
@@ -110,36 +111,35 @@ subjects:
       - ingest: python platform/bronze/job_assistant/ted_results.py
         optional: true
         timeout_seconds: 120
-      # Read once per day. Discovery has a separate budget below.
+      # 2. Discovery runs BEFORE ATS polling so newly discovered boards can be fetched in the same run.
+      - ingest: python platform/bronze/job_assistant/web_discovery.py
+        secrets: [WEB_DISCOVERY_API_KEY]
+        when_env: WEB_DISCOVERY_API_KEY
+        optional: true
+        timeout_seconds: 120
+      - ingest: python platform/bronze/job_assistant/ats.py --discover-only --max-orgs ${ATS_DISCOVER_MAX_ORGS:-50}
+        optional: true
+        timeout_seconds: 240
+      # 3. Poll existing & newly discovered career boards (once per day with conditional ETag/304).
       - ingest: python platform/bronze/job_assistant/ats.py --max-boards 3000 --max-orgs 0 --max-probes 0
         optional: true
         timeout_seconds: 1080
+      # 4. Employer register, varsel, optional Bolagsverket API, and historical ad counts.
       - ingest: python platform/bronze/job_assistant/register.py
         optional: true
         timeout_seconds: 180
       - ingest: python platform/bronze/job_assistant/varsel.py
         optional: true
         timeout_seconds: 60
-      - ingest: python platform/bronze/job_assistant/annual_reports.py --from-year 2023 --gigabytes 0.5 --seconds 300 --max-files 4
-        optional: true
-        timeout_seconds: 330
       - ingest: python platform/bronze/job_assistant/companies.py
         secrets: [BOLAGSVERKET_CLIENT_ID, BOLAGSVERKET_CLIENT_SECRET]
         when_env: BOLAGSVERKET_CLIENT_ID
         optional: true
         timeout_seconds: 120
-      - ingest: python platform/bronze/job_assistant/web_discovery.py
-        secrets: [WEB_DISCOVERY_API_KEY]
-        when_env: WEB_DISCOVERY_API_KEY
-        optional: true
-        timeout_seconds: 90
-      - ingest: python platform/bronze/job_assistant/ats.py --discover-only --max-orgs ${ATS_DISCOVER_MAX_ORGS:-50}
-        optional: true
-        timeout_seconds: 240
       - ingest: python platform/bronze/job_assistant/history.py
         optional: true
         timeout_seconds: 300
-      # Rule-based classification runs on every export. These commands refresh the AI caches.
+      # 5. AI classification caches (rule-based classification still runs on every export).
       - ingest: python platform/silver/job_assistant/industry.py
         secrets: [CLOUDFLARE_API_TOKEN, CLOUDFLARE_ACCOUNT_ID]
         optional: true
@@ -154,6 +154,10 @@ subjects:
         when_env: CLOUDFLARE_API_TOKEN
         optional: true
         timeout_seconds: 180
+      # 6. Bounded annual-report archive backfill runs last so it can never starve job discovery.
+      - ingest: python platform/bronze/job_assistant/annual_reports.py --from-year 2023 --gigabytes 0.5 --seconds 300 --max-files 4
+        optional: true
+        timeout_seconds: 330
 
   market:
     schedule: on demand

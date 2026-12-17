@@ -149,6 +149,9 @@ class Runner:
         Path(env.get("PORTFOLIO_DB", DATABASE)).parent.mkdir(parents=True, exist_ok=True)
         began = time.monotonic()
         outcome = "failed"
+        in_gha = os.environ.get("GITHUB_ACTIONS") == "true"
+        if in_gha:
+            print(f"::group::{pipeline_quality.step_name(argv)}", flush=True)
         try:
             if timeout is not None and timeout <= 0:
                 raise subprocess.TimeoutExpired(argv, 0)
@@ -158,11 +161,13 @@ class Runner:
                 raise RuntimeError(f"exit {code}: {shown}")
             outcome = "warning" if code else "success"
         except subprocess.TimeoutExpired as error:
-            outcome = "time_budget_exceeded"
-            raise RuntimeError(f"{outcome} ({error.timeout:.0f}s): {shown}") from error
+            outcome = "skipped_budget" if error.timeout == 0 else "time_budget_exceeded"
+            raise RuntimeError(f"time_budget_exceeded ({outcome}, {error.timeout:.0f}s): {shown}") from error
         except OSError as error:
             raise RuntimeError(f"could not start {shown}: {type(error).__name__}") from error
         finally:
+            if in_gha:
+                print("::endgroup::", flush=True)
             self.last_outcome = outcome
             pipeline_quality.report_step(argv, outcome, time.monotonic() - began)
 
@@ -331,7 +336,7 @@ def command_run(args, config: dict) -> int:
                 run_subject(name, subjects[name], own - fetch, run)
             except RuntimeError as error:
                 failed[name] = str(error)
-    if os.environ.get("GITHUB_RUN_ID") and not run.dry_run and phases & {"ingest", "dbt"}:
+    if os.environ.get("GITHUB_RUN_ID") and not run.dry_run and ("ingest" in phases or args.ingest_results):
         counts = {n: pipeline_quality.sensor(n, subjects[n].get("raw", [])) for n in names
                   if subjects[n].get("raw")}
         table = pipeline_quality.report(counts)

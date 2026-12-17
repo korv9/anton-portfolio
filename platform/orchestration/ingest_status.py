@@ -48,10 +48,10 @@ def entry(
     outcomes = step_outcomes or []
     if outcomes:
         steps_succeeded = sum(1 for s in outcomes if s.get("status") in ("success", "warning"))
-        steps_degraded = sum(1 for s in outcomes if s.get("status") in ("degraded", "time_budget_exceeded"))
+        steps_degraded = sum(1 for s in outcomes if s.get("status") in ("degraded", "time_budget_exceeded", "skipped_budget"))
         steps_failed = sum(1 for s in outcomes if s.get("status") == "failed")
     else:
-        steps_degraded = sum(1 for w in warn_list if w.startswith(("exit 3:", "time_budget_exceeded")))
+        steps_degraded = sum(1 for w in warn_list if w.startswith(("exit 3:", "time_budget_exceeded", "skipped_budget")))
         steps_failed = sum(1 for w in warn_list if w.startswith("exit ") and not w.startswith("exit 3:"))
         steps_succeeded = 0
     all_optional_failed = (not required) and bool(outcomes) and steps_succeeded == 0

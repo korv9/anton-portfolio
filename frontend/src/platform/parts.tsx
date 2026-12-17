@@ -20,6 +20,8 @@ export function Badge({ value }: { value: string }) {
     cached: 'Cachad',
     partial: 'Delvis',
     time_budget_exceeded: 'Tiden slut',
+    skipped_budget: 'Överhoppad (tidsbudget)',
+    skipped_disabled: 'Inaktiverad',
   }
   return (
     <span

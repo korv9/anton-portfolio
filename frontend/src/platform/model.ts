@@ -97,6 +97,7 @@ export type Stage = {
   duration_seconds: number
   source?: string
   metrics?: Record<string, number>
+  failure_reason?: string
   last_success_at?: string
 }
 export type Run = {
@@ -162,6 +163,7 @@ export const problem = (status: string) =>
     'warning',
     'warn',
     'time_budget_exceeded',
+    'skipped_budget',
     'partial_success',
     'partial',
   ].includes(status)
@@ -186,6 +188,7 @@ export function navigate(params: URLSearchParams): Navigate {
         'test',
         'source',
         'stage',
+        'stageFilter',
         'run',
         'id',
         'node',
