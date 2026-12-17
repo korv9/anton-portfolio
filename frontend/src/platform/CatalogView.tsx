@@ -466,6 +466,19 @@ export default function CatalogView({
               {source}
               {profile ? (
                 <>
+                  {d?.profile_rows != null && (
+                    <p>
+                      {table.rows != null && d.profile_rows < table.rows
+                        ? l(
+                            `Bounded profile (${fmt(d.profile_rows)} of ${fmt(table.rows)} rows)`,
+                            `Begränsad profil (${fmt(d.profile_rows)} av ${fmt(table.rows)} rader)`,
+                          )
+                        : l(
+                            `Full dataset (${fmt(d.profile_rows)} rows)`,
+                            `Hela tabellen (${fmt(d.profile_rows)} rader)`,
+                          )}
+                    </p>
+                  )}
                   <Facts
                     items={{
                       ...stats,
@@ -550,7 +563,7 @@ export default function CatalogView({
               {h.null_rates[table.name] && (
                 <details>
                   <summary>
-                    {l('Sample NULL rates', 'Andel NULL i urvalet')}
+                    {l('Profile NULL rates', 'Andel NULL i profilen')}
                   </summary>
                   <Facts
                     items={Object.fromEntries(

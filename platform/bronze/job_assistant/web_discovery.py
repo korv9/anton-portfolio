@@ -161,9 +161,9 @@ def search_provider(http, provider: str, api_key: str, query: str) -> list[str]:
 
 
 def extract_candidates(urls: list[str], *, org_num: str | None = None, employer: str | None = None) -> list[dict]:
-    """Filter URLs through the SSRF guard and extract direct ATS boards or career domains."""
+    """Filter URLs through the SSRF guard and extract direct ATS boards or company career domains."""
     out: list[dict] = []
-    seen: set[str] = set()
+    seen: dict[str, int] = {}
     for url in urls:
         try:
             ats_discover.validate_public_url(url, resolve_dns=False)
@@ -171,10 +171,18 @@ def extract_candidates(urls: list[str], *, org_num: str | None = None, employer:
             continue
         board = ats.boards_in(url)
         host = (urlparse(url).hostname or "").lower().removeprefix("www.")
-        key = f"{board[0]}/{board[1]}" if board else host
-        if not key or key in seen:
+        if not board and (not host or ats_discover._is_non_company_host(host)):
             continue
-        seen.add(key)
+        key = f"{board[0]}/{board[1]}" if board else host
+        if not key:
+            continue
+        if key in seen:
+            # Prefer a career-path URL over a generic homepage for the same company host.
+            idx = seen[key]
+            if not board and ats_discover.CAREER_PATH_RE.search(url) and not ats_discover.CAREER_PATH_RE.search(out[idx]["url"]):
+                out[idx]["url"] = url
+            continue
+        seen[key] = len(out)
         out.append({
             "board": f"{board[0]}/{board[1]}" if board else None,
             "system": board[0] if board else None,

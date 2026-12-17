@@ -47,7 +47,7 @@ The warehouse lives in `warehouse/` and is gitignored: `raw/` for bronze,
 |---|---|---|---|
 | Job search (`job_assistant`) | JobStream, JobSearch and stored enrichment | `*/job_assistant` | [Job search](../docs/products/jobs/job-assistant.md) |
 | Job enrichment (`job_enrichment`) | Links, ATS, JSearch, TED, SCB, Bolagsverket, varsel, history and cached labels | Raw only | [Pipeline](../docs/platform/pipeline.md) |
-| Job market (`market`) | JobTech, every archive from 2020 and the daily stream | `*/market` | [docs/products/jobs/job-market.md](../docs/products/jobs/job-market.md) |
+| Job market (`market`) | JobTech, every archive from 2020 and the daily stream | `*/market` | [Pipeline](../docs/platform/pipeline.md) |
 | IT job report (`jobs_analysis`) | JobTech's archives | `*/jobs` | [docs/products/jobs/job-assistant.md#market-view](../docs/products/jobs/job-assistant.md#market-view) |
 
 ## Adding a source

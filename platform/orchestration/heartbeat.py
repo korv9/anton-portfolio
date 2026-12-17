@@ -45,8 +45,22 @@ def stale(subjects: dict, status: dict, now: datetime, current: dict | None = No
         reasons = []
         if any("ingest" in step for step in subject["steps"]):
             entry = recorded.get(name) if isinstance(recorded, dict) else None
-            since = last_success(entry) if isinstance(entry, dict) else None
-            reasons.append(problem("last successful ingestion", since, now, within))
+            has_required = any("ingest" in step and not step.get("optional") for step in subject["steps"])
+            if has_required or not isinstance(entry, dict):
+                since = last_success(entry) if isinstance(entry, dict) else None
+                reasons.append(problem("last successful ingestion", since, now, within))
+            else:
+                # All-optional enrichment subject: never hide hard failures (exit 1) or total failure,
+                # but allow soft exit-3 degradations with verified progress to satisfy freshness via
+                # last_completed_at so a bounded backfill or optional credential gap does not mask staleness.
+                if entry.get("steps_failed", 0) > 0:
+                    reasons.append(f"enrichment step failure ({entry['steps_failed']} step(s) failed)")
+                if entry.get("outcome") == "failure":
+                    since = last_success(entry) or entry.get("last_completed_at")
+                    reasons.append(problem("last successful ingestion", since, now, within))
+                else:
+                    since = last_success(entry) or entry.get("last_completed_at")
+                    reasons.append(problem("last completed ingestion", since, now, within))
         group = subject.get("group")
         if group and current is not None:
             pointer = groups.get(group) if isinstance(groups, dict) else None

@@ -52,7 +52,8 @@ jobs:
           python-version: '3.12'
       - id: lanes
         run: |
-          pip install --quiet pyyaml
+          awk '/^pyyaml==/{p=1} p{print; if(!/\\$/){p=0}}' platform/requirements-ci.lock > /tmp/pyyaml.lock
+          pip install --quiet --no-deps --require-hashes -r /tmp/pyyaml.lock
           # On its own line so a failure stops the job: inside echo it left an empty matrix.
           lanes=$(python platform/orchestration/pipeline_lanes.py)
           echo "lanes=$lanes" >> "$GITHUB_OUTPUT"
@@ -226,6 +227,15 @@ jobs:
           R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY || secrets.R2_SECRET_ACCESS_KEY_ID }}
           R2_BUCKET: ${{ secrets.R2_BUCKET }}
         run: python platform/orchestration/pipeline.py run --all --only export,publish
+      - name: Publish job catalog
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' && steps.store.outcome != 'failure' }}
+        continue-on-error: true
+        env:
+          R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
+          R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY || secrets.R2_SECRET_ACCESS_KEY_ID }}
+          R2_BUCKET: ${{ secrets.R2_BUCKET }}
+        run: python -m helpers.observability.publish_catalog
       # Under the same writer lock, whatever this build did: each group keeps its active release
       # and the two previous approved ones (docs/platform/r2-delivery-contract.md). A dry run whose plan
       # lands in the step summary, until the repository variable RETENTION_APPLY is 'true'.

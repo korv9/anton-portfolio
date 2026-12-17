@@ -72,11 +72,8 @@ CHUNK = 8 * 1024 * 1024
 
 
 def sha256(path: Path) -> str:
-    digest = hashlib.sha256()
-    with path.open("rb") as handle:
-        for block in iter(lambda: handle.read(CHUNK), b""):
-            digest.update(block)
-    return digest.hexdigest()
+    from helpers.core.io import sha256_file
+    return sha256_file(path, chunk_bytes=CHUNK)
 
 
 def remote_meta(s3, bucket: str, key: str) -> dict | None:

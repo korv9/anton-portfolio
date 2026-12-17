@@ -25,7 +25,6 @@ import numpy as np
 
 from bronze.job_assistant.ads import write_atomic  # noqa: E402
 from gold.job_assistant.signals_eval import (  # noqa: E402
-    GATE,
     HORIZONS,
     evaluate_horizon,
     fit_selected,

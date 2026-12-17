@@ -22,6 +22,8 @@ import sys
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
+import duckdb
+
 from bronze.job_assistant.ads import IT_FIELD, STREAM_URL, load_ads, store_dir, write_atomic  # noqa: E402
 from gold.job_assistant import export_texts  # noqa: E402
 from gold.job_assistant.export_texts import iso, rows  # noqa: E402
@@ -112,8 +114,8 @@ def build(db, now: datetime) -> dict:
                              from gold.dim_job
                              where canonical_source = 'platsbanken' and application_url is not null"""):
             canonical_apply[r["canonical_job_id"]] = r["application_url"]
-    except Exception:
-        pass
+    except duckdb.CatalogException as exc:
+        print(f"export: gold.dim_job unavailable ({exc}); skipping canonical_apply", file=sys.stderr)
     ads = []
     for r in rows(db, """
         select
@@ -201,7 +203,8 @@ def _ats_listings(db, where) -> list[dict]:
               and p.is_open
               and p.is_data_it
             order by p.published_date desc nulls last, p.first_seen_date desc, p.title""")
-    except Exception:
+    except duckdb.CatalogException as exc:
+        print(f"export: _ats_listings table missing ({exc}); returning empty", file=sys.stderr)
         return []
     out = []
     for r in pos_rows:
@@ -225,6 +228,9 @@ def _ats_listings(db, where) -> list[dict]:
             "jobylon": "Jobylon",
             "breezy": "Breezy HR",
             "reachmee": "ReachMee",
+            "pinpoint": "Pinpoint",
+            "bamboohr": "BambooHR",
+            "jsonld_career_page": "Career page",
         }.get(raw_sys, raw_sys.capitalize())
         title = r.get("title") or ""
         desc = redact(r.get("description") or "")[0] if r.get("description") else ""

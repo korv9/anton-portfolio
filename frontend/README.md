@@ -17,8 +17,9 @@ npm run verify:quick     # types, formatting, unit tests
 | `src/router.ts` | Every address, the page it opens and the redirects from retired ones |
 | `src/home/` | The home page: name intro, contact, about, experience, education |
 | `src/projects/` | The projects page (`#projects`) and the project registry (names, menu entries) |
-| `src/job-assistant/` | Job search (`#jobs`, [docs](../docs/products/jobs/job-assistant.md)) |
-| `src/charts/`, `src/report/`, `src/ui/` | Shared charts, the report frame and page parts |
+| `src/jobs/` | jobBricks (`#jobbricks`, `#jobs`, [docs](../docs/products/jobs/job-assistant.md)) |
+| `src/platform/` | Data Platform: catalog, lineage, quality, runs, record inspector (`#platform`, [docs](../docs/platform/pipeline.md#data-platform)) |
+| `src/ui/` | Shared brick cards, page heads and layout primitives |
 | `src/site/` | Header, menu, CV viewer, error boundary |
 | `src/tokens.css` | Design tokens ([design system](../docs/site/design-system.md)) |
 | `public/data/` | Not in Git: a local copy of the active R2 releases, read by the dev server and the tests |

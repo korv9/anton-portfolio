@@ -80,11 +80,18 @@ function latest({ runs, ingest, cat }: Ops) {
       logged &&
       (!last || Date.parse(logged.completed_at) > Date.parse(last.completed_at))
     const run = useLog ? undefined : candidate
-    const stage = useLog ? { ...logged, step: key } : last
+    const stage = useLog
+      ? {
+          ...logged,
+          step: key,
+          metrics: { ...(last?.metrics ?? {}), ...(logged.metrics ?? {}) },
+        }
+      : last
     const core = ['job_assistant', 'job_search'].includes(key)
+    const feedKey = feed(key)
     const log = ingest?.subjects?.[
       core ? 'job_assistant' : 'job_enrichment'
-    ]?.sources?.find((s) => s.source_key === key)
+    ]?.sources?.find((s) => s.source_key === key || s.source_key === feedKey)
     const contribution = cat?.coverage?.sources.find(
       (s) => s.name === aliases[key],
     )
@@ -355,6 +362,7 @@ export function Overview(
                 c?.sources.length,
               [l('ATS boards reporting OK', 'ATS-sidor med status OK')]:
                 c?.ats.verified,
+              [l('ATS boards failed', 'ATS-sidor med fel')]: c?.ats.failed,
               [l('Models and contracts', 'Modeller och kontrakt')]:
                 cat?.tables.length,
             }}
@@ -444,7 +452,7 @@ export function Overview(
                     }
                   >
                     {t.name}.{k} · NULL {fmt(old * 100)}% → {fmt(v * 100)}% (≥20
-                    pp)
+                    pp, {l('profile', 'profil')})
                   </button>
                 </p>
               ) : null

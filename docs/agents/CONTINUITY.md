@@ -4,18 +4,13 @@ The handover for the next session, nothing older. Status and next steps: `docs/a
 Under 30 lines; replace lines, do not append history.
 
 ## Now
-- 2026-12-17 [CODE] Rebased onto dev and synced main. Re-export stored texts with the updated phone check. The board keeps a source link for withheld text. Team signals now use the shared contact detector. Existing published bytes need the next validated refresh.
-- 2026-12-17 [CODE] Integrated Data Platform with dev 375ddfad for PR #371. The generated lineage view replaces ArchitectureView. Retain the deduplication, redaction and dependency fixes.
-- 2026-12-17 [TOOL] Catalog history now retains test outcomes per model and labels sample NULL percentages. Simulated 12 publications, replay and rewind. Eight catalog tests, nine platform browser cases (Chromium 1254 override) and verify:quick passed. Concurrent job pipeline edits left untouched.
-- 2026-12-16 [CODE] Warehouse phases 1–4B are in dev a37c5330, ahead of origin/main 35da99cc. The refactor moved 4,439 legacy runs to raw/_state/source_runs.jsonl. Keep the new dim_job, fact_job_ad, fact_source_run and fact_job_lifecycle_event contracts.
-- 2026-12-16 [CODE] Sprint 1.5 on sprint/platform-warehouse builds on a37c5330. Data Platform replaces the static ER view. See docs/platform/pipeline.md for catalog publishing, run history, private owner setup and recovery. Core runs every four hours and enrichment every six.
-- 2026-12-16 [TOOL] Checked 46 models, 822 columns and 25 table counts against an isolated DuckDB copy. The local job build has 281 passing tests. Platsbanken last_seen_date can precede first_seen_date because it uses the upstream change date. The inspector explains this.
-- 2026-12-16 [TOOL] Local verify:full and verify:delivery passed in tmp/control-check (331 Python, 51 Node, 21 browser journeys, one opt-in live test skipped, built CSP passed). Screenshots and engineering report in tmp/control. No cloud writes, push or deployment.
+- 2026-12-17 [CODE] Sprints 1.6 + 2 + 2.5 on `sprint/2.5-job-discovery-coverage` (from `origin/main` `cdc2fbb7`, uncommitted). Sprint 1.6 fixed Incidents A–E (`heartbeat.py`/`ingest_status.py`/`pipeline.py`, `ted_nlp.py` TypeError + `rawstore.RAW`, ATS 58-board `reachmee`/Workday 429/cooldown, `annual_reports.py` cooldown, `companies.py` 401 diagnostics) + Data Platform profiling & `status/platform/` retention.
+- 2026-12-17 [CODE] Sprint 2 removed 3 dead CSS files, 610 CSS LOC, 13 unused Python imports, dead helpers, duplicate `sha256`/`utc_now`/`write_rows`/`parsePublishedMs`/`prettyRole`, hash-pinned `pyyaml` in `build-warehouse.yml`, and fixed 10 outdated docs.
+- 2026-12-17 [CODE] Sprint 2.5 coverage expansion: removed broad `except Exception: return []` silent-loss guards in `export.py` & `organisations.py` (and fixed missing `d.domain` in `organisations.json`); expanded Swedish geography (`ats.is_sweden`) to all major Swedish municipalities/counties with country precedence; added pre-SSYK all-occupation employer & ATS discovery in `links.py` (`ats_discovery_latest.json`); wired domain-only `web_candidates.json` into `ats_discover.py`; added Pinpoint + BambooHR public ATS adapters & resilient JSON-LD `ItemList -> item` parsing; added Data Platform **Coverage** view (`CoverageView.tsx`).
+- 2026-12-17 [TOOL] Verified: 340/340 Python tests, `npm run verify:quick` (check, format:check, 51/51 unit/worker tests, knip), `npm run build`, `ruff F401=0`, 13/13 gold tables data-equivalent. No commits, pushes, or cloud writes.
 
 ## Open
-- [NEXT] Validate release matching, public CORS, failed-run collection, private R2 isolation and owner sessions after authorised rollout. Review retention of unreferenced status/platform/ objects. Check history once multiple snapshots exist.
-- [USER-PENDING] Approve **Fas 5: Historiken (beslutsplan — ingen kodändring)** ("kör fas 5").
-- [USER-PENDING] Apply D1 migration `0004_multi_user_accounts.sql` and set OAuth Worker secrets in Cloudflare.
-- [USER-PENDING] Retire Allegora's cloud resources by hand.
+- [NEXT] Authorize commit/push/PR merge for `sprint/2.5-job-discovery-coverage` -> `dev` -> `main`, then verify `Data heartbeat` turns green after the next `Refresh job enrichment` run.
+- [USER-PENDING] Optional: set `WEB_DISCOVERY_PROVIDER=brave` + `WEB_DISCOVERY_API_KEY` in GitHub Secrets to activate web discovery; verify/unset `BOLAGSVERKET_CLIENT_ID`/`SECRET`; decide Phase 5 (`jobs_analysis`/`history.duckdb` has 0 frontend consumers); apply D1 `0004` + Cloudflare OAuth/Owner Diagnostics secrets.
 
 Python here: `PYTHONPATH=platform`. Start with `docs/agents/PROJECTS.md`, then `git status`.

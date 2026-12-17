@@ -399,8 +399,15 @@ function RecordTrace({ id, evidenceUrl, signedIn }: InspectorProps) {
             </p>
           )}
         </>
+      ) : !evidenceUrl ? (
+        <p>
+          {l(
+            'Source-record evidence is unavailable while the catalog is out of sync with the active release.',
+            'Källpostbevis visas inte medan katalogen ligger efter den aktiva releasen.',
+          )}
+        </p>
       ) : (
-        <Missing loading={!!evidenceUrl && evidence === undefined} />
+        <Missing loading={evidence === undefined} />
       )}
       {evidence?.truncated && (
         <p>

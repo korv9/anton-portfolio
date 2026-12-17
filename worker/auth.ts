@@ -137,7 +137,8 @@ function formatCookie(name: string, value: string, maxAge: number): string {
 function safeReturnPath(raw: string | null): string {
   if (!raw) return '/#jobbricks'
   if (raw.startsWith('/#') || raw.startsWith('/')) {
-    if (raw.startsWith('//') || /[\r\n]/.test(raw)) return '/#jobbricks'
+    if (raw.startsWith('//') || raw.startsWith('/\\') || /[\r\n]/.test(raw))
+      return '/#jobbricks'
     return raw
   }
   if (raw.startsWith('#') && !/[\r\n]/.test(raw)) return `/${raw}`
@@ -411,6 +412,13 @@ export async function resolveActor(
           avatar_url: row.avatar_url ?? null,
         },
       }
+    }
+    if (row) {
+      // Lazily prune expired session rows so stale records do not accumulate in D1.
+      await env.JOBS_DB.prepare(AUTH_SQL.deleteSession)
+        .bind(sessionHash)
+        .run()
+        .catch(() => {})
     }
   }
 

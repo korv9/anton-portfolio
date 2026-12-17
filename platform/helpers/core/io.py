@@ -96,8 +96,12 @@ def write_jsonl_gz(path, rows: Iterable[Any], *, sort_keys: bool = True,
     return path
 
 
-def sha_of(content: bytes) -> str:
-    """SHA-256 with CRLF normalised to LF, so a hash is stable across platforms."""
-    return hashlib.sha256(content.replace(b"\r\n", b"\n")).hexdigest()
+def sha256_file(path: Path | str, *, chunk_bytes: int = 1 << 20) -> str:
+    """Stream-compute SHA-256 hex digest for a file without loading it all into RAM."""
+    digest = hashlib.sha256()
+    with Path(path).open("rb") as handle:
+        for chunk in iter(lambda: handle.read(chunk_bytes), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
 
 

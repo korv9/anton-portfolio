@@ -131,6 +131,8 @@ class Runner:
         self.secrets = set(secrets)
         self.missing: list[str] = []
         self.warnings: dict[str, list[str]] = {}
+        self.step_outcomes: dict[str, list[dict]] = {}
+        self.last_outcome: str = "success"
 
     def __call__(self, argv: list[str], cwd: Path = ROOT, ok_exit=(), hide=(), timeout=None) -> None:
         shown = " ".join("python" if a == sys.executable else a for a in argv)
@@ -161,6 +163,7 @@ class Runner:
         except OSError as error:
             raise RuntimeError(f"could not start {shown}: {type(error).__name__}") from error
         finally:
+            self.last_outcome = outcome
             pipeline_quality.report_step(argv, outcome, time.monotonic() - began)
 
 
@@ -208,7 +211,19 @@ def run_subject(name: str, subject: dict, phases: set[str], run: Runner) -> None
                     timeout = 0  # leave enough time to close files and record the outcome
             try:
                 run(expand(step[phase]), hide=hide, timeout=timeout)
+                if phase == "ingest" and hasattr(run, "step_outcomes"):
+                    run.step_outcomes.setdefault(name, []).append({
+                        "step": step[phase],
+                        "status": getattr(run, "last_outcome", "success"),
+                        "optional": bool(step.get("optional")),
+                    })
             except RuntimeError as error:
+                if phase == "ingest" and hasattr(run, "step_outcomes"):
+                    run.step_outcomes.setdefault(name, []).append({
+                        "step": step[phase],
+                        "status": getattr(run, "last_outcome", "failed"),
+                        "optional": bool(step.get("optional")),
+                    })
                 if phase != "ingest" or not step.get("optional"):
                     raise
                 print(f"::warning::{name}: optional ingest failed; continuing: {error}", flush=True)
@@ -298,7 +313,17 @@ def command_run(args, config: dict) -> int:
         # Record ingestion independently. A later dbt/export failure must not change its outcome.
         if "ingest" in own and not run.dry_run and any("ingest" in s for s in subjects[name]["steps"]):
             try:
-                ingest_status.record(name, subjects[name], started, failed.get(name), run.warnings.get(name, []))
+                try:
+                    ingest_status.record(
+                        name,
+                        subjects[name],
+                        started,
+                        failed.get(name),
+                        run.warnings.get(name, []),
+                        step_outcomes=run.step_outcomes.get(name),
+                    )
+                except TypeError:
+                    ingest_status.record(name, subjects[name], started, failed.get(name), run.warnings.get(name, []))
             except Exception as error:  # noqa: BLE001 - the status page must not fail a subject
                 print(f"::warning::ingestion status of {name} not recorded: {error}", flush=True)
         if name not in failed and own - fetch:

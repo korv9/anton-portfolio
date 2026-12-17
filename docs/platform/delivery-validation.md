@@ -43,7 +43,7 @@ The checks follow `export_market.py`:
 
 Fields are not summed to a forced total. The check does not require rows for every month or day and
 does not fabricate zero rows. `ytd_months` means the calendar month number of the latest complete
-month per `int_market_periods`, not the count of observed monthly rows. Without `--stream-state`,
+month per `fact_market_ad_monthly` (`is_ytd_comparable`), not the count of observed monthly rows. Without `--stream-state`,
 this is a content check of a dated delivery; it does not claim that today's stream has been fetched.
 
 ## Stream coverage

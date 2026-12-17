@@ -100,8 +100,10 @@ change through Terraform, not the dashboard.
      (Settings → Secrets and variables → Actions → Variables);
    - the site build reads `https://data.antonernstsson.com/manifests/current.json`
      (`PRODUCTION_MANIFEST` in `frontend/src/dataSource.ts`).
-5. **Scheduled refresh.** `refresh-job-assistant.yml` runs every hour at :07 (`7 * * * *`)
-   and publishes the validated `job-assistant` R2 group. It runs in the
+5. **Scheduled refresh.** `refresh-job-assistant.yml` runs every four hours at :07 (`7 */4 * * *`)
+   and publishes the validated `job-assistant` R2 group. `refresh-job-enrichment.yml` runs every six
+   hours at :37 (`37 */6 * * *`) to update raw enrichment inputs (ATS, JobAd Links, TED, SCB,
+   Bolagsverket, JSearch, cached classifications). Both run in the
    `anton-portfolio` environment, whose secrets hold the R2 credentials, and can also be run by
    hand from the Actions tab. Every other subject (`market`, `jobs_analysis`) runs by hand with *Run subjects*
    (`run-subject.yml`); *Build, store and publish the warehouse* is the full rebuild, by hand only.

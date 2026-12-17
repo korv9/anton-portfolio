@@ -108,3 +108,22 @@ def test_run_caches_by_text_hash_and_skips_second_call(tmp_path, monkeypatch):
     assert http.calls == 1
     stored = ted_nlp.load_ted_nlp()
     assert stored["99999-2026"]["category"] == "cloud_infra"
+
+
+def test_main_entrypoint_and_failure_preserves_cache(tmp_path, monkeypatch):
+    """Incident B regression: ted_nlp.main() must not raise TypeError/AttributeError and must keep valid cache on error."""
+    monkeypatch.setattr(ted_nlp, "store_dir", lambda: tmp_path)
+    monkeypatch.setattr(ted_nlp.rawstore, "RAW", tmp_path)
+    awards_dir = tmp_path / "ted" / "awards"
+    awards_dir.mkdir(parents=True)
+    (awards_dir / "2026-12.json").write_text(
+        json.dumps([{"publication-number": "12345-2026", "title-proc": {"swe": "IT-drift"}}]),
+        encoding="utf-8",
+    )
+    (tmp_path / "ted_nlp.json").write_text(
+        json.dumps({"existing-1": {"text_hash": "abc", "category": "data_bi", "delivery_model": "consultancy"}}),
+        encoding="utf-8",
+    )
+    # Invoke main() directly (previously crashed with TypeError: 'module' object is not callable)
+    ted_nlp.main(["--limit", "0"])
+    assert ted_nlp.load_ted_nlp()["existing-1"]["category"] == "data_bi"

@@ -125,8 +125,10 @@ class Client:
 
     def auth(self) -> dict:
         if not self.token or time.time() > self.expires - 60:
+            cid = os.environ["BOLAGSVERKET_CLIENT_ID"].strip()
+            secret = os.environ["BOLAGSVERKET_CLIENT_SECRET"].strip()
             r = self.http.post(self.token_url, data={"grant_type": "client_credentials", "scope": SCOPE},
-                               auth=(os.environ["BOLAGSVERKET_CLIENT_ID"], os.environ["BOLAGSVERKET_CLIENT_SECRET"]),
+                               auth=(cid, secret),
                                timeout=30)
             r.raise_for_status()
             body = r.json()
@@ -268,7 +270,8 @@ def main() -> None:
     ap.add_argument("--env", choices=sorted(HOSTS), default="prod")
     ap.add_argument("--smoke", help="fetch one 10-digit organisation number and print its schema without saving")
     args = ap.parse_args()
-    if not (os.environ.get("BOLAGSVERKET_CLIENT_ID") and os.environ.get("BOLAGSVERKET_CLIENT_SECRET")):
+    if not ((os.environ.get("BOLAGSVERKET_CLIENT_ID") or "").strip()
+            and (os.environ.get("BOLAGSVERKET_CLIENT_SECRET") or "").strip()):
         print("companies: no Bolagsverket credentials, nothing fetched")
         return
     if args.smoke:
@@ -296,7 +299,14 @@ def main() -> None:
     except StopIteration:
         pass
     except (OSError, ValueError, OverflowError, ET.ParseError, zipfile.BadZipFile, zlib.error) as error:
-        print(f"companies: stopped ({type(error).__name__}), keeping completed records", flush=True)
+        status_code = getattr(getattr(error, "response", None), "status_code", None)
+        if status_code in (401, 403):
+            print(
+                f"companies: Bolagsverket auth failed (HTTP {status_code}); verify BOLAGSVERKET_CLIENT_ID/SECRET or unset to skip",
+                flush=True,
+            )
+        else:
+            print(f"companies: stopped ({type(error).__name__}), keeping completed records", flush=True)
         raise SystemExit(ingest_run.DEGRADED) from error
     finally:
         if done % 10:

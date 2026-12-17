@@ -2,7 +2,6 @@ import { useEffect, useRef, type ReactNode } from 'react'
 import type { Route } from '../router'
 import { projectForRoute } from './projectRegistry'
 import { scrollToElement } from '../ui/scrollTo'
-import './projectStructure.css'
 
 export default function ProjectStructure({
   route,

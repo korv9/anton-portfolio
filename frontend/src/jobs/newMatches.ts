@@ -12,6 +12,7 @@
 import { l } from '../i18n.ts'
 import { CLASSES, type Row, type VacancySource } from './model.ts'
 import type { MatchWindow } from './preferences.ts'
+import { parseTimestamp } from './query.ts'
 import { stackFit, type StackFit } from './stack.ts'
 
 const STOCKHOLM_DAY_FMT = new Intl.DateTimeFormat('sv-SE', {
@@ -21,17 +22,6 @@ const STOCKHOLM_DAY_FMT = new Intl.DateTimeFormat('sv-SE', {
   day: '2-digit',
 })
 
-const STOCKHOLM_WALL_FMT = new Intl.DateTimeFormat('en-CA', {
-  timeZone: 'Europe/Stockholm',
-  year: 'numeric',
-  month: '2-digit',
-  day: '2-digit',
-  hour: '2-digit',
-  minute: '2-digit',
-  second: '2-digit',
-  hour12: false,
-})
-
 const TRACKING_PARAMS = new Set([
   'utm_source',
   'utm_medium',
@@ -39,7 +29,6 @@ const TRACKING_PARAMS = new Set([
   'utm_term',
   'utm_content',
   'gh_src',
-  'gh_jid',
   'ref',
   'source',
   'src',
@@ -84,30 +73,8 @@ const ATS_REQ_PATTERNS: [string, RegExp][] = [
   ['teamtailor_custom', /https?:\/\/([\w.-]+)\/jobs\/(\d+)-[\w-]+/i],
 ]
 
-function stockholmWallMs(ms: number): number {
-  const parts = STOCKHOLM_WALL_FMT.formatToParts(new Date(ms))
-  const get = (t: string) => Number(parts.find((p) => p.type === t)?.value ?? 0)
-  return Date.UTC(
-    get('year'),
-    get('month') - 1,
-    get('day'),
-    get('hour') % 24,
-    get('minute'),
-    get('second'),
-  )
-}
-
 /** Parses an ISO timestamp, treating offset-free JobTech timestamps as Europe/Stockholm local time. */
-export function parsePublishedMs(iso: string | null | undefined): number {
-  const s = (iso ?? '').trim()
-  if (!s) return NaN
-  if (/(?:Z|[+-]\d{2}:?\d{2})$/i.test(s) || !s.includes('T'))
-    return Date.parse(s)
-  const guess = Date.parse(s + 'Z')
-  if (Number.isNaN(guess)) return NaN
-  const first = guess - (stockholmWallMs(guess) - guess)
-  return first - (stockholmWallMs(first) - guess)
-}
+export const parsePublishedMs = parseTimestamp
 
 /** Returns YYYY-MM-DD in Europe/Stockholm for any ISO timestamp, or null when missing/invalid. */
 export function stockholmDay(iso: string | null | undefined): string | null {

@@ -6,10 +6,10 @@
 import { useMemo, useState } from 'react'
 import { l } from '../i18n'
 import { https } from './data'
+import { prettyRole } from './labels'
 import BrickSurface from './BrickSurface'
 import type { BrickGroup } from './mapBricks'
 import {
-  ROLE_NAMES,
   type Employers,
   type ExpTone,
   type Organisations,
@@ -30,10 +30,6 @@ type Props = {
 }
 
 const SHOWN = 400
-const prettyRole = (r: string) =>
-  ROLE_NAMES[r]
-    ? l(...ROLE_NAMES[r])
-    : r.replace(/_/g, ' ').replace(/\b\w/g, (ch) => ch.toUpperCase())
 
 export default function WatchJobs({
   mode,
