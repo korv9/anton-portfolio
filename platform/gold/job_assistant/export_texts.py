@@ -1,5 +1,5 @@
 """texts-remaining.json: the full public text of every open, non-duplicate ad, read on demand by
-the board, from gold.fact_job_ad. The ads names.py has not checked yet are withheld
+the board, from gold.fact_job_ad. Texts pending name checks or still containing a phone number are withheld
 (their ids under `withheld`); the board links them to Platsbanken meanwhile.
 """
 from __future__ import annotations
@@ -41,6 +41,9 @@ def build(
         for k, v in texts.items():
             if checked_hashes.get(k) != v.get("content_hash"):
                 withheld.add(k)
+    # A stored hash can still match after the phone detector changes. Keep the approved
+    # bytes intact and link to the source until the text has been reprocessed.
+    withheld.update(k for k, v in texts.items() if re.search(PHONE, v.get("description") or ""))
     return {"schema_version": 1, "generated_at": generated_at,
             "texts": {k: v for k, v in texts.items() if k not in withheld}, "withheld": sorted(withheld)}
 

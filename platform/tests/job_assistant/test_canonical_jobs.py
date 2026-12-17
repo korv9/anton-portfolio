@@ -161,6 +161,7 @@ def test_export_texts_withholds_unchecked_ads_for_pii_guard():
             create table gold.fact_job_ad as
             select * from (values
                 ('platsbanken', 'store', 'ad-checked', 'Clean description', 'description.text', 1, 'hash1', true, false),
+                ('platsbanken', 'store', 'ad-phone', 'Call +44 7700 900123', 'description.text', 0, 'hash6', true, false),
                 ('platsbanken', 'store', 'ad-unchecked', 'Unchecked with Anna Svensson', 'description.text', 0, 'hash2', true, false),
                 ('platsbanken', 'store', 'ad-dup', 'Duplicate text', 'description.text', 0, 'hash3', true, true),
                 ('platsbanken', 'store', 'ad-closed', 'Closed text', 'description.text', 0, 'hash4', false, false),
@@ -169,7 +170,8 @@ def test_export_texts_withholds_unchecked_ads_for_pii_guard():
         """)
         out = export_texts.build(db, "2026-12-16T12:00:00+00:00", unchecked={"ad-unchecked"})
         assert set(out["texts"]) == {"ad-checked"}
-        assert out["withheld"] == ["ad-unchecked"]
+        assert out["withheld"] == ["ad-phone", "ad-unchecked"]
+        assert export_texts.contacts({"ad-phone": {"description": "Call +44 7700 900123"}})
         assert "ad-unchecked" not in out["texts"]
         assert "ad-dup" not in out["texts"]
         assert "ad-closed" not in out["texts"]
