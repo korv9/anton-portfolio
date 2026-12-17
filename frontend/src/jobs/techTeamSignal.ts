@@ -125,7 +125,18 @@ export function analyzeTechTeam({
         if (!matched) continue
 
         const existing = byVendor.get(vendorOrgNr)
-        const val = aw.value ?? 0
+        const rawVal = aw.value ?? 0
+        const cur = (aw.currency ?? 'SEK').toUpperCase()
+        const fxToEur: Record<string, number> = {
+          EUR: 1,
+          SEK: 1 / 11.4,
+          USD: 0.93,
+          NOK: 1 / 11.6,
+          DKK: 1 / 7.46,
+          GBP: 1.18,
+          CHF: 1.06,
+        }
+        const val = cur in fxToEur ? rawVal * fxToEur[cur] : 0
         const awDate = aw.signed ?? aw.decided ?? aw.first_observed ?? null
         if (existing) {
           existing.contracts += 1

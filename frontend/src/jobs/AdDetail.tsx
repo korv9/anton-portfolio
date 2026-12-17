@@ -283,7 +283,13 @@ export default function AdDetail({
 
         <a
           className="btn-quiet"
-          href={'#platform?view=inspect&id=' + encodeURIComponent(ad.id)}
+          href={
+            '#platform?view=inspect&id=' +
+            encodeURIComponent(
+              row.canonical_id ??
+                ad.id.replace(/^links-(?=(?:ats|jsearch)-)/, ''),
+            )
+          }
         >
           {l('How was this job processed?', 'Hur behandlades annonsen?')}
         </a>
@@ -475,7 +481,17 @@ export default function AdDetail({
                         subtitle={`${a.buyer ?? '–'} · ${a.published}`}
                         tags={(a.skills ?? []).slice(0, 3).map((s) => s.skill)}
                         metric={valueM ?? (single ? '1w' : 'TED')}
-                        metricUnit={valueM ? 'M' : undefined}
+                        metricUnit={
+                          valueM
+                            ? a.currency === 'EUR'
+                              ? 'M€'
+                              : a.currency === 'USD'
+                                ? 'M$'
+                                : a.currency && a.currency !== 'SEK'
+                                  ? `M ${a.currency}`
+                                  : 'M kr'
+                            : undefined
+                        }
                         href={tedUrl ?? undefined}
                         external={Boolean(tedUrl)}
                       />

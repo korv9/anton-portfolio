@@ -235,8 +235,8 @@ export type Award = {
   title?: string | null
   /** framework: a framework agreement; signed: a signed contract; award: an award decision. */
   kind?: 'framework' | 'signed' | 'award'
-  /** Staffing intensity: high = single-winner non-framework, medium = multi-winner, framework = ramavtal. */
-  intensity?: 'high' | 'medium' | 'framework'
+  /** Staffing intensity: high = single-winner non-framework, medium = multi-winner, framework = ramavtal, unknown = search-only fallback. */
+  intensity?: 'high' | 'medium' | 'framework' | 'unknown'
   /** The lots it won; a title where the eForms notice gives one. */
   lot_titles?: { id: string; title: string | null }[]
   /** Technologies the procurement documents name, with the words found (the job search's vocabulary). */
@@ -328,6 +328,8 @@ export type Optional = 'features' | 'links'
 export type LinkAd = {
   review_aliases?: string[]
   link_id: string
+  /** Canonical/safe external ID matching warehouse fact_job_ad (for Record Inspector deep links). */
+  canonical_id?: string
   source_kind?: 'job_links' | 'ats' | 'jsearch'
   headline: string
   employer: string | null
@@ -412,6 +414,21 @@ export type Row = {
   merged_ids?: string[]
   /** Origin kind of the primary record. */
   source_kind?: 'platsbanken' | 'job_links' | 'ats' | 'jsearch'
+  /** Warehouse canonical/safe external ID for Record Inspector links. */
+  canonical_id?: string
+}
+
+/** Consistent open job count across EmployersView and EmployerDossier. */
+export function orgOpenCount(
+  org: Organisation | undefined,
+  fallbackOpen = 0,
+): number {
+  if (!org) return fallbackOpen
+  return (
+    (org.open?.ads ?? 0) +
+    (org.open?.elsewhere ?? 0) +
+    (org.open?.career_board ?? org.positions?.length ?? 0)
+  )
 }
 
 const WORKPLACE_MODE: Record<string, WorkMode> = {
@@ -628,6 +645,7 @@ export function rows(
       brief: a.brief,
       intermediary: middle.has(a.organisation_number ?? ''),
       source_kind: kind,
+      canonical_id: a.canonical_id,
       sources: [src],
     }
   })

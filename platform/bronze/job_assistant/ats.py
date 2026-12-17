@@ -805,6 +805,11 @@ def run(
                 raise ValueError("Truncated ATS feed")
             if not _valid_positions(found_positions):
                 raise ValueError("Invalid ATS positions")
+            # Guard against transient empty 200 OK responses wiping active boards (>=5 jobs).
+            # Require two consecutive empty polls before accepting 0 positions and dropping carry-forward.
+            if not found_positions and len(prev_state.get("positions") or []) >= 5 and not prev_state.get("suspected_empty"):
+                prev_state = {**prev_state, "suspected_empty": True}
+                raise ValueError("Suspected transient empty ATS feed")
             if not_mod:
                 not_modified_count += 1
             row["last_complete_at"] = day
@@ -818,6 +823,7 @@ def run(
                 "last_modified": lm,
                 "gone": False,
                 "verified": True,
+                "suspected_empty": False,
                 "not_modified": not_mod,
                 "pending_success": True,
                 "positions": found_positions,

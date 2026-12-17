@@ -5,7 +5,7 @@ with notices as (
     select
         json ->> 'publication-number' as publication_number,
         cast(left(json ->> 'publication-date', 10) as date) as published_date,
-        coalesce(from_json(json -> 'winner-identifier', '["VARCHAR"]'), []) as winners,
+        list_distinct(coalesce(from_json(json -> 'winner-identifier', '["VARCHAR"]'), [])) as winners,
         coalesce(from_json(json -> 'buyer-identifier', '["VARCHAR"]'), []) as buyers,
         json -> 'buyer-name' as buyer_names,
         json -> 'winner-name' as winner_names,

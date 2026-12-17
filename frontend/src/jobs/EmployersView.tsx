@@ -19,7 +19,13 @@ import EmployerDossier from './EmployerDossier'
 import { SNI_SECTIONS } from './grouping'
 import BrickSurface from './BrickSurface'
 import type { BrickGroup } from './mapBricks'
-import type { Employers, ExpTone, Organisations, Signals } from './model'
+import {
+  orgOpenCount,
+  type Employers,
+  type ExpTone,
+  type Organisations,
+  type Signals,
+} from './model'
 
 type EmpGroup = 'activity' | 'type' | 'industry'
 type EmpSort = 'open' | 'employees' | 'contracts' | 'chance' | 'name'
@@ -138,7 +144,7 @@ export default function EmployersView({
         map.set(num, {
           num,
           name: o.name,
-          open: (o.open?.ads ?? 0) + (o.positions?.length ?? 0),
+          open: orgOpenCount(o),
           ads12m: 0,
           awards: o.awards?.length ?? 0,
           chance: signalsFile?.employers[num]?.percent ?? 0,

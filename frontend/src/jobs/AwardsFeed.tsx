@@ -177,7 +177,17 @@ export default function AwardsFeed({
           tone: sec.tone,
           skills: roleTags.map((s, i) => ({ name: s, matched: i < 2 })),
           badge: valueM
-            ? { num: valueM, unit: 'M' }
+            ? {
+                num: valueM,
+                unit:
+                  a.currency === 'EUR'
+                    ? 'M€'
+                    : a.currency === 'USD'
+                      ? 'M$'
+                      : a.currency && a.currency !== 'SEK'
+                        ? `M ${a.currency}`
+                        : 'M kr',
+              }
             : {
                 num:
                   a.winners === 1
