@@ -267,7 +267,18 @@ export default function PlatformPage({ route }: { route: Route }) {
             published={snapshot?.published_at}
           />
         )}
-        {view === 'coverage' && <CoverageView cat={cat} go={go} />}
+        {view === 'coverage' && (
+          <CoverageView
+            cat={cat}
+            go={go}
+            params={params}
+            intelligenceUrl={
+              cat && (current || (local && !cat.release))
+                ? folder(cat) + 'intelligence.json'
+                : undefined
+            }
+          />
+        )}
         {view === 'sources' && <Sources {...ops} selected={get('source')} />}
         {view === 'runs' && (
           <>

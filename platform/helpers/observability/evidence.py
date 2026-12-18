@@ -1,6 +1,8 @@
-"""Published job references only. Never copy free text, URLs, scores or model payloads."""
+"""Published job references and bounded lifecycle lineage. Never copy free text, URLs, scores or model payloads."""
 import json
 from pathlib import Path
+
+import duckdb
 
 
 def generate(db, out: Path, dataset: str) -> None:
@@ -24,5 +26,46 @@ def generate(db, out: Path, dataset: str) -> None:
         order by (j.current_status = 'open') desc, j.first_seen_at desc, 1, 2, 3
         limit ?
     """, [limit + 1]).fetchall()
-    payload = {"schema": 1, "dataset": dataset, "truncated": len(rows) > limit, "rows": rows[:limit]}
+    kept = rows[:limit]
+    cid_set = {r[0] for r in kept}
+    meta: dict[str, list] = {}
+    events: dict[str, list] = {}
+    if cid_set:
+        try:
+            for cid, csrc, cstat, is_it, scnt in db.execute("""
+                select canonical_job_id, canonical_source, current_status, is_data_it, source_count
+                from gold.dim_job
+                where canonical_source in ('platsbanken', 'job_links', 'ats', 'jsearch')
+                  and current_status in ('open', 'closed', 'expired', 'removed')
+                  and regexp_full_match(canonical_job_id, '[a-zA-Z0-9_-]{1,80}')
+            """).fetchall():
+                if cid in cid_set:
+                    meta[cid] = [csrc, cstat, bool(is_it), int(scnt or 1)]
+        except duckdb.Error:
+            pass
+        try:
+            for cid, etype, edate, src in db.execute("""
+                select canonical_job_id, event_type, event_date::varchar, source
+                from gold.fact_job_lifecycle_event
+                where event_type in ('discovered', 'updated', 'missing_in_feed', 'merged', 'closed', 'reopened')
+                  and source in ('platsbanken', 'job_links', 'ats', 'jsearch')
+                  and regexp_full_match(canonical_job_id, '[a-zA-Z0-9_-]{1,80}')
+                order by event_date asc, event_type asc
+            """).fetchall():
+                if cid in cid_set:
+                    bucket = events.setdefault(cid, [])
+                    if len(bucket) < 6:
+                        bucket.append([etype, edate, src])
+        except duckdb.Error:
+            pass
+    payload = {
+        "schema": 1,
+        "dataset": dataset,
+        "truncated": len(rows) > limit,
+        "rows": kept,
+    }
+    if meta:
+        payload["meta"] = meta
+    if events:
+        payload["events"] = events
     (out / "evidence.json").write_text(json.dumps(payload, separators=(",", ":")), encoding="utf-8")

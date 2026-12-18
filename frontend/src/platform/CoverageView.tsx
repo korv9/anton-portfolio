@@ -1,15 +1,101 @@
+import { useState } from 'react'
 import { l } from '../i18n'
-import { fmt, type Catalog, type Navigate } from './model'
-import { Badge, Facts, Missing } from './parts'
+import {
+  fmt,
+  useFile,
+  type Catalog,
+  type Intelligence,
+  type Navigate,
+} from './model'
+import { Badge, Facts, Inspect, Missing, Select } from './parts'
+
+const TABS = [
+  'sources',
+  'employers',
+  'ats',
+  'discovery',
+  'annual_reports',
+  'reconciliation',
+] as const
+type Tab = (typeof TABS)[number]
+
+const PAGE_SIZE = 25
+
+function sourceRoute(name: string) {
+  return name === 'platsbanken'
+    ? 'job_assistant'
+    : name === 'ats'
+      ? 'job_ats'
+      : name === 'jsearch'
+        ? 'job_jsearch'
+        : name
+}
+
+function Pager({
+  page,
+  total,
+  onPage,
+}: {
+  page: number
+  total: number
+  onPage: (p: number) => void
+}) {
+  const pages = Math.max(1, Math.ceil(total / PAGE_SIZE))
+  if (pages <= 1) return null
+  return (
+    <div className="dp-tools">
+      <button disabled={page <= 0} onClick={() => onPage(page - 1)}>
+        ← {l('Prev', 'Föregående')}
+      </button>
+      <span>
+        {page + 1} / {pages} ({fmt(total)})
+      </span>
+      <button disabled={page + 1 >= pages} onClick={() => onPage(page + 1)}>
+        {l('Next', 'Nästa')} →
+      </button>
+    </div>
+  )
+}
 
 export function CoverageView({
   cat,
   go,
+  params,
+  intelligenceUrl,
 }: {
   cat?: Catalog | null
   go: Navigate
+  params: URLSearchParams
+  intelligenceUrl?: string
 }) {
   const c = cat?.coverage
+  const rawTab = params.get('tab') || 'sources'
+  const tab: Tab = (TABS as readonly string[]).includes(rawTab)
+    ? (rawTab as Tab)
+    : 'sources'
+
+  const intel = useFile<Intelligence>(
+    intelligenceUrl ?? '',
+    (d) => d.schema === 1 && !!d.reconciliation && !!d.employer_coverage,
+  )
+
+  const [windowKey, setWindowKey] = useState('30d')
+  const [empQ, setEmpQ] = useState('')
+  const [empSector, setEmpSector] = useState('')
+  const [empMissing, setEmpMissing] = useState('')
+  const [empPage, setEmpPage] = useState(0)
+  const [empOpen, setEmpOpen] = useState<
+    Intelligence['employer_coverage']['opportunities'][number] | null
+  >(null)
+
+  const [atsQ, setAtsQ] = useState('')
+  const [atsSys, setAtsSys] = useState('')
+  const [atsCat, setAtsCat] = useState('')
+  const [atsPage, setAtsPage] = useState(0)
+  const [atsOpen, setAtsOpen] = useState<
+    Intelligence['ats_health']['boards'][number] | null
+  >(null)
+
   if (!c) {
     return (
       <>
@@ -28,111 +114,923 @@ export function CoverageView({
   const failRate =
     ats.monitored > 0 ? ((100 * ats.failed) / ats.monitored).toFixed(1) : '0.0'
 
+  const tabLabels: Record<Tab, string> = {
+    sources: l('Sources', 'Källor'),
+    employers: l('Employers', 'Arbetsgivare'),
+    ats: 'ATS',
+    discovery: l('Discovery', 'Upptäckt'),
+    annual_reports: l('Annual reports', 'Årsredovisningar'),
+    reconciliation: l('Reconciliation', 'Avstämning'),
+  }
+
+  const empOpps = (intel?.employer_coverage.opportunities ?? []).filter((o) => {
+    if (empSector && o.sector !== empSector) return false
+    if (empMissing && !o.missing.includes(empMissing)) return false
+    if (empQ) {
+      const q = empQ.toLowerCase()
+      return (
+        (o.name || '').toLowerCase().includes(q) ||
+        o.org_number.includes(q) ||
+        (o.hq_city || '').toLowerCase().includes(q) ||
+        (o.sni_text || '').toLowerCase().includes(q)
+      )
+    }
+    return true
+  })
+
+  const atsBoards = (intel?.ats_health.boards ?? []).filter((b) => {
+    if (atsSys && b.system !== atsSys) return false
+    if (atsCat && b.category !== atsCat) return false
+    if (atsQ) {
+      const q = atsQ.toLowerCase()
+      return (
+        b.board.toLowerCase().includes(q) ||
+        (b.employer || '').toLowerCase().includes(q) ||
+        (b.org_number || '').includes(q)
+      )
+    }
+    return true
+  })
+
+  const winRows = intel?.source_intelligence.windows[windowKey] ?? []
+
   return (
     <>
       <h1>{l('Coverage', 'Täckning')}</h1>
-      <p>
-        {l(
-          'Active open Data/IT canonical jobs in the current published warehouse, by contributing source and employer career-board health.',
-          'Aktiva öppna kanoniska Data/IT-jobb i nuvarande publicerade datalager, uppdelat på bidragande källor och hälsa på arbetsgivares karriärsidor.',
-        )}
-      </p>
-
-      <h2>{l('Market coverage summary', 'Sammanfattning av täckning')}</h2>
-      <Facts
-        items={{
-          [l('Active canonical Data/IT jobs', 'Aktiva kanoniska Data/IT-jobb')]:
-            c.open_jobs,
-          [l('With Platsbanken reference', 'Med Platsbanken-referens')]: pbJobs,
-          [l('Exclusive outside Platsbanken', 'Exklusivt utanför Platsbanken')]:
-            `${fmt(externalOnly)} (${externalPct}%)`,
-          [l('Identified employers', 'Identifierade arbetsgivare')]:
-            c.employers,
-          [l('Contributing sources', 'Bidragande källor')]: c.sources.length,
-        }}
-      />
-
-      <h2>{l('Source contribution & overlap', 'Källbidrag och överlapp')}</h2>
-      <div className="dp-scroll">
-        <table>
-          <thead>
-            <tr>
-              <th>{l('Source', 'Källa')}</th>
-              <th>{l('Active jobs', 'Aktiva jobb')}</th>
-              <th>{l('Exclusive', 'Exklusiva')}</th>
-              <th>{l('Overlap', 'Överlapp')}</th>
-              <th>{l('Exclusive share', 'Exklusiv andel')}</th>
-              <th>{l('Employers', 'Arbetsgivare')}</th>
-            </tr>
-          </thead>
-          <tbody>
-            {c.sources.map((s) => {
-              const share =
-                s.jobs > 0 ? ((100 * s.exclusive) / s.jobs).toFixed(1) : '0.0'
-              return (
-                <tr key={s.name}>
-                  <td>
-                    <button
-                      onClick={() =>
-                        go({
-                          view: 'sources',
-                          source:
-                            s.name === 'platsbanken'
-                              ? 'job_assistant'
-                              : s.name === 'ats'
-                                ? 'job_ats'
-                                : s.name === 'jsearch'
-                                  ? 'job_jsearch'
-                                  : s.name,
-                        })
-                      }
-                    >
-                      {s.name} →
-                    </button>
-                  </td>
-                  <td>{fmt(s.jobs)}</td>
-                  <td>{fmt(s.exclusive)}</td>
-                  <td>{fmt(s.overlap)}</td>
-                  <td>{share}%</td>
-                  <td>{fmt(s.employers)}</td>
-                </tr>
-              )
-            })}
-          </tbody>
-        </table>
+      <div className="dp-tabs" role="tablist">
+        {TABS.map((t) => (
+          <button
+            key={t}
+            type="button"
+            aria-pressed={tab === t}
+            onClick={() => go({ tab: t === 'sources' ? '' : t })}
+          >
+            {tabLabels[t]}
+          </button>
+        ))}
       </div>
 
-      <h2>{l('ATS career-board funnel', 'Karriärsidor (ATS-tratt)')}</h2>
-      {ats.monitored > 0 ? (
+      {tab === 'sources' && (
         <>
+          <p>
+            {l(
+              'Active open Data/IT canonical jobs in the current published warehouse, by contributing source, pairwise overlap, and marginal loss.',
+              'Aktiva öppna kanoniska Data/IT-jobb i nuvarande publicerade datalager, per bidragande källa, parvis överlapp och marginalbortfall.',
+            )}
+          </p>
+
+          <h2>{l('Market coverage summary', 'Sammanfattning av täckning')}</h2>
           <Facts
             items={{
-              [l('Monitored boards', 'Bevakade sidor')]: ats.monitored,
-              [l('Verified OK', 'Verifierade OK')]: ats.verified,
-              [l('Active with open jobs', 'Aktiva med öppna jobb')]: ats.active,
-              [l('Valid empty boards', 'Giltigt tomma sidor')]: ats.empty,
-              [l('Failed boards', 'Felande sidor')]:
-                `${fmt(ats.failed)} (${failRate}%)`,
+              [l(
+                'Active canonical Data/IT jobs',
+                'Aktiva kanoniska Data/IT-jobb',
+              )]: c.open_jobs,
+              [l('With Platsbanken reference', 'Med Platsbanken-referens')]:
+                pbJobs,
+              [l(
+                'Exclusive outside Platsbanken',
+                'Exklusivt utanför Platsbanken',
+              )]: `${fmt(externalOnly)} (${externalPct}%)`,
+              [l('Identified employers', 'Identifierade arbetsgivare')]:
+                c.employers,
+              [l('Contributing sources', 'Bidragande källor')]:
+                c.sources.length,
             }}
           />
-          <p>
-            <Badge
-              value={
-                ats.failed === 0
-                  ? 'success'
-                  : ats.failed / ats.monitored <= 0.1
-                    ? 'partial'
-                    : 'degraded'
-              }
-            />{' '}
-            <button onClick={() => go({ view: 'sources', source: 'job_ats' })}>
-              {l('Inspect ATS source status', 'Granska ATS-källstatus')} →
-            </button>
-          </p>
+
+          <h2>
+            {l(
+              'Source contribution & marginal loss',
+              'Källbidrag och marginalbortfall',
+            )}
+          </h2>
+          <div className="dp-scroll">
+            <table>
+              <thead>
+                <tr>
+                  <th>{l('Source', 'Källa')}</th>
+                  <th>{l('Active jobs', 'Aktiva jobb')}</th>
+                  <th>{l('Exclusive (loss if removed)', 'Exklusiva')}</th>
+                  <th>{l('Overlap', 'Överlapp')}</th>
+                  <th>{l('Exclusive share', 'Exklusiv andel')}</th>
+                  <th>{l('Employers', 'Arbetsgivare')}</th>
+                </tr>
+              </thead>
+              <tbody>
+                {c.sources.map((s) => {
+                  const share =
+                    s.jobs > 0
+                      ? ((100 * s.exclusive) / s.jobs).toFixed(1)
+                      : '0.0'
+                  return (
+                    <tr key={s.name}>
+                      <td>
+                        <button
+                          onClick={() =>
+                            go({
+                              view: 'sources',
+                              source: sourceRoute(s.name),
+                            })
+                          }
+                        >
+                          {s.name} →
+                        </button>
+                      </td>
+                      <td>{fmt(s.jobs)}</td>
+                      <td>{fmt(s.exclusive)}</td>
+                      <td>{fmt(s.overlap)}</td>
+                      <td>{share}%</td>
+                      <td>{fmt(s.employers)}</td>
+                    </tr>
+                  )
+                })}
+              </tbody>
+            </table>
+          </div>
+
+          {intel && (
+            <>
+              <h2>
+                {l(
+                  'Pairwise source overlap (active Data/IT)',
+                  'Parvis källöverlapp (aktiva Data/IT)',
+                )}
+              </h2>
+              <div className="dp-scroll">
+                <table>
+                  <thead>
+                    <tr>
+                      <th>{l('Source A', 'Källa A')}</th>
+                      <th>{l('Source B', 'Källa B')}</th>
+                      <th>{l('Shared canonical jobs', 'Delade jobb')}</th>
+                      <th>{l('% of Source A', '% av källa A')}</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {intel.source_intelligence.overlap_matrix
+                      .filter((p) => p.source_a !== p.source_b)
+                      .map((p) => (
+                        <tr key={`${p.source_a}:${p.source_b}`}>
+                          <td>{p.source_a}</td>
+                          <td>{p.source_b}</td>
+                          <td>{fmt(p.shared_jobs)}</td>
+                          <td>{(p.pct_of_a * 100).toFixed(1)}%</td>
+                        </tr>
+                      ))}
+                  </tbody>
+                </table>
+              </div>
+
+              <h2>
+                {l(
+                  'First-discovery & latency by window',
+                  'Första upptäckt och latens per tidsfönster',
+                )}
+              </h2>
+              <div className="dp-tools">
+                <Select
+                  title={l('Window', 'Tidsfönster')}
+                  options={Object.keys(intel.source_intelligence.windows)}
+                  value={windowKey}
+                  change={(v) => {
+                    if (v) setWindowKey(v)
+                  }}
+                />
+              </div>
+              {winRows.length > 0 ? (
+                <div className="dp-scroll">
+                  <table>
+                    <thead>
+                      <tr>
+                        <th>{l('Source', 'Källa')}</th>
+                        <th>{l('Listings', 'Annonser')}</th>
+                        <th>{l('Canonical', 'Kanoniska')}</th>
+                        <th>{l('First-finder share', 'Först-hittad')}</th>
+                        <th>{l('Median latency (h)', 'Medianlatens (h)')}</th>
+                        <th>{l('Run success', 'Körningsgrad')}</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {winRows.map((w) => (
+                        <tr key={w.source}>
+                          <td>{w.source}</td>
+                          <td>{fmt(w.total_listings)}</td>
+                          <td>{fmt(w.unique_canonical_jobs)}</td>
+                          <td>
+                            {w.first_finder_share != null
+                              ? `${(w.first_finder_share * 100).toFixed(1)}%`
+                              : '—'}
+                          </td>
+                          <td>
+                            {w.median_latency_hours != null
+                              ? w.median_latency_hours
+                              : '—'}
+                          </td>
+                          <td>
+                            {w.run_success_rate != null
+                              ? `${(w.run_success_rate * 100).toFixed(1)}%`
+                              : '—'}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              ) : (
+                <Missing />
+              )}
+
+              <h2>{l('Source role inventory', 'Källroller i plattformen')}</h2>
+              <div className="dp-scroll">
+                <table>
+                  <thead>
+                    <tr>
+                      <th>{l('Source', 'Källa')}</th>
+                      <th>{l('Role', 'Roll')}</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {intel.source_intelligence.catalog.map((s) => (
+                      <tr key={s.id}>
+                        <td>{s.name}</td>
+                        <td>
+                          <code>{s.kind}</code>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </>
+          )}
+
+          <h2>{l('ATS career-board funnel', 'Karriärsidor (ATS-tratt)')}</h2>
+          {ats.monitored > 0 ? (
+            <>
+              <Facts
+                items={{
+                  [l('Monitored boards', 'Bevakade sidor')]: ats.monitored,
+                  [l('Verified OK', 'Verifierade OK')]: ats.verified,
+                  [l('Active with open jobs', 'Aktiva med öppna jobb')]:
+                    ats.active,
+                  [l('Valid empty boards', 'Giltigt tomma sidor')]: ats.empty,
+                  [l('Failed boards', 'Felande sidor')]:
+                    `${fmt(ats.failed)} (${failRate}%)`,
+                }}
+              />
+              <p>
+                <Badge
+                  value={
+                    ats.failed === 0
+                      ? 'success'
+                      : ats.failed / ats.monitored <= 0.1
+                        ? 'partial'
+                        : 'degraded'
+                  }
+                />{' '}
+                <button onClick={() => go({ tab: 'ats' })}>
+                  {l('Inspect ATS board health', 'Granska ATS-hälsa')} →
+                </button>{' '}
+                <button
+                  onClick={() => go({ view: 'sources', source: 'job_ats' })}
+                >
+                  {l('Inspect ATS source status', 'Granska ATS-källstatus')} →
+                </button>
+              </p>
+            </>
+          ) : (
+            <Missing />
+          )}
         </>
-      ) : (
-        <Missing />
       )}
+
+      {tab === 'employers' &&
+        (intel ? (
+          <>
+            <h2>
+              {l(
+                'Employer enrichment coverage (eligibility-aware)',
+                'Arbetsgivartäckning (behörighetsmedveten)',
+              )}
+            </h2>
+            <Facts
+              items={{
+                [l('Registered organisations', 'Registrerade organisationer')]:
+                  intel.employer_coverage.summary.total_registered,
+                [l(
+                  'Legal entities with org.nr',
+                  'Juridiska enheter med org.nr',
+                )]: intel.employer_coverage.summary.verified_org_number,
+                [l('Name-only unresolved', 'Namnbaserade utan org.nr')]:
+                  intel.employer_coverage.summary.unresolved_name_only,
+                [l('SCB matched', 'SCB-matchade')]:
+                  intel.employer_coverage.summary.with_scb,
+                [l('With SNI code', 'Med SNI-kod')]:
+                  intel.employer_coverage.summary.with_sni,
+                [l('Verified domains', 'Verifierade domäner')]:
+                  intel.employer_coverage.summary.with_domain,
+                [l(
+                  'Employers with monitored ATS',
+                  'Arbetsgivare med bevakad ATS',
+                )]: intel.employer_coverage.summary.with_ats_board,
+                [l('Active hiring employers', 'Aktivt rekryterande')]:
+                  intel.employer_coverage.summary.with_active_jobs,
+                [l('Corporate eligible (AB)', 'Aktiebolag (årsredovisning)')]:
+                  intel.employer_coverage.summary.corporate_eligible,
+                [l('Corporate annual reports', 'Bolag med årsredovisning')]:
+                  intel.employer_coverage.summary.corporate_annual_report_pct !=
+                  null
+                    ? `${fmt(intel.employer_coverage.summary.with_annual_reports)} (${intel.employer_coverage.summary.corporate_annual_report_pct}%)`
+                    : intel.employer_coverage.summary.with_annual_reports,
+                [l(
+                  'Public sector (exempt from corporate AR)',
+                  'Offentlig sektor',
+                )]: intel.employer_coverage.summary.public_sector,
+                [l('With TED contracts', 'Med TED-upphandlingar')]:
+                  intel.employer_coverage.summary.with_ted_contracts,
+              }}
+            />
+
+            <h2>{l('Coverage by sector', 'Täckning per sektor')}</h2>
+            <div className="dp-scroll">
+              <table>
+                <thead>
+                  <tr>
+                    <th>{l('Sector', 'Sektor')}</th>
+                    <th>{l('Total', 'Totalt')}</th>
+                    <th>{l('Domain', 'Domän')}</th>
+                    <th>ATS</th>
+                    <th>{l('Active jobs', 'Aktiva jobb')}</th>
+                    <th>{l('Annual report', 'Årsredovisning')}</th>
+                    <th>TED</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {intel.employer_coverage.by_sector.map((s) => (
+                    <tr key={s.sector}>
+                      <td>{s.sector}</td>
+                      <td>{fmt(s.total)}</td>
+                      <td>{fmt(s.with_domain)}</td>
+                      <td>{fmt(s.with_ats)}</td>
+                      <td>{fmt(s.with_active_jobs)}</td>
+                      <td>{fmt(s.with_annual_reports)}</td>
+                      <td>{fmt(s.with_ted)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+
+            <h2>
+              {l(
+                'Top actionable employers missing domain or ATS',
+                'Prioriterade arbetsgivare utan domän eller ATS',
+              )}
+            </h2>
+            <div className="dp-tools">
+              <input
+                type="search"
+                placeholder={l(
+                  'Search employer, org.nr, city, SNI…',
+                  'Sök arbetsgivare, org.nr, stad, SNI…',
+                )}
+                value={empQ}
+                onChange={(e) => {
+                  setEmpQ(e.target.value)
+                  setEmpPage(0)
+                }}
+              />
+              <Select
+                title={l('All sectors', 'Alla sektorer')}
+                options={intel.employer_coverage.by_sector.map((s) => s.sector)}
+                value={empSector}
+                change={(v) => {
+                  setEmpSector(v)
+                  setEmpPage(0)
+                }}
+              />
+              <Select
+                title={l('Any missing field', 'Alla saknade fält')}
+                options={['domain', 'ats', 'annual_report']}
+                value={empMissing}
+                change={(v) => {
+                  setEmpMissing(v)
+                  setEmpPage(0)
+                }}
+              />
+            </div>
+            <div className="dp-scroll">
+              <table>
+                <thead>
+                  <tr>
+                    <th>{l('Employer', 'Arbetsgivare')}</th>
+                    <th>{l('Sector', 'Sektor')}</th>
+                    <th>{l('City', 'Stad')}</th>
+                    <th>{l('Open ads', 'Öppna')}</th>
+                    <th>{l('History', 'Historik')}</th>
+                    <th>TED</th>
+                    <th>{l('Missing', 'Saknas')}</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {empOpps
+                    .slice(empPage * PAGE_SIZE, (empPage + 1) * PAGE_SIZE)
+                    .map((o) => (
+                      <tr key={o.org_number} onClick={() => setEmpOpen(o)}>
+                        <td>
+                          <button>{o.name ?? o.org_number}</button>
+                        </td>
+                        <td>{o.sector}</td>
+                        <td>{o.hq_city ?? '—'}</td>
+                        <td>{fmt(o.open_ads)}</td>
+                        <td>{fmt(o.historical_ads)}</td>
+                        <td>{fmt(o.ted_awards)}</td>
+                        <td>{o.missing.join(', ')}</td>
+                      </tr>
+                    ))}
+                </tbody>
+              </table>
+            </div>
+            <Pager page={empPage} total={empOpps.length} onPage={setEmpPage} />
+            {empOpen && (
+              <Inspect
+                title={empOpen.name ?? empOpen.org_number}
+                close={() => setEmpOpen(null)}
+              >
+                <Facts
+                  items={{
+                    [l('Org.nr', 'Org.nr')]: empOpen.org_number,
+                    [l('Sector', 'Sektor')]: empOpen.sector,
+                    [l('SNI', 'SNI')]: empOpen.sni_text,
+                    [l('HQ city', 'Säte')]: empOpen.hq_city,
+                    [l('Open ads', 'Öppna annonser')]: empOpen.open_ads,
+                    [l('Historical ads', 'Historiska annonser')]:
+                      empOpen.historical_ads,
+                    [l('TED awards', 'TED-tilldelningar')]: empOpen.ted_awards,
+                    [l('Priority score', 'Prioritetspoäng')]:
+                      empOpen.priority_score,
+                    [l('Missing', 'Saknas')]: empOpen.missing.join(', '),
+                  }}
+                />
+              </Inspect>
+            )}
+          </>
+        ) : (
+          <Missing loading={!!intelligenceUrl && intel === undefined} />
+        ))}
+
+      {tab === 'ats' &&
+        (intel ? (
+          <>
+            <h2>{l('ATS failure root causes', 'ATS-hälsa & felorsaker')}</h2>
+            <Facts items={intel.ats_health.categories} />
+
+            <h2>{l('By ATS provider', 'Per ATS-leverantör')}</h2>
+            <div className="dp-scroll">
+              <table>
+                <thead>
+                  <tr>
+                    <th>{l('Provider', 'Leverantör')}</th>
+                    <th>{l('Monitored', 'Bevakade')}</th>
+                    <th>{l('Active', 'Aktiva')}</th>
+                    <th>{l('Empty', 'Tomma')}</th>
+                    <th>{l('Failed', 'Fel')}</th>
+                    <th>{l('Positions', 'Tjänster')}</th>
+                    <th>{l('Data/IT', 'Data/IT')}</th>
+                    <th>{l('Exclusive', 'Exklusiva')}</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {intel.ats_health.providers.map((p) => (
+                    <tr key={p.system}>
+                      <td>{p.system}</td>
+                      <td>{fmt(p.monitored)}</td>
+                      <td>{fmt(p.active)}</td>
+                      <td>{fmt(p.empty)}</td>
+                      <td>{fmt(p.failed)}</td>
+                      <td>{fmt(p.positions)}</td>
+                      <td>{fmt(p.relevant_positions)}</td>
+                      <td>{fmt(p.exclusive_jobs)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+
+            <h2>{l('Monitored ATS boards', 'Bevakade ATS-sidor')}</h2>
+            <div className="dp-tools">
+              <input
+                type="search"
+                placeholder={l(
+                  'Search board, employer, org.nr…',
+                  'Sök board, arbetsgivare, org.nr…',
+                )}
+                value={atsQ}
+                onChange={(e) => {
+                  setAtsQ(e.target.value)
+                  setAtsPage(0)
+                }}
+              />
+              <Select
+                title={l('All providers', 'Alla leverantörer')}
+                options={intel.ats_health.providers.map((p) => p.system)}
+                value={atsSys}
+                change={(v) => {
+                  setAtsSys(v)
+                  setAtsPage(0)
+                }}
+              />
+              <Select
+                title={l('All categories', 'Alla kategorier')}
+                options={Object.keys(intel.ats_health.categories)}
+                value={atsCat}
+                change={(v) => {
+                  setAtsCat(v)
+                  setAtsPage(0)
+                }}
+              />
+            </div>
+            <div className="dp-scroll">
+              <table>
+                <thead>
+                  <tr>
+                    <th>{l('Board', 'Karriärsida')}</th>
+                    <th>{l('Employer', 'Arbetsgivare')}</th>
+                    <th>{l('Category', 'Kategori')}</th>
+                    <th>{l('Positions', 'Tjänster')}</th>
+                    <th>{l('Exclusive', 'Exklusiva')}</th>
+                    <th>{l('Failures', 'Fel i rad')}</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {atsBoards
+                    .slice(atsPage * PAGE_SIZE, (atsPage + 1) * PAGE_SIZE)
+                    .map((b) => (
+                      <tr key={b.board} onClick={() => setAtsOpen(b)}>
+                        <td>
+                          <button>
+                            <code>{b.board}</code>
+                          </button>
+                        </td>
+                        <td>{b.employer ?? '—'}</td>
+                        <td>
+                          <Badge
+                            value={
+                              b.status === 'ok'
+                                ? b.category === 'active'
+                                  ? 'success'
+                                  : 'cached'
+                                : 'failed'
+                            }
+                          />{' '}
+                          <small>{b.category}</small>
+                        </td>
+                        <td>{fmt(b.positions)}</td>
+                        <td>{fmt(b.exclusive_jobs)}</td>
+                        <td>{fmt(b.consecutive_failures)}</td>
+                      </tr>
+                    ))}
+                </tbody>
+              </table>
+            </div>
+            <Pager
+              page={atsPage}
+              total={atsBoards.length}
+              onPage={setAtsPage}
+            />
+            {atsOpen && (
+              <Inspect title={atsOpen.board} close={() => setAtsOpen(null)}>
+                <Facts
+                  items={{
+                    [l('Provider', 'Leverantör')]: atsOpen.system,
+                    [l('Employer', 'Arbetsgivare')]: atsOpen.employer,
+                    [l('Org.nr', 'Org.nr')]: atsOpen.org_number,
+                    [l('Discovery sources', 'Upptäcktskällor')]:
+                      atsOpen.sources.join(', '),
+                    [l('Category', 'Kategori')]: atsOpen.category,
+                    [l('Positions', 'Tjänster')]: atsOpen.positions,
+                    [l('Data/IT positions', 'Data/IT-tjänster')]:
+                      atsOpen.relevant_positions,
+                    [l('Exclusive jobs', 'Exklusiva jobb')]:
+                      atsOpen.exclusive_jobs,
+                    [l('Consecutive failures', 'Fel i rad')]:
+                      atsOpen.consecutive_failures,
+                    [l('Last HTTP status', 'Senaste HTTP-status')]:
+                      atsOpen.last_error_status,
+                    [l('Last complete poll', 'Senast lyckad')]:
+                      atsOpen.last_complete_at,
+                    [l('Last checked', 'Senast kontrollerad')]:
+                      atsOpen.last_checked_at,
+                  }}
+                />
+              </Inspect>
+            )}
+          </>
+        ) : (
+          <Missing loading={!!intelligenceUrl && intel === undefined} />
+        ))}
+
+      {tab === 'discovery' &&
+        (intel ? (
+          <>
+            <h2>
+              {l(
+                'Web Discovery conversion funnel',
+                'Konverteringstratt för Web Discovery',
+              )}
+            </h2>
+            <p>
+              {l(
+                'Only boards explicitly listed in web_candidates.json are attributed to Web Discovery. Discovery candidates are never counted as job advertisements.',
+                'Endast karriärsidor i web_candidates.json tillskrivs Web Discovery. Upptäckta kandidater räknas aldrig som jobbannonser.',
+              )}
+            </p>
+            <Facts
+              items={{
+                [l('Provider', 'Leverantör')]:
+                  intel.source_intelligence.discovery_funnel.provider,
+                [l('Last run date', 'Senaste kördatum')]:
+                  intel.source_intelligence.discovery_funnel.day,
+                [l('Monthly queries used', 'Förbrukade frågor (månad)')]:
+                  intel.source_intelligence.discovery_funnel.used_month != null
+                    ? `${fmt(intel.source_intelligence.discovery_funnel.used_month)} / ${fmt(intel.source_intelligence.discovery_funnel.monthly_cap)}`
+                    : null,
+                [l('Remaining monthly budget', 'Återstående månadsbudget')]:
+                  intel.source_intelligence.discovery_funnel.remaining_budget,
+                [l('Unique candidates', 'Unika kandidater')]:
+                  intel.source_intelligence.discovery_funnel.total_candidates,
+                [l('Detected ATS boards', 'Upptäckta ATS-sidor')]:
+                  intel.source_intelligence.discovery_funnel.detected_boards,
+                [l(
+                  'Net-new ATS boards (Tavily-only)',
+                  'Nettonya ATS-sidor (endast Tavily)',
+                )]: intel.source_intelligence.discovery_funnel.net_new_boards,
+                [l('Verified ATS boards', 'Verifierade ATS-sidor')]:
+                  intel.source_intelligence.discovery_funnel.verified_boards,
+                [l('Active ATS boards', 'Aktiva ATS-sidor')]:
+                  intel.source_intelligence.discovery_funnel.active_boards,
+                [l(
+                  'Canonical open Data/IT jobs',
+                  'Kanoniska öppna Data/IT-jobb',
+                )]:
+                  intel.source_intelligence.discovery_funnel
+                    .canonical_open_it_jobs,
+                [l(
+                  'Exclusive open Data/IT jobs',
+                  'Exklusiva öppna Data/IT-jobb',
+                )]:
+                  intel.source_intelligence.discovery_funnel
+                    .exclusive_open_it_jobs,
+              }}
+            />
+          </>
+        ) : (
+          <Missing loading={!!intelligenceUrl && intel === undefined} />
+        ))}
+
+      {tab === 'annual_reports' &&
+        (intel ? (
+          <>
+            <h2>
+              {l(
+                'Bolagsverket public bulk annual-report coverage',
+                'Täckning för Bolagsverkets publika årsredovisningar',
+              )}
+            </h2>
+            <Facts
+              items={{
+                [l('Processed archives', 'Inlästa arkiv')]:
+                  intel.annual_reports.progress.processed_archives,
+                [l('Remaining backlog', 'Återstående arkiv')]:
+                  intel.annual_reports.progress.remaining_archives,
+                [l('Total archives', 'Totalt antal arkiv')]:
+                  intel.annual_reports.progress.total_archives,
+                [l('Estimated runs remaining', 'Uppskattade körningar kvar')]:
+                  intel.annual_reports.progress.estimated_runs_remaining,
+                [l('Matched organisations', 'Matchade bolag')]:
+                  intel.annual_reports.progress.matched_organisations,
+                [l('Latest available archive', 'Senaste tillgängliga arkiv')]:
+                  intel.annual_reports.progress.latest_available,
+                [l('Latest committed archive', 'Senast inlästa arkiv')]:
+                  intel.annual_reports.progress.latest_committed,
+                [l('Files read last run', 'Filer lästa senaste körning')]:
+                  intel.annual_reports.progress.files_read_last_run,
+                [l(
+                  'Newly followed since last run',
+                  'Nya bolag sedan senaste körning',
+                )]: intel.annual_reports.progress.newly_followed_unscanned,
+              }}
+            />
+
+            <h2>
+              {l('Financial year completeness', 'Räkenskapsår & fälttäckning')}
+            </h2>
+            <div className="dp-scroll">
+              <table>
+                <thead>
+                  <tr>
+                    <th>{l('Financial year', 'Räkenskapsår')}</th>
+                    <th>{l('Organisations', 'Bolag')}</th>
+                    <th>{l('Revenue', 'Omsättning')}</th>
+                    <th>{l('Profit', 'Resultat')}</th>
+                    <th>{l('Employees', 'Anställda')}</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {intel.annual_reports.years.map((y) => (
+                    <tr key={y.year}>
+                      <td>{y.year}</td>
+                      <td>{fmt(y.organisations)}</td>
+                      <td>{fmt(y.revenue_count)}</td>
+                      <td>{fmt(y.profit_count)}</td>
+                      <td>{fmt(y.employees_count)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+
+            <h2>
+              {l(
+                'Employer × financial year matrix (top 100)',
+                'Arbetsgivare × räkenskapsår (topp 100)',
+              )}
+            </h2>
+            <div className="dp-scroll">
+              <table>
+                <thead>
+                  <tr>
+                    <th>{l('Employer', 'Arbetsgivare')}</th>
+                    <th>{l('Sector', 'Sektor')}</th>
+                    <th>2023</th>
+                    <th>2024</th>
+                    <th>2025</th>
+                    <th>2026</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {intel.annual_reports.employer_matrix.map((row) => (
+                    <tr key={row.org_number}>
+                      <td>{row.name ?? row.org_number}</td>
+                      <td>{row.sector}</td>
+                      {(['2023', '2024', '2025', '2026'] as const).map((yr) => {
+                        const v = row.years[yr]
+                        return (
+                          <td key={yr}>
+                            {v === null
+                              ? 'N/A'
+                              : v
+                                ? l('Yes', 'Ja')
+                                : l('No', 'Nej')}
+                          </td>
+                        )
+                      })}
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </>
+        ) : (
+          <Missing loading={!!intelligenceUrl && intel === undefined} />
+        ))}
+
+      {tab === 'reconciliation' &&
+        (intel ? (
+          <>
+            <h2>
+              {l(
+                'Canonical warehouse vs. published delivery',
+                'Kanoniskt datalager mot publicerad leverans',
+              )}
+            </h2>
+            <Facts
+              items={{
+                [l('dim_job open Data/IT', 'dim_job öppna Data/IT')]:
+                  intel.reconciliation.summary.dim_job_open_it,
+                [l(
+                  'dim_job Platsbanken primary',
+                  'dim_job Platsbanken primär',
+                )]: intel.reconciliation.summary.dim_platsbanken_open_it,
+                [l('dim_job external-only', 'dim_job externt exklusiva')]:
+                  intel.reconciliation.summary.dim_external_only_open_it,
+                [l('ads.json open non-dup', 'ads.json öppna ej dubblett')]:
+                  intel.reconciliation.summary.platsbanken_store_open_non_dup,
+                [l(
+                  'Same-source Platsbanken canonical merges',
+                  'Sammanslagna inom Platsbanken',
+                )]:
+                  intel.reconciliation.summary
+                    .platsbanken_same_source_canonical_merges,
+                [l(
+                  'Platsbanken exact duplicates',
+                  'Exakta Platsbanken-dubbletter',
+                )]:
+                  intel.reconciliation.summary
+                    .platsbanken_open_exact_duplicates,
+                [l(
+                  'Expected published total (ads + links)',
+                  'Förväntad leverans (ads + links)',
+                )]: intel.reconciliation.summary.expected_published_total,
+              }}
+            />
+
+            <h2>
+              {l(
+                'Stage-by-stage reconciliation by source',
+                'Stegvis avstämning per källa',
+              )}
+            </h2>
+            <div className="dp-scroll">
+              <table>
+                <thead>
+                  <tr>
+                    <th>{l('Source', 'Källa')}</th>
+                    <th>{l('Total', 'Totalt')}</th>
+                    <th>{l('Store', 'Lager')}</th>
+                    <th>{l('Open', 'Öppna')}</th>
+                    <th>{l('Relevant IT', 'Relevant IT')}</th>
+                    <th>{l('Canonical', 'Kanoniska')}</th>
+                    <th>{l('Exclusive', 'Exklusiva')}</th>
+                    <th>
+                      {l(
+                        'Excluded / merged reasons',
+                        'Orsaker (bortfall/sammanslagning)',
+                      )}
+                    </th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {intel.reconciliation.sources.map((s) => (
+                    <tr key={s.source}>
+                      <td>{s.source}</td>
+                      <td>{fmt(s.total_rows)}</td>
+                      <td>{fmt(s.store_rows)}</td>
+                      <td>{fmt(s.open_rows)}</td>
+                      <td>{fmt(s.open_relevant_rows)}</td>
+                      <td>{fmt(s.canonical_open_it)}</td>
+                      <td>{fmt(s.exclusive_open_it)}</td>
+                      <td>
+                        <small>
+                          {Object.entries(s.reasons)
+                            .filter(([, v]) => v > 0)
+                            .map(([k, v]) => `${k}=${fmt(v)}`)
+                            .join(', ') || '—'}
+                        </small>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+
+            <h2>
+              {l(
+                'Data quality & deduplication diagnostics',
+                'Datakvalitet & dubblettdiagnostik',
+              )}
+            </h2>
+            <div className="dp-scroll">
+              <table>
+                <thead>
+                  <tr>
+                    <th>{l('Indicator', 'Indikator')}</th>
+                    <th>{l('Category', 'Kategori')}</th>
+                    <th>{l('Count', 'Antal')}</th>
+                    <th>{l('Sample records', 'Exempelposter')}</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {intel.quality_diagnostics.map((q) => (
+                    <tr key={q.id}>
+                      <td>{q.label}</td>
+                      <td>
+                        <code>{q.kind}</code>
+                      </td>
+                      <td>{fmt(q.count)}</td>
+                      <td>
+                        {q.samples && q.samples.length > 0
+                          ? q.samples.slice(0, 5).map((cid) => (
+                              <button
+                                key={cid}
+                                type="button"
+                                onClick={() => go({ view: 'inspect', id: cid })}
+                              >
+                                <code>{cid}</code> →
+                              </button>
+                            ))
+                          : '—'}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </>
+        ) : (
+          <Missing loading={!!intelligenceUrl && intel === undefined} />
+        ))}
     </>
   )
 }

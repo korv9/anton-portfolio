@@ -12,7 +12,7 @@ with canonical_open as (
     from {{ ref('dim_job') }} as c
     left join {{ ref('dim_organisation') }} as o
       on o.organisation_number = c.organisation_number
-    where c.current_status = 'open'
+    where c.current_status = 'open' and c.is_data_it
 ),
 official_ref as (
     select
