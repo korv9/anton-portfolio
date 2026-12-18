@@ -34,7 +34,45 @@ type Diagnostic = {
   events: string[][]
 }
 type Reference = [string, string, string, string, string | null, string | null]
-type Evidence = { schema: number; rows: Reference[]; truncated: boolean }
+type Evidence = {
+  schema: number
+  rows: Reference[]
+  truncated: boolean
+  meta?: Record<string, [string, string, boolean, number]>
+  events?: Record<string, [string, string | null, string][]>
+}
+
+function explainMatchRule(rule: string): string {
+  switch (rule) {
+    case 'canonical':
+      return l(
+        'Selected as the primary canonical record for this vacancy.',
+        'Vald som primär kanonisk post för denna tjänst.',
+      )
+    case 'platsbanken_id':
+      return l(
+        'Merged because the external listing references the exact Platsbanken ad ID.',
+        'Sammanslagen eftersom externannonsen pekar på exakt Platsbanken-ID.',
+      )
+    case 'ats_requisition_id':
+      return l(
+        'Merged because both records share the same ATS platform, tenant, and requisition ID.',
+        'Sammanslagen eftersom båda posterna delar ATS-plattform, tenant och rekryterings-ID.',
+      )
+    case 'application_url':
+      return l(
+        'Merged because both records resolve to the same normalized HTTPS application URL.',
+        'Sammanslagen eftersom båda posterna leder till samma normaliserade ansöknings-URL.',
+      )
+    case 'employer_title_location':
+      return l(
+        'Merged across sources by verified employer, normalized title, compatible location, and <=45-day window.',
+        'Sammanslagen över källor på verifierad arbetsgivare, normaliserad titel, plats och <=45 dagars fönster.',
+      )
+    default:
+      return rule
+  }
+}
 
 export function OwnerDiagnostics() {
   const data = useFile<{ reports: Report[] }>(endpoint)
@@ -170,10 +208,11 @@ export function RecordInspector(props: InspectorProps) {
       >
         <label>
           {l(
-            'Job ID, external ID or canonical ID',
-            'Jobb-ID, externt ID eller kanoniskt ID',
+            'Job ID, canonical ID, employer, org.nr, or title',
+            'Jobb-ID, kanoniskt ID, arbetsgivare, org.nr eller titel',
           )}
           <input
+            key={props.id}
             name="id"
             type="search"
             defaultValue={props.id}
@@ -256,8 +295,85 @@ function RecordTrace({ id, evidenceUrl, signedIn }: InspectorProps) {
         (a) => 'links-' + a.link_id === canonical || a.link_id === canonical,
       )
   const ad = position?.row.ad ?? pb ?? link
-  if (!ad && !group.length)
+  if (!ad && !group.length) {
+    // Support searching by employer name, org number, or title when input is not an exact ID.
+    const needle = key.toLowerCase()
+    const matches =
+      needle.length >= 2
+        ? [
+            ...delivery.ads.ads
+              .filter(
+                (a) =>
+                  (a.headline || '').toLowerCase().includes(needle) ||
+                  (a.employer || '').toLowerCase().includes(needle) ||
+                  (a.organisation_number || '').includes(needle),
+              )
+              .slice(0, 15)
+              .map((a) => ({
+                id: a.id,
+                headline: a.headline,
+                employer: a.employer ?? '—',
+                source: 'platsbanken',
+              })),
+            ...delivery.links.ads
+              .filter(
+                (a) =>
+                  (a.headline || '').toLowerCase().includes(needle) ||
+                  (a.employer || '').toLowerCase().includes(needle) ||
+                  (a.organisation_number || '').includes(needle),
+              )
+              .slice(0, 15)
+              .map((a) => ({
+                id: 'links-' + a.link_id,
+                headline: a.headline,
+                employer: a.employer ?? '—',
+                source: a.link_id.startsWith('ats-')
+                  ? 'ats'
+                  : a.link_id.startsWith('jsearch-')
+                    ? 'jsearch'
+                    : 'job_links',
+              })),
+          ].slice(0, 20)
+        : []
+    if (matches.length) {
+      const go = navigate(new URLSearchParams())
+      return (
+        <section>
+          <h2>
+            {l('Matching records', 'Matchande poster')} ({matches.length})
+          </h2>
+          <div className="dp-scroll">
+            <table>
+              <thead>
+                <tr>
+                  <th>{l('Title', 'Titel')}</th>
+                  <th>{l('Employer', 'Arbetsgivare')}</th>
+                  <th>{l('Source', 'Källa')}</th>
+                </tr>
+              </thead>
+              <tbody>
+                {matches.map((m) => (
+                  <tr
+                    key={m.id}
+                    onClick={() => go({ view: 'inspect', id: m.id })}
+                  >
+                    <td>
+                      <button>{m.headline}</button>
+                    </td>
+                    <td>{m.employer}</td>
+                    <td>{m.source}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </section>
+      )
+    }
     return <Missing loading={!!evidenceUrl && evidence === undefined} />
+  }
+  const meta = evidence?.meta?.[canonical]
+  const lifecycle = evidence?.events?.[canonical] ?? []
   const facts = position
     ? position.row.facts
     : pb
@@ -382,14 +498,64 @@ function RecordTrace({ id, evidenceUrl, signedIn }: InspectorProps) {
               <tbody>
                 {group.map((row, i) => (
                   <tr key={i}>
-                    {row.slice(1).map((v, j) => (
-                      <td key={j}>{fmt(v)}</td>
-                    ))}
+                    <td>{fmt(row[1])}</td>
+                    <td>{fmt(row[2])}</td>
+                    <td>
+                      <code>{fmt(row[3])}</code>
+                      <br />
+                      <small>{explainMatchRule(row[3])}</small>
+                    </td>
+                    <td>{fmt(row[4])}</td>
+                    <td>{fmt(row[5])}</td>
                   </tr>
                 ))}
               </tbody>
             </table>
           </div>
+          {meta && (
+            <Facts
+              items={{
+                [l('Canonical primary source', 'Kanonisk huvudkälla')]: meta[0],
+                [l('Warehouse status', 'Lagerstatus')]: meta[1],
+                [l('Data/IT classified', 'Data/IT-klassad')]: meta[2]
+                  ? l('Yes', 'Ja')
+                  : l('No', 'Nej'),
+                [l('Contributing sources', 'Bidragande källor')]: meta[3],
+              }}
+            />
+          )}
+          <h3>{l('Lifecycle events', 'Livscykelhändelser')}</h3>
+          {lifecycle.length > 0 ? (
+            <div className="dp-scroll">
+              <table>
+                <thead>
+                  <tr>
+                    <th>{l('Event', 'Händelse')}</th>
+                    <th>{l('Date', 'Datum')}</th>
+                    <th>{l('Source', 'Källa')}</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {lifecycle.map(([etype, edate, src], i) => (
+                    <tr key={i}>
+                      <td>
+                        <code>{etype}</code>
+                      </td>
+                      <td>{fmt(edate)}</td>
+                      <td>{src}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          ) : (
+            <p>
+              {l(
+                'No stored lifecycle events for this record in the current snapshot.',
+                'Inga lagrade livscykelhändelser finns för denna post i aktuell ögonblicksbild.',
+              )}
+            </p>
+          )}
           {group.some((row) => row[1] === 'platsbanken') && (
             <p>
               {l(

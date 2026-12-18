@@ -4,14 +4,14 @@ The handover for the next session, nothing older. Status and next steps: `docs/a
 Under 30 lines; replace lines, do not append history.
 
 ## Now
-- 2026-12-18 [CODE] Execution time limit & annual-report backlog upgrade on `feat/execution-time-limits` (from `origin/main` `0f53249c`):
-  - Maximized GitHub Actions runner capacity (`360m` default in `run-subject.yml`, `pipeline_lanes.py` clamped `<=360m` with `20m` reserve, `PORTFOLIO_JOB_TIMEOUT_MINUTES` + `PORTFOLIO_STEP_TIMEOUT_SECONDS` deadline propagation in `pipeline.py`).
-  - Removed legacy 45m enrichment cap (`job_enrichment.ingest_timeout: 45 -> 240`), raised ATS polling (`1080s -> 2700s`, dynamic checkpoint margin), and fixed the `annual_reports.py` 150s transfer bottleneck (`TRANSFER_SECONDS: 150 -> 900`, `--seconds 2400`, `--gigabytes 2.0`, `--max-files 12`, outer `2700s`, size-aware budget guard, socket inactivity kept `<=5s/15s`).
-  - Extended observability (`timeout_seconds`, `remaining_budget_seconds`, `estimated_runs_remaining`, `retry_count`) in `annual_reports_status.json`, `pipeline_quality.py`, and `runs.py`. Preserved `data-refresh` writer lock (`queue: max`), Bolagsverket `skipped_disabled`, and Tavily 400/mo API cap.
-- 2026-12-18 [TOOL] Verifying via `verify:full` + `verify:delivery` before PR merge and live production rollout.
+- 2026-12-18 [CODE] Sprints 2.9 & 2.9.1 (Source Intelligence, Employer Coverage, Reconciliation, Lineage & Production Verification) merged via `dev` -> `main`:
+  - Added `platform/helpers/observability/intelligence.py` emitting allowlisted, PII-free `status/platform/<invocation>/intelligence.json` (reconciliation + reason codes, pairwise overlap, net-new Tavily conversion funnel, eligibility-aware employer coverage + top 200 opportunities, ATS root-cause health, multi-year annual-report matrix, and inspectable quality diagnostics with sample canonical IDs).
+  - Fixed `vacancy_dedup.py` same-source `application_url` false-merge bug (distinct Platsbanken titles sharing a copy-pasted URL no longer collapse), fixed `mart_source_coverage_gap.sql` (`and c.is_data_it`), extended `evidence.py` with allowlisted `meta` + bounded lifecycle `events`, and added `followed_seen` tracking in `annual_reports.py`.
+  - Extended `CoverageView.tsx` (6 sub-tabs: `Sources`, `Employers`, `ATS`, `Discovery`, `Annual reports`, `Reconciliation` with search/filters/pagination/drawers/sample links) and `Record.tsx` (ID/employer/org.nr/title search, match-rule explanations, lifecycle timeline). Documented Metric Dictionary in `docs/platform/pipeline.md`.
+- 2026-12-18 [TOOL] Verified locally (`npm run verify:full` all 11 gates, `npm run verify:delivery`, 347/347 Python tests) and rolling out to production.
 
 ## Open
-- [NEXT] Merge `feat/execution-time-limits` -> `dev` -> `main`, trigger `refresh-job-enrichment` -> `refresh-job-assistant` -> `data-heartbeat`, and confirm measurable annual-report backlog reduction in production.
+- [NEXT] Sprint 3.0: Resolve top 200 high-hiring employers missing domains/ATS (from live `intelligence.json` ranked inventory) and normalize missing municipalities on external ATS jobs.
 - [USER-PENDING] Obtain valid Bolagsverket credentials later and set `BOLAGSVERKET_ENABLED=true`; decide Phase 5 (`history.duckdb`); apply D1 `0004` + Cloudflare OAuth/Owner Diagnostics secrets.
 
 Python here: `PYTHONPATH=platform`. Start with `docs/agents/PROJECTS.md`, then `git status`.

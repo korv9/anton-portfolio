@@ -242,6 +242,9 @@ def main() -> int:
         wanted = followed()
         if not wanted:
             raise ValueError("no employers to follow")
+        seen_followed = set(state.get("followed_seen") or [])
+        newly_followed = wanted - seen_followed if seen_followed else set()
+        result["newly_followed_unscanned"] = len(newly_followed)
         eligible = [f for f in listing(http, budget) if (year := key_year(f[0])) is not None and year >= args.from_year]
         if not eligible:
             raise ValueError("no annual report archives in the requested years")
@@ -283,6 +286,7 @@ def main() -> int:
             for number, periods in staged.items():
                 state["companies"].setdefault(number, {}).update(periods)
             state["read"][key] = etag
+            state["followed_seen"] = sorted(seen_followed | wanted)
             state.update(schema_version=1, source=BASE, updated_at=ingest_run.utc_now())
             write_atomic(path, state)
             failures.pop(key, None)

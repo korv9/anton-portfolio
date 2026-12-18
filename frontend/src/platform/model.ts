@@ -47,6 +47,185 @@ type Coverage = {
   }[]
   ats: Record<string, number>
 }
+export type Intelligence = {
+  schema: 1
+  dataset: string
+  reconciliation: {
+    sources: {
+      source: string
+      total_rows: number
+      store_rows: number
+      open_rows: number
+      open_relevant_rows: number
+      canonical_open_it: number
+      canonical_primary_owner: number
+      exclusive_open_it: number
+      reasons: Record<string, number>
+    }[]
+    summary: {
+      dim_job_open_it: number
+      dim_platsbanken_open_it: number
+      dim_external_only_open_it: number
+      platsbanken_store_open_non_dup: number
+      platsbanken_same_source_canonical_merges: number
+      platsbanken_open_exact_duplicates: number
+      expected_published_total: number
+    }
+  }
+  source_intelligence: {
+    catalog: { id: string; name: string; kind: string }[]
+    overlap_matrix: {
+      source_a: string
+      source_b: string
+      shared_jobs: number
+      pct_of_a: number
+    }[]
+    windows: Record<
+      string,
+      {
+        source: string
+        total_listings: number
+        unique_canonical_jobs: number
+        exclusive_jobs: number
+        first_finder_count: number
+        first_finder_share: number | null
+        median_latency_hours: number | null
+        data_quality_avg: number | null
+        run_success_rate: number | null
+        error_rate: number | null
+      }[]
+    >
+    discovery_funnel: {
+      provider: string
+      day: string | null
+      queries_last_run: number | null
+      used_month: number | null
+      monthly_cap: number
+      remaining_budget: number | null
+      total_candidates: number
+      detected_boards: number
+      net_new_boards?: number
+      verified_boards: number
+      active_boards: number
+      canonical_open_it_jobs: number
+      exclusive_open_it_jobs: number
+    }
+  }
+  employer_coverage: {
+    summary: {
+      total_registered: number
+      verified_org_number: number
+      unresolved_name_only: number
+      corporate_eligible: number
+      public_sector: number
+      with_scb: number
+      with_sni: number
+      with_domain: number
+      with_ats_board: number
+      with_active_jobs: number
+      with_historical_jobs: number
+      with_annual_reports: number
+      corporate_annual_report_pct: number | null
+      with_ted_contracts: number
+    }
+    by_sector: {
+      sector: string
+      total: number
+      with_org_num: number
+      with_scb: number
+      with_sni: number
+      with_domain: number
+      with_ats: number
+      with_active_jobs: number
+      with_historical_jobs: number
+      with_annual_reports: number
+      with_ted: number
+    }[]
+    opportunities: {
+      org_number: string
+      name: string | null
+      sector: string
+      sni_text: string | null
+      hq_city: string | null
+      open_ads: number
+      historical_ads: number
+      ted_awards: number
+      has_domain: boolean
+      has_ats: boolean
+      has_annual_report: boolean
+      missing: string[]
+      priority_score: number
+    }[]
+  }
+  ats_health: {
+    categories: Record<string, number>
+    providers: {
+      system: string
+      monitored: number
+      verified: number
+      active: number
+      empty: number
+      failed: number
+      positions: number
+      relevant_positions: number
+      exclusive_jobs: number
+    }[]
+    boards: {
+      board: string
+      system: string
+      employer: string | null
+      org_number: string | null
+      sources: string[]
+      status: string
+      category: string
+      positions: number | null
+      relevant_positions: number
+      exclusive_jobs: number
+      consecutive_failures: number
+      last_error_status: number | null
+      last_complete_at: string | null
+      last_checked_at: string | null
+    }[]
+  }
+  annual_reports: {
+    progress: {
+      processed_archives: number
+      remaining_archives: number | null
+      total_archives: number | null
+      latest_available: string | null
+      latest_committed: string | null
+      files_read_last_run: number | null
+      bytes_received_last_run: number | null
+      duration_seconds: number | null
+      estimated_runs_remaining: number | null
+      newly_followed_unscanned: number | null
+      matched_organisations: number
+      status: string | null
+    }
+    years: {
+      year: number
+      organisations: number
+      revenue_count: number
+      profit_count: number
+      employees_count: number
+    }[]
+    employer_matrix: {
+      org_number: string
+      name: string | null
+      sector: string
+      eligible: boolean
+      open_ads: number
+      years: Record<string, boolean | null>
+    }[]
+  }
+  quality_diagnostics: {
+    id: string
+    label: string
+    count: number
+    kind: string
+    samples?: string[]
+  }[]
+}
 type Rates = Record<string, Record<string, number>>
 export type Catalog = {
   version: 1

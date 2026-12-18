@@ -14,7 +14,7 @@ from pathlib import Path
 import duckdb
 
 from helpers.core.config import DATABASE, PLATFORM
-from helpers.observability import evidence
+from helpers.observability import evidence, intelligence
 from helpers.observability.runs import LOG_IDS, stamp
 from helpers.storage.warehouse_store import git_commit
 
@@ -305,6 +305,7 @@ def generate(db, target: Path, out: Path, release: str | None = None, seconds: f
     try:
         catalog["coverage"] = coverage(db)
         evidence.generate(db, out, catalog["dataset"])
+        intelligence.generate(db, out, catalog["dataset"])
         catalog["source_log"] = source_log(db)
         first_seen = db.execute("select max(first_seen_at) from gold.dim_job").fetchone()[0]
         catalog["last_ad_seen"] = first_seen.isoformat() if first_seen else None

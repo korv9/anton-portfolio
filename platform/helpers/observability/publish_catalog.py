@@ -43,10 +43,12 @@ def publish(s3, bucket, root, pointer, previous, etag, invocation):
         if detail["dataset"] != dataset:
             raise ValueError("Mismatched table detail")
         files.append(path)
-    if (root / "evidence.json").exists():
-        if release.strict_json((root / "evidence.json").read_bytes())["dataset"] != dataset:
-            raise ValueError("Mismatched evidence")
-        files.append(root / "evidence.json")
+    for extra_name in ("evidence.json", "intelligence.json"):
+        extra = root / extra_name
+        if extra.exists():
+            if release.strict_json(extra.read_bytes())["dataset"] != dataset:
+                raise ValueError(f"Mismatched {extra_name}")
+            files.append(extra)
     if len(files) > 150 or sum(p.stat().st_size for p in files) > 12_000_000:
         raise ValueError("Catalog budget exceeded")
     catalog["history"] = []

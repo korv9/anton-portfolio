@@ -213,13 +213,17 @@ def deduplicate_listings(listings: list[dict], *, max_days_apart: int = 45) -> l
             match_idx = by_req[req]
             evidence = "ats_requisition_id"
         if match_idx is None:
+            rec_source = rec.get("source") or "unknown"
             for cu in norm_urls:
                 if cu in by_url:
                     cand_idx = by_url[cu]
                     cand = canonical[cand_idx]
                     # Generic landing pages without an ID/query (e.g. /emerging-talent) must not
-                    # collapse unrelated job titles into one canonical job.
-                    if not _url_has_job_identifier(cu) and fold_text(cand.get("headline")) != title_key:
+                    # collapse unrelated job titles. Likewise, two ads from the SAME source with
+                    # different titles (e.g. an employer copy-pasting an application URL onto a
+                    # different role on Platsbanken) must not collapse into one canonical job.
+                    same_source = any(s["source"] == rec_source for s in cand.get("sources", []))
+                    if (same_source or not _url_has_job_identifier(cu)) and fold_text(cand.get("headline")) != title_key:
                         continue
                     match_idx = cand_idx
                     evidence = "application_url"
