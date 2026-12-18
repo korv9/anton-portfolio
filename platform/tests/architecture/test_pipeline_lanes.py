@@ -165,3 +165,47 @@ def test_parallel_lanes_do_not_lose_each_others_status(monkeypatch):
     ingest_status.write_merged(s3, "bucket", "mine", {"n": 3})
     assert set(json.loads(s3.body)["subjects"]) == {"other", "lane2", "mine"}
     assert s3.puts == 2
+
+
+def test_github_360m_ceiling_deadline_propagation_and_enrichment_budget(monkeypatch):
+    """Regression: lane matrices never exceed GitHub's 360m runner ceiling, job_enrichment exceeds the
+    legacy 45m cap, and pipeline.run_subject propagates remaining step budgets respecting the 20m reserve."""
+    cli = load_cli()
+    # 1. Lane matrix clamps to <=360m job_timeout with >=20m reserve even when subjects sum > 360m
+    huge = {
+        "a": {"lane": "big", "ingest_timeout": 250},
+        "b": {"lane": "big", "ingest_timeout": 250},
+    }
+    entry = pipeline_lanes.matrix(huge)[0]
+    assert entry["job_timeout"] <= 360 and entry["job_timeout"] - entry["timeout"] >= 20
+
+    # 2. Live pipeline.yml configuration: job_enrichment > 45m, and all real lanes stay <= 360m
+    assert SUBJECTS["job_enrichment"]["ingest_timeout"] >= 240
+    for lane_entry in pipeline_lanes.matrix(SUBJECTS):
+        assert lane_entry["job_timeout"] <= 360
+        assert lane_entry["job_timeout"] - lane_entry["timeout"] >= 20
+
+    # 3. Workflows keep 360m max job timeout & shared data-refresh writer lock with queue: max
+    for wf_name in ("refresh-job-assistant.yml", "refresh-job-enrichment.yml", "run-subject.yml"):
+        wf = workflow(wf_name)
+        assert wf["concurrency"]["group"] == "data-refresh"
+        assert wf["concurrency"]["cancel-in-progress"] is False
+        assert wf["concurrency"]["queue"] == "max"
+    assert workflow("run-subject.yml")[True]["workflow_dispatch"]["inputs"]["timeout-minutes"]["default"] == 360
+
+    # 4. Deadline propagation respects PORTFOLIO_JOB_TIMEOUT_MINUTES minus 20m reserve
+    seen_timeouts: list[float] = []
+
+    class _Rec:
+        dry_run = True
+        secrets: set[str] = set()
+        step_outcomes: dict = {}
+        warnings: dict = {}
+        last_outcome = "success"
+
+        def __call__(self, argv, cwd=None, ok_exit=(), hide=(), timeout=None):
+            seen_timeouts.append(timeout)
+
+    monkeypatch.setenv("PORTFOLIO_JOB_TIMEOUT_MINUTES", "60")  # usable = 40m = 2400s
+    cli.run_subject("s", {"ingest_timeout": 240, "steps": [{"ingest": "python a.py", "timeout_seconds": 3600}]}, {"ingest"}, _Rec())
+    assert 2390 <= seen_timeouts[0] <= 2400

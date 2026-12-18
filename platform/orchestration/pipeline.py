@@ -144,6 +144,8 @@ class Runner:
         env["DBT_SEND_ANONYMOUS_USAGE_STATS"] = "false"
         # Steps write under this checkout even when the portfolio package is installed from another.
         env.setdefault("PORTFOLIO_ROOT", str(ROOT))
+        if timeout is not None and timeout > 0:
+            env["PORTFOLIO_STEP_TIMEOUT_SECONDS"] = str(int(timeout))
         # DuckDB creates the database file, not its folder; a fresh runner whose first step
         # is dbt has no warehouse/ yet.
         Path(env.get("PORTFOLIO_DB", DATABASE)).parent.mkdir(parents=True, exist_ok=True)
@@ -169,14 +171,21 @@ class Runner:
             if in_gha:
                 print("::endgroup::", flush=True)
             self.last_outcome = outcome
-            pipeline_quality.report_step(argv, outcome, time.monotonic() - began)
+            elapsed = time.monotonic() - began
+            pipeline_quality.report_step(argv, outcome, elapsed, timeout_seconds=timeout)
 
 
 def run_subject(name: str, subject: dict, phases: set[str], run: Runner) -> None:
     target = subject.get("target", name)
     dbt_steps = sum("dbt" in step for step in subject["steps"])
     seen: dict[str, int] = {}
-    deadline = time.monotonic() + 60 * subject.get("ingest_timeout", pipeline_lanes.DEFAULT_TIMEOUT)
+    subject_budget = 60 * subject.get("ingest_timeout", pipeline_lanes.DEFAULT_TIMEOUT)
+    job_budget_env = os.environ.get("PORTFOLIO_JOB_TIMEOUT_MINUTES")
+    if job_budget_env and job_budget_env.strip().isdigit():
+        # Reserve 20 minutes of the GitHub job for R2 store, validation, publish and diagnostics.
+        job_usable = max(60, 60 * (int(job_budget_env.strip()) - pipeline_lanes.RESERVE_MINUTES))
+        subject_budget = min(subject_budget, job_usable)
+    deadline = time.monotonic() + subject_budget
     # Ingest, dbt and export need no bucket credentials, even when the parent writes status.
     scoped = run.secrets.union(CREDENTIALS)
     exporting = False

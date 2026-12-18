@@ -207,7 +207,7 @@ def test_expired_deadline_still_counts_last_received_chunk(batch, monkeypatch):
         return read(size)
 
     monkeypatch.setattr(download.raw, "read1", late)
-    status, _ = run(response(listing), download, code=3)
+    status, _ = run(response(listing), download, args=("--seconds", "300", "--transfer-seconds", "150"), code=3)
     assert status["error_category"] == "time_budget_exceeded" and not data.exists()
     assert status["bytes_received"] == len(listing + archive)
 
@@ -220,7 +220,7 @@ def test_dont_start_another_transfer_without_room_for_it(batch, monkeypatch):
     read = download.raw.read1
 
     def slow(size):
-        clock.seconds = 120
+        clock.seconds = 160
         return read(size)
 
     monkeypatch.setattr(download.raw, "read1", slow)
@@ -245,3 +245,47 @@ def test_failed_persistence_never_marks_a_new_etag_as_read(batch, monkeypatch):
     assert data.read_bytes() == before
     run(response(listing), response(new, tag="v2"))
     assert json.loads(data.read_text())["read"] == {NEW: "v2"}
+
+
+def test_large_transfer_and_long_batch_exceeding_legacy_150s_and_300s_limits(batch, monkeypatch):
+    """Regression: legitimate large archive transfers (>150s) and multi-file batches (>300s) succeed
+    under adaptive budgets while socket inactivity timeouts stay <=15s and interrupted batches preserve progress."""
+    run, data, clock = batch
+    a1, a2, a3 = filing(100), filing(200), filing(300)
+    k3 = "arsredovisningar/2025/27_1.zip"
+    listing = page((OLD, "v1", a1), (NEW, "v1", a2), (k3, "v1", a3))
+
+    def slow_response(payload, seconds_elapsed):
+        resp = response(payload)
+        raw_read1 = resp.raw.read1
+        advanced = False
+
+        def _read(size):
+            nonlocal advanced
+            chunk = raw_read1(size)
+            if not advanced:
+                clock.seconds += seconds_elapsed
+                advanced = True
+            return chunk
+
+        monkeypatch.setattr(resp.raw, "read1", _read)
+        return resp
+
+    # 1. Two files taking 220s each (440s total > legacy 150s transfer & 300s batch limits) both commit cleanly!
+    #    Socket connect/read timeouts are asserted <=5s / <=15s inside the `batch` fixture.
+    status, _ = run(
+        response(listing),
+        slow_response(a3, 220),
+        slow_response(a1, 220),
+        args=("--seconds", "2400", "--transfer-seconds", "900", "--max-files", "2"),
+    )
+    assert status["files_read"] == 2 and status["files_remaining"] == 1
+    assert status["status"] == "partial_success" and not status["error_category"]
+    assert status["estimated_runs_remaining"] == 1
+    assert status["configured_seconds"] == 2400 and status["configured_transfer_seconds"] == 900
+    assert set(json.loads(data.read_text())["read"]) == {k3, OLD}
+
+    # 2. Parent step timeout propagation: PORTFOLIO_STEP_TIMEOUT_SECONDS caps effective_seconds with a 30s flush margin
+    monkeypatch.setenv("PORTFOLIO_STEP_TIMEOUT_SECONDS", "500")
+    done, _ = run(response(listing), response(a2), args=("--seconds", "2400", "--transfer-seconds", "900"))
+    assert done["configured_seconds"] == 470 and done["status"] == "succeeded" and done["files_remaining"] == 0

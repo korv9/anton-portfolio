@@ -148,6 +148,7 @@ def test_discovery_only_and_resumable_polling(raw, monkeypatch):
     assert result["boards_discovered"] == 3 and result["discover_only"]
     ticks = iter([0, 0, 1, 960])
     with monkeypatch.context() as patch:
+        patch.setenv("PORTFOLIO_STEP_TIMEOUT_SECONDS", "1050")
         patch.setattr(ats, "time", SimpleNamespace(monotonic=lambda: next(ticks)))
         with pytest.raises(TimeoutError):
             ats.run(Http(Answer([]), Answer({}, 500)), day=day)

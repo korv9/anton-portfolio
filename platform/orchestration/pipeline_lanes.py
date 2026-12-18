@@ -18,6 +18,8 @@ import json
 from pathlib import Path
 
 DEFAULT_TIMEOUT = 70  # minutes for a lane's ingest step; the job allows 20 more for setup and push
+MAX_JOB_TIMEOUT = 360  # GitHub-hosted runner hard ceiling (6 hours)
+RESERVE_MINUTES = 20  # reserved for setup, R2 push, and run history after ingest
 
 
 def lanes(subjects: dict) -> dict[str, list[str]]:
@@ -30,12 +32,14 @@ def lanes(subjects: dict) -> dict[str, list[str]]:
 
 def matrix(subjects: dict) -> list[dict]:
     """One entry per lane for the workflow's matrix: its subjects, the ingest step's timeout, and
-    the job's (20 minutes more, so the push after a timed-out ingest still runs)."""
+    the job's (20 minutes more, capped at GitHub's 360-minute runner limit so push still runs)."""
     entries = []
     for lane, names in lanes(subjects).items():
-        timeout = 1 + sum(subjects[n].get("ingest_timeout", DEFAULT_TIMEOUT) for n in names)
+        raw_timeout = 1 + sum(subjects[n].get("ingest_timeout", DEFAULT_TIMEOUT) for n in names)
+        timeout = min(raw_timeout, MAX_JOB_TIMEOUT - RESERVE_MINUTES)
+        job_timeout = min(MAX_JOB_TIMEOUT, timeout + RESERVE_MINUTES)
         entries.append({"lane": lane, "subjects": " ".join(names), "timeout": timeout,
-                        "job_timeout": timeout + 20})
+                        "job_timeout": job_timeout})
     return entries
 
 

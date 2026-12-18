@@ -123,13 +123,18 @@ labelled `data-pipeline-failure`, or comments on the open one; the next successf
   on a monotonic clock. Stream has 480 seconds including bootstrap. An initial complete search
   is mandatory. Daily reconciliation can use 360 seconds with 240 seconds reserved for redaction.
   Redaction gets up to 360 seconds. These limits overlap. Setup and storage still use job time.
-- Enrichment has 30 minutes for external ads, contracts, register, reports, discovery, history
-  and cached classifications. Commands have individual limits in `pipeline.yml`. Late steps can
-  be skipped. ATS polling gets up to 18 minutes. Annual reports get 300 seconds plus an outer
-  330-second stop. Each transfer has a 150-second deadline, 5/15-second connect/read timeouts
-  and at most one transient retry. Partial reads and listing bytes consume the 500 MB budget.
-  Alternate recent and older archives, skip failed versions for a day and commit figures and
-  ETag together only after validation. A file larger than the limit needs a separate reviewed batch.
+- Enrichment has a 360-minute GitHub Actions job ceiling (`timeout-minutes: 360`) and a 240-minute
+  `ingest_timeout` in `pipeline.yml` (reserving 20+ minutes for R2 persistence, validation, and run
+  history; lane matrices in `pipeline_lanes.py` clamp `job_timeout <= 360`). Commands have
+  individual limits in `pipeline.yml`, propagated via `PORTFOLIO_STEP_TIMEOUT_SECONDS`. ATS polling
+  gets up to 45 minutes (`2700s`, checkpointing cleanly 90s early). Annual reports run last with a
+  40-minute processing budget (`--seconds 2400`, outer `2700s`), 15-minute per-file transfer
+  deadline (`--transfer-seconds 900`), 2.0 GB transfer cap, and up to 12 archives per run while
+  keeping socket connect/read inactivity timeouts strictly bounded (`5s` / `15s`) and at most one
+  transient retry. Partial reads and listing bytes consume the byte budget. Alternate recent and
+  older archives, skip failed versions for a day and commit figures and ETag together only after
+  validation. API spending caps (e.g., Tavily 400 queries/month) remain independent of execution
+  time limits.
 - Core pulls selected external inputs through `read_raw`. Both subjects restore and write
   `job_assistant` and `_state`, so all writers queue on `data-refresh` even for manual runs.
   Enrichment can delay a start but never runs inside the core job. It publishes no release.

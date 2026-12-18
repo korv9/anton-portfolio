@@ -14,9 +14,9 @@ on:
         type: string
         required: true
       timeout-minutes:
-        description: The data job's timeout
+        description: The data job's timeout (max 360 on GitHub-hosted runners)
         type: number
-        default: 300
+        default: 360
       allow-row-drop:
         description: Logical paths whose row drop is intended, comma-separated (PORTFOLIO_ALLOW_ROW_DROP)
         type: string

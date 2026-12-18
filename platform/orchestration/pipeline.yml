@@ -94,7 +94,7 @@ subjects:
     write: {raw: {merge: [path]}}
     lane: job_assistant
     raw: [job_assistant, job_links, job_ats, job_jsearch, ted, web_discovery, _state]
-    ingest_timeout: 45
+    ingest_timeout: 240
     steps:
       # 1. Fast external job & contract feeds (links.py also emits all-occupation discovery metadata).
       - ingest: python platform/bronze/job_assistant/links.py
@@ -116,14 +116,14 @@ subjects:
         secrets: [WEB_DISCOVERY_API_KEY]
         when_env: WEB_DISCOVERY_API_KEY
         optional: true
-        timeout_seconds: 120
+        timeout_seconds: 180
       - ingest: python platform/bronze/job_assistant/ats.py --discover-only --max-orgs ${ATS_DISCOVER_MAX_ORGS:-50}
         optional: true
-        timeout_seconds: 240
+        timeout_seconds: 600
       # 3. Poll existing & newly discovered career boards (once per day with conditional ETag/304).
       - ingest: python platform/bronze/job_assistant/ats.py --max-boards 3000 --max-orgs 0 --max-probes 0
         optional: true
-        timeout_seconds: 1080
+        timeout_seconds: 2700
       # 4. Employer register, varsel, optional Bolagsverket API, and historical ad counts.
       - ingest: python platform/bronze/job_assistant/register.py
         optional: true
@@ -155,9 +155,9 @@ subjects:
         optional: true
         timeout_seconds: 180
       # 6. Bounded annual-report archive backfill runs last so it can never starve job discovery.
-      - ingest: python platform/bronze/job_assistant/annual_reports.py --from-year 2023 --gigabytes 0.5 --seconds 300 --max-files 4
+      - ingest: python platform/bronze/job_assistant/annual_reports.py --from-year 2023 --gigabytes 2.0 --seconds 2400 --transfer-seconds 900 --max-files 12
         optional: true
-        timeout_seconds: 330
+        timeout_seconds: 2700
 
   market:
     schedule: on demand
