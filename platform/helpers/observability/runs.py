@@ -128,7 +128,10 @@ def source_metrics(run, stage, history):
         if value := stamp(data.get("last_success_at")):
             stage["last_success_at"] = value
         if stage["started_at"] <= (stamp(data.get("started_at")) or "") <= stage["completed_at"]:
-            metrics.update(counts(data, "files_attempted", "files_read", "files_remaining", "bytes_received", "retry_count"))
+            metrics.update(counts(
+                data, "files_attempted", "files_read", "files_remaining",
+                "bytes_received", "retry_count", "estimated_runs_remaining",
+            ))
             err_cat = data.get("error_category")
             if IDENTIFIER.fullmatch(str(err_cat or "")):
                 stage["failure_reason"] = str(err_cat)

@@ -29,6 +29,7 @@ import csv
 import gzip
 import html as html_lib
 import json
+import os
 import re
 import sys
 import time
@@ -870,13 +871,15 @@ def run(
     # first within the selected set so late runs can continue across midnight.
     selected = order[:max_boards]
     selected.sort(key=lambda k: board_state.get("/".join(k), {}).get("last_checked_at") or "")
+    step_env = os.environ.get("PORTFOLIO_STEP_TIMEOUT_SECONDS")
+    poll_budget = max(120, int(step_env.strip()) - 90) if (step_env and step_env.strip().isdigit()) else 2400
     saved = started
     for system, slug in selected:
         now = time.monotonic()
-        if now - saved >= 90 or now - started >= 960:
+        if now - saved >= 90 or now - started >= poll_budget:
             write_atomic(state_path, board_state)
             saved = now
-            if now - started >= 960:
+            if now - started >= poll_budget:
                 raise TimeoutError(f"ATS polling paused after {len(boards)} boards")
 
         info, key = found[(system, slug)], f"{system}/{slug}"

@@ -70,6 +70,7 @@ jobs:
       R2_PUBLIC_BASE: ${{ vars.R2_PUBLIC_BASE }}
       SUBJECTS: ${{ inputs.subjects }}
       STORE: ${{ inputs.store }}
+      PORTFOLIO_JOB_TIMEOUT_MINUTES: ${{ inputs.timeout-minutes }}
       # pipeline.py run, pull and push add the subjects' needs when this is 1.
       PORTFOLIO_WITH_NEEDS: ${{ inputs.with-needs && '1' || '0' }}
       PORTFOLIO_ALLOW_ROW_DROP: ${{ inputs.allow-row-drop }}

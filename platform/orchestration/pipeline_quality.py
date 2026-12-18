@@ -85,7 +85,7 @@ _SUMMARY_METRIC_KEYS = (
     "queries", "new_candidates", "new_boards", "total_candidates", "remaining_budget",
     "boards", "verified_boards", "failed", "new_boards_polled", "positions", "carried_forward",
     "records_fetched", "records_new", "records_updated", "records_closed",
-    "days_fetched", "files_read", "files_remaining",
+    "days_fetched", "files_read", "files_remaining", "estimated_runs_remaining", "retry_count",
 )
 
 
@@ -135,7 +135,7 @@ def format_run_summary(
     return "\n".join(lines)
 
 
-def report_step(argv: list[str], status: str, duration: float) -> None:
+def report_step(argv: list[str], status: str, duration: float, *, timeout_seconds: float | None = None) -> None:
     """Keep arguments and environment values out of the metrics and job summary."""
     step = step_name(argv)
     completed = datetime.now(timezone.utc)
@@ -143,6 +143,9 @@ def report_step(argv: list[str], status: str, duration: float) -> None:
              "subject": os.environ.get("PORTFOLIO_SUBJECT"), "step": step, "status": status,
              "started_at": (completed - timedelta(seconds=duration)).isoformat(timespec="seconds"),
              "completed_at": completed.isoformat(timespec="seconds"), "duration_seconds": round(duration, 2)}
+    if timeout_seconds is not None and timeout_seconds > 0:
+        event["timeout_seconds"] = round(float(timeout_seconds), 1)
+        event["remaining_budget_seconds"] = round(max(0.0, float(timeout_seconds) - duration), 1)
     line = json.dumps(event)
     print("pipeline_step " + line, flush=True)
     if path := os.environ.get("PLATFORM_STEPS"):

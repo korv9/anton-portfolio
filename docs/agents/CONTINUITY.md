@@ -4,15 +4,14 @@ The handover for the next session, nothing older. Status and next steps: `docs/a
 Under 30 lines; replace lines, do not append history.
 
 ## Now
-- 2026-12-17 [CODE] Sprint 2.7 finalized on `sprint/2.7-orchestration-visibility` (from `origin/main` `c091fdde`):
-  - Fixed P0 manifest gap (`50082597689`) in `pipeline.yml`, reordered `job_enrichment` (`ingest_timeout: 45`), split `data-subject.yml` into 3 native steps (`Fetch sources`, `Build and test warehouse (dbt)`, `Export delivery artifacts`), added `::group::`, `skipped_budget`, `skipped_disabled`, and rich source metrics in `runs.py` / `GITHUB_STEP_SUMMARY` / `Runs.tsx`.
-  - Upgraded `web_discovery.py` (Tavily `Authorization: Bearer`, >=30 deduplicated queries, 7-day cooldown, monthly budget pacing <=400/mo, `finally` persistence) and `ats.py` (same-day incremental polling of newly discovered boards).
-  - Postponed Bolagsverket company API via `BOLAGSVERKET_ENABLED=false` default in `data-subject.yml` (`companies.py` emits `skipped_disabled`, preserves existing `companies.json`, SCB, and annual-report bulk ingestion; activate later via repo var `BOLAGSVERKET_ENABLED=true`).
-  - Fixed `PHONE` regex false positive on `DD-MM-YYYY` dates in `helpers/job_content.py` (allowing only `08` for 2-digit area codes + excluding calendar dates while keeping all real Swedish/international phone redaction intact).
-- 2026-12-17 [TOOL] Verification in progress: `verify:full` + `verify:delivery` + controlled production rollout (`refresh-job-enrichment` -> `refresh-job-assistant` -> `data-heartbeat`).
+- 2026-12-18 [CODE] Execution time limit & annual-report backlog upgrade on `feat/execution-time-limits` (from `origin/main` `0f53249c`):
+  - Maximized GitHub Actions runner capacity (`360m` default in `run-subject.yml`, `pipeline_lanes.py` clamped `<=360m` with `20m` reserve, `PORTFOLIO_JOB_TIMEOUT_MINUTES` + `PORTFOLIO_STEP_TIMEOUT_SECONDS` deadline propagation in `pipeline.py`).
+  - Removed legacy 45m enrichment cap (`job_enrichment.ingest_timeout: 45 -> 240`), raised ATS polling (`1080s -> 2700s`, dynamic checkpoint margin), and fixed the `annual_reports.py` 150s transfer bottleneck (`TRANSFER_SECONDS: 150 -> 900`, `--seconds 2400`, `--gigabytes 2.0`, `--max-files 12`, outer `2700s`, size-aware budget guard, socket inactivity kept `<=5s/15s`).
+  - Extended observability (`timeout_seconds`, `remaining_budget_seconds`, `estimated_runs_remaining`, `retry_count`) in `annual_reports_status.json`, `pipeline_quality.py`, and `runs.py`. Preserved `data-refresh` writer lock (`queue: max`), Bolagsverket `skipped_disabled`, and Tavily 400/mo API cap.
+- 2026-12-18 [TOOL] Verifying via `verify:full` + `verify:delivery` before PR merge and live production rollout.
 
 ## Open
-- [NEXT] Complete production rollout and measure actual unique Swedish Data/IT job coverage (Platsbanken vs external ATS/Tavily).
+- [NEXT] Merge `feat/execution-time-limits` -> `dev` -> `main`, trigger `refresh-job-enrichment` -> `refresh-job-assistant` -> `data-heartbeat`, and confirm measurable annual-report backlog reduction in production.
 - [USER-PENDING] Obtain valid Bolagsverket credentials later and set `BOLAGSVERKET_ENABLED=true`; decide Phase 5 (`history.duckdb`); apply D1 `0004` + Cloudflare OAuth/Owner Diagnostics secrets.
 
 Python here: `PYTHONPATH=platform`. Start with `docs/agents/PROJECTS.md`, then `git status`.

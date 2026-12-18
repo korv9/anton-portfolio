@@ -12,6 +12,7 @@ import argparse
 import io
 import json
 import math
+import os
 import random
 import re
 import tempfile
@@ -34,7 +35,7 @@ from urllib3.exceptions import HTTPError as TransportError
 from urllib3.util.retry import Retry
 
 BASE = "https://vardefulla-datamangder.bolagsverket.se/arsredovisningar-bulkfiler"
-TRANSFER_SECONDS = 150
+TRANSFER_SECONDS = 900
 NETWORK_ERRORS = (requests.RequestException, TransportError, IncompleteRead)
 SOURCE_ERRORS = (*NETWORK_ERRORS, zipfile.BadZipFile, zlib.error, ET.ParseError, ValueError, OverflowError, TimeoutError)
 
@@ -53,9 +54,19 @@ def remaining(deadline: float) -> float:
     return seconds
 
 
-def transfer(http, budget: Budget, output: BinaryIO, *, params=None, key="", etag="", size=0) -> None:
+def transfer(
+    http,
+    budget: Budget,
+    output: BinaryIO,
+    *,
+    params=None,
+    key="",
+    etag="",
+    size=0,
+    transfer_seconds: int = TRANSFER_SECONDS,
+) -> None:
     """GET once plus at most one transient retry, under the same per-file deadline."""
-    deadline = min(budget.deadline, time.monotonic() + TRANSFER_SECONDS)
+    deadline = min(budget.deadline, time.monotonic() + transfer_seconds)
     headers = {"Accept-Encoding": "identity"}
     if etag:
         headers["If-Match"] = f'"{etag}"'
@@ -200,15 +211,21 @@ def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--gigabytes", type=float, default=0.5, help="maximum GB transferred including failed requests")
     ap.add_argument("--from-year", type=int, default=2025, help="the first year folder to read")
-    ap.add_argument("--seconds", type=int, default=300)
+    ap.add_argument("--seconds", type=int, default=2400, help="total processing time budget in seconds")
+    ap.add_argument("--transfer-seconds", type=int, default=TRANSFER_SECONDS, help="per-file transfer deadline in seconds")
     ap.add_argument("--max-files", type=int, default=4, help="maximum archives attempted, including failures")
     args = ap.parse_args()
-    if not math.isfinite(args.gigabytes * 1e9) or args.gigabytes < 1e-9 or min(args.seconds, args.max_files) < 1:
+    if not math.isfinite(args.gigabytes * 1e9) or args.gigabytes < 1e-9 or min(args.seconds, args.transfer_seconds, args.max_files) < 1:
         ap.error("budgets must be positive")
 
     start = time.monotonic()
+    effective_seconds = args.seconds
+    parent_budget = os.environ.get("PORTFOLIO_STEP_TIMEOUT_SECONDS")
+    if parent_budget and parent_budget.strip().isdigit():
+        # Leave 30s to flush annual_reports.json and status before the parent step deadline.
+        effective_seconds = min(effective_seconds, max(30, int(parent_budget.strip()) - 30))
     limit = int(args.gigabytes * 1e9)
-    budget = Budget(start + args.seconds, limit)
+    budget = Budget(start + effective_seconds, limit)
     path = store_dir() / "annual_reports.json"
     state = json.loads(path.read_text(encoding="utf-8")) if path.exists() else {"read": {}, "companies": {}}
     status_path = path.with_name("annual_reports_status.json")
@@ -234,11 +251,12 @@ def main() -> int:
         queue = deque(sorted(pending, key=lambda f: order(f[0])))
         cooled_down = 0
         while queue and result["files_attempted"] < args.max_files:
-            # A large archive may need the whole window. Leave it queued for next time
-            # instead of charging a failed download to the next small slice of time.
-            if remaining(budget.deadline) < TRANSFER_SECONDS and result["files_attempted"]:
-                break
             key, etag, size = queue.popleft() if oldest else queue.pop()
+            # Estimate conservative transfer time (~0.5 MB/s) so small files can finish near budget end
+            # without charging a doomed large archive to a tiny remaining slice.
+            needed = min(args.transfer_seconds, max(60.0, size / 500_000.0))
+            if result["files_attempted"] and (budget.deadline - time.monotonic()) < needed:
+                break
             failed = failures.get(key, {})
             if failed.get("etag") == etag and failed["retry_after"] > now:
                 cooled_down += 1
@@ -249,7 +267,7 @@ def main() -> int:
             result["files_attempted"] += 1
             try:
                 with tempfile.TemporaryFile() as archive:
-                    transfer(http, budget, archive, key=key, etag=etag, size=size)
+                    transfer(http, budget, archive, key=key, etag=etag, size=size, transfer_seconds=args.transfer_seconds)
                     staged = read(archive, wanted, budget.deadline, key, state["companies"])
                     remaining(budget.deadline)
             except SOURCE_ERRORS as error:
@@ -280,9 +298,19 @@ def main() -> int:
     finally:
         http.close()
     complete = result["files_remaining"] == 0 and not result["error_category"]
+    elapsed = round(time.monotonic() - start, 2)
+    est_runs = (
+        math.ceil(result["files_remaining"] / result["files_read"])
+        if result["files_read"] and result["files_remaining"] is not None
+        else None
+    )
     result.update(last_checked_at=ingest_run.utc_now(), bytes_received=limit - budget.bytes_left,
                   latest_committed_file=max(state["read"], key=order, default=None),
-                  retry_count=budget.retry_count, duration_seconds=round(time.monotonic() - start, 2),
+                  retry_count=budget.retry_count, duration_seconds=elapsed,
+                  configured_seconds=effective_seconds,
+                  configured_transfer_seconds=args.transfer_seconds,
+                  remaining_budget_seconds=round(max(0.0, budget.deadline - time.monotonic()), 2),
+                  estimated_runs_remaining=est_runs,
                   status="succeeded" if complete else "partial_success" if result["files_read"] else "degraded")
     if complete:
         result["last_success_at"] = result["last_checked_at"]
