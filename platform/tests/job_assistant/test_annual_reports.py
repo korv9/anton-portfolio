@@ -95,7 +95,7 @@ def test_numeric_filing_order_pagination_replay_and_fair_backfill(batch):
     progress, calls = run(response(listing), response(older), args=("--max-files", "1"))
     assert calls[1][0] == "/" + OLD
     assert progress["latest_available_file"] == next_key and progress["latest_committed_file"] == NEW
-    assert json.loads(data.read_text())["companies"][NUMBER]["2024-12-31"] == {"revenue": 200, "file": NEW}
+    assert json.loads(data.read_text())["companies"][NUMBER]["2024-12-31"] == {"revenue": 200, "start_date": "2024-01-01", "file": NEW}
     complete, _ = run(response(listing), response(recent))
     before = data.stat().st_mtime_ns
     cached, calls = run(response(listing))

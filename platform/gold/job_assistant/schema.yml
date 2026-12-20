@@ -1206,34 +1206,67 @@ models:
         data_type: DATE
         description: 'PK part 2: Financial reporting period end date.'
         data_tests: [not_null]
+      - name: start_date
+        data_type: DATE
+        description: 'Attribute: Verified iXBRL financial reporting period start date when extracted.'
       - name: fiscal_year
         data_type: INTEGER
         description: 'Attribute: Calendar year of year_end.'
         data_tests: [not_null]
+      - name: period_days
+        data_type: INTEGER
+        description: 'Attribute: Verified reporting period duration in days (year_end - start_date + 1) when start_date is present.'
+      - name: currency
+        data_type: VARCHAR
+        description: 'Attribute: 3-letter ISO 4217 currency code extracted from iXBRL unitRef when present.'
       - name: revenue
         data_type: DOUBLE
-        description: 'Measure: Net revenue (Nettoomsättning) in SEK.'
+        description: 'Measure: Net revenue (Nettoomsättning) in filing currency.'
+      - name: operating_profit
+        data_type: DOUBLE
+        description: 'Measure: Operating profit / EBIT (Rörelseresultat) in filing currency when extracted.'
       - name: profit
         data_type: DOUBLE
-        description: 'Measure: Net profit (Årets resultat) in SEK.'
+        description: 'Measure: Net income (Årets resultat) in filing currency.'
+      - name: equity
+        data_type: DOUBLE
+        description: 'Measure: Total equity (Eget kapital, instant balance-sheet fact) when extracted.'
+      - name: total_assets
+        data_type: DOUBLE
+        description: 'Measure: Total assets (Tillgångar, instant balance-sheet fact) when extracted.'
+      - name: personnel_costs
+        data_type: DOUBLE
+        description: 'Measure: Personnel costs (Personalkostnader) when extracted.'
       - name: employees
         data_type: DOUBLE
         description: 'Measure: Average number of employees (Medelantalet anställda).'
       - name: profit_margin
         data_type: DOUBLE
-        description: 'Measure: profit / revenue when revenue >= 100,000 SEK.'
+        description: 'Measure: Net profit margin (profit / revenue) when revenue >= 100,000.'
+      - name: operating_margin
+        data_type: DOUBLE
+        description: 'Measure: Operating margin (operating_profit / revenue) when revenue >= 100,000.'
+      - name: equity_ratio
+        data_type: DOUBLE
+        description: 'Measure: Equity ratio (equity / total_assets) when total_assets >= 100,000.'
       - name: revenue_per_employee
         data_type: DOUBLE
-        description: 'Measure: revenue / employees when revenue >= 100,000 SEK and employees > 0.'
+        description: 'Measure: revenue / employees when revenue >= 100,000 and employees > 0.'
       - name: prev_year_end
         data_type: DATE
         description: 'Attribute: Prior reporting period end date for this organisation.'
       - name: period_gap_days
         data_type: INTEGER
         description: 'Attribute: Days elapsed between prev_year_end and year_end.'
+      - name: comparability_status
+        data_type: VARCHAR
+        description: 'Classification: comparable_annual_exact, comparable_annual_approx, non_comparable_period, currency_mismatch, or insufficient_history.'
+        data_tests:
+          - not_null
+          - accepted_values: {arguments: {values: [comparable_annual_exact, comparable_annual_approx, non_comparable_period, currency_mismatch, insufficient_history]}}
       - name: is_comparable_yoy
         data_type: BOOLEAN
-        description: 'Flag: True when period_gap_days is between 350 and 380 days.'
+        description: 'Flag: True when comparability_status is comparable_annual_exact or comparable_annual_approx.'
         data_tests: [not_null]
       - name: revenue_yoy_pct
         data_type: DOUBLE

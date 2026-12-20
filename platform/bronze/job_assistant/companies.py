@@ -47,7 +47,18 @@ SCOPE = "vardefulla-datamangder:read"
 PAUSE = 60 / 55  # seconds between calls: under the 60 a minute the API allows
 MAX_CALLS = 300
 REFRESH_DAYS = 30
-FIGURES = {"Nettoomsattning": "revenue", "AretsResultat": "profit", "MedelantaletAnstallda": "employees"}
+FIGURES = {
+    "Nettoomsattning": "revenue",
+    "Rorelseresultat": "operating_profit",
+    "AretsResultat": "profit",
+    "Personalkostnader": "personnel_costs",
+    "MedelantaletAnstallda": "employees",
+}
+INSTANT_FIGURES = {
+    "EgetKapital": "equity",
+    "Tillgangar": "total_assets",
+}
+MONETARY_KEYS = frozenset({"revenue", "operating_profit", "profit", "personnel_costs", "equity", "total_assets"})
 MAX_REPORT_BYTES = 64 * 1024 * 1024
 
 
@@ -76,25 +87,74 @@ def figures(xhtml: bytes) -> dict[str, dict]:
 
 
 def _figures(root: ET.Element) -> dict[str, dict]:
-    periods = {}
-    for ctx in root.iter():
-        if not ctx.tag.endswith("}context"):
-            continue
-        if any(e.tag.endswith(("}segment", "}scenario")) for e in ctx.iter()):
-            continue
-        end = next((e.text for e in ctx.iter() if e.tag.endswith("}endDate")), None)
-        start = next((e.text for e in ctx.iter() if e.tag.endswith("}startDate")), None)
-        if end and start:
-            periods[ctx.get("id")] = end.strip()
+    periods: dict[str, tuple[str, str]] = {}
+    instants: dict[str, str] = {}
+    currencies: dict[str, str] = {}
+    for elem in root.iter():
+        tag = elem.tag
+        if tag.endswith("}context"):
+            if any(e.tag.endswith(("}segment", "}scenario")) for e in elem.iter()):
+                continue
+            cid = elem.get("id")
+            if not cid:
+                continue
+            end = next((e.text for e in elem.iter() if e.tag.endswith("}endDate")), None)
+            start = next((e.text for e in elem.iter() if e.tag.endswith("}startDate")), None)
+            inst = next((e.text for e in elem.iter() if e.tag.endswith("}instant")), None)
+            if end and start:
+                periods[cid] = (start.strip(), end.strip())
+            elif inst:
+                instants[cid] = inst.strip()
+        elif tag.endswith("}unit"):
+            uid = elem.get("id")
+            if not uid:
+                continue
+            for m in elem.iter():
+                if m.tag.endswith("}measure") and m.text:
+                    hit = re.search(r"iso4217:([A-Za-z]{3})\b", m.text.strip(), re.I)
+                    if hit:
+                        currencies[uid] = hit.group(1).upper()
+                        break
+
     out: dict[str, dict] = {}
+    seen_currencies: dict[str, set[str]] = {}
     for fact in root.iter():
         if not fact.tag.endswith("}nonFraction"):
             continue
-        key = FIGURES.get((fact.get("name") or "").split(":")[-1])
-        end = periods.get(fact.get("contextRef"))
-        if key and end and fact.get("{http://www.w3.org/2001/XMLSchema-instance}nil") != "true":
-            out.setdefault(end, {})[key] = number("".join(fact.itertext()), fact.get("format"), fact.get("scale"),
-                                                    fact.get("sign"))
+        if fact.get("{http://www.w3.org/2001/XMLSchema-instance}nil") == "true":
+            continue
+        local = (fact.get("name") or "").split(":")[-1]
+        ctx_ref = fact.get("contextRef")
+        dur_key = FIGURES.get(local)
+        inst_key = INSTANT_FIGURES.get(local)
+        end: str | None = None
+        start_dt: str | None = None
+        key: str | None = None
+        if dur_key and ctx_ref in periods:
+            start_dt, end = periods[ctx_ref]
+            key = dur_key
+        elif inst_key and ctx_ref in instants:
+            end = instants[ctx_ref]
+            key = inst_key
+        if not key or not end:
+            continue
+        bucket = out.setdefault(end, {})
+        bucket[key] = number(
+            "".join(fact.itertext()),
+            fact.get("format"),
+            fact.get("scale"),
+            fact.get("sign"),
+        )
+        if start_dt and "start_date" not in bucket:
+            bucket["start_date"] = start_dt
+        if key in MONETARY_KEYS:
+            cur = currencies.get(fact.get("unitRef") or "")
+            if cur:
+                seen_currencies.setdefault(end, set()).add(cur)
+
+    for end, cur_set in seen_currencies.items():
+        if len(cur_set) == 1 and end in out:
+            out[end]["currency"] = next(iter(cur_set))
     return out
 
 

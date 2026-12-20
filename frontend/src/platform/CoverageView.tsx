@@ -373,6 +373,50 @@ export function CoverageView({
                   </tbody>
                 </table>
               </div>
+
+              {intel.historical_coverage &&
+                intel.historical_coverage.sources.length > 0 && (
+                  <>
+                    <h2>
+                      {l(
+                        'Historical coverage & ML-readiness',
+                        'Historisk täckning & ML-beredskap',
+                      )}
+                    </h2>
+                    <div className="dp-scroll">
+                      <table>
+                        <thead>
+                          <tr>
+                            <th>{l('Source', 'Källa')}</th>
+                            <th>{l('Window', 'Period')}</th>
+                            <th>{l('Cadence', 'Kadens')}</th>
+                            <th>{l('Point-in-time key', 'Tidpunkt')}</th>
+                            <th>{l('ML-readiness note', 'ML-beredskap')}</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {intel.historical_coverage.sources.map((s) => (
+                            <tr key={s.source}>
+                              <td>
+                                <code>{s.source}</code>
+                              </td>
+                              <td>
+                                {s.start_date ?? '—'} → {s.end_date ?? '—'}
+                              </td>
+                              <td>{s.cadence ?? '—'}</td>
+                              <td>
+                                <small>{s.point_in_time}</small>
+                              </td>
+                              <td>
+                                <small>{s.ml_readiness_note}</small>
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  </>
+                )}
             </>
           )}
 
@@ -501,6 +545,69 @@ export function CoverageView({
                     ),
                   }}
                 />
+              </>
+            )}
+
+            {intel.employer_coverage.cross_domain_matrix && (
+              <>
+                <h2>
+                  {l(
+                    'Cross-domain employer coverage matrix (mutually exclusive)',
+                    'Tvärdomäntäckning per arbetsgivare (ömsesidigt uteslutande)',
+                  )}
+                </h2>
+                <Facts
+                  items={{
+                    [l('Resolved legal entities', 'Juridiska enheter')]:
+                      intel.employer_coverage.cross_domain_matrix
+                        .resolved_total,
+                    [l('Unresolved name-only', 'Namnbaserade utan org.nr')]:
+                      intel.employer_coverage.cross_domain_matrix
+                        .unresolved_name_only,
+                    ...Object.fromEntries(
+                      intel.employer_coverage.cross_domain_matrix.intersections.map(
+                        (i) => [
+                          i.label,
+                          i.pct_of_resolved != null
+                            ? `${fmt(i.count)} (${i.pct_of_resolved}%)`
+                            : fmt(i.count),
+                        ],
+                      ),
+                    ),
+                  }}
+                />
+                <div className="dp-scroll">
+                  <table>
+                    <thead>
+                      <tr>
+                        <th>{l('Combination', 'Kombination')}</th>
+                        <th>{l('Jobs', 'Jobb')}</th>
+                        <th>{l('Financials', 'Ekonomi')}</th>
+                        <th>{l('Contracts', 'Kontrakt')}</th>
+                        <th>{l('Employers', 'Bolag')}</th>
+                        <th>{l('% of resolved', '% av juridiska')}</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {intel.employer_coverage.cross_domain_matrix.buckets.map(
+                        (b) => (
+                          <tr key={b.id}>
+                            <td>{b.label}</td>
+                            <td>{b.has_jobs ? '✓' : '—'}</td>
+                            <td>{b.has_financials ? '✓' : '—'}</td>
+                            <td>{b.has_contracts ? '✓' : '—'}</td>
+                            <td>{fmt(b.count)}</td>
+                            <td>
+                              {b.pct_of_resolved != null
+                                ? `${b.pct_of_resolved}%`
+                                : '—'}
+                            </td>
+                          </tr>
+                        ),
+                      )}
+                    </tbody>
+                  </table>
+                </div>
               </>
             )}
 

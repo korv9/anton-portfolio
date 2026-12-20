@@ -1,9 +1,13 @@
+import { useState } from 'react'
 import { l } from '../i18n'
 import { Badge, Facts, Inspect, Models, Select, Missing } from './parts'
 import {
   date,
+  fmt,
   related,
+  useFile,
   type Catalog,
+  type Intelligence,
   type Navigate,
   type Run,
   type Test,
@@ -14,13 +18,21 @@ export function Quality({
   params,
   runs,
   table,
+  intelligenceUrl,
 }: {
   cat: Catalog
   go: Navigate
   params: URLSearchParams
   runs: Run[]
   table?: string
+  intelligenceUrl?: string
 }) {
+  const [monStatus, setMonStatus] = useState('')
+  const [openMonId, setOpenMonId] = useState<string | null>(null)
+  const intel = useFile<Intelligence>(
+    !table && intelligenceUrl ? intelligenceUrl : '',
+    (d) => d.schema === 1 && !!d.reconciliation && !!d.employer_coverage,
+  )
   const get = (k: string) => params.get(k) || ''
   const set = (k: string) => (v: string) => go({ [k]: v, test: '' }, true)
   const ref = (r: Run) => r.id + '.' + r.attempt
@@ -71,6 +83,114 @@ export function Quality({
   return (
     <>
       {!table && <h1>{l('Data quality', 'Datakvalitet')}</h1>}
+      {!table &&
+        intel?.statistical_monitors &&
+        intel.statistical_monitors.checks.length > 0 &&
+        (() => {
+          const sm = intel.statistical_monitors
+          const shownChecks = sm.checks.filter(
+            (c) => !monStatus || c.status === monStatus,
+          )
+          const activeMon = sm.checks.find((c) => c.id === openMonId)
+          return (
+            <>
+              <h2>
+                {l(
+                  'Statistical quality monitors',
+                  'Statistiska kvalitetsövervakare',
+                )}
+              </h2>
+              <div className="dp-tools">
+                {(
+                  ['ok', 'warn', 'critical', 'insufficient_history'] as const
+                ).map((st) => (
+                  <span key={st}>
+                    <Badge value={st} /> {sm.summary[st] ?? 0}
+                  </span>
+                ))}
+                <Select
+                  title={l('All monitor statuses', 'Alla övervakningsstatusar')}
+                  options={['ok', 'warn', 'critical', 'insufficient_history']}
+                  value={monStatus}
+                  change={setMonStatus}
+                />
+              </div>
+              <div className="dp-scroll">
+                <table>
+                  <thead>
+                    <tr>
+                      <th>{l('Status', 'Status')}</th>
+                      <th>{l('Metric', 'Mått')}</th>
+                      <th>{l('Observed', 'Observerat')}</th>
+                      <th>{l('Expected range', 'Förväntat intervall')}</th>
+                      <th>{l('Method', 'Metod')}</th>
+                      <th>{l('History', 'Historik')}</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {shownChecks.map((c) => (
+                      <tr key={c.id} onClick={() => setOpenMonId(c.id)}>
+                        <td>
+                          <Badge value={c.status} />
+                        </td>
+                        <td>
+                          <button type="button">{c.metric}</button>
+                        </td>
+                        <td>
+                          {c.observed != null
+                            ? `${fmt(c.observed)}${c.unit === '%' ? '%' : ''}`
+                            : '—'}
+                        </td>
+                        <td>
+                          {c.expected_low != null && c.expected_high != null
+                            ? `${fmt(c.expected_low)} – ${fmt(c.expected_high)}`
+                            : '—'}
+                        </td>
+                        <td>
+                          <code>{c.method}</code>
+                        </td>
+                        <td>
+                          {c.history_count}
+                          {c.min_history ? ` / ${c.min_history}` : ''}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+              {activeMon && (
+                <Inspect
+                  title={activeMon.metric}
+                  close={() => setOpenMonId(null)}
+                >
+                  <Badge value={activeMon.status} />
+                  {activeMon.note && <p>{activeMon.note}</p>}
+                  <Facts
+                    items={{
+                      [l('Metric ID', 'Mått-ID')]: activeMon.id,
+                      [l('Domain', 'Domän')]: activeMon.domain ?? '—',
+                      [l('Observed', 'Observerat')]: activeMon.observed,
+                      [l('Unit', 'Enhet')]: activeMon.unit ?? '—',
+                      [l('Expected low', 'Förväntat min')]:
+                        activeMon.expected_low,
+                      [l('Expected high', 'Förväntat max')]:
+                        activeMon.expected_high,
+                      [l('Detection method', 'Metod')]: activeMon.method,
+                      [l('Prior observations', 'Historiska körningar')]:
+                        activeMon.history_count,
+                    }}
+                  />
+                </Inspect>
+              )}
+              <h2>
+                {l(
+                  'dbt contract & schema tests',
+                  'dbt-kontrakt & schematester',
+                )}
+              </h2>
+            </>
+          )
+        })()}
       <div className="dp-tools">
         {!table && (
           <>

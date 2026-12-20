@@ -100,15 +100,16 @@ def main():
         subprocess.run([sys.executable, "-m", "helpers.observability.catalog", folder,
                         "--release", pointer["release"]], check=True, timeout=100)
         publish(s3, bucket, Path(folder), pointer, previous, etag, invocation)
-    # Persist prospective job_growth snapshots written during intelligence generation to R2 raw/_state/.
+    # Persist prospective job_growth & statistical quality snapshots written during intelligence generation to R2 raw/_state/.
     from helpers.core.config import RAW
-    snap = RAW / "_state" / "job_growth_snapshots.jsonl"
-    if snap.is_file():
-        subprocess.run(
-            [sys.executable, "-m", "helpers.storage.warehouse_store", "push", "--only", "raw", "--path", "_state/job_growth_snapshots.jsonl"],
-            check=False,
-            timeout=45,
-        )
+    for state_name in ("job_growth_snapshots.jsonl", "quality_observations.jsonl"):
+        snap = RAW / "_state" / state_name
+        if snap.is_file():
+            subprocess.run(
+                [sys.executable, "-m", "helpers.storage.warehouse_store", "push", "--only", "raw", "--path", f"_state/{state_name}"],
+                check=False,
+                timeout=45,
+            )
 
 
 if __name__ == "__main__":

@@ -481,11 +481,87 @@ def _employer_coverage(db) -> dict:
         "active_overrides": len(overrides),
         "ats_unlinked_outcomes": dict(unlinked_outcomes),
     }
+
+    # Sprint 3.6: Mutually exclusive 8-bucket Cross-Domain Employer Coverage Matrix + inclusive intersections
+    bucket_defs = [
+        ("all_three", "Jobs + Financials + Contracts", True, True, True),
+        ("jobs_and_fin_only", "Jobs + Financials only", True, True, False),
+        ("jobs_and_ted_only", "Jobs + Contracts only", True, False, True),
+        ("fin_and_ted_only", "Financials + Contracts only", False, True, True),
+        ("jobs_only", "Jobs only", True, False, False),
+        ("fin_only", "Financials only", False, True, False),
+        ("ted_only", "Contracts only", False, False, True),
+        ("registry_only_none", "Registry / ATS only (none of the 3)", False, False, False),
+    ]
+    bucket_counts: dict[str, int] = {b[0]: 0 for b in bucket_defs}
+    try:
+        m_rows = db.execute("""
+            with base as (
+                select
+                    d.organisation_number,
+                    (coalesce(m.ad_count, 0) + coalesce(m.link_ad_count, 0) + coalesce(m.career_board_open_count, 0) > 0) as has_jobs,
+                    (d.report_year_end is not null) as has_fin,
+                    (coalesce(m.ted_award_count, 0) > 0) as has_ted
+                from gold.dim_organisation as d
+                left join gold.mart_organisation_current as m using (organisation_sk)
+                where not d.is_unknown and d.organisation_number is not null
+            )
+            select
+                case
+                    when has_jobs and has_fin and has_ted then 'all_three'
+                    when has_jobs and has_fin and not has_ted then 'jobs_and_fin_only'
+                    when has_jobs and not has_fin and has_ted then 'jobs_and_ted_only'
+                    when not has_jobs and has_fin and has_ted then 'fin_and_ted_only'
+                    when has_jobs and not has_fin and not has_ted then 'jobs_only'
+                    when not has_jobs and has_fin and not has_ted then 'fin_only'
+                    when not has_jobs and not has_fin and has_ted then 'ted_only'
+                    else 'registry_only_none'
+                end as bucket,
+                count(*)::bigint
+            from base
+            group by 1
+        """).fetchall()
+        for b_id, cnt in m_rows:
+            if b_id in bucket_counts:
+                bucket_counts[b_id] = int(cnt or 0)
+    except duckdb.Error:
+        pass
+
+    resolved_total = sum(bucket_counts.values())
+    buckets_out = [
+        {
+            "id": b_id,
+            "label": b_lbl,
+            "has_jobs": hj,
+            "has_financials": hf,
+            "has_contracts": ht,
+            "count": bucket_counts[b_id],
+            "pct_of_resolved": round(100.0 * bucket_counts[b_id] / resolved_total, 1) if resolved_total else None,
+        }
+        for b_id, b_lbl, hj, hf, ht in bucket_defs
+    ]
+    jobs_fin_inc = bucket_counts["all_three"] + bucket_counts["jobs_and_fin_only"]
+    jobs_ted_inc = bucket_counts["all_three"] + bucket_counts["jobs_and_ted_only"]
+    fin_ted_inc = bucket_counts["all_three"] + bucket_counts["fin_and_ted_only"]
+    intersections_out = [
+        {"id": "jobs_and_financials", "label": "Jobs ∩ Financials", "count": jobs_fin_inc, "pct_of_resolved": round(100.0 * jobs_fin_inc / resolved_total, 1) if resolved_total else None},
+        {"id": "jobs_and_contracts", "label": "Jobs ∩ Contracts", "count": jobs_ted_inc, "pct_of_resolved": round(100.0 * jobs_ted_inc / resolved_total, 1) if resolved_total else None},
+        {"id": "financials_and_contracts", "label": "Financials ∩ Contracts", "count": fin_ted_inc, "pct_of_resolved": round(100.0 * fin_ted_inc / resolved_total, 1) if resolved_total else None},
+        {"id": "all_three", "label": "Jobs ∩ Financials ∩ Contracts", "count": bucket_counts["all_three"], "pct_of_resolved": round(100.0 * bucket_counts["all_three"] / resolved_total, 1) if resolved_total else None},
+    ]
+    cross_domain_matrix = {
+        "total_registered": int(summary["total_registered"]),
+        "resolved_total": resolved_total,
+        "unresolved_name_only": int(summary["unresolved_name_only"]),
+        "buckets": buckets_out,
+        "intersections": intersections_out,
+    }
     return {
         "summary": summary,
         "by_sector": by_sector,
         "opportunities": opportunities,
         "identity_quality": identity_quality,
+        "cross_domain_matrix": cross_domain_matrix,
     }
 
 
@@ -1733,22 +1809,118 @@ def _source_health(
     return result
 
 
+def _historical_coverage(db) -> dict:
+    """Sprint 3.6: Per-source observation windows, point-in-time semantics, and ML-readiness notes."""
+    sources_out: list[dict] = []
+    source_meta = {
+        "platsbanken": ("jobs", "4h stream + archive", "published_at & first_seen_at", "Point-in-time safe via JobStream; archive covers historical baseline."),
+        "job_links": ("jobs", "Daily snapshot", "published_date & first_seen_date", "Covers external Swedish boards; overlaps with Platsbanken filtered via is_on_platsbanken."),
+        "ats": ("jobs", "Daily board poll", "first_seen_date (published_date optional)", "New boards onboarded progressively; avoid attributing source onboarding as organic growth."),
+        "jsearch": ("jobs", "Daily (200/mo cap)", "posted & first_seen_at", "Supplementary discovery feed; bounded monthly budget."),
+    }
+    try:
+        rows = db.execute("""
+            select
+                source,
+                min(coalesce(published_date, first_seen_date))::varchar as min_pub,
+                max(coalesce(published_date, first_seen_date))::varchar as max_pub,
+                count(*)::bigint as rows_cnt
+            from gold.fact_job_ad
+            where not is_duplicate and is_data_it
+              and coalesce(published_date, first_seen_date) is not null
+              and coalesce(published_date, first_seen_date) <= current_date + interval 1 day
+            group by 1
+            order by 4 desc
+        """).fetchall()
+        for src, min_d, max_d, cnt in rows:
+            dom, cad, pit, note = source_meta.get(str(src), ("jobs", "Scheduled", "published_date", "Observed job ads."))
+            sources_out.append({
+                "source": str(src),
+                "domain": dom,
+                "start_date": _safe_str(min_d, 16),
+                "end_date": _safe_str(max_d, 16),
+                "cadence": cad,
+                "point_in_time": pit,
+                "ml_readiness_note": f"{int(cnt):,} non-dup IT ads. {note}",
+            })
+    except duckdb.Error:
+        pass
+    try:
+        ar = db.execute("select min(year_end)::varchar, max(year_end)::varchar, count(*)::bigint from gold.mart_employer_financial_yearly").fetchone()
+        if ar and ar[2]:
+            sources_out.append({
+                "source": "bolagsverket_annual_reports",
+                "domain": "financials",
+                "start_date": _safe_str(ar[0], 16),
+                "end_date": _safe_str(ar[1], 16),
+                "cadence": "Incremental bulk ZIP backfill",
+                "point_in_time": "year_end (filing lag 3-7 months; never join to earlier ads without lag)",
+                "ml_readiness_note": f"{int(ar[2]):,} company-year filings. Use year_end + filing lag for point-in-time ML features.",
+            })
+    except duckdb.Error:
+        pass
+    try:
+        ted = db.execute("select min(published_date)::varchar, max(published_date)::varchar, count(*)::bigint from gold.fact_ted_award").fetchone()
+        if ted and ted[2]:
+            sources_out.append({
+                "source": "ted_eforms_awards",
+                "domain": "contracts",
+                "start_date": _safe_str(ted[0], 16),
+                "end_date": _safe_str(ted[1], 16),
+                "cadence": "Daily eForms sync",
+                "point_in_time": "published_date (public knowledge date; contract_signed_date may precede publication)",
+                "ml_readiness_note": f"{int(ted[2]):,} supplier-award rows. Point-in-time safe using published_date.",
+            })
+    except duckdb.Error:
+        pass
+    return {
+        "generated_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+        "notes": [
+            "Prospective job_growth and statistical quality snapshots accumulate across releases under raw/_state/.",
+            "Financial statements carry a natural 3-7 month statutory filing lag after fiscal year_end.",
+            "Employer ATS onboarding expands observed coverage over time; distinguish source onboarding from organic hiring growth.",
+        ],
+        "sources": sources_out,
+    }
+
+
 def build(db, dataset: str, *, raw_root: Path = RAW) -> dict:
     """Build the complete public intelligence payload for one dbt invocation."""
+    from helpers.observability import quality_monitor
+
+    reconciliation = _reconciliation(db)
     source_intel = _source_intelligence(db, raw_root)
+    employer_cov = _employer_coverage(db)
     ats_health_doc = _ats_health(db, raw_root)
     ar_doc = _annual_reports(db, raw_root)
+    qual_diag = _quality_diagnostics(db)
+    geo_qual = _geographic_quality(db)
+    current_metrics = quality_monitor.extract_current_metrics(
+        reconciliation=reconciliation,
+        employer_coverage=employer_cov,
+        ats_health=ats_health_doc,
+        geographic_quality=geo_qual,
+        quality_diagnostics=qual_diag,
+    )
+    stat_monitors = quality_monitor.evaluate_and_record(
+        raw_root,
+        dataset=dataset,
+        current_metrics=current_metrics,
+        persist=True,
+    )
     return {
         "schema": 1,
         "dataset": dataset,
-        "reconciliation": _reconciliation(db),
+        "reconciliation": reconciliation,
         "job_growth": _job_growth(db, dataset, raw_root),
         "source_intelligence": source_intel,
-        "employer_coverage": _employer_coverage(db),
+        "employer_coverage": employer_cov,
         "ats_health": ats_health_doc,
         "annual_reports": ar_doc,
-        "quality_diagnostics": _quality_diagnostics(db),
-        "geographic_quality": _geographic_quality(db),
+        "quality_diagnostics": qual_diag,
+        "geographic_quality": geo_qual,
+        "statistical_monitors": stat_monitors,
+        "historical_coverage": _historical_coverage(db),
         "discovery": _discovery_intelligence(raw_root, db=db),
         "source_health": _source_health(
             db,

@@ -207,7 +207,7 @@ def test_job_pipeline(tmp_path, monkeypatch):
     monkeypatch.setenv("BOLAGSVERKET_CLIENT_ID", "id")
     monkeypatch.setenv("BOLAGSVERKET_CLIENT_SECRET", "secret")
     monkeypatch.setattr(companies, "PAUSE", 0)
-    assert companies.figures(IXBRL.encode())["2024-12-31"] == {"revenue": 12345000.0, "profit": -1234.5, "employees": 42.0}
+    assert companies.figures(IXBRL.encode())["2024-12-31"] == {"revenue": 12345000.0, "profit": -1234.5, "employees": 42.0, "start_date": "2024-01-01"}
     api = Register()
     client = companies.Client("test", api)
     entry = {**companies.organisation(client, "5560360793")}
