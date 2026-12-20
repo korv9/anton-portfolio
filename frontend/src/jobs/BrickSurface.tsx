@@ -152,6 +152,9 @@ export default function BrickSurface({
                           title={item.title}
                           subtitle={item.subtitle}
                           tags={item.skills.slice(0, 3).map((s) => s.name)}
+                          matchedTags={
+                            chosenSet.size > 0 ? chosenSet : undefined
+                          }
                           metric={item.badge.num}
                           metricUnit={item.badge.unit || undefined}
                           onClick={() => onOpenCard(item.id)}

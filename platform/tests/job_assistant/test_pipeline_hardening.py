@@ -154,7 +154,7 @@ def test_pipeline_yml_job_assistant_steps_and_no_duplicate_checks():
     publish_cmds = config["groups"]["job-assistant"]["publish"]
     assert not any("--check" in cmd for cmd in publish_cmds)
     assert len(publish_cmds) == 1 and "helpers.publish.release publish" in publish_cmds[0]
-    assert len(delivery["checks"]) == 4
+    assert len(delivery["checks"]) == 5
 
     core = config["subjects"]["job_assistant"]
     steps = [s for s in core["steps"] if "ingest" in s]

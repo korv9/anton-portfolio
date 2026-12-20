@@ -640,10 +640,26 @@ export default function JobAssistantPage({ route }: { route: Route }) {
         <EmployersView
           selectedOrg={route.params.get('org') ?? undefined}
           rows={all}
+          userStack={[
+            ...stackOf(query.stack),
+            ...prefs.stack,
+            ...(cv?.profile.skills ?? []),
+          ]}
           onSelectOrg={openEmployer}
           onClearOrg={() => showTab('employers')}
           onOpenAd={open}
           onSkill={(skill) => setQuery({ ...query, skill, list: 'all' }, true)}
+          onFilterEmployerAds={(org) =>
+            setQuery(
+              {
+                ...DEFAULT_QUERY,
+                org,
+                view: 'map',
+                map: '',
+              },
+              true,
+            )
+          }
           onBack={() => history.back()}
         />
       ) : tab === 'profile' ? (
