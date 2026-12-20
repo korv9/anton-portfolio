@@ -51,11 +51,13 @@ test('Overview renders the 7 editorial chapters over the static map backdrop and
   await targetPreset.click()
   await expect(backdrop).toHaveAttribute('data-plotted', String(initialPlotted))
 
-  // Step 7: Pathways navigate to Ads and Upcoming
+  // Step 7: Pathways navigate to Ads (clean map with ads visible, no empty match=1 filter) and Upcoming
   const step7 = page.locator('[data-step="7"]')
   await step7.scrollIntoViewIfNeeded()
-  await step7.getByRole('button', { name: /View upcoming contracts/i }).click()
-  await expect(page).toHaveURL(/tab=upcoming/)
+  await step7.getByRole('button', { name: /Explore open roles/i }).click()
+  await expect(page).toHaveURL(/tab=ads/)
+  await expect(page).not.toHaveURL(/match=1/)
+  await expect(page.locator('.jm-stage, .jb-brick-wall').first()).toBeVisible()
 })
 
 test('Overview switches cleanly between English and Swedish', async ({

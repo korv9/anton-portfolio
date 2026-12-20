@@ -264,14 +264,16 @@ def source_log(db):
     rows = db.execute("""
         select source, outcome, started_at, finished_at,
                max(finished_at) filter (where outcome = 'succeeded') over (partition by source),
+               max(finished_at) filter (where outcome in ('succeeded', 'partial_success')) over (partition by source),
                records_fetched, records_new, records_updated, records_closed
         from gold.fact_source_run where finished_at is not null
         qualify row_number() over (partition by source order by finished_at desc, run_id desc) = 1
     """).fetchall()
     result = {}
     labels = {"succeeded": "success", "failed": "failed", "degraded": "degraded",
-              "partial_success": "partial", "skipped_cached": "cached"}
-    for key, outcome, start, end, success, fetched, new, updated, closed in rows:
+              "partial_success": "partial", "skipped_cached": "cached",
+              "skipped_disabled": "skipped_disabled"}
+    for key, outcome, start, end, success, collection, fetched, new, updated, closed in rows:
         if key not in LOG_IDS:
             continue
         metrics = {}
@@ -286,6 +288,7 @@ def source_log(db):
                                     started_at=stamp(start.isoformat()) if start else None,
                                     completed_at=stamp(end.isoformat()),
                                     last_success_at=stamp(success.isoformat()) if success else None,
+                                    last_collection_at=stamp(collection.isoformat()) if collection else None,
                                     metrics=metrics)
     return result
 

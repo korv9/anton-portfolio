@@ -96,19 +96,20 @@ export type Intelligence = {
       }[]
     >
     discovery_funnel: {
-      provider: string
+      availability?: string
+      provider: string | null
       day: string | null
       queries_last_run: number | null
       used_month: number | null
       monthly_cap: number
       remaining_budget: number | null
-      total_candidates: number
-      detected_boards: number
-      net_new_boards?: number
-      verified_boards: number
-      active_boards: number
-      canonical_open_it_jobs: number
-      exclusive_open_it_jobs: number
+      total_candidates: number | null
+      detected_boards: number | null
+      net_new_boards?: number | null
+      verified_boards: number | null
+      active_boards: number | null
+      canonical_open_it_jobs: number | null
+      exclusive_open_it_jobs: number | null
     }
   }
   employer_coverage: {
@@ -159,6 +160,7 @@ export type Intelligence = {
   }
   ats_health: {
     categories: Record<string, number>
+    completeness?: Record<string, number>
     providers: {
       system: string
       monitored: number
@@ -225,6 +227,77 @@ export type Intelligence = {
     kind: string
     samples?: string[]
   }[]
+  discovery?: {
+    availability: string
+    day: string | null
+    overview: {
+      total_employers: number
+      intermediaries: number
+      with_domain: number
+      with_high_confidence_domain: number
+      with_ats_detected: number
+      with_ats_verified: number
+      with_ats_active: number
+      ready_for_career_probe: number
+      needs_web_discovery: number
+      shared_portals_rejected: number
+    } | null
+    funnel: {
+      stage: string
+      label: string
+      count: number
+      pct: number | null
+    }[]
+    methods: {
+      method: string
+      count: number
+    }[]
+    employers: {
+      org_number: string
+      name: string | null
+      hq_city: string | null
+      domain: string | null
+      domain_confidence: string | null
+      domain_source: string | null
+      ats_board: string | null
+      ats_system: string | null
+      discovery_method: string | null
+      lifecycle_state: string
+      health_state: string
+      failure_category: string | null
+      is_intermediary: boolean
+      is_public_sector: boolean
+      open_ads: number
+      historical_ads: number
+      ted_awards: number
+      priority_score: number
+      priority_tier: string
+      priority_reasons: string[]
+      next_step: string
+      last_checked_at: string | null
+    }[]
+  }
+  source_health?: Record<
+    string,
+    {
+      role: string
+      execution_outcome: string
+      health: string
+      freshness: string
+      cadence_hours: number
+      last_collection_at: string | null
+      last_full_success_at: string | null
+      reason_code: string | null
+      completeness?: {
+        current: number
+        total: number | null
+        unit: string
+        pct: number | null
+        status: string
+        truncated_boards?: number
+      } | null
+    }
+  >
 }
 type Rates = Record<string, Record<string, number>>
 export type Catalog = {
@@ -277,7 +350,9 @@ export type Stage = {
   source?: string
   metrics?: Record<string, number>
   failure_reason?: string
+  cache_reason?: string
   last_success_at?: string
+  last_collection_at?: string
 }
 export type Run = {
   id: string

@@ -279,7 +279,17 @@ export default function PlatformPage({ route }: { route: Route }) {
             }
           />
         )}
-        {view === 'sources' && <Sources {...ops} selected={get('source')} />}
+        {view === 'sources' && (
+          <Sources
+            {...ops}
+            selected={get('source')}
+            intelligenceUrl={
+              cat && (current || (local && !cat.release))
+                ? folder(cat) + 'intelligence.json'
+                : undefined
+            }
+          />
+        )}
         {view === 'runs' && (
           <>
             <h1>{views.runs}</h1>

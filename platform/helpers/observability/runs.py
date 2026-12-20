@@ -83,8 +83,10 @@ def source_metrics(run, stage, history):
         cached = row.get("outcome") == "skipped_cached"
         if row.get("outcome") == "succeeded" and finished <= stage["completed_at"]:
             stage.setdefault("last_success_at", finished)
+        if row.get("outcome") in {"succeeded", "partial_success"} and finished <= stage["completed_at"]:
+            stage.setdefault("last_collection_at", finished)
         if not (stage["started_at"] <= finished <= stage["completed_at"]):
-            if "last_success_at" in stage:
+            if "last_success_at" in stage and "last_collection_at" in stage:
                 break
             continue
         if source == "job_assistant":
@@ -98,6 +100,8 @@ def source_metrics(run, stage, history):
         if cached:
             if stage["status"] == "success":
                 stage["status"] = "cached"
+            if IDENTIFIER.fullmatch(str(row.get("cache_reason") or "")):
+                stage["cache_reason"] = str(row["cache_reason"])
             continue
         if stage["status"] == "success" and row.get("outcome") in {"partial_success", "degraded", "failed"}:
             stage["status"] = "degraded"
@@ -127,6 +131,8 @@ def source_metrics(run, stage, history):
         data = read_status(RAW / "job_assistant/annual_reports_status.json")
         if value := stamp(data.get("last_success_at")):
             stage["last_success_at"] = value
+        if value := (stamp(data.get("source_updated_at")) or (stamp(data.get("last_checked_at")) if int(data.get("files_read") or 0) > 0 else None)):
+            stage["last_collection_at"] = value
         if stage["started_at"] <= (stamp(data.get("started_at")) or "") <= stage["completed_at"]:
             metrics.update(counts(
                 data, "files_attempted", "files_read", "files_remaining",
@@ -141,6 +147,8 @@ def source_metrics(run, stage, history):
                 and not err_cat
                 and int(data.get("files_read") or 0) > 0
             )
+            if normal_backlog:
+                stage["cache_reason"] = "backlog_in_progress"
             if data.get("status") != "succeeded" and not normal_backlog and stage["status"] == "success":
                 stage["status"] = "degraded"
     if metrics:

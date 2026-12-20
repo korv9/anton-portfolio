@@ -162,6 +162,7 @@ def record_source_run(
     http_status: int | None = None,
     error_code: str | None = None,
     error_message: str | None = None,
+    cache_reason: str | None = None,
 ) -> dict[str, Any]:
     """Append one structured source run record to warehouse/raw/_state/source_runs.jsonl."""
     if outcome not in RUN_OUTCOMES:
@@ -185,6 +186,7 @@ def record_source_run(
         "error_code": error_code[:80] if error_code else None,
         # This log is public. Exceptions can contain request credentials or source payloads.
         "error_message": None,
+        "cache_reason": cache_reason[:64] if cache_reason else None,
     }
     rawstore.append_jsonl(source_runs_path(), row)
     return row
