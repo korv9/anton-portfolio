@@ -123,13 +123,17 @@ subjects:
         when_env: WEB_DISCOVERY_API_KEY
         optional: true
         timeout_seconds: 180
-      - ingest: python platform/bronze/job_assistant/ats.py --discover-only --max-orgs ${ATS_DISCOVER_MAX_ORGS:-50}
+      - ingest: python platform/bronze/job_assistant/ats.py --discover-only --max-orgs ${ATS_DISCOVER_MAX_ORGS:-150}
         optional: true
-        timeout_seconds: 600
+        timeout_seconds: 900
       # 3. Poll existing & newly discovered career boards (once per day with conditional ETag/304).
       - ingest: python platform/bronze/job_assistant/ats.py --max-boards 3000 --max-orgs 0 --max-probes 0
         optional: true
         timeout_seconds: 2700
+      # 3b. Refresh offline discovery inventory with same-run probes, cooldowns, and verified boards.
+      - ingest: python platform/bronze/job_assistant/employer_discovery.py --offline-only
+        optional: true
+        timeout_seconds: 90
       # 4. Employer register, varsel, optional Bolagsverket API, and historical ad counts.
       - ingest: python platform/bronze/job_assistant/register.py
         optional: true

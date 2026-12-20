@@ -161,6 +161,15 @@ export type Intelligence = {
   ats_health: {
     categories: Record<string, number>
     completeness?: Record<string, number>
+    grain_summary?: {
+      polled_boards: number
+      verified_boards: number
+      active_boards: number
+      empty_boards: number
+      failed_boards: number
+      boards_with_org_number: number
+      employers_with_current_ats_board: number
+    }
     providers: {
       system: string
       monitored: number
@@ -168,6 +177,10 @@ export type Intelligence = {
       active: number
       empty: number
       failed: number
+      complete?: number
+      partial?: number
+      likely_truncated?: number
+      unknown?: number
       positions: number
       relevant_positions: number
       exclusive_jobs: number
@@ -180,6 +193,8 @@ export type Intelligence = {
       sources: string[]
       status: string
       category: string
+      completeness?: string
+      limitation_reason?: string | null
       positions: number | null
       relevant_positions: number
       exclusive_jobs: number
@@ -227,6 +242,32 @@ export type Intelligence = {
     kind: string
     samples?: string[]
   }[]
+  job_growth?: {
+    availability: string
+    snapshots_recorded: number
+    current_open_it?: number
+    windows: Record<
+      string,
+      {
+        availability: string
+        reason?: string
+        opening_ts?: string | null
+        closing_ts?: string | null
+        opening_active?: number
+        added_existing_sources?: number
+        added_newly_discovered_sources?: number
+        reopened?: number
+        removed_confirmed_closed?: number
+        removed_expired?: number
+        removed_dedup_merge?: number
+        removed_source_unavailable?: number
+        removed_reclassified_or_other?: number
+        closing_active?: number
+        net_change?: number
+        unexplained_diff?: number
+      }
+    >
+  }
   discovery?: {
     availability: string
     day: string | null
@@ -239,9 +280,22 @@ export type Intelligence = {
       with_ats_verified: number
       with_ats_active: number
       ready_for_career_probe: number
+      eligible_for_career_probe_now?: number
       needs_web_discovery: number
       shared_portals_rejected: number
     } | null
+    queue?: {
+      total_ready: number
+      eligible_now: number
+      in_cooldown: number
+      processed_today: number
+      probed_today_total: number
+      orgs_probed_last_run: number | null
+      boards_found_last_run: number | null
+      last_run_at: string | null
+      estimated_runs_remaining: number | null
+    } | null
+    unsupported_patterns?: Record<string, number>
     funnel: {
       stage: string
       label: string
@@ -251,6 +305,12 @@ export type Intelligence = {
     methods: {
       method: string
       count: number
+      verified_boards?: number
+      active_boards?: number
+      raw_positions?: number
+      open_it_jobs?: number
+      exclusive_open_it_jobs?: number
+      credits_used?: number
     }[]
     employers: {
       org_number: string
@@ -265,6 +325,10 @@ export type Intelligence = {
       lifecycle_state: string
       health_state: string
       failure_category: string | null
+      career_page_pattern?: string | null
+      queue_status?: string | null
+      next_eligible_at?: string | null
+      attempt_count?: number
       is_intermediary: boolean
       is_public_sector: boolean
       open_ads: number

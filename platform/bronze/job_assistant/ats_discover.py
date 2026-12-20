@@ -579,16 +579,53 @@ def _save_state(state: dict[str, dict]) -> None:
     write_atomic(rawstore.RAW / "job_ats" / "discovered.json", legacy_out)
 
 
+def compute_next_eligible_at(
+    today: date,
+    probe_status: str,
+    *,
+    failure_category: str | None = None,
+    career_page_pattern: str | None = None,
+    attempt_count: int = 1,
+) -> str:
+    """Adaptive deterministic revisit date based on outcome, failure type, and attempt count."""
+    attempts = max(1, int(attempt_count or 1))
+    if probe_status == "found":
+        days = RETRY_FOUND
+    elif failure_category in ("rate_limited", "network_error"):
+        days = min(14, 2 * attempts)
+    elif failure_category in ("access_restricted", "robots_disallowed", "unsafe_url") or (
+        failure_category and failure_category.startswith("http_4")
+    ):
+        days = min(60, 21 * attempts)
+    elif career_page_pattern in ("custom_html_no_ats", "single_job_detail", "unsupported_portal"):
+        days = min(90, 30 * attempts)
+    else:
+        days = min(90, RETRY * attempts)
+    return (today + timedelta(days=days)).isoformat()
+
+
 def is_due_for_probe(
     entry: dict | None,
     today: date,
     *,
     force_reprobe: bool = False,
+    current_domain: str | None = None,
 ) -> bool:
-    """Return True if an organisation should be probed today based on revisit intervals."""
+    """Return True if an organisation should be probed today based on adaptive revisit intervals."""
     if not entry:
         return True
-    last_str = entry.get("last_probed_at") or entry.get("tried")
+    # Domain change invalidates negative caching for unresolved orgs.
+    prev_domain = (entry.get("last_probed_domain") or "").strip().lower()
+    cur_domain = (current_domain or "").strip().lower()
+    if cur_domain and prev_domain and cur_domain != prev_domain and not entry.get("board"):
+        return True
+    next_str = entry.get("next_eligible_at")
+    if next_str and not force_reprobe:
+        try:
+            return date.fromisoformat(str(next_str)[:10]) <= today
+        except ValueError:
+            pass
+    last_str = entry.get("last_probed_at") or entry.get("last_attempt_at") or entry.get("tried")
     if not last_str:
         return True
     try:
@@ -614,7 +651,7 @@ def build_org_queue(
     *,
     failed_orgs: set[str] = frozenset(),
 ) -> list[dict]:
-    """Deterministically order organisations by priority (1: ads/urls, 2: TED/signals, 3: size)."""
+    """Deterministically order due organisations: domain-ready non-intermediaries first, starvation-free."""
     due: list[dict] = []
     for c in candidates:
         num = c.get("organisation_number")
@@ -623,19 +660,35 @@ def build_org_queue(
         force = num in failed_orgs
         if num in known_orgs and not force:
             continue
-        if not is_due_for_probe(state.get(num), today, force_reprobe=force):
+        entry = state.get(num)
+        if not is_due_for_probe(entry, today, force_reprobe=force, current_domain=c.get("domain")):
             continue
         due.append(c)
 
-    due.sort(
-        key=lambda c: (
+    def _sort_key(c: dict) -> tuple:
+        num = c.get("organisation_number") or ""
+        entry = state.get(num) or {}
+        has_domain = 0 if (c.get("domain") or "").strip() else 1
+        is_interm = 1 if c.get("is_intermediary") else 0
+        # Starvation-free: never-attempted orgs sort ahead of retries; older retries go first.
+        attempts = int(entry.get("attempt_count") or (1 if entry.get("last_probed_at") or entry.get("tried") else 0))
+        is_urgent = attempts == 0 or num in failed_orgs
+        next_elig = str(entry.get("next_eligible_at") or "0000-00-00")[:10]
+        score = float(c.get("priority_score") or 0.0)
+        return (
+            is_interm,
+            has_domain,
+            0 if is_urgent else 1,
+            next_elig if not is_urgent else "0000-00-00",
+            -score,
             int(c.get("priority", 3)),
             0 if c.get("ad_urls") else 1,
             -(float(c.get("employees") or 0)),
             -(float(c.get("revenue") or 0)),
-            c.get("organisation_number") or "",
+            num,
         )
-    )
+
+    due.sort(key=_sort_key)
     return due
 
 
@@ -658,6 +711,25 @@ def detect_org_board_detailed(
     page_classification: str | None = None
 
     def _result(board: str | None, url: str | None, status: str, method: str | None = None) -> dict:
+        pattern = page_classification
+        if board is not None:
+            provider = board.split("/", 1)[0] if "/" in board else ""
+            if provider == "jsonld_career_page":
+                pattern = "jsonld_listing"
+            elif provider == "reachmee":
+                pattern = "unsupported_portal"
+            else:
+                pattern = pattern or "ats_feed"
+        elif pattern == "single_job_detail_page":
+            pattern = "single_job_detail"
+        elif career_page_found:
+            pattern = pattern or "custom_html_no_ats"
+        elif failure_category in ("network_error", "rate_limited", "access_restricted", "robots_disallowed", "unsafe_url") or (
+            failure_category and failure_category.startswith("http_")
+        ):
+            pattern = "unreachable"
+        else:
+            pattern = "none"
         return {
             "board": board,
             "detected_url": url,
@@ -666,6 +738,7 @@ def detect_org_board_detailed(
             "career_page_found": career_page_found or (board is not None),
             "failure_category": failure_category if board is None else None,
             "page_classification": page_classification,
+            "career_page_pattern": pattern,
         }
 
     def _inspect_html(html: str, page_url: str, default_method: str) -> dict | None:
@@ -986,11 +1059,18 @@ def collect_org_candidates(
         try:
             inv_emps = (json.loads(inv_path.read_text(encoding="utf-8")).get("employers") or {})
             for num, info in inv_emps.items():
-                if not isinstance(info, dict) or info.get("is_intermediary"):
+                if not isinstance(info, dict):
+                    continue
+                if info.get("is_intermediary"):
+                    if str(num) in by_org:
+                        by_org[str(num)]["is_intermediary"] = True
                     continue
                 if info.get("next_step") not in ("probe_career_page", "verify_ats_board"):
                     continue
                 rec = ensure(str(num), info.get("name"))
+                rec["is_intermediary"] = False
+                rec["priority_score"] = max(float(rec.get("priority_score") or 0.0), float(info.get("priority_score") or 0.0))
+                rec["open_ads"] = max(int(rec.get("open_ads") or 0), int(info.get("open_ads") or 0))
                 if info.get("domain") and not rec["domain"]:
                     rec["domain"] = str(info["domain"])
                 tier = info.get("priority_tier")
@@ -1002,6 +1082,144 @@ def collect_org_candidates(
             pass
 
     return list(by_org.values())
+
+
+def sweep_organisations_with_stats(
+    candidates: list[dict],
+    known_orgs: set[str],
+    today: date,
+    *,
+    max_orgs: int = DEFAULT_MAX_ORGS,
+    max_probes: int | None = None,
+    failed_orgs: set[str] = frozenset(),
+    http=None,
+    resolve_dns: bool = True,
+    max_seconds: float | None = None,
+) -> tuple[dict[str, dict], dict]:
+    """Incrementally sweep due organisations with adaptive cooldowns, isolated slug throttling, and stats."""
+    import os
+    import time as _time
+
+    http = http or rawstore.session(retries=0)
+    state = load_discover_state()
+    queue = build_org_queue(candidates, known_orgs, state, today, failed_orgs=failed_orgs)
+    robots_cache: dict[str, RobotFileParser | None] = {}
+    budget = [max_probes] if max_probes is not None else [max_orgs * 4]
+    slug_enabled = True
+    processed = 0
+    found_this_run = 0
+    failure_breakdown: dict[str, int] = {}
+    pattern_breakdown: dict[str, int] = {}
+
+    if max_seconds is None:
+        env_timeout = os.environ.get("PORTFOLIO_STEP_TIMEOUT_SECONDS")
+        if env_timeout:
+            try:
+                max_seconds = max(30.0, float(env_timeout) - 45.0)
+            except ValueError:
+                max_seconds = None
+    started = _time.monotonic()
+    stopped_by_budget = False
+
+    try:
+        for cand in queue:
+            if processed >= max_orgs:
+                break
+            if max_seconds is not None and (_time.monotonic() - started) >= max_seconds:
+                stopped_by_budget = True
+                break
+            num = cand["organisation_number"]
+            prev = state.get(num) or {}
+            try:
+                res = detect_org_board_detailed(
+                    cand,
+                    http,
+                    robots_cache=robots_cache,
+                    resolve_dns=resolve_dns,
+                    allow_slug_probe=slug_enabled,
+                    probe_budget=budget,
+                )
+            except Throttled as host:
+                # Isolate ATS slug-probe throttling so domain/career-page probing continues.
+                slug_enabled = False
+                print(f"board discovery: slug probe throttled by {host} after {processed} orgs; continuing domain probes", flush=True)
+                res = detect_org_board_detailed(
+                    cand,
+                    http,
+                    robots_cache=robots_cache,
+                    resolve_dns=resolve_dns,
+                    allow_slug_probe=False,
+                    probe_budget=budget,
+                )
+            board = res["board"]
+            det_url = res["detected_url"]
+            status = res["probe_status"]
+            provider = board.split("/", 1)[0] if board and "/" in board else None
+            fail_cat = res.get("failure_category")
+            pattern = res.get("career_page_pattern") or "none"
+            prev_domain = (prev.get("last_probed_domain") or "").strip().lower()
+            cur_domain = (cand.get("domain") or "").strip().lower() or None
+            if board or (cur_domain and prev_domain and cur_domain != prev_domain):
+                attempts = 1
+            else:
+                attempts = int(prev.get("attempt_count") or (1 if prev.get("last_probed_at") or prev.get("tried") else 0)) + 1
+            next_elig = compute_next_eligible_at(
+                today,
+                status,
+                failure_category=fail_cat,
+                career_page_pattern=pattern,
+                attempt_count=attempts,
+            )
+            now_iso = today.isoformat()
+            state[num] = {
+                "last_probed_at": now_iso,
+                "last_attempt_at": now_iso,
+                "next_eligible_at": next_elig,
+                "attempt_count": attempts,
+                "last_probed_domain": cur_domain,
+                "probe_status": status,
+                "detected_provider": provider,
+                "detected_url": det_url,
+                "board": board,
+                "discovered_board_id": board,
+                "discovery_method": res.get("discovery_method"),
+                "career_page_found": bool(res.get("career_page_found")),
+                "career_page_pattern": pattern,
+                "failure_category": fail_cat,
+                "tried": now_iso,
+                "name": cand.get("name") or num,
+            }
+            processed += 1
+            if board:
+                found_this_run += 1
+            if fail_cat:
+                failure_breakdown[fail_cat] = failure_breakdown.get(fail_cat, 0) + 1
+            pattern_breakdown[pattern] = pattern_breakdown.get(pattern, 0) + 1
+            # A long backfill keeps its progress if the job is stopped.
+            if processed % 5 == 0:
+                _save_state(state)
+    finally:
+        _save_state(state)
+
+    stats = {
+        "queue_due_before": len(queue),
+        "orgs_probed": processed,
+        "boards_found_this_run": found_this_run,
+        "remaining_eligible": max(0, len(queue) - processed),
+        "slug_probe_throttled": not slug_enabled,
+        "stopped_by_budget": stopped_by_budget,
+        "duration_seconds": round(_time.monotonic() - started, 2),
+        "failure_breakdown": failure_breakdown,
+        "pattern_breakdown": pattern_breakdown,
+    }
+    return state, stats
+
+
+_LAST_SWEEP_STATS: dict = {}
+
+
+def last_sweep_stats() -> dict:
+    return dict(_LAST_SWEEP_STATS)
 
 
 def sweep_organisations(
@@ -1016,48 +1234,18 @@ def sweep_organisations(
     resolve_dns: bool = True,
 ) -> dict[str, dict]:
     """Incrementally sweep due organisations in priority order using 3-step detection."""
-    http = http or rawstore.session(retries=0)
-    state = load_discover_state()
-    queue = build_org_queue(candidates, known_orgs, state, today, failed_orgs=failed_orgs)
-    robots_cache: dict[str, RobotFileParser | None] = {}
-    budget = [max_probes] if max_probes is not None else [max_orgs * 4]
-    processed = 0
-    try:
-        for cand in queue:
-            if processed >= max_orgs:
-                break
-            num = cand["organisation_number"]
-            res = detect_org_board_detailed(
-                cand,
-                http,
-                robots_cache=robots_cache,
-                resolve_dns=resolve_dns,
-                probe_budget=budget,
-            )
-            board = res["board"]
-            det_url = res["detected_url"]
-            status = res["probe_status"]
-            provider = board.split("/", 1)[0] if board and "/" in board else None
-            state[num] = {
-                "last_probed_at": today.isoformat(),
-                "probe_status": status,
-                "detected_provider": provider,
-                "detected_url": det_url,
-                "board": board,
-                "discovery_method": res.get("discovery_method"),
-                "career_page_found": bool(res.get("career_page_found")),
-                "failure_category": res.get("failure_category"),
-                "tried": today.isoformat(),
-                "name": cand.get("name") or num,
-            }
-            processed += 1
-            # A long backfill keeps its progress if the job is stopped.
-            if processed % 5 == 0:
-                _save_state(state)
-    except Throttled as host:
-        print(f"board discovery: {host} throttled after {processed} orgs; the rest wait", flush=True)
-    finally:
-        _save_state(state)
+    global _LAST_SWEEP_STATS
+    state, stats = sweep_organisations_with_stats(
+        candidates,
+        known_orgs,
+        today,
+        max_orgs=max_orgs,
+        max_probes=max_probes,
+        failed_orgs=failed_orgs,
+        http=http,
+        resolve_dns=resolve_dns,
+    )
+    _LAST_SWEEP_STATS = stats
     return state
 
 
