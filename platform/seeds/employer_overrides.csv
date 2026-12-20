@@ -1,0 +1,4 @@
+board_key,override_type,organisation_number,reason,provenance
+lever/jobgether,mark_foreign,,Global remote job aggregator rather than a single Swedish legal employer,manual_pr_review
+smartrecruiters/DeloitteNordic,mark_corporate_group,,Nordic corporate group board spanning multiple legal entities,manual_pr_review
+smartrecruiters/SopraSteria1,mark_corporate_group,,Multi-country Sopra Steria recruitment portal spanning multiple legal entities,manual_pr_review

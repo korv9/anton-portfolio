@@ -392,6 +392,35 @@ export function Sources(
                       : null,
                 }}
               />
+              {(chosen.key === 'jsearch' || chosen.key === 'job_jsearch') &&
+                intel?.source_intelligence.jsearch_budget && (
+                  <>
+                    <h3>
+                      {l('JSearch monthly API budget', 'JSearch månadsbudget')}
+                    </h3>
+                    <Facts
+                      items={{
+                        [l('Status', 'Status')]:
+                          intel.source_intelligence.jsearch_budget.availability,
+                        [l('Month', 'Månad')]:
+                          intel.source_intelligence.jsearch_budget.month,
+                        [l('Used / Cap', 'Förbrukat / Tak')]:
+                          intel.source_intelligence.jsearch_budget.used_month !=
+                          null
+                            ? `${fmt(intel.source_intelligence.jsearch_budget.used_month)} / ${fmt(intel.source_intelligence.jsearch_budget.monthly_cap)}`
+                            : `0 / ${fmt(intel.source_intelligence.jsearch_budget.monthly_cap)}`,
+                        [l('Remaining', 'Återstående')]:
+                          intel.source_intelligence.jsearch_budget
+                            .remaining_budget,
+                        [l('Requests last run', 'Anrop senaste körning')]:
+                          intel.source_intelligence.jsearch_budget
+                            .requests_last_run,
+                        [l('Skip reason', 'Skipp-orsak')]:
+                          intel.source_intelligence.jsearch_budget.skip_reason,
+                      }}
+                    />
+                  </>
+                )}
               {chosen.key === 'job_ats' && (
                 <>
                   <h3>{l('Latest board snapshot', 'Senaste ATS-data')}</h3>

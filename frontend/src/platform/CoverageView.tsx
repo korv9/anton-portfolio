@@ -463,6 +463,47 @@ export function CoverageView({
               }}
             />
 
+            {intel.employer_coverage.identity_quality && (
+              <>
+                <h2>
+                  {l(
+                    'Employer identity quality & ATS linkage',
+                    'Arbetsgivaridentitet & ATS-koppling',
+                  )}
+                </h2>
+                <Facts
+                  items={{
+                    [l('Luhn-valid Swedish org.nr', 'Luhn-giltiga org.nr')]:
+                      intel.employer_coverage.identity_quality
+                        .luhn_valid_org_number,
+                    [l('Malformed org.nr', 'Ogiltiga org.nr')]:
+                      intel.employer_coverage.identity_quality
+                        .malformed_org_number,
+                    [l('ATS boards linked to org.nr', 'ATS-sidor kopplade')]:
+                      intel.employer_coverage.identity_quality
+                        .ats_link_rate_pct != null
+                        ? `${fmt(intel.employer_coverage.identity_quality.ats_boards_linked)} / ${fmt(intel.employer_coverage.identity_quality.ats_boards_total)} (${intel.employer_coverage.identity_quality.ats_link_rate_pct}%)`
+                        : intel.employer_coverage.identity_quality
+                            .ats_boards_linked,
+                    [l('Unlinked ATS boards', 'Okopplade ATS-sidor')]:
+                      intel.employer_coverage.identity_quality
+                        .ats_boards_unlinked,
+                    [l('Active identity overrides', 'Aktiva manuella regler')]:
+                      intel.employer_coverage.identity_quality.active_overrides,
+                    ...Object.fromEntries(
+                      Object.entries(
+                        intel.employer_coverage.identity_quality
+                          .ats_unlinked_outcomes,
+                      ).map(([k, v]) => [
+                        `${l('Unlinked', 'Okopplade')}: ${k}`,
+                        v,
+                      ]),
+                    ),
+                  }}
+                />
+              </>
+            )}
+
             <h2>{l('Coverage by sector', 'Täckning per sektor')}</h2>
             <div className="dp-scroll">
               <table>
@@ -1753,6 +1794,64 @@ export function CoverageView({
                 </tbody>
               </table>
             </div>
+
+            {intel.geographic_quality &&
+              intel.geographic_quality.by_source.length > 0 && (
+                <>
+                  <h2>
+                    {l(
+                      'Geographic normalization quality by source',
+                      'Geografisk normaliseringskvalitet per källa',
+                    )}
+                  </h2>
+                  <Facts
+                    items={{
+                      [l('Active Data/IT ads', 'Aktiva Data/IT-annonser')]:
+                        intel.geographic_quality.summary.active_ads,
+                      [l('Municipality resolved', 'Kommun identifierad')]:
+                        `${fmt(intel.geographic_quality.summary.municipality_resolved)} (${intel.geographic_quality.summary.municipality_pct}%)`,
+                      [l('County only', 'Endast län')]:
+                        intel.geographic_quality.summary.county_only,
+                      [l('Remote', 'Distans')]:
+                        intel.geographic_quality.summary.remote,
+                      [l('Nationwide', 'Hela Sverige')]:
+                        intel.geographic_quality.summary.nationwide,
+                      [l('Unresolved', 'Oupplöst')]:
+                        intel.geographic_quality.summary.unresolved,
+                    }}
+                  />
+                  <div className="dp-scroll">
+                    <table>
+                      <thead>
+                        <tr>
+                          <th>{l('Source', 'Källa')}</th>
+                          <th>{l('Active IT', 'Aktiva IT')}</th>
+                          <th>{l('Municipality', 'Kommun')}</th>
+                          <th>%</th>
+                          <th>{l('County only', 'Endast län')}</th>
+                          <th>{l('Remote', 'Distans')}</th>
+                          <th>{l('Nationwide', 'Hela Sverige')}</th>
+                          <th>{l('Unresolved', 'Oupplöst')}</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {intel.geographic_quality.by_source.map((g) => (
+                          <tr key={g.source}>
+                            <td>{g.source}</td>
+                            <td>{fmt(g.active_ads)}</td>
+                            <td>{fmt(g.municipality_resolved)}</td>
+                            <td>{g.municipality_pct}%</td>
+                            <td>{fmt(g.county_only)}</td>
+                            <td>{fmt(g.remote)}</td>
+                            <td>{fmt(g.nationwide)}</td>
+                            <td>{fmt(g.unresolved)}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </>
+              )}
 
             <h2>
               {l(
