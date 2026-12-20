@@ -1,0 +1,16 @@
+# Sprint Index
+
+Chronological index of documented engineering sprints across portfolio projects.
+For process rules, see [METHODOLOGY.md](METHODOLOGY.md); for the record format, see [TEMPLATE.md](TEMPLATE.md); for proposed upcoming work, see [ROADMAP.md](ROADMAP.md).
+
+## jobBricks
+
+| Sprint | Title | Status | Delivery Target | Confidence | Merged / PRs | Summary |
+|---|---|---|---|---|---|---|
+| [1.6–2.5](jobbricks/1.6-2.5-reliability-cleanup-coverage.md) | Production Reliability, Clean Code & Market Coverage | `DEPLOYED` | `production_verified` | `PARTIALLY_VERIFIED` | `2026-12-17` / `#374` (`c091fdde`) | Bundled PR covering Incidents A–E, repo cleanup, expanded Swedish geography, Pinpoint/BambooHR/JSON-LD adapters, and Coverage view. |
+| [2.7](jobbricks/2.7-orchestration-observability.md) | Pipeline Orchestration, Workflow Architecture & Observability | `PRODUCTION_VERIFIED` | `production_verified` | `VERIFIED` | `2026-12-17` / `#375` (`610b399a`), `#376` (`0f53249c`) | Manifest restoration in `read_raw`, 3-step `data-subject.yml`, Tavily query rotation/pacing, same-day ATS polling, `BOLAGSVERKET_ENABLED=false`. |
+| [2.8](jobbricks/2.8-execution-time-limits.md) | Execution Time Limits & Annual Reports Backlog | `PRODUCTION_VERIFIED` | `production_verified` | `PARTIALLY_VERIFIED` | `2026-12-18` / `#377` (`51d7e341`) | Raised runner capacity to 360m, `job_enrichment` timeout 45→240m, fixed 445-archive iXBRL transfer stall (`TRANSFER_SECONDS` 150→900s). |
+| [2.9–2.9.1](jobbricks/2.9-source-intelligence-verification.md) | Source Intelligence, Employer Coverage & Production Verification | `PRODUCTION_VERIFIED` | `production_verified` | `VERIFIED` | `2026-12-18` / `#378` (`f9aaca39`) | Added `intelligence.json` (278 KB), fixed same-source `application_url` dedup bug, 6-tab Coverage UI, Record lifecycle inspector. |
+| [3.0–3.1](jobbricks/3.0-employer-discovery-ats-recovery.md) | Autonomous Employer Discovery, ATS Recovery & Source Health | `DEPLOYED` | `production_verified` | `VERIFIED` | `2026-12-20` / `#379` (`74622686`), `#380` (`92af6c0d`) | Offline domain extraction (`528→1,814` clean domains), Teamtailor/Varbi/Workday/JSON-LD recovery, separated Source Health, Overview→Map fix, 500-employer pilot (`94` verified boards, `157` net-new IT jobs at 0 Tavily). |
+
+*(Note: Pre-sprint foundational PRs `#371` Warehouse Refactor `95→77` tables and `#372` Audit Bug Fixes `#3–#14` are documented in Git history on `2026-12-17`.)*

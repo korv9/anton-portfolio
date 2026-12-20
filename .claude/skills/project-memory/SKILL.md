@@ -1,43 +1,27 @@
 ---
 name: project-memory
-description: How a session starts, how project status is updated and how it hands over. Use at the start of any substantial task in this repository, when the owner changes a project's status, scope or design rule, and when finishing or handing over work.
+description: Governs ownership of PROJECTS.md, CONTINUITY.md, and design-system.md plus multi-project session handovers. Use for SPRINT handovers, resuming interrupted work, or when the owner changes project status or design rules. Do not load for minor read-only questions or one-file bug fixes.
 ---
 
-# Project memory
+# Project Memory & Multi-Project Continuity
 
 Three files, one owner each. Facts live in one place; the others link to it.
 
 | File | Owner | Holds | Changed by |
 |---|---|---|---|
-| `docs/agents/PROJECTS.md` | Anton | what each project (`jobBricks`) is, its status and next step | the agent, only when Anton asks in the conversation |
-| `docs/agents/CONTINUITY.md` | the agent | where work stands now (`Now` and `Open`), under about 30 lines | the agent, at a handover; lines are replaced, not appended |
-| `docs/site/design-system.md` | Anton | the design rules in force | the agent, only when Anton asks to change a design rule |
+| `docs/agents/PROJECTS.md` | Owner | Project purpose, high-level status, and next step | Agent **only** when the owner explicitly asks in the conversation |
+| `docs/agents/CONTINUITY.md` | Agent | Active handover (`Active Work`, `Open / Blockers`) under ~35 lines | Agent at handover; replace stale lines, never append history |
+| `docs/site/design-system.md` | Owner | Design rules in force | Agent **only** when the owner asks to change a design rule |
 
-## Start of a session
+## Session Start (SPRINT / Handover Only)
 
-1. Read `docs/agents/PROJECTS.md` for the project the task concerns (`jobBricks`),
-   then `docs/agents/CONTINUITY.md`.
-2. Verify the lines you rely on against the code (`git status`, the files named) before
-   building on them. If `docs/agents/PROJECTS.md` and the code disagree, say so in the answer;
-   do not edit the line without Anton's request.
+1. Read `docs/agents/CONTINUITY.md` and the relevant project section in `docs/agents/PROJECTS.md`.
+2. Verify active branch, commit, and uncommitted files (`git status`) before building on them.
+3. If `docs/agents/PROJECTS.md` disagrees with the code, note the difference in your reply and leave `PROJECTS.md` unchanged.
 
-## During work
+## Multi-Project Handover Format
 
-A change to `docs/agents/PROJECTS.md` happens only on Anton's request in the conversation
-("uppdatera projektläget", a new status or next step for `jobBricks`). Show the
-changed lines in the answer.
-
-A change to `docs/site/design-system.md` happens only when Anton changes a design rule in the
-conversation. Routine fixes, confirmations and explanations need no project-memory update.
-
-## Handover
-
-Before stopping: replace the `Now` and `Open` lines of `docs/agents/CONTINUITY.md` with the
-current state, dated, with a provenance tag (`[CODE]`, `[TOOL]`, `[USER]`, `[USER-PENDING]`).
-Delete lines about finished work and keep the file under about 30 lines; do not append history.
-
-## What is recorded, and what is not
-
-Recorded in `docs/agents/CONTINUITY.md`: the current state (`Now`) and active pending items or
-blockers (`Open`) for `jobBricks` and the platform. Never: prompts, user messages,
-transcripts, hidden reasoning, secrets or private profiles.
+Before stopping substantial or interrupted work, update only the relevant project's bullet(s) in `docs/agents/CONTINUITY.md` (preserving unrelated active projects):
+- Include: project name, active sprint/initiative (if any), branch + base commit, what is implemented/uncommitted, verification state, blockers, next concrete action, and link to the authoritative sprint doc (`docs/sprints/<project>/...`).
+- Tag lines with provenance: `[CODE]`, `[TOOL]`, `[PILOT]`, `[USER]`, `[USER-PENDING]`, `[USER-REVIEW]`.
+- Delete finished items once merged and verified; never append transcripts, prompts, secrets, or private profiles.

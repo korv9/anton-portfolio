@@ -27,8 +27,8 @@ not just the word that tripped the scanner.
 
 2. **Scan it.** If you can run code, use the bundled scanner for a baseline:
    ```bash
-   python3 scripts/check_ai_signs.py <file(s)>      # .txt, .md or .html; "-" reads stdin
-   python3 scripts/check_ai_signs.py <file> --summary
+   python .claude/skills/de-ai-writing/scripts/check_ai_signs.py <file(s)>      # .txt, .md or .html; "-" reads stdin
+   python .claude/skills/de-ai-writing/scripts/check_ai_signs.py <file> --summary
    ```
    It reports each matching sentence under its sign number. It catches pattern-matchable signs only.
    Rule of three, elegant variation, puffed-up structure and summary endings need your own read.
