@@ -1,10 +1,13 @@
 /**
  * Employers view: floating EditorialRail on the left + grouped jobBricks wall on the right.
- * Clicking any employer brick opens its full tabbed Company Dossier with a clear Back link.
+ * Powered by the lightweight partitioned employers/index.json (with graceful fallback to
+ * organisations.json + employers.json) and real user-stack overlap matching.
+ * Clicking any employer brick opens its shareable tabbed Company Dossier.
  */
 import { useEffect, useMemo, useState } from 'react'
 import { l } from '../i18n'
 import { loaded, useJson } from '../useJson'
+import BrickSurface from './BrickSurface'
 import type { Row } from './data'
 import {
   EditorialRail,
@@ -16,8 +19,14 @@ import {
   RailSection,
 } from './EditorialRail'
 import EmployerDossier from './EmployerDossier'
+import {
+  computeEmployerStackMatch,
+  formatPctSigned,
+  normalizeUserStack,
+  type EmployerIndexFile,
+  type EmployerStackMatch,
+} from './employerMatch'
 import { SNI_SECTIONS } from './grouping'
-import BrickSurface from './BrickSurface'
 import type { BrickGroup } from './mapBricks'
 import {
   orgOpenCount,
@@ -27,34 +36,70 @@ import {
   type Signals,
 } from './model'
 
-type EmpGroup = 'activity' | 'type' | 'industry'
-type EmpSort = 'open' | 'employees' | 'contracts' | 'chance' | 'name'
-type EmpTypeFilter = '' | 'direct' | 'intermediary' | 'public'
+type EmpGroup = 'activity' | 'type' | 'industry' | 'size' | 'stack'
+type EmpSort =
+  | 'stack'
+  | 'open'
+  | 'junior'
+  | 'ads12m'
+  | 'emp_growth'
+  | 'rev_growth'
+  | 'contracts'
+  | 'employees'
+  | 'name'
+type EmpTypeFilter =
+  | ''
+  | 'product_or_direct'
+  | 'consulting'
+  | 'staffing_recruitment'
+  | 'public_sector'
+type EmpSizeFilter =
+  '' | 'micro_1_9' | 'small_10_49' | 'medium_50_249' | 'large_250_plus'
 
 type EmployerEntry = {
   num: string
   name: string
+  legalName: string
+  domain: string | null
   open: number
   ads12m: number
+  adsTotal: number
+  lastAd: string | null
+  hiringStatus: string
+  juniorOpen: number
+  junior12m: number
+  juniorTotal: number
+  grad12m: number
   awards: number
+  awards12m: number
   chance: number
   employees: number | null
+  empYoyPct: number | null
+  revYoyPct: number | null
+  isWorkforceGrowing: boolean
+  isRevenueGrowing: boolean
+  finYears: number
+  sizeBand: string
   city: string
-  intermediary: boolean
+  businessModel: string
   isPublic: boolean
   insolvency: boolean
-  industryCode: string
   industryLabel: string
   skills: string[]
+  roles: string[]
+  shardPath?: string
+  stackMatch: EmployerStackMatch
 }
 
 type Props = {
   selectedOrg?: string
   rows: Row[]
+  userStack?: string[]
   onSelectOrg: (orgNumber: string) => void
   onClearOrg?: () => void
   onOpenAd: (id: string) => void
   onSkill: (skill: string) => void
+  onFilterEmployerAds?: (orgNumber: string) => void
   onBack?: () => void
 }
 
@@ -63,16 +108,23 @@ const fmtEmployees = (n: number) =>
     ? `${(n / 1000).toFixed(n >= 10000 ? 0 : 1)}k`
     : String(Math.round(n))
 
-const EMP_STATE_KEY = 'jobbricks-employers-filters'
+const EMP_STATE_KEY = 'jobbricks-employers-filters-v2'
 
 type SavedEmpState = {
   q?: string
   groupBy?: EmpGroup
   sortBy?: EmpSort
   typeFilter?: EmpTypeFilter
+  industryFilter?: string
+  sizeFilter?: EmpSizeFilter
   cityFilter?: string
   onlyOpen?: boolean
+  onlyZeroOpen?: boolean
+  onlyJunior?: boolean
+  onlyGrad?: boolean
+  onlyGrowing?: boolean
   onlyContracts?: boolean
+  onlyStackMatch?: boolean
 }
 
 function readEmpState(): SavedEmpState {
@@ -84,15 +136,36 @@ function readEmpState(): SavedEmpState {
   }
 }
 
+const SIZE_LABELS: Record<string, [string, string]> = {
+  large_250_plus: ['Large (250+)', 'Stora (250+)'],
+  medium_50_249: ['Medium (50–249)', 'Medelstora (50–249)'],
+  small_10_49: ['Small (10–49)', 'Små (10–49)'],
+  micro_1_9: ['Micro (1–9)', 'Mikro (1–9)'],
+  unknown: ['Size not reported', 'Storlek saknas'],
+}
+
+const BIZ_LABELS: Record<string, [string, string]> = {
+  product_or_direct: ['Product & direct', 'Produkt & direkt'],
+  consulting: ['Consulting', 'Konsultbolag'],
+  staffing_recruitment: ['Staffing & recruitment', 'Bemanning & rekrytering'],
+  public_sector: ['Public sector', 'Offentlig sektor'],
+  unknown: ['Other', 'Övrigt'],
+}
+
 export default function EmployersView({
   selectedOrg,
   rows,
+  userStack = [],
   onSelectOrg,
   onClearOrg,
   onOpenAd,
   onSkill,
+  onFilterEmployerAds,
   onBack,
 }: Props) {
+  const indexFile = loaded(
+    useJson<EmployerIndexFile>('job-assistant/employers/index.json'),
+  )
   const employersFile = loaded(
     useJson<Employers>('job-assistant/employers.json'),
   )
@@ -101,22 +174,52 @@ export default function EmployersView({
   )
   const signalsFile = loaded(useJson<Signals>('job-assistant/signals.json'))
 
+  const userStackKey = userStack.join('\0')
+  const cleanUserStack = useMemo(
+    () => normalizeUserStack(userStackKey ? userStackKey.split('\0') : []),
+    [userStackKey],
+  )
+  const chosenSkillSet = useMemo(() => {
+    const set = new Set<string>()
+    for (const s of cleanUserStack) {
+      set.add(s)
+      set.add(s.toLowerCase())
+    }
+    return set
+  }, [cleanUserStack])
+
   const initial = useMemo(readEmpState, [])
   const [q, setQ] = useState(initial.q ?? '')
   const [groupBy, setGroupBy] = useState<EmpGroup>(
     initial.groupBy ?? 'activity',
   )
-  const [sortBy, setSortBy] = useState<EmpSort>(initial.sortBy ?? 'open')
+  const [sortBy, setSortBy] = useState<EmpSort>(
+    initial.sortBy ?? (cleanUserStack.length > 0 ? 'stack' : 'open'),
+  )
   const [typeFilter, setTypeFilter] = useState<EmpTypeFilter>(
     initial.typeFilter ?? '',
   )
+  const [industryFilter, setIndustryFilter] = useState(
+    initial.industryFilter ?? '',
+  )
+  const [sizeFilter, setSizeFilter] = useState<EmpSizeFilter>(
+    initial.sizeFilter ?? '',
+  )
   const [cityFilter, setCityFilter] = useState(initial.cityFilter ?? '')
   const [onlyOpen, setOnlyOpen] = useState(Boolean(initial.onlyOpen))
+  const [onlyZeroOpen, setOnlyZeroOpen] = useState(
+    Boolean(initial.onlyZeroOpen),
+  )
+  const [onlyJunior, setOnlyJunior] = useState(Boolean(initial.onlyJunior))
+  const [onlyGrad, setOnlyGrad] = useState(Boolean(initial.onlyGrad))
+  const [onlyGrowing, setOnlyGrowing] = useState(Boolean(initial.onlyGrowing))
   const [onlyContracts, setOnlyContracts] = useState(
     Boolean(initial.onlyContracts),
   )
+  const [onlyStackMatch, setOnlyStackMatch] = useState(
+    Boolean(initial.onlyStackMatch),
+  )
   const [focusedGroup, setFocusedGroup] = useState<string | null>(null)
-  const emptyChosen = useMemo(() => new Set<string>(), [])
 
   useEffect(() => {
     try {
@@ -127,35 +230,138 @@ export default function EmployersView({
           groupBy,
           sortBy,
           typeFilter,
+          industryFilter,
+          sizeFilter,
           cityFilter,
           onlyOpen,
+          onlyZeroOpen,
+          onlyJunior,
+          onlyGrad,
+          onlyGrowing,
           onlyContracts,
+          onlyStackMatch,
         }),
       )
     } catch {
       // ignore storage errors in private browsing
     }
-  }, [q, groupBy, sortBy, typeFilter, cityFilter, onlyOpen, onlyContracts])
+  }, [
+    q,
+    groupBy,
+    sortBy,
+    typeFilter,
+    industryFilter,
+    sizeFilter,
+    cityFilter,
+    onlyOpen,
+    onlyZeroOpen,
+    onlyJunior,
+    onlyGrad,
+    onlyGrowing,
+    onlyContracts,
+    onlyStackMatch,
+  ])
 
   const allEntries = useMemo<EmployerEntry[]>(() => {
+    if (indexFile && indexFile.employers.length > 0) {
+      return indexFile.employers.map((it) => {
+        const skills = it.top_skills ?? []
+        const stackMatch = computeEmployerStackMatch(skills, cleanUserStack, {
+          openCount: it.open,
+          ads12m: it.ads_12m ?? 0,
+          junior12m: it.junior_12m ?? 0,
+        })
+        const biz = it.business_model ?? 'unknown'
+        return {
+          num: it.org,
+          name: it.name,
+          legalName: it.legal_name ?? '',
+          domain: it.domain ?? null,
+          open: it.open,
+          ads12m: it.ads_12m ?? 0,
+          adsTotal: it.ads_total ?? 0,
+          lastAd: it.last_ad ?? null,
+          hiringStatus: it.hiring_status,
+          juniorOpen: it.junior_open ?? 0,
+          junior12m: it.junior_12m ?? 0,
+          juniorTotal: it.junior_total ?? 0,
+          grad12m: it.grad_12m ?? 0,
+          awards: it.ted_count ?? 0,
+          awards12m: it.ted_12m ?? 0,
+          chance: signalsFile?.employers[it.org]?.percent ?? 0,
+          employees: it.employees ?? null,
+          empYoyPct: it.emp_yoy_pct ?? null,
+          revYoyPct: it.rev_yoy_pct ?? null,
+          isWorkforceGrowing: Boolean(it.is_workforce_growing),
+          isRevenueGrowing: Boolean(it.is_revenue_growing),
+          finYears: it.fin_years ?? 0,
+          sizeBand: it.size_band ?? 'unknown',
+          city: it.city ?? '',
+          businessModel: biz,
+          isPublic: it.sector === 'public' || biz === 'public_sector',
+          insolvency: Boolean(
+            orgsFile?.organisations[it.org]?.insolvency_warning,
+          ),
+          industryLabel: it.industry ?? '',
+          skills,
+          roles: it.top_roles ?? [],
+          shardPath: it.shard_path,
+          stackMatch,
+        }
+      })
+    }
+
+    // Fallback for environments where employers/index.json has not yet been exported
     const map = new Map<string, EmployerEntry>()
     if (orgsFile) {
       for (const [num, o] of Object.entries(orgsFile.organisations)) {
+        const skills = (o.skills?.asked ?? []).slice(0, 8).map(([s]) => s)
+        const open = orgOpenCount(o)
+        const isPublic = o.sector === 'public'
+        const biz = isPublic
+          ? 'public_sector'
+          : o.intermediary
+            ? 'consulting'
+            : 'product_or_direct'
         map.set(num, {
           num,
           name: o.name,
-          open: orgOpenCount(o),
+          legalName: o.legal_name ?? '',
+          domain: null,
+          open,
           ads12m: 0,
+          adsTotal: open,
+          lastAd: null,
+          hiringStatus:
+            open > 0
+              ? 'hiring_now'
+              : (o.awards?.length ?? 0) > 0
+                ? 'contracts_only'
+                : 'inactive',
+          juniorOpen: 0,
+          junior12m: 0,
+          juniorTotal: 0,
+          grad12m: 0,
           awards: o.awards?.length ?? 0,
+          awards12m: 0,
           chance: signalsFile?.employers[num]?.percent ?? 0,
           employees: null,
+          empYoyPct: null,
+          revYoyPct: null,
+          isWorkforceGrowing: false,
+          isRevenueGrowing: false,
+          finYears: 0,
+          sizeBand: 'unknown',
           city: o.hq_city ?? '',
-          intermediary: Boolean(o.intermediary),
-          isPublic: o.sector === 'public',
+          businessModel: biz,
+          isPublic,
           insolvency: Boolean(o.insolvency_warning),
-          industryCode: '',
           industryLabel: '',
-          skills: (o.skills?.asked ?? []).slice(0, 4).map(([s]) => s),
+          skills,
+          roles: [],
+          stackMatch: computeEmployerStackMatch(skills, cleanUserStack, {
+            openCount: open,
+          }),
         })
       }
     }
@@ -176,48 +382,90 @@ export default function EmployersView({
         if (cur) {
           cur.open = Math.max(cur.open, e.open)
           cur.ads12m = e.ads
+          cur.adsTotal = Math.max(cur.adsTotal, e.ads)
           cur.employees = latestStaff
-          cur.intermediary = cur.intermediary || Boolean(e.intermediary)
-          cur.isPublic = cur.isPublic || e.sector === 'public'
+          if (cur.open === 0 && e.ads > 0)
+            cur.hiringStatus = 'historically_active'
           if (!cur.city && e.municipalities[0])
             cur.city = e.municipalities[0][0]
-          if (secCode) {
-            cur.industryCode = secCode
-            cur.industryLabel = secLabel
-          }
+          if (secLabel) cur.industryLabel = secLabel
           if (cur.skills.length === 0 && e.features.length > 0) {
-            cur.skills = e.features.slice(0, 4).map(([s]) => s)
+            cur.skills = e.features.slice(0, 8).map(([s]) => s)
+            cur.stackMatch = computeEmployerStackMatch(
+              cur.skills,
+              cleanUserStack,
+              { openCount: cur.open, ads12m: cur.ads12m },
+            )
           }
-        } else {
-          map.set(num, {
-            num,
-            name: e.name,
-            open: e.open,
-            ads12m: e.ads,
-            awards: 0,
-            chance: signalsFile?.employers[num]?.percent ?? 0,
-            employees: latestStaff,
-            city: e.municipalities[0]?.[0] ?? '',
-            intermediary: Boolean(e.intermediary),
-            isPublic: e.sector === 'public',
-            insolvency: false,
-            industryCode: secCode,
-            industryLabel: secLabel,
-            skills: e.features.slice(0, 4).map(([s]) => s),
-          })
         }
       }
     }
     return [...map.values()]
-  }, [orgsFile, employersFile, signalsFile])
+  }, [indexFile, orgsFile, employersFile, signalsFile, cleanUserStack])
 
   const topCities = useMemo(() => {
     const counts = new Map<string, number>()
     for (const e of allEntries) {
       if (e.city) counts.set(e.city, (counts.get(e.city) ?? 0) + 1)
     }
-    return [...counts.entries()].sort((a, b) => b[1] - a[1]).slice(0, 16)
+    return [...counts.entries()].sort((a, b) => b[1] - a[1]).slice(0, 18)
   }, [allEntries])
+
+  const topIndustries = useMemo(() => {
+    const counts = new Map<string, number>()
+    for (const e of allEntries) {
+      if (e.industryLabel)
+        counts.set(e.industryLabel, (counts.get(e.industryLabel) ?? 0) + 1)
+    }
+    return [...counts.entries()].sort((a, b) => b[1] - a[1]).slice(0, 14)
+  }, [allEntries])
+
+  const resetAllFilters = () => {
+    setQ('')
+    setTypeFilter('')
+    setIndustryFilter('')
+    setSizeFilter('')
+    setCityFilter('')
+    setOnlyOpen(false)
+    setOnlyZeroOpen(false)
+    setOnlyJunior(false)
+    setOnlyGrad(false)
+    setOnlyGrowing(false)
+    setOnlyContracts(false)
+    setOnlyStackMatch(false)
+  }
+
+  const applyPreset = (
+    preset:
+      'stack' | 'junior' | 'proactive' | 'growing' | 'contracts' | 'consulting',
+  ) => {
+    resetAllFilters()
+    if (preset === 'stack') {
+      setOnlyStackMatch(true)
+      setSortBy('stack')
+      setGroupBy('stack')
+    } else if (preset === 'junior') {
+      setOnlyJunior(true)
+      setSortBy('junior')
+      setGroupBy('activity')
+    } else if (preset === 'proactive') {
+      setOnlyZeroOpen(true)
+      setSortBy(cleanUserStack.length > 0 ? 'stack' : 'ads12m')
+      setGroupBy('industry')
+    } else if (preset === 'growing') {
+      setOnlyGrowing(true)
+      setSortBy('emp_growth')
+      setGroupBy('size')
+    } else if (preset === 'contracts') {
+      setOnlyContracts(true)
+      setSortBy('contracts')
+      setGroupBy('type')
+    } else if (preset === 'consulting') {
+      setTypeFilter('consulting')
+      setSortBy(cleanUserStack.length > 0 ? 'stack' : 'open')
+      setGroupBy('activity')
+    }
+  }
 
   const filtered = useMemo(() => {
     const needle = q.trim().toLowerCase()
@@ -225,33 +473,89 @@ export default function EmployersView({
       if (
         needle &&
         !item.name.toLowerCase().includes(needle) &&
+        !item.legalName.toLowerCase().includes(needle) &&
+        !item.num.includes(needle.replace(/-/g, '')) &&
         !item.city.toLowerCase().includes(needle) &&
+        !item.industryLabel.toLowerCase().includes(needle) &&
         !item.skills.some((s) => s.toLowerCase().includes(needle))
       )
         return false
-      if (typeFilter === 'intermediary' && !item.intermediary) return false
-      if (typeFilter === 'public' && !item.isPublic) return false
-      if (typeFilter === 'direct' && (item.intermediary || item.isPublic))
-        return false
+      if (typeFilter && item.businessModel !== typeFilter) return false
+      if (industryFilter && item.industryLabel !== industryFilter) return false
+      if (sizeFilter && item.sizeBand !== sizeFilter) return false
       if (cityFilter && item.city !== cityFilter) return false
       if (onlyOpen && item.open === 0) return false
+      if (onlyZeroOpen && (item.open > 0 || item.adsTotal === 0)) return false
+      if (onlyJunior && item.juniorTotal === 0 && item.juniorOpen === 0)
+        return false
+      if (onlyGrad && item.grad12m === 0) return false
+      if (onlyGrowing && !item.isWorkforceGrowing) return false
       if (onlyContracts && item.awards === 0) return false
+      if (
+        onlyStackMatch &&
+        cleanUserStack.length > 0 &&
+        item.stackMatch.overlapCount === 0
+      )
+        return false
       return true
     })
     return list.sort((a, b) => {
+      if (sortBy === 'stack' && cleanUserStack.length > 0)
+        return (
+          b.stackMatch.overlapCount - a.stackMatch.overlapCount ||
+          b.stackMatch.score - a.stackMatch.score ||
+          b.open - a.open ||
+          b.ads12m - a.ads12m
+        )
+      if (sortBy === 'junior')
+        return (
+          b.juniorOpen - a.juniorOpen ||
+          b.junior12m - a.junior12m ||
+          b.juniorTotal - a.juniorTotal ||
+          b.open - a.open
+        )
+      if (sortBy === 'ads12m')
+        return b.ads12m - a.ads12m || b.adsTotal - a.adsTotal
+      if (sortBy === 'emp_growth')
+        return (
+          (b.empYoyPct ?? -99) - (a.empYoyPct ?? -99) ||
+          (b.employees ?? -1) - (a.employees ?? -1)
+        )
+      if (sortBy === 'rev_growth')
+        return (
+          (b.revYoyPct ?? -99) - (a.revYoyPct ?? -99) || b.ads12m - a.ads12m
+        )
       if (sortBy === 'employees')
         return (b.employees ?? -1) - (a.employees ?? -1) || b.open - a.open
-      if (sortBy === 'contracts') return b.awards - a.awards || b.open - a.open
-      if (sortBy === 'chance') return b.chance - a.chance || b.open - a.open
+      if (sortBy === 'contracts')
+        return (
+          b.awards12m - a.awards12m || b.awards - a.awards || b.open - a.open
+        )
       if (sortBy === 'name') return a.name.localeCompare(b.name, 'sv')
       return (
         b.open - a.open ||
+        b.ads12m - a.ads12m ||
         b.awards - a.awards ||
-        b.chance - a.chance ||
         a.name.localeCompare(b.name, 'sv')
       )
     })
-  }, [allEntries, q, typeFilter, cityFilter, onlyOpen, onlyContracts, sortBy])
+  }, [
+    allEntries,
+    q,
+    typeFilter,
+    industryFilter,
+    sizeFilter,
+    cityFilter,
+    onlyOpen,
+    onlyZeroOpen,
+    onlyJunior,
+    onlyGrad,
+    onlyGrowing,
+    onlyContracts,
+    onlyStackMatch,
+    sortBy,
+    cleanUserStack.length,
+  ])
 
   const brickGroups = useMemo<BrickGroup[]>(() => {
     const slice = filtered.slice(0, 600)
@@ -262,22 +566,36 @@ export default function EmployersView({
       else buckets.set(key, { label, items: [item] })
     }
     for (const item of slice) {
-      if (groupBy === 'type') {
-        if (item.intermediary)
+      if (groupBy === 'stack' && cleanUserStack.length > 0) {
+        if (item.stackMatch.overlapCount >= 3)
           add(
-            'intermediary',
-            l('Consultancy & staffing', 'Konsult & bemanning'),
+            'strong_stack',
+            l(
+              'Strong stack overlap (3+ skills)',
+              'Stark stackträff (3+ tekniker)',
+            ),
             item,
           )
-        else if (item.isPublic)
-          add('public', l('Public sector', 'Offentlig sektor'), item)
-        else add('direct', l('Direct employers', 'Direkta arbetsgivare'), item)
+        else if (item.stackMatch.overlapCount >= 1)
+          add(
+            'some_stack',
+            l('Matching 1–2 stack skills', 'Matchar 1–2 tekniker'),
+            item,
+          )
+        else
+          add('other_stack', l('Other employers', 'Övriga arbetsgivare'), item)
+      } else if (groupBy === 'type') {
+        const lbl = BIZ_LABELS[item.businessModel] ?? BIZ_LABELS.unknown
+        add(item.businessModel, l(...lbl), item)
       } else if (groupBy === 'industry') {
         add(
-          item.industryCode || '__none__',
+          item.industryLabel || '__none__',
           item.industryLabel || l('Other / not stated', 'Övrigt / ej angivet'),
           item,
         )
+      } else if (groupBy === 'size') {
+        const lbl = SIZE_LABELS[item.sizeBand] ?? SIZE_LABELS.unknown
+        add(item.sizeBand, l(...lbl), item)
       } else {
         if (item.insolvency)
           add('risk', l('Insolvency warning', 'Obeståndsvarning'), item)
@@ -289,19 +607,19 @@ export default function EmployersView({
           )
         else if (item.open > 0)
           add('open', l('Open roles right now', 'Öppna roller just nu'), item)
-        else if (item.awards > 0 || item.chance >= 50)
+        else if (item.adsTotal > 0)
           add(
-            'watch',
+            'proactive',
             l(
-              'Contract winners & high signals',
-              'Kontraktsvinnare & stark signal',
+              'Hired previously (0 open now)',
+              'Har rekryterat tidigare (0 öppna nu)',
             ),
             item,
           )
         else
           add(
-            'other',
-            l('Other Swedish employers', 'Övriga arbetsgivare'),
+            'contracts',
+            l('Public contract suppliers', 'Offentliga kontraktsleverantörer'),
             item,
           )
       }
@@ -313,48 +631,80 @@ export default function EmployersView({
       items: bucket.items.map((item) => {
         const tone: ExpTone = item.insolvency
           ? 'senior'
-          : item.open >= 3 || item.chance >= 70
+          : item.open >= 3 ||
+              item.juniorOpen > 0 ||
+              item.stackMatch.overlapCount >= 3
             ? 'junior'
-            : item.awards > 0 || item.intermediary
+            : item.awards > 0 ||
+                item.businessModel === 'consulting' ||
+                item.isWorkforceGrowing
               ? 'mid'
               : 'none'
         const badge =
-          sortBy === 'employees' && item.employees != null
-            ? { num: fmtEmployees(item.employees), unit: 'emp' }
-            : sortBy === 'contracts' && item.awards > 0
-              ? { num: String(item.awards), unit: 'c' }
-              : sortBy === 'chance' && item.chance > 0
-                ? { num: String(item.chance), unit: '%' }
-                : item.open > 0
-                  ? { num: String(item.open), unit: 'ads' }
-                  : item.employees != null
+          sortBy === 'stack' && item.stackMatch.overlapCount > 0
+            ? {
+                num: `${item.stackMatch.overlapCount}/${item.stackMatch.stackSize}`,
+                unit: 'fit',
+              }
+            : sortBy === 'junior' &&
+                (item.junior12m > 0 || item.juniorTotal > 0)
+              ? { num: String(item.junior12m || item.juniorTotal), unit: 'jr' }
+              : sortBy === 'emp_growth' && item.empYoyPct != null
+                ? { num: formatPctSigned(item.empYoyPct), unit: 'emp' }
+                : sortBy === 'rev_growth' && item.revYoyPct != null
+                  ? { num: formatPctSigned(item.revYoyPct), unit: 'rev' }
+                  : sortBy === 'employees' && item.employees != null
                     ? { num: fmtEmployees(item.employees), unit: 'emp' }
-                    : { num: '–', unit: '' }
+                    : sortBy === 'contracts' && item.awards > 0
+                      ? { num: String(item.awards), unit: 'ted' }
+                      : sortBy === 'ads12m' && item.ads12m > 0
+                        ? { num: String(item.ads12m), unit: '12m' }
+                        : item.open > 0
+                          ? { num: String(item.open), unit: 'open' }
+                          : item.ads12m > 0
+                            ? { num: String(item.ads12m), unit: '12m' }
+                            : item.employees != null
+                              ? {
+                                  num: fmtEmployees(item.employees),
+                                  unit: 'emp',
+                                }
+                              : { num: '–', unit: '' }
         const sub = [
           item.city,
-          item.intermediary
-            ? l('Consultancy', 'Konsult')
-            : item.isPublic
-              ? l('Public', 'Offentlig')
-              : item.industryLabel || l('Direct', 'Direkt'),
+          item.industryLabel ||
+            l(...(BIZ_LABELS[item.businessModel] ?? BIZ_LABELS.unknown)),
+          item.junior12m > 0
+            ? l(`${item.junior12m} jr/12m`, `${item.junior12m} jr/12m`)
+            : null,
         ]
           .filter(Boolean)
           .join(' · ')
+        // Order user-matched skills first so #60a5fa sky-blue highlights appear immediately
+        const orderedSkills = [...item.skills].sort((a, b) => {
+          const am =
+            chosenSkillSet.has(a) || chosenSkillSet.has(a.toLowerCase()) ? 1 : 0
+          const bm =
+            chosenSkillSet.has(b) || chosenSkillSet.has(b.toLowerCase()) ? 1 : 0
+          return bm - am
+        })
         return {
           id: item.num,
           title: item.name,
           subtitle: sub,
           tone,
-          skills: item.skills.slice(0, 3).map((s, i) => ({
+          skills: orderedSkills.slice(0, 3).map((s, i) => ({
             name: s,
-            matched: i < 2,
+            matched:
+              chosenSkillSet.size > 0
+                ? chosenSkillSet.has(s) || chosenSkillSet.has(s.toLowerCase())
+                : i < 2,
           })),
           badge,
           kind: 'employer' as const,
         }
       }),
     }))
-  }, [filtered, groupBy, sortBy])
+  }, [filtered, groupBy, sortBy, cleanUserStack.length, chosenSkillSet])
 
   const openAdsForOrg = useMemo(
     () =>
@@ -366,11 +716,28 @@ export default function EmployersView({
     [rows, selectedOrg],
   )
 
-  const hasFilters = Boolean(
-    q.trim() || typeFilter || cityFilter || onlyOpen || onlyContracts,
+  const selectedEntry = useMemo(
+    () =>
+      selectedOrg ? allEntries.find((e) => e.num === selectedOrg) : undefined,
+    [allEntries, selectedOrg],
   )
 
-  if (!orgsFile && !employersFile) {
+  const hasFilters = Boolean(
+    q.trim() ||
+    typeFilter ||
+    industryFilter ||
+    sizeFilter ||
+    cityFilter ||
+    onlyOpen ||
+    onlyZeroOpen ||
+    onlyJunior ||
+    onlyGrad ||
+    onlyGrowing ||
+    onlyContracts ||
+    onlyStackMatch,
+  )
+
+  if (!indexFile && !orgsFile && !employersFile) {
     return (
       <p className="ja-empty" role="status">
         {l('Loading employers…', 'Laddar arbetsgivare…')}
@@ -384,6 +751,8 @@ export default function EmployersView({
         <EmployerDossier
           key={selectedOrg}
           orgNumber={selectedOrg}
+          shardPath={selectedEntry?.shardPath}
+          userStack={cleanUserStack}
           org={orgsFile?.organisations[selectedOrg]}
           emp={employersFile?.employers[selectedOrg]}
           employersFile={employersFile ?? undefined}
@@ -394,6 +763,7 @@ export default function EmployersView({
           onOpenAd={onOpenAd}
           onSelectOrg={onSelectOrg}
           onSkill={onSkill}
+          onFilterEmployerAds={onFilterEmployerAds}
           onBack={onClearOrg ?? onBack}
         />
       </div>
@@ -413,29 +783,22 @@ export default function EmployersView({
               )
             : `${filtered.length.toLocaleString()} ${l('employers', 'bolag')}`
         }
-        onReset={
-          hasFilters
-            ? () => {
-                setQ('')
-                setTypeFilter('')
-                setCityFilter('')
-                setOnlyOpen(false)
-                setOnlyContracts(false)
-              }
-            : undefined
-        }
+        onReset={hasFilters ? resetAllFilters : undefined}
       >
         <RailLegend
           items={[
             {
               tone: 'junior',
-              label: l('3+ open / 70%+ signal', '3+ öppna / 70%+ signal'),
+              label: l(
+                '3+ open / junior open / 3+ stack match',
+                '3+ öppna / junior öppen / 3+ stackträff',
+              ),
             },
             {
               tone: 'mid',
               label: l(
-                'Consultancy or TED contracts',
-                'Konsult eller TED-kontrakt',
+                'Growing / Consultancy / TED contracts',
+                'Växande / Konsult / TED-kontrakt',
               ),
             },
             {
@@ -444,7 +807,10 @@ export default function EmployersView({
             },
             {
               tone: 'none',
-              label: l('Other employers', 'Övriga bolag'),
+              label: l(
+                'Historically active / other',
+                'Historiskt aktiv / övriga',
+              ),
             },
           ]}
         />
@@ -454,13 +820,57 @@ export default function EmployersView({
             type="search"
             className="jm-ed-select"
             value={q}
-            onChange={(e) => {
-              setQ(e.target.value)
-            }}
-            placeholder={l('Company, city, tech…', 'Bolag, stad, teknik…')}
+            onChange={(e) => setQ(e.target.value)}
+            placeholder={l(
+              'Company, city, tech, org nr…',
+              'Bolag, stad, teknik, org.nr…',
+            )}
             aria-label={l('Search employer', 'Sök arbetsgivare')}
           />
         </RailField>
+
+        <RailSection title={l('Quick discovery', 'Snabbval')}>
+          <RailInline>
+            {cleanUserStack.length > 0 && (
+              <RailOption
+                active={onlyStackMatch}
+                onClick={() => applyPreset('stack')}
+              >
+                {l('My stack', 'Min stack')}
+              </RailOption>
+            )}
+            <RailOption
+              active={onlyJunior}
+              onClick={() => applyPreset('junior')}
+            >
+              {l('Junior history', 'Juniorhistorik')}
+            </RailOption>
+            <RailOption
+              active={onlyZeroOpen}
+              onClick={() => applyPreset('proactive')}
+            >
+              {l('0 open (hired before)', '0 öppna (rekryterat förr)')}
+            </RailOption>
+            <RailOption
+              active={onlyGrowing}
+              onClick={() => applyPreset('growing')}
+            >
+              {l('Growing team', 'Växande team')}
+            </RailOption>
+            <RailOption
+              active={onlyContracts}
+              onClick={() => applyPreset('contracts')}
+            >
+              {l('Public contracts', 'Offentliga kontrakt')}
+            </RailOption>
+            <RailOption
+              active={typeFilter === 'consulting'}
+              onClick={() => applyPreset('consulting')}
+            >
+              {l('Consultancies', 'Konsultbolag')}
+            </RailOption>
+          </RailInline>
+        </RailSection>
 
         <RailSection title={l('Group by', 'Gruppera')}>
           <RailList>
@@ -469,14 +879,23 @@ export default function EmployersView({
               active={groupBy === 'activity'}
               onClick={() => setGroupBy('activity')}
             >
-              {l('Hiring activity', 'Rekryteringsaktivitet')}
+              {l('Hiring status', 'Rekryteringsstatus')}
             </RailOption>
+            {cleanUserStack.length > 0 && (
+              <RailOption
+                large
+                active={groupBy === 'stack'}
+                onClick={() => setGroupBy('stack')}
+              >
+                {l('My stack fit', 'Stackmatchning')}
+              </RailOption>
+            )}
             <RailOption
               large
               active={groupBy === 'type'}
               onClick={() => setGroupBy('type')}
             >
-              {l('Employer type', 'Arbetsgivartyp')}
+              {l('Business model', 'Affärsmodell')}
             </RailOption>
             <RailOption
               large
@@ -485,6 +904,13 @@ export default function EmployersView({
             >
               {l('Industry', 'Bransch')}
             </RailOption>
+            <RailOption
+              large
+              active={groupBy === 'size'}
+              onClick={() => setGroupBy('size')}
+            >
+              {l('Company size', 'Bolagsstorlek')}
+            </RailOption>
           </RailList>
         </RailSection>
 
@@ -492,10 +918,19 @@ export default function EmployersView({
           <RailInline>
             {(
               [
+                ...(cleanUserStack.length > 0
+                  ? ([['stack', ['My stack', 'Min stack']]] as [
+                      EmpSort,
+                      [string, string],
+                    ][])
+                  : []),
                 ['open', ['Open ads', 'Öppna']],
+                ['junior', ['Junior', 'Junior']],
+                ['ads12m', ['12m ads', '12m annonser']],
+                ['emp_growth', ['Team growth', 'Tillväxt']],
+                ['rev_growth', ['Rev growth', 'Omsättning']],
                 ['employees', ['Employees', 'Anställda']],
                 ['contracts', ['Contracts', 'Kontrakt']],
-                ['chance', ['Signal %', 'Signal %']],
                 ['name', ['A–Z', 'A–Ö']],
               ] as [EmpSort, [string, string]][]
             ).map(([k, lbl]) => (
@@ -511,14 +946,15 @@ export default function EmployersView({
         </RailSection>
 
         <RailSection title={l('Filter by', 'Filtrera')}>
-          <RailField label={l('Type', 'Typ')}>
+          <RailField label={l('Business model', 'Affärsmodell')}>
             <RailInline>
               {(
                 [
                   ['', ['Any', 'Alla']],
-                  ['direct', ['Direct', 'Direkt']],
-                  ['intermediary', ['Consultancy', 'Konsult']],
-                  ['public', ['Public', 'Offentlig']],
+                  ['product_or_direct', ['Direct', 'Direkt']],
+                  ['consulting', ['Consulting', 'Konsult']],
+                  ['staffing_recruitment', ['Staffing', 'Bemanning']],
+                  ['public_sector', ['Public', 'Offentlig']],
                 ] as [EmpTypeFilter, [string, string]][]
               ).map(([k, lbl]) => (
                 <RailOption
@@ -530,6 +966,49 @@ export default function EmployersView({
                 </RailOption>
               ))}
             </RailInline>
+          </RailField>
+
+          {topIndustries.length > 0 && (
+            <RailField label={l('Industry', 'Bransch')}>
+              <select
+                className="jm-ed-select"
+                value={industryFilter}
+                onChange={(e) => setIndustryFilter(e.target.value)}
+                aria-label={l('Filter by industry', 'Filtrera efter bransch')}
+              >
+                <option value="">
+                  {l('All industries', 'Alla branscher')}
+                </option>
+                {topIndustries.map(([ind, n]) => (
+                  <option key={ind} value={ind}>
+                    {ind} ({n})
+                  </option>
+                ))}
+              </select>
+            </RailField>
+          )}
+
+          <RailField label={l('Size', 'Storlek')}>
+            <select
+              className="jm-ed-select"
+              value={sizeFilter}
+              onChange={(e) => setSizeFilter(e.target.value as EmpSizeFilter)}
+              aria-label={l('Filter by company size', 'Filtrera efter storlek')}
+            >
+              <option value="">{l('All sizes', 'Alla storlekar')}</option>
+              <option value="micro_1_9">
+                {l('Micro (1–9)', 'Mikro (1–9)')}
+              </option>
+              <option value="small_10_49">
+                {l('Small (10–49)', 'Små (10–49)')}
+              </option>
+              <option value="medium_50_249">
+                {l('Medium (50–249)', 'Medelstora (50–249)')}
+              </option>
+              <option value="large_250_plus">
+                {l('Large (250+)', 'Stora (250+)')}
+              </option>
+            </select>
           </RailField>
 
           <RailField label={l('City', 'Ort')}>
@@ -551,9 +1030,39 @@ export default function EmployersView({
           <RailInline>
             <RailOption
               active={onlyOpen}
-              onClick={() => setOnlyOpen((v) => !v)}
+              onClick={() => {
+                setOnlyOpen((v) => !v)
+                setOnlyZeroOpen(false)
+              }}
             >
-              {l('Has open ads', 'Har öppna annonser')}
+              {l('Hiring now', 'Öppna nu')}
+            </RailOption>
+            <RailOption
+              active={onlyZeroOpen}
+              onClick={() => {
+                setOnlyZeroOpen((v) => !v)
+                setOnlyOpen(false)
+              }}
+            >
+              {l('0 open (proactive)', '0 öppna (proaktiv)')}
+            </RailOption>
+            <RailOption
+              active={onlyJunior}
+              onClick={() => setOnlyJunior((v) => !v)}
+            >
+              {l('Junior history', 'Juniorhistorik')}
+            </RailOption>
+            <RailOption
+              active={onlyGrad}
+              onClick={() => setOnlyGrad((v) => !v)}
+            >
+              {l('Graduate / trainee', 'Nyex / trainee')}
+            </RailOption>
+            <RailOption
+              active={onlyGrowing}
+              onClick={() => setOnlyGrowing((v) => !v)}
+            >
+              {l('Growing team', 'Växande team')}
             </RailOption>
             <RailOption
               active={onlyContracts}
@@ -561,13 +1070,21 @@ export default function EmployersView({
             >
               {l('Won contracts', 'Vunnit kontrakt')}
             </RailOption>
+            {cleanUserStack.length > 0 && (
+              <RailOption
+                active={onlyStackMatch}
+                onClick={() => setOnlyStackMatch((v) => !v)}
+              >
+                {l('Matches my stack', 'Matchar min stack')}
+              </RailOption>
+            )}
           </RailInline>
         </RailSection>
       </EditorialRail>
 
       <BrickSurface
         brickGroups={brickGroups}
-        chosenSet={emptyChosen}
+        chosenSet={chosenSkillSet}
         focusedGroupKey={focusedGroup}
         onOpenCard={(orgNum) => onSelectOrg(orgNum)}
         onCloseCard={() => setFocusedGroup(null)}
