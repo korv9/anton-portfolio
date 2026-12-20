@@ -161,6 +161,7 @@ export type Intelligence = {
   ats_health: {
     categories: Record<string, number>
     completeness?: Record<string, number>
+    completeness_evidence?: Record<string, number>
     grain_summary?: {
       polled_boards: number
       verified_boards: number
@@ -193,9 +194,13 @@ export type Intelligence = {
       sources: string[]
       status: string
       category: string
+      failure_category?: string | null
       completeness?: string
+      completeness_evidence?: string | null
       limitation_reason?: string | null
+      recovery_strategy?: string | null
       positions: number | null
+      previous_valid_positions?: number | null
       relevant_positions: number
       exclusive_jobs: number
       consecutive_failures: number
@@ -296,6 +301,28 @@ export type Intelligence = {
       estimated_runs_remaining: number | null
     } | null
     unsupported_patterns?: Record<string, number>
+    custom_career_pages?: {
+      supported_pages_total: number
+      supported_active_pages: number
+      unsupported_employers_total: number
+      supported_patterns: {
+        pattern: string
+        pages: number
+        active_pages: number
+        positions: number
+        open_it_jobs: number
+        exclusive_open_it_jobs: number
+      }[]
+    }
+    attribution_reconciliation?: {
+      monitored_boards_total: number
+      employers_attributed_total: number
+      boards_without_org_number_total: number
+      live_positions_total: number
+      carried_forward_positions_total: number
+      reported_raw_positions_total: number
+      unexplained_position_delta: number
+    }
     funnel: {
       stage: string
       label: string
@@ -305,8 +332,14 @@ export type Intelligence = {
     methods: {
       method: string
       count: number
+      employers_attributed?: number
+      monitored_boards?: number
+      boards_with_org_number?: number
+      boards_without_org_number?: number
       verified_boards?: number
       active_boards?: number
+      live_positions?: number
+      carried_forward_positions?: number
       raw_positions?: number
       open_it_jobs?: number
       exclusive_open_it_jobs?: number
