@@ -8,11 +8,14 @@ export function Badge({ value }: { value: string }) {
     fail: 'Fel',
     error: 'Fel',
     pass: 'Godkänd',
+    ok: 'OK',
     success: 'Lyckad',
     cancelled: 'Avbruten',
     degraded: 'Nedsatt',
+    critical: 'Kritisk',
     warning: 'Varning',
     warn: 'Varning',
+    insufficient_history: 'Otillräcklig historik',
     skipped: 'Överhoppad',
     unknown: 'Okänt',
     delayed: 'Försenad',
@@ -37,7 +40,7 @@ export function Badge({ value }: { value: string }) {
           'likely_truncated_100',
         ].includes(value)
           ? 'dp-bad'
-          : ['pass', 'success', 'fresh', 'complete'].includes(value)
+          : ['pass', 'ok', 'success', 'fresh', 'complete'].includes(value)
             ? 'dp-good'
             : 'dp-muted'
       }

@@ -331,7 +331,17 @@ export default function PlatformPage({ route }: { route: Route }) {
           />
         )}
         {view === 'quality' && cat && (
-          <Quality cat={cat} runs={runs} go={go} params={params} />
+          <Quality
+            cat={cat}
+            runs={runs}
+            go={go}
+            params={params}
+            intelligenceUrl={
+              current || (local && !cat.release)
+                ? folder(cat) + 'intelligence.json'
+                : undefined
+            }
+          />
         )}
         {view === 'lineage' && cat && (
           <>

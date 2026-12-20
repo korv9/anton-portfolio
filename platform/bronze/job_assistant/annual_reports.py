@@ -181,13 +181,23 @@ def read(archive: BinaryIO, wanted: set[str], deadline: float, key: str, compani
             if member.file_size > 64 * 1024 * 1024:
                 raise ValueError("oversized individual report")
             own = archive_figures(bulk.read(member)).get(end) or {}
-            if not all(math.isfinite(value) for value in own.values()):
-                raise ValueError("nonfinite annual report figure")
+            for k, value in own.items():
+                if k == "start_date":
+                    if date.fromisoformat(str(value)) > date.fromisoformat(end):
+                        raise ValueError("annual report start_date after year_end")
+                elif k == "currency":
+                    if not isinstance(value, str) or not re.fullmatch(r"[A-Z]{3}", value):
+                        raise ValueError("invalid annual report currency")
+                elif isinstance(value, (int, float)) and not isinstance(value, bool):
+                    if not math.isfinite(value):
+                        raise ValueError("nonfinite annual report figure")
+                else:
+                    raise ValueError(f"unexpected annual report value for {k}")
             previous = companies.get(number, {}).get(end, {})
             # A historical batch can arrive after a later, corrected filing.
             if order(key) < order(previous.get("file", "")):
                 continue
-            if previous.keys() - own.keys() - {"file"}:
+            if previous.keys() - own.keys() - {"file", "start_date", "currency"}:
                 raise ValueError("revised filing lost an existing figure")
             if own:
                 out.setdefault(number, {})[end] = {**own, "file": key}
