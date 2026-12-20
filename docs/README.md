@@ -33,17 +33,20 @@ The repository overview is in the [root README](../README.md). Folder guides:
 | [site-structure.md](site/site-structure.md) | Pages, navigation and routing |
 | [design-system.md](site/design-system.md) | jobBricks Design System v4: Warm Espresso tokens, brick anatomy and site-wide checks |
 
-## Agents (`agents/`)
+## Agents, Sprints & Decisions (`agents/`, `sprints/`, `adr/`)
 
-The coding agents' working files; their rules are in the root [CLAUDE.md](../CLAUDE.md).
+Canonical coding-agent instructions live in [AGENTS.md](../AGENTS.md) (`CLAUDE.md` and `GEMINI.md` import it).
 
 | Document | Covers |
 |---|---|
-| [agents/PROJECTS.md](agents/PROJECTS.md) | What each project is for, its status and next step (the owner's) |
-| [agents/CONTINUITY.md](agents/CONTINUITY.md) | Where the last session stopped, under about 30 lines |
+| [agents/PROJECTS.md](agents/PROJECTS.md) | What each project is for, its status and next step (owner-managed) |
+| [agents/CONTINUITY.md](agents/CONTINUITY.md) | Active multi-project handover, under ~35 lines |
+| [sprints/README.md](sprints/README.md) | Chronological sprint index, [METHODOLOGY.md](sprints/METHODOLOGY.md), [TEMPLATE.md](sprints/TEMPLATE.md), and [ROADMAP.md](sprints/ROADMAP.md) |
+| [adr/README.md](adr/README.md) | Lightweight Architecture Decision Records (ADRs) |
 
-## Checking a document
+## Checking documentation
 
 ```sh
+python scripts/check_docs_workflow.py
 python .claude/skills/de-ai-writing/scripts/check_ai_signs.py docs/<folder>/<file>.md
 ```
