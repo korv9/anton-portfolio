@@ -62,7 +62,7 @@ subjects:
     lane: job_assistant
     # Only this subject updates ads and the JobStream cursor. External snapshots are read-only.
     raw: [job_assistant, _state]
-    read_raw: [job_links/data_it, job_links/_manifest.jsonl, job_ats/boards, job_ats/positions, job_ats/_manifest.jsonl, job_jsearch/positions, job_jsearch/jobs.json, job_jsearch/_manifest.jsonl, ted/awards, ted/results, ted/_manifest.jsonl]
+    read_raw: [job_links/data_it, job_links/ats_discovery_latest.json, job_links/_manifest.jsonl, job_ats/boards, job_ats/positions, job_ats/web_candidates.json, job_ats/discovery_status.json, job_ats/status.json, job_ats/_manifest.jsonl, job_jsearch/positions, job_jsearch/jobs.json, job_jsearch/_manifest.jsonl, ted/awards, ted/results, ted/_manifest.jsonl, web_discovery/status.json]
     ingest_timeout: 16
     steps:
       - ingest: python platform/bronze/job_assistant/ads.py --stream-only
@@ -85,6 +85,9 @@ subjects:
       # Every legal entity with its one name, aliases, what is open per source and its TED awards
       # (organisations.py), the name the board, the employer panel and Upcoming roles show.
       - export: python platform/gold/job_assistant/organisations.py
+      # Refresh offline employer discovery inventory from the newly built warehouse for Data Platform
+      # observability and raw-only job_enrichment runs.
+      - export: python platform/bronze/job_assistant/employer_discovery.py --offline-only
 
   # Raw-only maintenance. The shared writer lock and lane serialize updates to _state and
   # job_assistant/_manifest.jsonl. No dbt target, feature push or release pointer of its own.
@@ -112,6 +115,9 @@ subjects:
         optional: true
         timeout_seconds: 120
       # 2. Discovery runs BEFORE ATS polling so newly discovered boards can be fetched in the same run.
+      - ingest: python platform/bronze/job_assistant/employer_discovery.py --offline-only
+        optional: true
+        timeout_seconds: 90
       - ingest: python platform/bronze/job_assistant/web_discovery.py
         secrets: [WEB_DISCOVERY_API_KEY]
         when_env: WEB_DISCOVERY_API_KEY

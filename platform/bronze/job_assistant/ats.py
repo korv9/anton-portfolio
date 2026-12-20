@@ -35,7 +35,7 @@ import sys
 import time
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
-from urllib.parse import unquote
+from urllib.parse import unquote, urljoin
 from xml.etree import ElementTree
 
 from bronze.job_assistant import ats_adapters, history
@@ -43,6 +43,7 @@ from bronze.job_assistant._store import load_ads, store_dir, write_atomic
 from bronze.job_assistant.ats_adapters import feed_items
 from bronze.job_assistant.ats_discover import (
     DEFAULT_MAX_ORGS,
+    validate_public_url,
     collect_org_candidates,
     discover,
     load_discover_state,
@@ -459,21 +460,37 @@ SR_MAX_PAGES = 10
 
 
 def _get_with_retry(http, url: str, *, etag: str | None = None, last_modified: str | None = None):
+    current = validate_public_url(url, resolve_dns=False)
     headers: dict[str, str] = {}
     if etag:
         headers["If-None-Match"] = etag
     if last_modified:
         headers["If-Modified-Since"] = last_modified
-    kwargs = {"timeout": 10, **({"headers": headers} if headers else {})}
-    response = http.get(url, **kwargs)
+
+    def _fetch(target: str):
+        base_kw = {"timeout": 10, **({"headers": headers} if headers else {})}
+        hop_url = target
+        for _ in range(4):
+            try:
+                resp = http.get(hop_url, allow_redirects=False, **base_kw)
+            except TypeError:
+                resp = http.get(hop_url, **base_kw)
+            loc = (getattr(resp, "headers", None) or {}).get("Location") or (getattr(resp, "headers", None) or {}).get("location")
+            if getattr(resp, "status_code", None) in (301, 302, 303, 307, 308) and loc:
+                hop_url = validate_public_url(urljoin(hop_url, loc), resolve_dns=False)
+                continue
+            return resp
+        raise ValueError(f"Too many redirects for {target}")
+
+    response = _fetch(current)
     code = getattr(response, "status_code", None)
     if code == 429:
         wait = ats_adapters._retry_after_seconds(getattr(response, "headers", None), default=2.0, cap=5.0)
         time.sleep(wait)
-        response = http.get(url, **kwargs)
+        response = _fetch(current)
     elif code in (502, 503, 504):
         time.sleep(1.5)
-        response = http.get(url, **kwargs)
+        response = _fetch(current)
     if response.status_code == 304 and headers:
         return response
     response.raise_for_status()
@@ -487,6 +504,24 @@ def _resp_cache_headers(response) -> tuple[str | None, str | None]:
     etag = hdrs.get("ETag") or hdrs.get("etag")
     lm = hdrs.get("Last-Modified") or hdrs.get("last-modified")
     return etag, lm
+
+
+def _is_valid_empty_varbi(raw: bytes) -> bool:
+    """Confirm a 0-job Varbi 200 OK page is a genuine Varbi career portal, not a generic error page."""
+    text = raw.decode("utf-8", errors="ignore").lower()
+    return "varbi" in text and any(
+        tok in text for tok in ("lediga", "vacancies", "inga lediga", "inga tjänster", "mynetwork", "recruit")
+    )
+
+
+def _board_completeness(system: str, positions_count: int, truncated: bool) -> str:
+    if truncated:
+        return "truncated"
+    if system in ("teamtailor", "teamtailor_custom") and positions_count >= 100:
+        return "likely_truncated_100"
+    if system in ("varbi", "jsonld_career_page"):
+        return "unknown"
+    return "complete"
 
 
 def _valid_positions(rows) -> bool:
@@ -566,7 +601,7 @@ def read_board_conditional(
                 lm or prev.get("last_modified"),
             )
         found = parse(response.content, slug) if system == "bamboohr" else parse(response.content)
-        if not _valid_positions(found) or (system == "varbi" and not found):
+        if not _valid_positions(found) or (system == "varbi" and not found and not _is_valid_empty_varbi(response.content)):
             raise ValueError("Unverifiable ATS listings")
     except Exception as error:  # one board's failure is logged and leaves the others
         rawstore.record_error(SOURCE, relative, url, error)
@@ -809,10 +844,15 @@ def run(
         except (OSError, ValueError):
             pass
     state_path, board_state = _load_board_state(folder)
+    prior_disc = load_discover_state()
     failed_orgs = {
         info["organisation_number"]
         for (sys_name, sl), info in found.items()
         if info.get("organisation_number") and (board_state.get(f"{sys_name}/{sl}") or {}).get("gone")
+    } | {
+        num
+        for num, entry in prior_disc.items()
+        if entry.get("board") and (board_state.get(str(entry["board"])) or {}).get("gone")
     }
     known_orgs = {b["organisation_number"] for b in found.values() if b["organisation_number"]}
     if max_orgs > 0:
@@ -844,11 +884,18 @@ def run(
     for number, entry in disc_state.items():
         if entry.get("board"):
             system, slug = entry["board"].split("/", 1)
-            found.setdefault((system, slug), {
-                "organisation_number": number,
-                "employer": entry.get("name"),
-                "sources": ["discovered"],
-            })
+            existing = found.get((system, slug))
+            if existing is None:
+                found[(system, slug)] = {
+                    "organisation_number": number,
+                    "employer": entry.get("name"),
+                    "sources": ["discovered"],
+                }
+            else:
+                if not existing.get("organisation_number"):
+                    existing["organisation_number"] = number
+                if "discovered" not in existing["sources"]:
+                    existing["sources"].append("discovered")
     existing_boards: list[dict] = []
     existing_positions: list[dict] = []
     already_polled: set[str] = set()
@@ -923,6 +970,8 @@ def run(
                 "consecutive_failures": 0,
                 "last_error_status": None,
                 "verified": True,
+                "health_state": "active" if has_jobs else "valid_empty",
+                "completeness": _board_completeness(system, len(found_positions), truncated),
                 "suspected_empty": False,
                 "not_modified": not_mod,
                 "pending_success": True,
@@ -936,10 +985,19 @@ def run(
             err = prev_state.get("pending_error") if prev_state.get("last_checked_at") == day else None
             row.update(status="failed", positions=None, truncated=row.get("truncated"), error=err or type(error).__name__)
             is_gone = status_code in (404, 410) or prev_state.get("gone", False)
+            if is_gone:
+                h_state = "gone"
+            elif status_code == 429:
+                h_state = "rate_limited"
+            elif status_code in (401, 403):
+                h_state = "access_restricted"
+            else:
+                h_state = "failed"
             board_state[key] = {
                 **prev_state, "last_checked_at": day, "pending_error": row["error"],
                 "pending_truncated": row["truncated"],
                 "gone": is_gone,
+                "health_state": h_state,
                 "consecutive_failures": int(prev_state.get("consecutive_failures") or 0) + 1,
                 "last_error_status": status_code,
             }
@@ -1041,9 +1099,15 @@ def main() -> None:
             cursor_before=cp_before, cursor_after=found.get("day"),
         )
     else:
+        skip_map = {
+            "already read today": "already_polled_today",
+            "no boards due": "no_boards_due",
+            "polling disabled": "polling_disabled",
+        }
         ingest_run.record_source_run(
             run_id=run_id, source_id=source, started_at=started, outcome="skipped_cached",
             cursor_before=cp_before, cursor_after=cp_before,
+            cache_reason=skip_map.get(str(found.get("skipped") or ""), "already_polled_today"),
         )
     print(f"career boards: {found}", flush=True)
 

@@ -31,3 +31,7 @@ seeds:
     # read it, so either subject's dbt build creates it.
     technology_patterns:
       +tags: [jobs, job_assistant]
+    # Shared ATS platforms, job boards, social sites, URL shorteners, and agency portals that
+    # must never be attributed as an employer's official company domain.
+    non_company_hosts:
+      +tags: [job_assistant]

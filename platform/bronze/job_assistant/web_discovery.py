@@ -31,6 +31,7 @@ HARD_MAX_QUERIES_PER_RUN = 50
 DEFAULT_MAX_QUERIES = 20
 DEFAULT_MONTHLY_CAP = 400
 QUERY_COOLDOWN_DAYS = 7
+ZERO_HIT_COOLDOWN_DAYS = 30
 
 ATS_PATTERNS = (
     "site:teamtailor.com/jobs",
@@ -68,9 +69,22 @@ DEFAULT_REGIONS = (
 
 
 def _warehouse_hints() -> tuple[list[str], list[tuple[str, str]]]:
-    """Read optional coverage gap regions and employers lacking domain/ATS from DuckDB."""
+    """Read coverage gap regions and unresolved high-priority employers (from persisted inventory or DuckDB)."""
     regions: list[str] = []
     employers: list[tuple[str, str]] = []
+
+    # 1. Prefer persisted offline employer discovery inventory (works on raw-only CI runners too!)
+    inv_path = rawstore.RAW / "_state" / "employer_discovery.json"
+    if inv_path.is_file():
+        try:
+            inv = json.loads(inv_path.read_text(encoding="utf-8"))
+            from bronze.job_assistant.employer_discovery import select_discovery_queue
+
+            queue = select_discovery_queue(inv, mode="tavily_domain", limit=25, include_intermediaries=False)
+            employers = [(r["org_number"], r["name"]) for r in queue if r.get("org_number") and r.get("name")]
+        except Exception:
+            pass
+
     if not DATABASE.is_file():
         return regions, employers
     try:
@@ -81,15 +95,17 @@ def _warehouse_hints() -> tuple[list[str], list[tuple[str, str]]]:
                 "order by gap_rank asc limit 10"
             ).fetchall()
             regions = [str(r[0]) for r in reg_rows if r and r[0]]
-            emp_rows = con.execute(
-                "select d.organisation_number, d.name "
-                "from gold.dim_organisation as d "
-                "join gold.mart_organisation_current as m using (organisation_sk) "
-                "where d.organisation_number is not null and d.name is not null "
-                "and d.domain is null and m.career_board_count = 0 "
-                "order by (m.ted_award_count + m.ad_count) desc, d.name asc limit 25"
-            ).fetchall()
-            employers = [(str(r[0]), str(r[1])) for r in emp_rows if r and r[0] and r[1]]
+            if not employers:
+                emp_rows = con.execute(
+                    "select d.organisation_number, d.name "
+                    "from gold.dim_organisation as d "
+                    "join gold.mart_organisation_current as m using (organisation_sk) "
+                    "where d.organisation_number is not null and d.name is not null "
+                    "and not coalesce(d.is_intermediary, false) "
+                    "and d.domain is null and m.career_board_count = 0 "
+                    "order by (m.ted_award_count + m.ad_count) desc, d.name asc limit 25"
+                ).fetchall()
+                employers = [(str(r[0]), str(r[1])) for r in emp_rows if r and r[0] and r[1]]
     except Exception:
         pass
     return regions, employers
@@ -136,21 +152,32 @@ def select_batch(
     max_queries: int,
     *,
     recent_queries: dict[str, str] | None = None,
+    zero_hit_queries: dict[str, str] | None = None,
     today: str | None = None,
     cooldown_days: int = QUERY_COOLDOWN_DAYS,
+    zero_hit_cooldown_days: int = ZERO_HIT_COOLDOWN_DAYS,
 ) -> tuple[list[dict], int]:
-    """Select up to `max_queries` rotated queries from `pool`, skipping recently executed queries."""
+    """Select up to `max_queries` rotated queries from `pool`, skipping recently executed & cached zero-hit queries."""
     if not pool or max_queries <= 0:
         return [], cursor
     n = len(pool)
     start = cursor % n
     cutoff = (date.fromisoformat(today) - timedelta(days=cooldown_days)).isoformat() if today and cooldown_days > 0 else None
+    zero_cutoff = (
+        (date.fromisoformat(today) - timedelta(days=zero_hit_cooldown_days)).isoformat()
+        if today and zero_hit_cooldown_days > 0
+        else None
+    )
     history_map = recent_queries or {}
+    zero_map = zero_hit_queries or {}
     batch: list[dict] = []
     scanned = 0
     while scanned < n and len(batch) < max_queries:
         item = pool[(start + scanned) % n]
         scanned += 1
+        last_zero = zero_map.get(item["query"])
+        if zero_cutoff and last_zero and last_zero > zero_cutoff:
+            continue
         last_run = history_map.get(item["query"])
         if cutoff and last_run and last_run > cutoff:
             continue
@@ -247,6 +274,9 @@ def extract_candidates(urls: list[str], *, org_num: str | None = None, employer:
     return out
 
 
+_LAST_SKIP_REASON: str | None = None
+
+
 def run(
     *,
     http=None,
@@ -259,9 +289,12 @@ def run(
     pace: bool | None = None,
 ) -> dict | None:
     """Run one budget-gated Web Discovery batch; returns None when disabled, paced, or capped."""
+    global _LAST_SKIP_REASON
+    _LAST_SKIP_REASON = None
     prov = (provider if provider is not None else os.environ.get("WEB_DISCOVERY_PROVIDER", "disabled")).strip().lower()
     key = api_key if api_key is not None else os.environ.get("WEB_DISCOVERY_API_KEY", "").strip()
     if prov not in PROVIDERS or not key:
+        _LAST_SKIP_REASON = "disabled_or_missing_key"
         print("web_discovery: disabled or missing WEB_DISCOVERY_API_KEY, nothing fetched", flush=True)
         return None
 
@@ -274,12 +307,16 @@ def run(
     used_month = int((month_cp or {}).get("checkpoint_value") or 0)
     remaining = max(0, cap_month - used_month)
     if remaining <= 0:
+        _LAST_SKIP_REASON = "monthly_budget_exhausted"
         print(f"web_discovery: monthly cap {cap_month} reached ({used_month} used)", flush=True)
         return None
 
     status_path = rawstore.RAW / SOURCE / "status.json"
     prev_status = ingest_run.read_status(status_path)
     query_history = _prune_query_history(prev_status.get("query_history") or {}, day)
+    query_zero_hits = _prune_query_history(
+        prev_status.get("query_zero_hits") or {}, day, keep_days=ZERO_HIT_COOLDOWN_DAYS + 7
+    )
     used_today = int(prev_status.get("used_today") or 0) if prev_status.get("day") == day else 0
 
     # Pace monthly budget smoothly across remaining days unless caller explicitly specifies max_queries.
@@ -289,6 +326,7 @@ def run(
         daily_cap = _daily_budget_cap(day, remaining + used_today)
         remaining_today = max(0, daily_cap - used_today)
         if remaining_today <= 0:
+            _LAST_SKIP_REASON = "daily_pacing_limit"
             print(f"web_discovery: daily pacing limit reached ({used_today}/{daily_cap} today, {remaining} left this month)", flush=True)
             return None
         run_budget = min(run_budget, remaining_today)
@@ -299,9 +337,10 @@ def run(
         gap_regions, unresolved = _warehouse_hints()
         pool = build_query_pool(gap_regions=gap_regions, unresolved_employers=unresolved)
     batch, planned_next_cursor = select_batch(
-        pool, cursor, run_budget, recent_queries=query_history, today=day,
+        pool, cursor, run_budget, recent_queries=query_history, zero_hit_queries=query_zero_hits, today=day,
     )
     if not batch:
+        _LAST_SKIP_REASON = "queries_in_cooldown"
         print("web_discovery: all pooled queries are within cooldown window, nothing fetched", flush=True)
         return None
 
@@ -323,6 +362,10 @@ def run(
             executed += 1
             query_history[item["query"]] = day
             found = extract_candidates(urls, org_num=item.get("organisation_number"), employer=item.get("employer"))
+            if not found:
+                query_zero_hits[item["query"]] = day
+            else:
+                query_zero_hits.pop(item["query"], None)
             raw_hits.append({"query": item["query"], "kind": item.get("kind"), "hits": len(found)})
             for cand in found:
                 ck = cand.get("board") or cand.get("domain")
@@ -352,6 +395,7 @@ def run(
                 "remaining_budget": new_remaining,
                 "next_cursor": actual_next_cursor,
                 "query_history": _prune_query_history(query_history, day),
+                "query_zero_hits": _prune_query_history(query_zero_hits, day, keep_days=ZERO_HIT_COOLDOWN_DAYS + 7),
             })
             ingest_run.commit_checkpoint(SOURCE, partition_key=month_key, checkpoint_type="cursor", checkpoint_value=str(new_used_month), status="ok")
             ingest_run.commit_checkpoint(SOURCE, partition_key="query_cursor", checkpoint_type="cursor", checkpoint_value=str(actual_next_cursor), status="ok")
@@ -389,6 +433,7 @@ def main() -> None:
         ingest_run.record_source_run(
             run_id=run_id, source_id=SOURCE, started_at=started, outcome="skipped_cached",
             cursor_before=cp_before, cursor_after=cp_before,
+            cache_reason=_LAST_SKIP_REASON or "daily_pacing_limit",
         )
     else:
         ingest_run.record_source_run(

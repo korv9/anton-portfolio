@@ -92,9 +92,15 @@ def project(
     }
 
 
+_LAST_SKIP_REASON: str | None = None
+
+
 def run(http=None, key: str | None = None) -> list[dict] | None:
+    global _LAST_SKIP_REASON
+    _LAST_SKIP_REASON = None
     key = key or os.environ.get("JSEARCH_API_KEY")
     if not key:
+        _LAST_SKIP_REASON = "missing_api_key"
         print("JSearch: no JSEARCH_API_KEY, nothing fetched", flush=True)
         return None
     day = date.today().isoformat()
@@ -115,6 +121,7 @@ def run(http=None, key: str | None = None) -> list[dict] | None:
         if snapshot.exists():
             if (ingest_run.get_checkpoint("jsearch") or {}).get("checkpoint_value") != day:
                 ingest_run.commit_checkpoint("jsearch", checkpoint_type="last_successful_run", checkpoint_value=day)
+            _LAST_SKIP_REASON = "already_fetched_today"
             print("JSearch: already read today", flush=True)
             return None
     http = http or rawstore.session(retries=0)  # Each request consumes quota.
@@ -192,6 +199,7 @@ def main() -> None:
         ingest_run.record_source_run(
             run_id=run_id, source_id="jsearch", started_at=started, outcome="skipped_cached",
             cursor_before=cp_before, cursor_after=cp_before,
+            cache_reason=_LAST_SKIP_REASON or "already_fetched_today",
         )
 
 

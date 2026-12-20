@@ -9,6 +9,7 @@ from __future__ import annotations
 import json
 import re
 from collections import Counter
+from datetime import datetime, timezone
 from pathlib import Path
 
 import duckdb
@@ -17,6 +18,8 @@ from helpers.core.config import RAW
 
 SAFE_ID = re.compile(r"^[a-zA-Z0-9_./:-]{1,120}$")
 SAFE_ORG = re.compile(r"^[0-9]{10}$")
+SAFE_TOKEN = re.compile(r"^[a-z0-9_:]{1,48}$")
+SAFE_DOMAIN = re.compile(r"^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+$")
 AD_SOURCES = ("platsbanken", "job_links", "ats", "jsearch")
 
 SOURCE_CATALOG = (
@@ -194,10 +197,25 @@ def _source_intelligence(db, raw_root: Path) -> dict:
         pass
 
     # Tavily conversion funnel: status.json + web_candidates.json + fact_career_board_daily + fact_job_ad + dim_job
-    wd_status = _read_json(raw_root / "web_discovery" / "status.json")
-    wd_cands_doc = _read_json(raw_root / "job_ats" / "web_candidates.json")
+    wd_status_path = raw_root / "web_discovery" / "status.json"
+    wd_cands_path = raw_root / "job_ats" / "web_candidates.json"
+    status_exists = wd_status_path.exists()
+    cands_exists = wd_cands_path.exists()
+    wd_status = _read_json(wd_status_path)
+    wd_cands_doc = _read_json(wd_cands_path)
     wd_cands = wd_cands_doc.get("candidates") or []
     wd_boards = {c.get("board") for c in wd_cands if isinstance(c, dict) and c.get("board")}
+
+    if not status_exists and not cands_exists:
+        wd_availability = "artifact_missing"
+    elif status_exists and (
+        not wd_status.get("day") or str(wd_status.get("provider") or "").lower() == "disabled"
+    ):
+        wd_availability = "not_run"
+    elif status_exists and isinstance(wd_status.get("remaining_budget"), int) and wd_status["remaining_budget"] <= 0:
+        wd_availability = "budget_exhausted"
+    else:
+        wd_availability = "available"
 
     verified_wd, active_wd, net_new_wd, canon_wd, excl_wd = 0, 0, 0, 0, 0
     if wd_boards:
@@ -242,19 +260,20 @@ def _source_intelligence(db, raw_root: Path) -> dict:
             pass
 
     discovery_funnel = {
-        "provider": _safe_str(wd_status.get("provider"), 32) or "tavily",
+        "availability": wd_availability,
+        "provider": _safe_str(wd_status.get("provider"), 32) or ("tavily" if status_exists else None),
         "day": _safe_str(wd_status.get("day"), 16),
         "queries_last_run": int(wd_status["queries"]) if isinstance(wd_status.get("queries"), int) else None,
         "used_month": int(wd_status["used_month"]) if isinstance(wd_status.get("used_month"), int) else None,
         "monthly_cap": int(wd_status["monthly_cap"]) if isinstance(wd_status.get("monthly_cap"), int) else 400,
         "remaining_budget": int(wd_status["remaining_budget"]) if isinstance(wd_status.get("remaining_budget"), int) else None,
-        "total_candidates": len(wd_cands),
-        "detected_boards": len(wd_boards),
-        "net_new_boards": net_new_wd,
-        "verified_boards": verified_wd,
-        "active_boards": active_wd,
-        "canonical_open_it_jobs": canon_wd,
-        "exclusive_open_it_jobs": excl_wd,
+        "total_candidates": len(wd_cands) if cands_exists else None,
+        "detected_boards": len(wd_boards) if cands_exists else None,
+        "net_new_boards": net_new_wd if cands_exists else None,
+        "verified_boards": verified_wd if cands_exists else None,
+        "active_boards": active_wd if cands_exists else None,
+        "canonical_open_it_jobs": canon_wd if cands_exists else None,
+        "exclusive_open_it_jobs": excl_wd if cands_exists else None,
     }
     return {
         "catalog": list(SOURCE_CATALOG),
@@ -420,6 +439,7 @@ def _ats_health(db, raw_root: Path) -> dict:
 
     categories = Counter()
     providers: dict[str, dict] = {}
+    completeness_counts: Counter[str] = Counter()
     boards = []
     for r in rows:
         board_id = str(r[0] or "")
@@ -429,6 +449,19 @@ def _ats_health(db, raw_root: Path) -> dict:
         st = board_state.get(board_id) or {}
         cat = _classify_board(str(r[5] or "failed"), r[6], r[7], st)
         categories[cat] += 1
+        if r[5] != "ok":
+            comp = "failed"
+        elif st.get("completeness") in ("complete", "likely_truncated_100", "truncated", "unknown"):
+            comp = str(st["completeness"])
+        elif sys_name in ("teamtailor", "teamtailor_custom") and int(r[6] or 0) >= 100:
+            comp = "likely_truncated_100"
+        elif r[7]:
+            comp = "truncated"
+        elif sys_name in ("varbi", "jsonld_career_page"):
+            comp = "unknown"
+        else:
+            comp = "complete"
+        completeness_counts[comp] += 1
         p = providers.setdefault(sys_name, {
             "system": sys_name, "monitored": 0, "verified": 0, "active": 0, "empty": 0,
             "failed": 0, "positions": 0, "relevant_positions": 0, "exclusive_jobs": 0,
@@ -455,6 +488,7 @@ def _ats_health(db, raw_root: Path) -> dict:
             "sources": safe_sources,
             "status": "ok" if r[5] == "ok" else "failed",
             "category": cat,
+            "completeness": comp,
             "positions": int(r[6]) if r[6] is not None else None,
             "relevant_positions": int(r[8] or 0),
             "exclusive_jobs": int(r[9] or 0),
@@ -465,6 +499,7 @@ def _ats_health(db, raw_root: Path) -> dict:
         })
     return {
         "categories": dict(categories),
+        "completeness": dict(completeness_counts),
         "providers": sorted(providers.values(), key=lambda x: (-x["exclusive_jobs"], -x["monitored"])),
         "boards": boards[:1000],
     }
@@ -606,17 +641,391 @@ def _quality_diagnostics(db) -> list[dict]:
     ]
 
 
+def _safe_token(value: object) -> str | None:
+    if not isinstance(value, str):
+        return None
+    s = value.strip().lower()
+    return s if SAFE_TOKEN.match(s) else None
+
+
+def _safe_domain(value: object) -> str | None:
+    if not isinstance(value, str):
+        return None
+    s = value.strip().lower()
+    if "://" in s or "/" in s or " " in s:
+        return None
+    return s if SAFE_DOMAIN.match(s) else None
+
+
+def _safe_board(value: object) -> str | None:
+    if not isinstance(value, str):
+        return None
+    s = value.strip()
+    if "http" in s.lower() or "://" in s or not SAFE_ID.match(s):
+        return None
+    return s
+
+
+def _discovery_intelligence(raw_root: Path) -> dict:
+    """Allowlisted, URL-free employer discovery inventory summary, funnel, method breakdown, and top 200 queue."""
+    inv_path = raw_root / "_state" / "employer_discovery.json"
+    if not inv_path.exists():
+        return {
+            "availability": "artifact_missing",
+            "day": None,
+            "overview": None,
+            "funnel": [],
+            "methods": [],
+            "employers": [],
+        }
+    inv = _read_json(inv_path)
+    summary = inv.get("summary") if isinstance(inv.get("summary"), dict) else {}
+    total = int(summary.get("total_employers") or 0)
+    with_dom = int(summary.get("with_domain") or 0)
+    with_hc_dom = int(summary.get("with_high_confidence_domain") or 0)
+    with_ats_det = int(summary.get("with_ats_detected") or 0)
+    with_ats_ver = int(summary.get("with_ats_verified") or 0)
+    with_ats_act = int(summary.get("with_ats_active") or 0)
+
+    def _pct(n: int) -> float | None:
+        return round(100.0 * n / total, 1) if total > 0 else None
+
+    overview = {
+        "total_employers": total,
+        "intermediaries": int(summary.get("intermediaries") or 0),
+        "with_domain": with_dom,
+        "with_high_confidence_domain": with_hc_dom,
+        "with_ats_detected": with_ats_det,
+        "with_ats_verified": with_ats_ver,
+        "with_ats_active": with_ats_act,
+        "ready_for_career_probe": int(summary.get("ready_for_career_probe") or 0),
+        "needs_web_discovery": int(summary.get("needs_web_discovery") or 0),
+        "shared_portals_rejected": len(inv.get("shared_portals_rejected") or []),
+    }
+    funnel = [
+        {"stage": "registered_legal_employers", "label": "Registered legal employers", "count": total, "pct": 100.0 if total else None},
+        {"stage": "official_domain", "label": "Official company domain", "count": with_dom, "pct": _pct(with_dom)},
+        {"stage": "high_confidence_domain", "label": "High-confidence / verified domain", "count": with_hc_dom, "pct": _pct(with_hc_dom)},
+        {"stage": "ats_detected", "label": "ATS board detected", "count": with_ats_det, "pct": _pct(with_ats_det)},
+        {"stage": "ats_verified", "label": "ATS board verified", "count": with_ats_ver, "pct": _pct(with_ats_ver)},
+        {"stage": "ats_active", "label": "ATS board active (>0 jobs)", "count": with_ats_act, "pct": _pct(with_ats_act)},
+    ]
+
+    method_counts = inv.get("method_counts") if isinstance(inv.get("method_counts"), dict) else {}
+    methods = [
+        {"method": tok, "count": int(cnt or 0)}
+        for k, cnt in sorted(method_counts.items(), key=lambda kv: (-int(kv[1] or 0), str(kv[0])))
+        if (tok := _safe_token(k)) is not None
+    ]
+
+    raw_emps = inv.get("employers") if isinstance(inv.get("employers"), dict) else {}
+    ranked = sorted(
+        (r for r in raw_emps.values() if isinstance(r, dict) and SAFE_ORG.match(str(r.get("org_number") or ""))),
+        key=lambda r: (
+            -float(r.get("priority_score") or 0.0),
+            -int(r.get("open_ads") or 0),
+            str(r.get("org_number") or ""),
+        ),
+    )[:200]
+    employers = []
+    for r in ranked:
+        reasons = [tok for x in (r.get("priority_reasons") or [])[:6] if (tok := _safe_token(x))]
+        employers.append({
+            "org_number": str(r["org_number"]),
+            "name": _safe_str(r.get("name"), 80),
+            "hq_city": _safe_str(r.get("hq_city"), 48),
+            "domain": _safe_domain(r.get("domain")),
+            "domain_confidence": _safe_token(r.get("domain_confidence")),
+            "domain_source": _safe_token(r.get("domain_source")),
+            "ats_board": _safe_board(r.get("ats_board")),
+            "ats_system": _safe_token(r.get("ats_system")),
+            "discovery_method": _safe_token(r.get("discovery_method")),
+            "lifecycle_state": _safe_token(r.get("lifecycle_state")) or "unprobed",
+            "health_state": _safe_token(r.get("health_state")) or "none",
+            "failure_category": _safe_token(r.get("failure_category")),
+            "is_intermediary": bool(r.get("is_intermediary")),
+            "is_public_sector": bool(r.get("is_public_sector")),
+            "open_ads": int(r.get("open_ads") or 0),
+            "historical_ads": int(r.get("historical_ads") or 0),
+            "ted_awards": int(r.get("ted_awards") or 0),
+            "priority_score": round(float(r.get("priority_score") or 0.0), 1),
+            "priority_tier": _safe_token(r.get("priority_tier")) or "low",
+            "priority_reasons": reasons,
+            "next_step": _safe_token(r.get("next_step")) or "unscheduled",
+            "last_checked_at": _safe_str(r.get("last_checked_at"), 16),
+        })
+
+    return {
+        "availability": "available",
+        "day": _safe_str(inv.get("day"), 16),
+        "overview": overview,
+        "funnel": funnel,
+        "methods": methods,
+        "employers": employers,
+    }
+
+
+SOURCE_META = {
+    "job_assistant": ("ad_source", 4, "jobtech_jobstream"),
+    "job_search": ("reconciliation", 24, "jobtech_jobsearch"),
+    "job_ats": ("ad_source", 24, "ats_boards"),
+    "job_links": ("ad_source", 24, "jobtech_links"),
+    "job_jsearch": ("ad_source", 24, "jsearch"),
+    "web_discovery": ("discovery", 24, "web_discovery"),
+    "ats_discovery": ("discovery", 24, "ats_discovery"),
+    "annual_reports": ("enrichment", 6, None),
+    "companies": ("enrichment", 24, "bolagsverket_companies"),
+    "register": ("enrichment", 168, None),
+    "ted": ("enrichment", 24, None),
+    "ted_results": ("enrichment", 24, None),
+    "varsel": ("enrichment", 168, None),
+    "history": ("enrichment", 168, None),
+    "industry": ("classification", 24, None),
+    "seniority": ("classification", 24, None),
+    "ted_nlp": ("classification", 24, None),
+}
+
+
+def _iso_age_hours(ts: str | None, now: datetime) -> float | None:
+    if not ts:
+        return None
+    try:
+        dt = datetime.fromisoformat(ts.replace("Z", "+00:00"))
+        if dt.tzinfo is None:
+            dt = dt.replace(tzinfo=timezone.utc)
+        return max(0.0, (now - dt).total_seconds() / 3600.0)
+    except ValueError:
+        return None
+
+
+def _freshness_state(ts: str | None, cadence_hours: int, now: datetime) -> str:
+    age = _iso_age_hours(ts, now)
+    if age is None:
+        return "unknown"
+    if age <= cadence_hours * 1.25:
+        return "fresh"
+    if age <= cadence_hours * 2.5:
+        return "delayed"
+    return "stale"
+
+
+def _tail_source_runs(raw_root: Path) -> dict[str, dict]:
+    """Read latest run metadata + cache_reason per source_id from raw/_state/source_runs.jsonl."""
+    path = raw_root / "_state" / "source_runs.jsonl"
+    if not path.exists():
+        return {}
+    latest: dict[str, dict] = {}
+    last_ok: dict[str, str] = {}
+    last_col: dict[str, str] = {}
+    try:
+        lines = path.read_text(encoding="utf-8", errors="ignore").splitlines()[-500:]
+    except OSError:
+        return {}
+    for line in lines:
+        if not line.strip():
+            continue
+        try:
+            row = json.loads(line)
+        except ValueError:
+            continue
+        if not isinstance(row, dict):
+            continue
+        sid = row.get("source_id")
+        if not isinstance(sid, str):
+            continue
+        fin = row.get("finished_at")
+        out = row.get("outcome")
+        if isinstance(fin, str):
+            if out == "succeeded":
+                last_ok[sid] = fin
+            if out in ("succeeded", "partial_success"):
+                last_col[sid] = fin
+        latest[sid] = row
+    for sid, row in latest.items():
+        row["_last_ok"] = last_ok.get(sid)
+        row["_last_col"] = last_col.get(sid)
+    return latest
+
+
+def _source_health(
+    db,
+    raw_root: Path,
+    *,
+    source_intel: dict,
+    ats_health: dict,
+    annual_reports: dict,
+) -> dict[str, dict]:
+    """Separate execution outcome, data freshness, and operational health per source with allowlisted reasons."""
+    now = datetime.now(timezone.utc)
+    run_rows = _tail_source_runs(raw_root)
+
+    # Also consult gold.fact_source_run if available (authoritative in warehouse)
+    wh_runs: dict[str, dict] = {}
+    try:
+        rows = db.execute("""
+            select source, outcome, finished_at,
+                   max(finished_at) filter (where outcome = 'succeeded') over (partition by source),
+                   max(finished_at) filter (where outcome in ('succeeded', 'partial_success')) over (partition by source)
+            from gold.fact_source_run where finished_at is not null
+            qualify row_number() over (partition by source order by finished_at desc, run_id desc) = 1
+        """).fetchall()
+        for src, out, fin, last_ok, last_col in rows:
+            wh_runs[str(src)] = {
+                "outcome": str(out or "unknown"),
+                "finished_at": fin.isoformat() if hasattr(fin, "isoformat") else str(fin),
+                "last_ok": last_ok.isoformat() if hasattr(last_ok, "isoformat") else (str(last_ok) if last_ok else None),
+                "last_col": last_col.isoformat() if hasattr(last_col, "isoformat") else (str(last_col) if last_col else None),
+            }
+    except duckdb.Error:
+        pass
+
+    result: dict[str, dict] = {}
+    outcome_map = {
+        "succeeded": "success",
+        "partial_success": "partial_success",
+        "skipped_cached": "cached",
+        "skipped_disabled": "skipped_disabled",
+        "degraded": "degraded",
+        "failed": "failed",
+    }
+
+    for stream_id, (role, cadence, log_id) in SOURCE_META.items():
+        lr = run_rows.get(log_id) if log_id else None
+        wr = wh_runs.get(log_id) if log_id else None
+        raw_out = (lr.get("outcome") if lr else None) or (wr.get("outcome") if wr else None)
+        exec_outcome = outcome_map.get(str(raw_out or ""), "unknown")
+        last_full = (lr.get("_last_ok") if lr else None) or (wr.get("last_ok") if wr else None)
+        last_col = (lr.get("_last_col") if lr else None) or (wr.get("last_col") if wr else None) or last_full
+        reason = _safe_token(lr.get("cache_reason")) if lr else None
+        completeness: dict | None = None
+
+        if stream_id == "job_search" and exec_outcome == "cached" and not reason:
+            reason = "already_reconciled_today"
+        elif stream_id == "job_jsearch" and exec_outcome == "cached" and not reason:
+            reason = "already_fetched_today"
+        elif stream_id == "companies":
+            exec_outcome = "skipped_disabled"
+            reason = "intentionally_disabled"
+        elif stream_id == "job_ats":
+            cats = ats_health.get("categories") or {}
+            monitored = sum(int(v or 0) for v in cats.values())
+            active = int(cats.get("active") or 0)
+            empty = int(cats.get("empty") or 0)
+            verified = active + empty
+            failed = max(0, monitored - verified)
+            comp_map = ats_health.get("completeness") or {}
+            likely_trunc = int(comp_map.get("likely_truncated_100") or 0) + int(comp_map.get("truncated") or 0)
+            if monitored > 0:
+                completeness = {
+                    "current": verified,
+                    "total": monitored,
+                    "unit": "boards",
+                    "pct": round(100.0 * verified / monitored, 1),
+                    "status": "partial" if (failed > 0 or likely_trunc > 0) else "complete",
+                    "truncated_boards": likely_trunc,
+                }
+            if failed > 0 and verified > 0:
+                reason = "partial_board_failures"
+        elif stream_id == "web_discovery":
+            wd = source_intel.get("discovery_funnel") or {}
+            avail = wd.get("availability")
+            used_m = wd.get("used_month")
+            cap_m = wd.get("monthly_cap") or 400
+            if isinstance(used_m, int):
+                completeness = {
+                    "current": used_m,
+                    "total": int(cap_m),
+                    "unit": "monthly_queries",
+                    "pct": round(100.0 * used_m / cap_m, 1) if cap_m else None,
+                    "status": "complete" if used_m >= cap_m else "partial",
+                }
+            if not reason:
+                if avail == "artifact_missing":
+                    reason = "artifact_missing"
+                elif avail == "budget_exhausted":
+                    reason = "monthly_budget_exhausted"
+                elif avail == "not_run":
+                    reason = "disabled_or_missing_key"
+                elif exec_outcome == "cached":
+                    reason = "daily_pacing_or_cooldown"
+        elif stream_id == "annual_reports":
+            prog = annual_reports.get("progress") or {}
+            proc = int(prog.get("processed_archives") or 0)
+            rem = int(prog.get("remaining_archives") or 0)
+            tot = proc + rem
+            ar_status = prog.get("status")
+            if tot > 0:
+                completeness = {
+                    "current": proc,
+                    "total": tot,
+                    "unit": "archives",
+                    "pct": round(100.0 * proc / tot, 1),
+                    "status": "complete" if rem == 0 else "partial",
+                }
+            if ar_status == "partial_success":
+                exec_outcome = "partial_success"
+                reason = "backlog_in_progress"
+            elif ar_status == "succeeded":
+                exec_outcome = "success"
+            elif ar_status == "degraded":
+                exec_outcome = "degraded"
+                reason = "archive_transfer_error"
+
+        # Derive freshness & operational health independently from execution outcome
+        if exec_outcome == "skipped_disabled":
+            freshness = "not_applicable"
+            health = "disabled"
+        else:
+            freshness = _freshness_state(last_col, cadence, now)
+            if exec_outcome == "failed":
+                health = "failed"
+            elif exec_outcome == "degraded":
+                health = "degraded"
+            elif exec_outcome == "partial_success":
+                health = "attention_required"
+            elif exec_outcome == "cached":
+                health = "healthy" if freshness in ("fresh", "unknown") else "attention_required"
+            elif exec_outcome == "success":
+                health = "healthy" if freshness != "stale" else "attention_required"
+            else:
+                health = "unknown"
+
+        result[stream_id] = {
+            "role": role,
+            "execution_outcome": exec_outcome,
+            "health": health,
+            "freshness": freshness,
+            "cadence_hours": cadence,
+            "last_collection_at": _safe_str(last_col, 32),
+            "last_full_success_at": _safe_str(last_full, 32),
+            "reason_code": reason,
+            "completeness": completeness,
+        }
+    return result
+
+
 def build(db, dataset: str, *, raw_root: Path = RAW) -> dict:
     """Build the complete public intelligence payload for one dbt invocation."""
+    source_intel = _source_intelligence(db, raw_root)
+    ats_health_doc = _ats_health(db, raw_root)
+    ar_doc = _annual_reports(db, raw_root)
     return {
         "schema": 1,
         "dataset": dataset,
         "reconciliation": _reconciliation(db),
-        "source_intelligence": _source_intelligence(db, raw_root),
+        "source_intelligence": source_intel,
         "employer_coverage": _employer_coverage(db),
-        "ats_health": _ats_health(db, raw_root),
-        "annual_reports": _annual_reports(db, raw_root),
+        "ats_health": ats_health_doc,
+        "annual_reports": ar_doc,
         "quality_diagnostics": _quality_diagnostics(db),
+        "discovery": _discovery_intelligence(raw_root),
+        "source_health": _source_health(
+            db,
+            raw_root,
+            source_intel=source_intel,
+            ats_health=ats_health_doc,
+            annual_reports=ar_doc,
+        ),
     }
 
 
