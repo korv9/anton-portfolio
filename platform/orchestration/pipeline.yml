@@ -85,6 +85,8 @@ subjects:
       # Every legal entity with its one name, aliases, what is open per source and its TED awards
       # (organisations.py), the name the board, the employer panel and Upcoming roles show.
       - export: python platform/gold/job_assistant/organisations.py
+      # Lightweight employer intelligence index + 64 hash-bucketed detail shards for Employers v2.
+      - export: python platform/gold/job_assistant/export_employers_v2.py
       # Refresh offline employer discovery inventory from the newly built warehouse for Data Platform
       # observability and raw-only job_enrichment runs.
       - export: python platform/bronze/job_assistant/employer_discovery.py --offline-only

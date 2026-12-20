@@ -1181,3 +1181,295 @@ models:
         data_type: TIMESTAMP WITH TIME ZONE
         description: 'Lineage: dbt run_started_at timestamp. Never exported to JSON.'
         data_tests: [not_null]
+
+
+  - name: mart_employer_financial_yearly
+    description: 'Gold mart: multi-year financial and workforce history per verified Swedish legal entity with strict YoY comparability guards (350-380 day reporting gap, positive baselines, SEK).'
+    config:
+      contract: {enforced: true}
+    data_tests:
+      - unique_combination:
+          arguments:
+            columns: [organisation_number, year_end]
+    columns:
+      - name: organisation_sk
+        data_type: VARCHAR
+        description: 'FK to dim_organisation.organisation_sk.'
+        data_tests:
+          - not_null
+          - relationships: {arguments: {to: ref('dim_organisation'), field: organisation_sk}}
+      - name: organisation_number
+        data_type: VARCHAR
+        description: 'NK: 10-digit Luhn-valid Swedish organisation number.'
+        data_tests: [not_null]
+      - name: year_end
+        data_type: DATE
+        description: 'PK part 2: Financial reporting period end date.'
+        data_tests: [not_null]
+      - name: fiscal_year
+        data_type: INTEGER
+        description: 'Attribute: Calendar year of year_end.'
+        data_tests: [not_null]
+      - name: revenue
+        data_type: DOUBLE
+        description: 'Measure: Net revenue (Nettoomsättning) in SEK.'
+      - name: profit
+        data_type: DOUBLE
+        description: 'Measure: Net profit (Årets resultat) in SEK.'
+      - name: employees
+        data_type: DOUBLE
+        description: 'Measure: Average number of employees (Medelantalet anställda).'
+      - name: profit_margin
+        data_type: DOUBLE
+        description: 'Measure: profit / revenue when revenue >= 100,000 SEK.'
+      - name: revenue_per_employee
+        data_type: DOUBLE
+        description: 'Measure: revenue / employees when revenue >= 100,000 SEK and employees > 0.'
+      - name: prev_year_end
+        data_type: DATE
+        description: 'Attribute: Prior reporting period end date for this organisation.'
+      - name: period_gap_days
+        data_type: INTEGER
+        description: 'Attribute: Days elapsed between prev_year_end and year_end.'
+      - name: is_comparable_yoy
+        data_type: BOOLEAN
+        description: 'Flag: True when period_gap_days is between 350 and 380 days.'
+        data_tests: [not_null]
+      - name: revenue_yoy_pct
+        data_type: DOUBLE
+        description: 'Measure: YoY revenue growth ratio when is_comparable_yoy and both years >= 100,000 SEK.'
+      - name: employees_yoy_delta
+        data_type: DOUBLE
+        description: 'Measure: YoY employee headcount change when is_comparable_yoy.'
+      - name: employees_yoy_pct
+        data_type: DOUBLE
+        description: 'Measure: YoY employee growth ratio when is_comparable_yoy and prev_employees > 0.'
+      - name: ingested_at
+        data_type: TIMESTAMP WITH TIME ZONE
+        description: 'Lineage: Ingestion timestamp of the annual report record.'
+      - name: built_at
+        data_type: TIMESTAMP WITH TIME ZONE
+        description: 'Lineage: dbt run_started_at timestamp.'
+        data_tests: [not_null]
+
+  - name: mart_employer_intelligence
+    description: 'Gold mart: one row per verified Swedish legal entity combining historical recruitment windows, junior/graduate evidence, comparable financial & workforce development, multi-dimensional classification, and double-count-safe TED contract summaries.'
+    config:
+      contract: {enforced: true}
+    columns:
+      - name: organisation_sk
+        data_type: VARCHAR
+        description: 'PK / FK to dim_organisation.organisation_sk.'
+        data_tests:
+          - unique
+          - not_null
+          - relationships: {arguments: {to: ref('dim_organisation'), field: organisation_sk}}
+      - name: organisation_number
+        data_type: VARCHAR
+        description: 'NK: 10-digit Luhn-valid Swedish organisation number.'
+        data_tests: [unique, not_null]
+      - name: name
+        data_type: VARCHAR
+        description: 'Attribute: Display employer name.'
+      - name: legal_name
+        data_type: VARCHAR
+        description: 'Attribute: Registered SCB/Bolagsverket legal name.'
+      - name: domain
+        data_type: VARCHAR
+        description: 'Attribute: Verified company domain.'
+      - name: sector
+        data_type: VARCHAR
+        description: 'Classification: private, public, or unknown.'
+        data_tests: [not_null]
+      - name: legal_form
+        data_type: VARCHAR
+        description: 'Classification: Swedish legal form.'
+      - name: business_model
+        data_type: VARCHAR
+        description: 'Classification: consulting, staffing_recruitment, public_sector, product_or_direct, or unknown.'
+        data_tests:
+          - not_null
+          - accepted_values: {arguments: {values: [consulting, staffing_recruitment, public_sector, product_or_direct, unknown]}}
+      - name: industry_group
+        data_type: VARCHAR
+        description: 'Classification: Human-readable industry group derived from SCB SNI/section.'
+        data_tests: [not_null]
+      - name: sni_code
+        data_type: VARCHAR
+        description: 'Classification: 5-digit SCB SNI code.'
+      - name: sni_text
+        data_type: VARCHAR
+        description: 'Classification: SCB SNI description.'
+      - name: primary_municipality
+        data_type: VARCHAR
+        description: 'Attribute: Most frequently advertised Swedish municipality (or HQ city).'
+      - name: primary_region
+        data_type: VARCHAR
+        description: 'Attribute: Swedish county corresponding to primary_municipality.'
+      - name: municipality_count
+        data_type: INTEGER
+        description: 'Measure: Distinct Swedish municipalities observed in Data/IT ads.'
+        data_tests: [not_null]
+      - name: open_total
+        data_type: BIGINT
+        description: 'Measure: Currently open Data/IT ads across Platsbanken, ATS, and JobLinks.'
+        data_tests: [not_null]
+      - name: open_platsbanken
+        data_type: BIGINT
+        description: 'Measure: Currently open Platsbanken ads.'
+        data_tests: [not_null]
+      - name: open_career_board
+        data_type: BIGINT
+        description: 'Measure: Currently open direct ATS positions.'
+        data_tests: [not_null]
+      - name: open_elsewhere
+        data_type: BIGINT
+        description: 'Measure: Currently open external JobLinks ads.'
+        data_tests: [not_null]
+      - name: ads_7d
+        data_type: BIGINT
+        description: 'Measure: Non-duplicate Data/IT ads published in the last 7 days.'
+        data_tests: [not_null]
+      - name: ads_30d
+        data_type: BIGINT
+        description: 'Measure: Non-duplicate Data/IT ads published in the last 30 days.'
+        data_tests: [not_null]
+      - name: ads_90d
+        data_type: BIGINT
+        description: 'Measure: Non-duplicate Data/IT ads published in the last 90 days.'
+        data_tests: [not_null]
+      - name: ads_12m
+        data_type: BIGINT
+        description: 'Measure: Non-duplicate Data/IT ads published in the last 365 days.'
+        data_tests: [not_null]
+      - name: ads_historical_total
+        data_type: BIGINT
+        description: 'Measure: Total non-duplicate Data/IT ads across available history.'
+        data_tests: [not_null]
+      - name: active_months_12m
+        data_type: INTEGER
+        description: 'Measure: Distinct calendar months with ads in the last 12 months.'
+        data_tests: [not_null]
+      - name: first_ad_date
+        data_type: DATE
+        description: 'Attribute: Earliest observed ad publication date.'
+      - name: last_ad_date
+        data_type: DATE
+        description: 'Attribute: Most recent observed ad publication date.'
+      - name: hiring_status
+        data_type: VARCHAR
+        description: 'Classification: hiring_now, historically_active, contracts_only, or inactive.'
+        data_tests:
+          - not_null
+          - accepted_values: {arguments: {values: [hiring_now, historically_active, contracts_only, inactive]}}
+      - name: open_junior_count
+        data_type: BIGINT
+        description: 'Measure: Currently open permanent junior/graduate Data/IT ads.'
+        data_tests: [not_null]
+      - name: junior_ads_12m
+        data_type: BIGINT
+        description: 'Measure: Permanent junior/graduate Data/IT ads in the last 12 months.'
+        data_tests: [not_null]
+      - name: junior_ads_total
+        data_type: BIGINT
+        description: 'Measure: Historical permanent junior/graduate Data/IT ads.'
+        data_tests: [not_null]
+      - name: graduate_ads_12m
+        data_type: BIGINT
+        description: 'Measure: Explicit graduate/trainee Data/IT ads in the last 12 months.'
+        data_tests: [not_null]
+      - name: internship_ads_12m
+        data_type: BIGINT
+        description: 'Measure: Explicit internship/LIA/thesis ads in the last 12 months (kept separate from permanent junior).'
+        data_tests: [not_null]
+      - name: last_junior_ad_date
+        data_type: DATE
+        description: 'Attribute: Most recent junior/graduate ad publication date.'
+      - name: junior_share_12m
+        data_type: DOUBLE
+        description: 'Measure: junior_ads_12m / ads_12m when ads_12m >= 3.'
+      - name: top_roles_json
+        data_type: VARCHAR
+        description: 'Attribute: JSON list of top 5 advertised role families and counts.'
+      - name: top_junior_roles_json
+        data_type: VARCHAR
+        description: 'Attribute: JSON list of top 3 junior role families and counts.'
+      - name: latest_report_year
+        data_type: INTEGER
+        description: 'Attribute: Latest financial reporting fiscal year.'
+      - name: financial_years_count
+        data_type: INTEGER
+        description: 'Measure: Number of distinct annual report years available.'
+        data_tests: [not_null]
+      - name: latest_revenue
+        data_type: DOUBLE
+        description: 'Measure: Latest net revenue (SEK).'
+      - name: latest_profit
+        data_type: DOUBLE
+        description: 'Measure: Latest net profit (SEK).'
+      - name: latest_employees
+        data_type: DOUBLE
+        description: 'Measure: Latest average employee count.'
+      - name: profit_margin
+        data_type: DOUBLE
+        description: 'Measure: Latest profit margin when revenue >= 100,000 SEK.'
+      - name: revenue_per_employee
+        data_type: DOUBLE
+        description: 'Measure: Latest revenue per employee (SEK).'
+      - name: is_comparable_yoy
+        data_type: BOOLEAN
+        description: 'Flag: True when latest two financial years span 350-380 days.'
+        data_tests: [not_null]
+      - name: revenue_yoy_pct
+        data_type: DOUBLE
+        description: 'Measure: Comparable YoY revenue growth ratio.'
+      - name: employees_yoy_delta
+        data_type: DOUBLE
+        description: 'Measure: Comparable YoY employee headcount change.'
+      - name: employees_yoy_pct
+        data_type: DOUBLE
+        description: 'Measure: Comparable YoY employee growth ratio.'
+      - name: workforce_size_band
+        data_type: VARCHAR
+        description: 'Classification: micro_1_9, small_10_49, medium_50_249, large_250_plus, or unknown.'
+        data_tests:
+          - not_null
+          - accepted_values: {arguments: {values: [micro_1_9, small_10_49, medium_50_249, large_250_plus, unknown]}}
+      - name: is_workforce_growing
+        data_type: BOOLEAN
+        description: 'Flag: Comparable YoY employee growth >= +3 employees and >= +5%.'
+        data_tests: [not_null]
+      - name: is_revenue_growing
+        data_type: BOOLEAN
+        description: 'Flag: Comparable YoY revenue growth >= +10%.'
+        data_tests: [not_null]
+      - name: ted_award_count
+        data_type: BIGINT
+        description: 'Measure: Total TED procurement award notices won.'
+        data_tests: [not_null]
+      - name: ted_awards_12m
+        data_type: BIGINT
+        description: 'Measure: TED procurement award notices published in the last 12 months.'
+        data_tests: [not_null]
+      - name: ted_direct_single_winner_count
+        data_type: BIGINT
+        description: 'Measure: Single-winner non-framework TED awards.'
+        data_tests: [not_null]
+      - name: ted_framework_or_multi_winner_count
+        data_type: BIGINT
+        description: 'Measure: Multi-winner or framework TED awards (never summed as single-supplier value).'
+        data_tests: [not_null]
+      - name: ted_distinct_buyers
+        data_type: INTEGER
+        description: 'Measure: Distinct public-sector buyers awarding contracts to this supplier.'
+        data_tests: [not_null]
+      - name: ted_single_winner_sek_total
+        data_type: DOUBLE
+        description: 'Measure: Sum of SEK awarded_value ONLY for single-winner non-framework awards.'
+      - name: last_award_date
+        data_type: DATE
+        description: 'Attribute: Most recent TED award publication date.'
+      - name: built_at
+        data_type: TIMESTAMP WITH TIME ZONE
+        description: 'Lineage: dbt run_started_at timestamp.'
+        data_tests: [not_null]

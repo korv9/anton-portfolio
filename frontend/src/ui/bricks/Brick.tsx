@@ -12,6 +12,7 @@ export type BrickProps = {
   title: string
   subtitle?: string
   tags?: string[]
+  matchedTags?: Set<string>
   meta?: string
   metric?: string
   metricUnit?: string
@@ -26,6 +27,7 @@ export default function Brick({
   title,
   subtitle,
   tags,
+  matchedTags,
   meta,
   metric,
   metricUnit,
@@ -44,14 +46,20 @@ export default function Brick({
         <span className="jb-card-left">
           {tags && tags.length > 0 && (
             <span className="jb-card-tags">
-              {tags.slice(0, 4).map((t, idx) => (
-                <span
-                  key={`${t}-${idx}`}
-                  className={idx < 2 ? 'jb-tag-hi' : 'jb-tag-lo'}
-                >
-                  {t}
-                </span>
-              ))}
+              {tags.slice(0, 4).map((t, idx) => {
+                const isMatched =
+                  matchedTags && matchedTags.size > 0
+                    ? matchedTags.has(t) || matchedTags.has(t.toLowerCase())
+                    : idx < 2
+                return (
+                  <span
+                    key={`${t}-${idx}`}
+                    className={isMatched ? 'jb-tag-hi' : 'jb-tag-lo'}
+                  >
+                    {t}
+                  </span>
+                )
+              })}
             </span>
           )}
           {meta && <span className="jb-card-meta">{meta}</span>}

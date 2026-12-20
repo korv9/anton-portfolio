@@ -9,10 +9,14 @@
     "job-assistant/features.json",
     "job-assistant/employers.json",
     "job-assistant/signals.json",
-    "job-assistant/organisations.json"
+    "job-assistant/organisations.json",
+    "job-assistant/employers/index.json"
   ],
   "optional_files": [
     "job-assistant/source-intelligence.json"
+  ],
+  "include": [
+    "job-assistant/employers/shards/*.json"
   ],
   "schemas": {
     "job-assistant/ads.json": "platform/schemas/delivery/job-assistant-ads.json",
@@ -56,6 +60,12 @@
     [
       "python",
       "platform/gold/job_assistant/organisations.py",
+      "--check",
+      "{root}"
+    ],
+    [
+      "python",
+      "platform/gold/job_assistant/export_employers_v2.py",
       "--check",
       "{root}"
     ]

@@ -4,6 +4,7 @@
  */
 import { useMemo, useState } from 'react'
 import { l } from '../i18n'
+import { loaded, useJson } from '../useJson'
 import BrickCard from './BrickCard'
 import CompanyYears, { HiringYears, IndustryVarsel } from './CompanyYears'
 import {
@@ -12,6 +13,12 @@ import {
   intervalLabel,
 } from './contractLinks'
 import { https, type Row } from './data'
+import {
+  computeEmployerStackMatch,
+  formatPctSigned,
+  formatSekCompact,
+  type EmployerShardFile,
+} from './employerMatch'
 import { day, expLabel, expTone, prettyRole } from './labels'
 import {
   type Employer,
@@ -37,6 +44,8 @@ type DossierTab = 'overview' | 'ads' | 'contracts' | 'financials'
 
 type Props = {
   orgNumber: string
+  shardPath?: string
+  userStack?: string[]
   org?: Organisation
   emp?: Employer
   employersFile?: Employers
@@ -47,6 +56,7 @@ type Props = {
   onOpenAd: (id: string) => void
   onSelectOrg?: (orgNumber: string) => void
   onSkill: (name: string) => void
+  onFilterEmployerAds?: (orgNumber: string) => void
   onBack?: () => void
 }
 
@@ -74,6 +84,8 @@ const positionTag = (role: string | null | undefined) => {
 
 export default function EmployerDossier({
   orgNumber,
+  shardPath,
+  userStack = [],
   org,
   emp,
   employersFile,
@@ -84,16 +96,25 @@ export default function EmployerDossier({
   onOpenAd,
   onSelectOrg,
   onSkill,
+  onFilterEmployerAds,
   onBack,
 }: Props) {
   const [sub, setSub] = useState<DossierTab>('overview')
+  const [copied, setCopied] = useState(false)
+  const shardFile = loaded(
+    useJson<EmployerShardFile>(shardPath ? `job-assistant/${shardPath}` : ''),
+  )
+  const detail = shardFile?.employers[orgNumber]
   const timelines = useMemo(
     () => (org ? buildEmployerTimelines(orgNumber, org, openAds) : []),
     [orgNumber, org, openAds],
   )
-  const name = org?.name ?? emp?.name ?? orgNumber
-  const sector = org?.sector ?? emp?.sector ?? 'other'
-  const isConsultancy = Boolean(org?.intermediary ?? emp?.intermediary)
+  const name = detail?.name ?? org?.name ?? emp?.name ?? orgNumber
+  const sector = detail?.sector ?? org?.sector ?? emp?.sector ?? 'other'
+  const isConsultancy =
+    detail?.business_model === 'consulting' ||
+    detail?.business_model === 'staffing_recruitment' ||
+    Boolean(org?.intermediary ?? emp?.intermediary)
   const awards = org?.awards ?? []
   const rawPositions = org?.positions ?? []
   const positions = useMemo(() => {
@@ -107,15 +128,52 @@ export default function EmployerDossier({
   const pbOpen =
     openAds.length > 0
       ? openAds.filter((r) => r.source_kind === 'platsbanken').length
-      : (org?.open?.ads ?? emp?.open ?? 0)
+      : (detail?.hiring.open_platsbanken ?? org?.open?.ads ?? emp?.open ?? 0)
   const elsewhereOpen =
     openAds.length > 0
       ? openAds.filter((r) => r.source_kind !== 'platsbanken').length
-      : (org?.open?.elsewhere ?? 0)
+      : (detail?.hiring.open_elsewhere ?? org?.open?.elsewhere ?? 0)
   const hasFinancials = Boolean(
+    (detail?.financials.years && detail.financials.years.length > 0) ||
     (emp?.years && emp.years.length > 0) ||
-    (emp?.section && employersFile?.varsel?.sections[emp.section.code]),
+    (emp?.section && employersFile?.varsel?.sections[emp.section.code]) ||
+    sector === 'public',
   )
+  const employerSkillNames = useMemo(() => {
+    if (detail && detail.skills.length > 0)
+      return detail.skills.map((s) => s.skill)
+    if (org?.skills?.asked && org.skills.asked.length > 0)
+      return org.skills.asked.map(([s]) => s)
+    if (emp?.features && emp.features.length > 0)
+      return emp.features.map(([s]) => s)
+    return []
+  }, [detail, org, emp])
+  const stackMatch = useMemo(
+    () =>
+      computeEmployerStackMatch(employerSkillNames, userStack, {
+        openCount: openAds.length + positions.length,
+        ads12m: detail?.hiring.ads_12m ?? emp?.ads ?? 0,
+        junior12m: detail?.junior.junior_ads_12m ?? 0,
+      }),
+    [
+      employerSkillNames,
+      userStack,
+      openAds.length,
+      positions.length,
+      detail,
+      emp,
+    ],
+  )
+  const copyProfileLink = () => {
+    const url = `${window.location.origin}${window.location.pathname}#jobbricks?tab=employers&org=${orgNumber}`
+    navigator.clipboard?.writeText(url).then(
+      () => {
+        setCopied(true)
+        window.setTimeout(() => setCopied(false), 2000)
+      },
+      () => {},
+    )
+  }
   const topMonth = emp ? Math.max(...emp.months, 1) : 1
   const lastMonth = employersFile?.months.at(-1)
 
@@ -180,15 +238,64 @@ export default function EmployerDossier({
           )}
           <h2 id="ja-dossier-title">{name}</h2>
           <p className="ja-muted">
-            {isConsultancy
-              ? l('Consultancy / staffing', 'Konsult / bemanning')
-              : l('Direct employer', 'Direkt arbetsgivare')}
-            {` · ${l(...SECTORS[sector])}`}
+            {detail?.business_model === 'consulting'
+              ? l('Consulting company', 'Konsultbolag')
+              : detail?.business_model === 'staffing_recruitment'
+                ? l('Staffing & recruitment', 'Bemanning & rekrytering')
+                : detail?.business_model === 'public_sector'
+                  ? l('Public sector', 'Offentlig sektor')
+                  : isConsultancy
+                    ? l('Consultancy / staffing', 'Konsult / bemanning')
+                    : l('Direct employer', 'Direkt arbetsgivare')}
+            {detail?.industry && detail.industry !== 'Unknown'
+              ? ` · ${detail.industry}`
+              : ` · ${l(...(SECTORS[sector] ?? SECTORS.other))}`}
             {org?.registered_date &&
               ` · ${l(`Founded ${org.registered_date.slice(0, 4)}`, `Grundat ${org.registered_date.slice(0, 4)}`)}`}
-            {org?.hq_city && ` · ${org.hq_city}`}
+            {(detail?.primary_municipality ?? org?.hq_city) &&
+              ` · ${detail?.primary_municipality ?? org?.hq_city}`}
             {` · ${orgNumber}`}
           </p>
+          <div
+            style={{
+              display: 'flex',
+              flexWrap: 'wrap',
+              gap: '0.75rem',
+              marginTop: '0.6rem',
+            }}
+          >
+            <button
+              type="button"
+              className="btn-text"
+              onClick={copyProfileLink}
+            >
+              {copied
+                ? l('Link copied ✓', 'Länk kopierad ✓')
+                : l('Copy profile link', 'Kopiera profillänk')}
+            </button>
+            {onFilterEmployerAds && openAds.length > 0 && (
+              <button
+                type="button"
+                className="btn-text"
+                onClick={() => onFilterEmployerAds(orgNumber)}
+              >
+                {l(
+                  `View ${openAds.length} open ads on Map →`,
+                  `Visa ${openAds.length} öppna annonser på Kartan →`,
+                )}
+              </button>
+            )}
+            {detail?.domain && https(`https://${detail.domain}`) && (
+              <a
+                className="btn-text"
+                href={https(`https://${detail.domain}`)}
+                target="_blank"
+                rel="noreferrer"
+              >
+                {detail.domain} ↗
+              </a>
+            )}
+          </div>
         </div>
       </div>
 
@@ -229,7 +336,9 @@ export default function EmployerDossier({
           onClick={() => setSub('contracts')}
         >
           {l('Contracts', 'Kontrakt')}{' '}
-          <span className="ja-count">{awards.length}</span>
+          <span className="ja-count">
+            {detail?.contracts.award_count ?? awards.length}
+          </span>
         </button>
         {hasFinancials && (
           <button
@@ -245,6 +354,65 @@ export default function EmployerDossier({
 
       {sub === 'overview' && (
         <div className="ja-dossier-body">
+          {stackMatch.stackSize > 0 && (
+            <div
+              className="ja-dossier-stats"
+              aria-label={l('Your stack relevance', 'Din stackmatchning')}
+            >
+              <div>
+                <div className="ja-stat-val ja-accent-num">
+                  {stackMatch.overlapCount} / {stackMatch.stackSize}
+                </div>
+                <div className="ja-stat-label">
+                  {stackMatch.overlapCount > 0
+                    ? l(
+                        `Stack skills matched: ${stackMatch.matchedSkills.join(', ')}`,
+                        `Matchade tekniker: ${stackMatch.matchedSkills.join(', ')}`,
+                      )
+                    : l(
+                        'No overlap with your current stack observed',
+                        'Ingen överlappning med din valda stack observerad',
+                      )}
+                </div>
+              </div>
+              {detail && detail.junior.junior_ads_12m > 0 && (
+                <div>
+                  <div className="ja-stat-val">
+                    {detail.junior.junior_ads_12m}
+                  </div>
+                  <div className="ja-stat-label">
+                    {l(
+                      `Junior/grad ads past 12m (${detail.junior.open_junior_count} open now)`,
+                      `Junior/nyex-annonser 12 mån (${detail.junior.open_junior_count} öppna nu)`,
+                    )}
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
+
+          {detail &&
+            (detail.junior.junior_ads_total > 0 ||
+              detail.junior.internship_ads_12m > 0) && (
+              <p className="ja-muted" style={{ marginTop: '0.5rem' }}>
+                {l(
+                  `Junior & early-career evidence: advertised ${detail.junior.junior_ads_12m} junior/graduate roles in the past 12 months (${detail.junior.junior_ads_total} historical${detail.junior.graduate_ads_12m > 0 ? `, including ${detail.junior.graduate_ads_12m} graduate/trainee` : ''}${detail.junior.internship_ads_12m > 0 ? `; plus ${detail.junior.internship_ads_12m} separate internship/LIA ads` : ''}).`,
+                  `Junior- & nyexhistorik: annonserade ${detail.junior.junior_ads_12m} junior-/nyexroller senaste 12 månaderna (${detail.junior.junior_ads_total} historiskt${detail.junior.graduate_ads_12m > 0 ? `, varav ${detail.junior.graduate_ads_12m} trainee/nyex` : ''}${detail.junior.internship_ads_12m > 0 ? `; samt ${detail.junior.internship_ads_12m} separata praktik/LIA-annonser` : ''}).`,
+                )}
+                {detail.junior.top_junior_roles.length > 0 &&
+                  ` ${l('Top junior roles:', 'Vanligaste juniorroller:')} ${detail.junior.top_junior_roles.map((r) => `${prettyRole(r.role)} (${r.count})`).join(', ')}.`}
+              </p>
+            )}
+
+          {detail && (
+            <p className="ja-muted" style={{ fontSize: '0.82rem' }}>
+              {l(
+                `Data & methodology: updated ${detail.provenance.as_of_date} · observed ads ${detail.provenance.first_ad_date ?? '—'} to ${detail.provenance.last_ad_date ?? '—'} · ${detail.provenance.financial_years_count} Bolagsverket financial year(s) · figures reflect observed advertisements and public filings, not confirmed hires.`,
+                `Data & metod: uppdaterad ${detail.provenance.as_of_date} · observerade annonser ${detail.provenance.first_ad_date ?? '—'} till ${detail.provenance.last_ad_date ?? '—'} · ${detail.provenance.financial_years_count} årsredovisningar · siffror avser observerade annonser och offentliga handlingar, inte bekräftade anställningar.`,
+              )}
+            </p>
+          )}
+
           <div className="ja-dossier-stats">
             <div>
               <div className="ja-stat-val">
@@ -627,6 +795,56 @@ export default function EmployerDossier({
 
       {sub === 'contracts' && (
         <div className="ja-dossier-body">
+          {detail && detail.contracts.award_count > 0 && (
+            <div className="ja-dossier-stats">
+              <div>
+                <div className="ja-stat-val">
+                  {detail.contracts.award_count}
+                </div>
+                <div className="ja-stat-label">
+                  {l(
+                    `TED awards (${detail.contracts.awards_12m} in past 12m)`,
+                    `TED-tilldelningar (${detail.contracts.awards_12m} senaste 12 mån)`,
+                  )}
+                </div>
+              </div>
+              <div>
+                <div className="ja-stat-val">
+                  {detail.contracts.direct_single_winner_count}
+                </div>
+                <div className="ja-stat-label">
+                  {detail.contracts.single_winner_sek_total != null
+                    ? l(
+                        `Direct single-winner (${formatSekCompact(detail.contracts.single_winner_sek_total)})`,
+                        `Direkt ensamvinnare (${formatSekCompact(detail.contracts.single_winner_sek_total)})`,
+                      )
+                    : l(
+                        'Direct single-winner awards',
+                        'Direkta ensamvinnartilldelningar',
+                      )}
+                </div>
+              </div>
+              <div>
+                <div className="ja-stat-val">
+                  {detail.contracts.framework_or_multi_winner_count}
+                </div>
+                <div className="ja-stat-label">
+                  {l(
+                    'Framework / multi-supplier (shared ceiling, not attributed 100%)',
+                    'Ramavtal / flerleverantör (delat tak, ej tillskrivet 100 %)',
+                  )}
+                </div>
+              </div>
+              <div>
+                <div className="ja-stat-val">
+                  {detail.contracts.distinct_buyers}
+                </div>
+                <div className="ja-stat-label">
+                  {l('Distinct public buyers', 'Unika offentliga köpare')}
+                </div>
+              </div>
+            </div>
+          )}
           {awards.length === 0 ? (
             <p className="ja-muted">
               {l(
@@ -740,6 +958,66 @@ export default function EmployerDossier({
 
       {sub === 'financials' && (
         <div className="ja-dossier-body">
+          {sector === 'public' &&
+            (!detail || detail.financials.years_available === 0) &&
+            (!emp?.years || emp.years.length === 0) && (
+              <p className="ja-muted" role="status">
+                {l(
+                  'Public-sector organisation (municipality, region, or government agency) — exempt from corporate Bolagsverket annual reports.',
+                  'Offentlig organisation (kommun, region eller myndighet) — undantagen från Bolagsverkets årsredovisningar för aktiebolag.',
+                )}
+              </p>
+            )}
+          {detail && detail.financials.years_available > 0 && (
+            <div className="ja-dossier-stats">
+              <div>
+                <div className="ja-stat-val">
+                  {formatSekCompact(detail.financials.latest_revenue)}
+                </div>
+                <div className="ja-stat-label">
+                  {l(
+                    `Latest revenue (${detail.financials.latest_report_year ?? '—'})${detail.financials.is_comparable_yoy && detail.financials.revenue_yoy_pct != null ? ` · YoY ${formatPctSigned(detail.financials.revenue_yoy_pct)}` : ''}`,
+                    `Senaste omsättning (${detail.financials.latest_report_year ?? '—'})${detail.financials.is_comparable_yoy && detail.financials.revenue_yoy_pct != null ? ` · YoY ${formatPctSigned(detail.financials.revenue_yoy_pct)}` : ''}`,
+                  )}
+                </div>
+              </div>
+              <div>
+                <div className="ja-stat-val">
+                  {detail.financials.latest_employees != null
+                    ? Math.round(
+                        detail.financials.latest_employees,
+                      ).toLocaleString()
+                    : '—'}
+                </div>
+                <div className="ja-stat-label">
+                  {l(
+                    `Average employees${detail.financials.is_comparable_yoy && detail.financials.employees_yoy_pct != null ? ` · YoY ${formatPctSigned(detail.financials.employees_yoy_pct)}` : ''}`,
+                    `Medelantal anställda${detail.financials.is_comparable_yoy && detail.financials.employees_yoy_pct != null ? ` · YoY ${formatPctSigned(detail.financials.employees_yoy_pct)}` : ''}`,
+                  )}
+                </div>
+              </div>
+              {detail.financials.profit_margin != null && (
+                <div>
+                  <div className="ja-stat-val">
+                    {formatPctSigned(detail.financials.profit_margin)}
+                  </div>
+                  <div className="ja-stat-label">
+                    {l('Net profit margin', 'Nettovinstmarginal')}
+                  </div>
+                </div>
+              )}
+              {detail.financials.revenue_per_employee != null && (
+                <div>
+                  <div className="ja-stat-val">
+                    {formatSekCompact(detail.financials.revenue_per_employee)}
+                  </div>
+                  <div className="ja-stat-label">
+                    {l('Revenue per employee', 'Omsättning per anställd')}
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
           {emp?.years && emp.years.length > 0 && (
             <CompanyYears years={emp.years} />
           )}
