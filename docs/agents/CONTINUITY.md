@@ -4,12 +4,11 @@ Active multi-project handover. Replace stale lines instead of appending history 
 Sprint history lives in [docs/sprints/README.md](../sprints/README.md); owner project overview is in [PROJECTS.md](PROJECTS.md).
 
 ## Active Work
-- **engineering-workflow** (`chore/engineering-workflow-sprints`, branched from `main` `92af6c0d`, uncommitted):
-  - `2026-12-20 [CODE]` Consolidated cross-client agent instructions (`AGENTS.md` + `CLAUDE.md`/`GEMINI.md` shims), created `.claude/skills/sprint/SKILL.md`, added `docs/sprints/` (`README`, `METHODOLOGY`, `TEMPLATE`, `ROADMAP`, 5 reconstructed jobBricks sprints) and `docs/adr/` (3 ADRs), simplified `project-memory` and `graph-first`, and added `scripts/check_docs_workflow.py`.
-  - `[USER-REVIEW]` Review uncommitted changes on `chore/engineering-workflow-sprints` and authorize commit/PR.
-- **jobBricks** (`main` at `92af6c0d`, PRs `#379` & `#380` merged `2026-12-20`):
-  - `2026-12-20 [CODE]` Sprints 3.0 + 3.0.1 + 3.1 (autonomous employer discovery, ATS recovery, Source Health, Overview → Map fix) merged to `main`; `refresh-job-assistant.yml` run `50620481005` dispatched. See [3.0-employer-discovery-ats-recovery.md](../sprints/jobbricks/3.0-employer-discovery-ats-recovery.md).
+- **engineering-workflow** (`main` at `5e63ba15`, PRs `#381` & `#382` merged `2026-12-20`):
+  - `2026-12-20 [DOCS]` Canonical `AGENTS.md` + `CLAUDE.md`/`GEMINI.md` shims, `.claude/skills/sprint/SKILL.md`, `docs/sprints/`, `docs/adr/`, and `scripts/check_docs_workflow.py` merged to `main`.
+- **jobBricks** (`main` at `5e63ba15`, release `35b22590869fef53` activated `2026-12-20T12:29:18Z`):
+  - `2026-12-20 [PROD]` Sprints 3.0–3.1 `PRODUCTION_VERIFIED` across `refresh-job-assistant` (`50620481005`, `50624235741`), `refresh-job-enrichment` (`50621631228`), `data-heartbeat` (`50624238239`), and live `https://antonernstsson.com/`. See [3.0-employer-discovery-ats-recovery.md](../sprints/jobbricks/3.0-employer-discovery-ats-recovery.md).
 
 ## Open / Blockers
-- **jobBricks:** Verify `refresh-job-assistant` run `50620481005`, trigger `refresh-job-enrichment` + second-run persistence check + `data-heartbeat`, and verify live `https://antonernstsson.com/` (`PRODUCTION_VERIFIED`).
+- **jobBricks:** Ready for next sprint planning (`/sprint next` — top candidates: scheduled career-page probing of `1,404` ready domains + fixing `19` `likely_truncated_100` Teamtailor boards).
 - **jobBricks `[USER-PENDING]`:** Bolagsverket API credentials (`BOLAGSVERKET_ENABLED=false`); Phase 5 (`history.duckdb`); Cloudflare D1 `0004` + OAuth/Owner Diagnostics secrets.
