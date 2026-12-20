@@ -421,11 +421,12 @@ def _sanitize_board_id(board_id: str) -> str:
     if board_id.startswith("workday/") and "http" not in board_id.lower():
         cleaned = re.sub(r"[^a-zA-Z0-9_./:-]+", "/", board_id)
         return cleaned[:120]
-    if board_id.startswith("jsonld_career_page/"):
-        raw_slug = board_id.split("/", 1)[1]
-        host = (urlparse(unquote(raw_slug)).hostname or "site").lower()
-        host = re.sub(r"[^a-z0-9.-]+", "", host)[:64] or "site"
-        return f"jsonld_career_page/{host}#{digest}"
+    for prefix in ("jsonld_career_page/", "rss_career_feed/", "sitemap_job_list/"):
+        if board_id.startswith(prefix):
+            raw_slug = board_id.split("/", 1)[1]
+            host = (urlparse(unquote(raw_slug)).hostname or "site").lower()
+            host = re.sub(r"[^a-z0-9.-]+", "", host)[:64] or "site"
+            return f"{prefix}{host}#{digest}"
     sys_prefix = re.sub(r"[^a-z0-9_]+", "", board_id.split("/", 1)[0].lower())[:24] or "board"
     return f"{sys_prefix}/id#{digest}"
 
@@ -443,9 +444,58 @@ def _normalize_completeness(raw_comp: str | None, *, status: str, system: str, p
         return "partial"
     if system in ("teamtailor", "teamtailor_custom") and int(positions or 0) == 100:
         return "likely_truncated"
-    if system in ("varbi", "jsonld_career_page"):
+    if system in ("varbi", "jsonld_career_page", "rss_career_feed", "sitemap_job_list"):
         return "unknown"
     return "complete"
+
+
+COMPLETENESS_EVIDENCE_TOKENS = frozenset({
+    "provider_reported_total",
+    "pagination_exhausted",
+    "explicit_empty_inventory",
+    "response_limit_reached",
+    "repeated_page",
+    "incomplete_response",
+    "reference_unavailable",
+})
+
+
+def _normalize_completeness_evidence(
+    raw_ev: object,
+    *,
+    comp: str,
+    system: str,
+    positions: int | None,
+) -> str:
+    if isinstance(raw_ev, str) and raw_ev in COMPLETENESS_EVIDENCE_TOKENS:
+        return raw_ev
+    if comp == "failed":
+        return "incomplete_response"
+    if comp == "likely_truncated":
+        return "repeated_page"
+    if comp == "partial":
+        return "response_limit_reached"
+    if comp == "unknown":
+        return "explicit_empty_inventory" if (system == "varbi" and (positions or 0) == 0) else "reference_unavailable"
+    if (positions or 0) == 0:
+        return "explicit_empty_inventory"
+    if system in ("workday", "smartrecruiters", "greenhouse"):
+        return "provider_reported_total"
+    return "pagination_exhausted"
+
+
+def _recovery_strategy(status: str, fail_cat: str | None) -> str | None:
+    if status == "ok":
+        return None
+    if fail_cat in ("rate_limited", "rate_limited_429"):
+        return "provider_cluster_pacing"
+    if fail_cat in ("invalid_tenant", "invalid_tenant_404_410"):
+        return "reprobe_career_page"
+    if fail_cat in ("unexpected_html", "invalid_json", "invalid_xml", "missing_field"):
+        return "parser_verification"
+    if fail_cat in ("transient_empty_guard", "partial_drop_guard"):
+        return "carry_forward_confirm_next_poll"
+    return "cooldown_retry"
 
 
 def _ats_health(db, raw_root: Path) -> dict:
@@ -477,6 +527,7 @@ def _ats_health(db, raw_root: Path) -> dict:
     categories = Counter()
     providers: dict[str, dict] = {}
     completeness_counts: Counter[str] = Counter()
+    evidence_counts: Counter[str] = Counter()
     boards = []
     boards_with_org = 0
     employers_with_current_ats: set[str] = set()
@@ -498,6 +549,16 @@ def _ats_health(db, raw_root: Path) -> dict:
             truncated=r[7],
         )
         completeness_counts[comp] += 1
+        comp_ev = _normalize_completeness_evidence(
+            st.get("completeness_evidence"),
+            comp=comp,
+            system=sys_name,
+            positions=r[6],
+        )
+        evidence_counts[comp_ev] += 1
+        raw_err_cat = _safe_token(st.get("error_category")) if status_str != "ok" else None
+        fail_cat = raw_err_cat or (cat if status_str != "ok" else None)
+        prev_valid_pos = len(st.get("positions") or []) if (status_str != "ok" and isinstance(st.get("positions"), list)) else None
         org_num = str(r[3]) if r[3] and SAFE_ORG.match(str(r[3])) else None
         if org_num:
             boards_with_org += 1
@@ -540,9 +601,13 @@ def _ats_health(db, raw_root: Path) -> dict:
             "sources": safe_sources,
             "status": "ok" if status_str == "ok" else "failed",
             "category": cat,
+            "failure_category": fail_cat,
             "completeness": comp,
+            "completeness_evidence": comp_ev,
             "limitation_reason": limitation,
+            "recovery_strategy": _recovery_strategy(status_str, fail_cat),
             "positions": int(r[6]) if r[6] is not None else None,
+            "previous_valid_positions": prev_valid_pos,
             "relevant_positions": int(r[8] or 0),
             "exclusive_jobs": int(r[9] or 0),
             "consecutive_failures": int(st.get("consecutive_failures") or 0),
@@ -555,6 +620,7 @@ def _ats_health(db, raw_root: Path) -> dict:
     return {
         "categories": dict(categories),
         "completeness": dict(completeness_counts),
+        "completeness_evidence": dict(evidence_counts),
         "grain_summary": {
             "polled_boards": monitored_total,
             "verified_boards": verified_total,
@@ -838,21 +904,46 @@ def _discovery_intelligence(raw_root: Path, db=None) -> dict:
 
     method_counts = inv.get("method_counts") if isinstance(inv.get("method_counts"), dict) else {}
     method_buckets: dict[str, dict] = {}
-    for k, cnt in method_counts.items():
-        tok = _norm_method(str(k))
-        b = method_buckets.setdefault(tok, {
+
+    def _ensure_bucket(tok: str) -> dict:
+        return method_buckets.setdefault(tok, {
             "method": tok,
             "count": 0,
+            "employers_attributed": 0,
+            "monitored_boards": 0,
+            "boards_with_org_number": 0,
+            "boards_without_org_number": 0,
             "verified_boards": 0,
             "active_boards": 0,
+            "live_positions": 0,
+            "carried_forward_positions": 0,
             "raw_positions": 0,
             "open_it_jobs": 0,
             "exclusive_open_it_jobs": 0,
             "credits_used": int(web_status.get("used_month") or 0) if tok == "tavily_web_discovery" else 0,
         })
-        b["count"] += int(cnt or 0)
 
+    for k, cnt in method_counts.items():
+        tok = _norm_method(str(k))
+        b = _ensure_bucket(tok)
+        b["count"] += int(cnt or 0)
+        b["employers_attributed"] += int(cnt or 0)
+
+    custom_patterns: dict[str, dict] = {}
+    latest_board_day: str | None = None
     if db is not None:
+        carried_by_board: dict[str, int] = {}
+        try:
+            for b_id, cf_cnt in db.execute("""
+                with latest as (select max(date_day) as d from gold.fact_career_board_daily)
+                select p.board, count(*)::bigint
+                from bronze.stg_ats_positions as p, latest
+                where p.day = latest.d and coalesce(p.carried_forward, false) and p.board is not null
+                group by 1
+            """).fetchall():
+                carried_by_board[str(b_id)] = int(cf_cnt or 0)
+        except duckdb.Error:
+            carried_by_board = {}
         try:
             board_rows = db.execute("""
                 with latest as (select max(date_day) as d from gold.fact_career_board_daily),
@@ -866,33 +957,49 @@ def _discovery_intelligence(raw_root: Path, db=None) -> dict:
                     where r.source = 'ats' and r.board is not null
                     group by 1
                 )
-                select b.board, b.sources, b.status, coalesce(b.position_count, 0)::bigint,
+                select cast(latest.d as varchar), b.board, b.system, b.organisation_number, b.sources, b.status,
+                       coalesce(b.position_count, 0)::bigint,
                        coalesce(bj.open_it, 0)::bigint, coalesce(bj.excl_it, 0)::bigint
                 from gold.fact_career_board_daily as b, latest
                 left join bj on bj.board = b.board
                 where b.date_day = latest.d and b.board is not null
             """).fetchall()
-            for b_id, b_srcs, b_status, b_pos, open_it, excl_it in board_rows:
+            for l_day, b_id, b_sys, b_org, b_srcs, b_status, b_pos, open_it, excl_it in board_rows:
+                latest_board_day = l_day or latest_board_day
                 st = board_state.get(str(b_id)) if isinstance(board_state, dict) else None
                 raw_m = st.get("first_discovery_method") if isinstance(st, dict) else None
                 tok = _norm_method(raw_m, list(b_srcs) if isinstance(b_srcs, (list, tuple)) else [])
-                bucket = method_buckets.setdefault(tok, {
-                    "method": tok,
-                    "count": 0,
-                    "verified_boards": 0,
-                    "active_boards": 0,
-                    "raw_positions": 0,
-                    "open_it_jobs": 0,
-                    "exclusive_open_it_jobs": 0,
-                    "credits_used": int(web_status.get("used_month") or 0) if tok == "tavily_web_discovery" else 0,
-                })
+                bucket = _ensure_bucket(tok)
+                bucket["monitored_boards"] += 1
+                if b_org and SAFE_ORG.match(str(b_org)):
+                    bucket["boards_with_org_number"] += 1
+                else:
+                    bucket["boards_without_org_number"] += 1
                 if b_status == "ok":
                     bucket["verified_boards"] += 1
                     if int(b_pos or 0) > 0:
                         bucket["active_boards"] += 1
-                bucket["raw_positions"] += int(b_pos or 0)
+                cf_pos = carried_by_board.get(str(b_id), 0)
+                bucket["live_positions"] += int(b_pos or 0)
+                bucket["carried_forward_positions"] += cf_pos
+                bucket["raw_positions"] += int(b_pos or 0) + cf_pos
                 bucket["open_it_jobs"] += int(open_it or 0)
                 bucket["exclusive_open_it_jobs"] += int(excl_it or 0)
+                if str(b_sys or "") in ("jsonld_career_page", "rss_career_feed", "sitemap_job_list"):
+                    cp = custom_patterns.setdefault(str(b_sys), {
+                        "pattern": str(b_sys),
+                        "pages": 0,
+                        "active_pages": 0,
+                        "positions": 0,
+                        "open_it_jobs": 0,
+                        "exclusive_open_it_jobs": 0,
+                    })
+                    cp["pages"] += 1
+                    if b_status == "ok" and int(b_pos or 0) > 0:
+                        cp["active_pages"] += 1
+                    cp["positions"] += int(b_pos or 0)
+                    cp["open_it_jobs"] += int(open_it or 0)
+                    cp["exclusive_open_it_jobs"] += int(excl_it or 0)
         except duckdb.Error:
             pass
 
@@ -900,6 +1007,31 @@ def _discovery_intelligence(raw_root: Path, db=None) -> dict:
         method_buckets.values(),
         key=lambda x: (-x["exclusive_open_it_jobs"], -x["verified_boards"], -x["count"], x["method"]),
     )
+    ats_status = _read_json(raw_root / "job_ats" / "status.json")
+    live_pos_tot = sum(m["live_positions"] for m in methods)
+    cf_pos_tot = sum(m["carried_forward_positions"] for m in methods)
+    if cf_pos_tot == 0 and ats_status.get("day") == latest_board_day and isinstance(ats_status.get("carried_forward"), int):
+        cf_pos_tot = int(ats_status["carried_forward"])
+    reported_raw_tot = (
+        int(ats_status["positions"])
+        if (ats_status.get("day") == latest_board_day and isinstance(ats_status.get("positions"), int))
+        else (live_pos_tot + cf_pos_tot)
+    )
+    attribution_reconciliation = {
+        "monitored_boards_total": sum(m["monitored_boards"] for m in methods),
+        "employers_attributed_total": sum(m["employers_attributed"] for m in methods),
+        "boards_without_org_number_total": sum(m["boards_without_org_number"] for m in methods),
+        "live_positions_total": live_pos_tot,
+        "carried_forward_positions_total": cf_pos_tot,
+        "reported_raw_positions_total": reported_raw_tot,
+        "unexplained_position_delta": reported_raw_tot - (live_pos_tot + cf_pos_tot),
+    }
+    custom_career_pages = {
+        "supported_pages_total": sum(c["pages"] for c in custom_patterns.values()),
+        "supported_active_pages": sum(c["active_pages"] for c in custom_patterns.values()),
+        "unsupported_employers_total": sum(unsupported_patterns.values()),
+        "supported_patterns": sorted(custom_patterns.values(), key=lambda x: (-x["exclusive_open_it_jobs"], -x["pages"])),
+    }
 
     raw_emps = inv.get("employers") if isinstance(inv.get("employers"), dict) else {}
     ranked = sorted(
@@ -948,6 +1080,8 @@ def _discovery_intelligence(raw_root: Path, db=None) -> dict:
         "overview": overview,
         "queue": queue_summary,
         "unsupported_patterns": unsupported_patterns,
+        "custom_career_pages": custom_career_pages,
+        "attribution_reconciliation": attribution_reconciliation,
         "funnel": funnel,
         "methods": methods,
         "employers": employers,

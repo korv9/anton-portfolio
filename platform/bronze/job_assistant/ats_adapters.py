@@ -8,10 +8,13 @@ from __future__ import annotations
 
 import html as html_lib
 import json
+import random
 import re
 import time
+from datetime import datetime, timezone
 from email.utils import parsedate_to_datetime
-from urllib.parse import urljoin
+from html.parser import HTMLParser
+from urllib.parse import urljoin, urlparse
 from xml.etree import ElementTree
 
 from helpers.job_content import redact
@@ -159,7 +162,7 @@ def enrich_workday_detail(row: dict, raw: bytes) -> dict:
     return row
 
 
-def _retry_after_seconds(headers, default: float = 2.0, cap: float = 15.0) -> float:
+def _retry_after_seconds(headers, default: float = 2.0, cap: float = 30.0) -> float:
     raw = (headers or {}).get("Retry-After") or (headers or {}).get("retry-after")
     if not raw:
         return default
@@ -173,6 +176,82 @@ def _retry_after_seconds(headers, default: float = 2.0, cap: float = 15.0) -> fl
             return default
 
 
+WORKDAY_CLUSTER_RE = re.compile(r"\.(wd\d+)\.myworkdayjobs\.com$", re.I)
+
+
+class RateLimitCooldownError(RuntimeError):
+    """Raised when a provider/cluster bucket is in active 429 cooldown (no extra HTTP call sent)."""
+
+    def __init__(self, bucket: str, remaining_seconds: float):
+        super().__init__(f"Provider bucket {bucket} in cooldown ({remaining_seconds:.1f}s remaining)")
+        self.bucket = bucket
+        self.remaining_seconds = remaining_seconds
+
+
+class ProviderRequestManager:
+    """Lightweight provider/cluster request pacing, Retry-After backoff, and circuit-breaker cooldowns."""
+
+    MIN_SPACING = {
+        "workday": 2.0,
+        "default": 0.15,
+    }
+    JITTER_MAX = {
+        "workday": 0.35,
+        "default": 0.05,
+    }
+
+    def __init__(self, *, sleep_fn=None, clock_fn=None, cooldown_seconds: float = 60.0):
+        self._sleep = sleep_fn or time.sleep
+        self._clock = clock_fn or time.monotonic
+        self._cooldown_seconds = cooldown_seconds
+        self._last_req: dict[str, float] = {}
+        self._consec_429: dict[str, int] = {}
+        self._cooldown_until: dict[str, float] = {}
+
+    @staticmethod
+    def bucket_for(system: str, url: str = "") -> str:
+        host = (urlparse(url).hostname or "").lower() if url else ""
+        if system == "workday":
+            m = WORKDAY_CLUSTER_RE.search(host)
+            if m:
+                return f"workday:{m.group(1).lower()}"
+            return "workday:default"
+        return f"{system}:{host}" if host else system
+
+    def cooldown_remaining(self, bucket: str) -> float:
+        until = self._cooldown_until.get(bucket, 0.0)
+        return max(0.0, until - self._clock())
+
+    def is_cooling_down(self, bucket: str) -> bool:
+        return self.cooldown_remaining(bucket) > 0.0
+
+    def wait_slot(self, system: str, bucket: str) -> None:
+        rem = self.cooldown_remaining(bucket)
+        if rem > 0.0:
+            raise RateLimitCooldownError(bucket, rem)
+        spacing = self.MIN_SPACING.get(system, self.MIN_SPACING["default"])
+        jitter = random.uniform(0.0, self.JITTER_MAX.get(system, self.JITTER_MAX["default"]))
+        last = self._last_req.get(bucket)
+        now = self._clock()
+        if last is not None:
+            wait = (last + spacing + jitter) - now
+            if wait > 0.0:
+                self._sleep(wait)
+        self._last_req[bucket] = self._clock()
+
+    def record_response(self, bucket: str, status_code: int | None, headers=None) -> float | None:
+        if status_code == 429:
+            cnt = self._consec_429.get(bucket, 0) + 1
+            self._consec_429[bucket] = cnt
+            ra = _retry_after_seconds(headers, default=min(30.0, 2.5 * (2 ** min(cnt - 1, 3))), cap=30.0)
+            if cnt >= 2:
+                cd = min(180.0, max(self._cooldown_seconds, ra))
+                self._cooldown_until[bucket] = self._clock() + cd
+            return ra + random.uniform(0.0, 0.4)
+        self._consec_429[bucket] = 0
+        return None
+
+
 def fetch_workday(
     http,
     slug: str,
@@ -180,16 +259,20 @@ def fetch_workday(
     *,
     max_pages: int = WORKDAY_MAX_PAGES,
     fetch_details: bool = False,
+    req_mgr: ProviderRequestManager | None = None,
 ) -> tuple[list[dict], bool, bytes]:
     """Paginate Workday CXS public POST /jobs endpoint; returns (postings, truncated, first_page_bytes)."""
     host, tenant, site = parse_workday_slug(slug)
     endpoint = f"https://{host}/wday/cxs/{tenant}/{site}/jobs"
     headers = {"Content-Type": "application/json", "Accept": "application/json"}
+    bucket = ProviderRequestManager.bucket_for("workday", endpoint)
     all_rows: list[dict] = []
     first_raw = b"{}"
     total = 0
     for page in range(max_pages):
-        if page > 0:
+        if req_mgr is not None:
+            req_mgr.wait_slot("workday", bucket)
+        elif page > 0:
             time.sleep(0.25)
         offset = page * WORKDAY_PAGE_SIZE
         resp = None
@@ -198,14 +281,22 @@ def fetch_workday(
                 endpoint,
                 json={"appliedFacets": {}, "limit": WORKDAY_PAGE_SIZE, "offset": offset, "searchText": ""},
                 headers=headers,
-                timeout=10,
+                timeout=12,
             )
             code = getattr(resp, "status_code", None)
-            if code == 429 and attempt < 2:
-                time.sleep(_retry_after_seconds(getattr(resp, "headers", None), default=2.0 * (attempt + 1), cap=15.0))
+            if req_mgr is not None:
+                backoff = req_mgr.record_response(bucket, code, getattr(resp, "headers", None))
+                if code == 429:
+                    if req_mgr.is_cooling_down(bucket) or attempt >= 2:
+                        break
+                    req_mgr._sleep(backoff or 3.0)
+                    req_mgr._last_req[bucket] = req_mgr._clock()
+                    continue
+            elif code == 429 and attempt < 2:
+                time.sleep(_retry_after_seconds(getattr(resp, "headers", None), default=2.0 * (attempt + 1), cap=30.0) + random.uniform(0.0, 0.4))
                 continue
             if code in (502, 503, 504) and attempt < 1:
-                time.sleep(1.5)
+                (req_mgr._sleep if req_mgr is not None else time.sleep)(1.5)
                 continue
             break
         resp.raise_for_status()
@@ -320,28 +411,110 @@ def parse_breezy(raw: bytes, make_posting) -> list[dict]:
 
 
 JSONLD_SCRIPT_RE = re.compile(
-    r'<script[^>]+type=["\']application/ld\+json["\'][^>]*>(.*?)</script>',
+    r'<script[^>]+type=["\']?application/ld\+json(?:;[^"\'>\s]*)?["\']?[^>]*>(.*?)</script>',
     re.I | re.S,
 )
 
 
-def _iter_job_postings(obj) -> list[dict]:
-    """Recursively collect schema.org JobPosting dicts from a JSON-LD block."""
+class _CareerHTMLParser(HTMLParser):
+    """Stdlib HTMLParser extracting JSON-LD script bodies and alternate RSS/Atom feed links."""
+
+    def __init__(self) -> None:
+        super().__init__(convert_charrefs=False)
+        self.jsonld_blocks: list[str] = []
+        self.feed_links: list[tuple[str, str]] = []
+        self._in_jsonld = False
+        self._buf: list[str] = []
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        t = tag.lower()
+        amap = {k.lower(): (v or "") for k, v in attrs}
+        if t == "script":
+            ctype = amap.get("type", "").split(";", 1)[0].strip().lower()
+            if ctype == "application/ld+json":
+                self._in_jsonld = True
+                self._buf = []
+        elif t == "link":
+            rel = amap.get("rel", "").lower().split()
+            ctype = amap.get("type", "").split(";", 1)[0].strip().lower()
+            href = amap.get("href", "").strip()
+            if "alternate" in rel and href and ctype in ("application/rss+xml", "application/atom+xml", "application/xml", "text/xml"):
+                self.feed_links.append((ctype, href))
+
+    def handle_data(self, data: str) -> None:
+        if self._in_jsonld:
+            self._buf.append(data)
+
+    def handle_endtag(self, tag: str) -> None:
+        if tag.lower() == "script" and self._in_jsonld:
+            raw_block = "".join(self._buf).strip()
+            raw_block = re.sub(r"^\s*(?:<!--|/\*\s*<!\[CDATA\[\s*\*/|//\s*<!\[CDATA\[)", "", raw_block)
+            raw_block = re.sub(r"(?:-->|/\*\s*\]\]>\s*\*/|//\s*\]\]>)\s*$", "", raw_block)
+            if raw_block:
+                self.jsonld_blocks.append(raw_block.strip())
+            self._in_jsonld = False
+            self._buf = []
+
+
+def extract_jsonld_blocks(html: str) -> list[str]:
+    """Extract application/ld+json script blocks using stdlib HTMLParser with regex fallback."""
+    parser = _CareerHTMLParser()
+    try:
+        parser.feed(html or "")
+        parser.close()
+    except Exception:
+        pass
+    if parser.jsonld_blocks:
+        return parser.jsonld_blocks
+    return [b.strip() for b in JSONLD_SCRIPT_RE.findall(html or "") if b.strip()]
+
+
+def extract_alternate_feed_links(html: str, page_url: str) -> list[tuple[str, str]]:
+    """Extract resolved <link rel="alternate" type="application/rss+xml|atom+xml"> hrefs."""
+    parser = _CareerHTMLParser()
+    try:
+        parser.feed(html or "")
+        parser.close()
+    except Exception:
+        return []
+    out: list[tuple[str, str]] = []
+    seen: set[str] = set()
+    for ctype, href in parser.feed_links:
+        resolved = urljoin(page_url, html_lib.unescape(href)) if page_url else html_lib.unescape(href)
+        if resolved.lower().startswith(("http://", "https://")) and resolved not in seen:
+            seen.add(resolved)
+            out.append((ctype, resolved))
+    return out
+
+
+def _is_job_posting_type(val) -> bool:
+    types = [val] if isinstance(val, str) else (val if isinstance(val, list) else [])
+    for x in types:
+        s = str(x).strip().lower()
+        if s == "jobposting" or s.endswith(":jobposting") or s.endswith("/jobposting"):
+            return True
+    return False
+
+
+def _iter_job_postings(obj, *, parent_url: str | None = None) -> list[dict]:
+    """Recursively collect schema.org JobPosting dicts from JSON-LD (@graph, ItemList, nested)."""
     out: list[dict] = []
     if isinstance(obj, list):
         for item in obj:
-            out.extend(_iter_job_postings(item))
+            out.extend(_iter_job_postings(item, parent_url=parent_url))
     elif isinstance(obj, dict):
-        t = obj.get("@type")
-        types = [t] if isinstance(t, str) else (t if isinstance(t, list) else [])
-        if any(str(x).lower() == "jobposting" for x in types):
-            out.append(obj)
+        cur_url = obj.get("url") if isinstance(obj.get("url"), str) else parent_url
+        if _is_job_posting_type(obj.get("@type")):
+            if parent_url and not obj.get("url"):
+                out.append({**obj, "url": parent_url})
+            else:
+                out.append(obj)
         graph = obj.get("@graph")
         if graph:
-            out.extend(_iter_job_postings(graph))
-        for key in ("itemListElement", "mainEntity", "item"):
+            out.extend(_iter_job_postings(graph, parent_url=cur_url))
+        for key in ("itemListElement", "mainEntity", "item", "hasPart", "mainEntityOfPage"):
             if key in obj:
-                out.extend(_iter_job_postings(obj[key]))
+                out.extend(_iter_job_postings(obj[key], parent_url=cur_url))
     return out
 
 
@@ -411,12 +584,58 @@ def parse_bamboohr(raw: bytes, slug: str, make_posting) -> list[dict]:
     return out
 
 
-def parse_jsonld_career_page(raw: bytes, make_posting, *, page_url: str = "") -> list[dict]:
+_SWEDEN_HINTS = ("se", "swe", "sweden", "sverige")
+
+
+def _extract_jsonld_location(jp: dict) -> tuple[str | None, str | None]:
+    """Extract best (city, country) across all jobLocation entries, preferring Sweden when present."""
+    loc_raw = jp.get("jobLocation")
+    locs = loc_raw if isinstance(loc_raw, list) else ([loc_raw] if loc_raw is not None else [])
+    parsed: list[tuple[str | None, str | None]] = []
+    for loc_obj in locs:
+        if isinstance(loc_obj, str) and loc_obj.strip():
+            parsed.append((loc_obj.strip(), None))
+            continue
+        if not isinstance(loc_obj, dict):
+            continue
+        addr = loc_obj.get("address")
+        if isinstance(addr, str) and addr.strip():
+            parsed.append((addr.strip(), None))
+            continue
+        if isinstance(addr, dict):
+            city = addr.get("addressLocality") or addr.get("addressRegion")
+            country = addr.get("addressCountry")
+            if isinstance(country, dict):
+                country = country.get("name") or country.get("identifier")
+            parsed.append((str(city).strip() if city else None, str(country).strip() if country else None))
+    for city, country in parsed:
+        if country and country.lower() in _SWEDEN_HINTS:
+            return city, country
+    if parsed:
+        return parsed[0]
+    # Fallback for remote-in-Sweden postings using applicantLocationRequirements
+    req = jp.get("applicantLocationRequirements")
+    reqs = req if isinstance(req, list) else ([req] if req is not None else [])
+    for r in reqs:
+        name = r.get("name") if isinstance(r, dict) else (str(r) if isinstance(r, str) else None)
+        if name and name.strip().lower() in _SWEDEN_HINTS:
+            return None, name.strip()
+    return None, None
+
+
+def parse_jsonld_career_page(
+    raw: bytes,
+    make_posting,
+    *,
+    page_url: str = "",
+    today_str: str | None = None,
+) -> list[dict]:
     """Extract schema.org JobPosting objects from a public career page's JSON-LD scripts."""
     html = raw.decode("utf-8", errors="replace")
+    check_day = today_str or datetime.now(timezone.utc).date().isoformat()
     postings: list[dict] = []
     seen_keys: set[tuple[str, str]] = set()
-    for block in JSONLD_SCRIPT_RE.findall(html):
+    for block in extract_jsonld_blocks(html):
         try:
             data = json.loads(block.strip())
         except ValueError:
@@ -425,22 +644,25 @@ def parse_jsonld_career_page(raw: bytes, make_posting, *, page_url: str = "") ->
             title = jp.get("title") or jp.get("name")
             if not title:
                 continue
-            loc_obj = jp.get("jobLocation")
-            if isinstance(loc_obj, list):
-                loc_obj = loc_obj[0] if loc_obj else None
-            addr = (loc_obj.get("address") if isinstance(loc_obj, dict) else None) or {}
-            city = addr.get("addressLocality") or addr.get("addressRegion") if isinstance(addr, dict) else None
-            country = addr.get("addressCountry") if isinstance(addr, dict) else None
-            if isinstance(country, dict):
-                country = country.get("name")
-            loc_type = str(jp.get("jobLocationType") or "").upper()
-            is_remote = True if "TELECOMMUTE" in loc_type else None
+            valid_through = str(jp.get("validThrough") or "")[:10]
+            if len(valid_through) == 10 and valid_through[4:5] == "-" and valid_through < check_day:
+                continue
+            city, country = _extract_jsonld_location(jp)
+            lt_raw = jp.get("jobLocationType")
+            loc_type = " ".join(str(x) for x in (lt_raw if isinstance(lt_raw, list) else [lt_raw]) if x).upper()
+            is_remote = True if "TELECOMMUTE" in loc_type else (False if any(k in loc_type for k in ("ONSITE", "ON_SITE")) else None)
+            wp_model = "remote" if is_remote else ("hybrid" if "HYBRID" in loc_type else ("onsite" if is_remote is False else None))
             emp_type = jp.get("employmentType")
             if isinstance(emp_type, list):
                 emp_type = ", ".join(str(x) for x in emp_type if x)
             ident = jp.get("identifier")
             req_id = ident.get("value") if isinstance(ident, dict) else ident
-            raw_url = jp.get("url") if isinstance(jp.get("url"), str) else ""
+            raw_url = ""
+            for cand_key in ("url", "@id", "sameAs"):
+                val = jp.get(cand_key)
+                if isinstance(val, str) and val.strip():
+                    raw_url = val.strip()
+                    break
             url = urljoin(page_url, raw_url) if (raw_url and page_url) else (raw_url or page_url)
             if url and not str(url).lower().startswith(("http://", "https://")):
                 url = page_url
@@ -458,7 +680,130 @@ def parse_jsonld_career_page(raw: bytes, make_posting, *, page_url: str = "") ->
                 req_id,
                 description=jp.get("description"),
                 employment_type=emp_type,
-                workplace_model="remote" if is_remote else None,
+                workplace_model=wp_model,
                 application_deadline=jp.get("validThrough"),
             ))
     return postings
+
+
+def parse_rss_or_atom_career_feed(raw: bytes, make_posting, *, page_url: str = "") -> list[dict]:
+    """Parse public RSS 2.0 or Atom 1.0 career feeds via stdlib ElementTree."""
+    root = ElementTree.fromstring(raw)
+    tag = root.tag.lower()
+    postings: list[dict] = []
+    seen: set[str] = set()
+    if tag.endswith("feed"):
+        # Atom 1.0
+        ns = "{http://www.w3.org/2005/Atom}" if root.tag.startswith("{") else ""
+        for entry in root.findall(f"{ns}entry"):
+            title = (entry.findtext(f"{ns}title") or "").strip()
+            link = ""
+            for lk in entry.findall(f"{ns}link"):
+                href = (lk.attrib.get("href") or "").strip()
+                if href and (lk.attrib.get("rel") in (None, "", "alternate") or not link):
+                    link = urljoin(page_url, href) if page_url else href
+            if not title or not link or link in seen:
+                continue
+            seen.add(link)
+            pub = entry.findtext(f"{ns}published") or entry.findtext(f"{ns}updated")
+            eid = entry.findtext(f"{ns}id") or link
+            desc = entry.findtext(f"{ns}content") or entry.findtext(f"{ns}summary")
+            postings.append(make_posting(title, None, "Sweden", None, pub, link, eid, description=desc))
+        return postings
+
+    # RSS 2.0 (require explicit <rss>/<rdf> or <channel> so XHTML error pages never pass as valid_empty)
+    if not (tag.endswith("rss") or tag.endswith("rdf") or root.find("channel") is not None):
+        raise ValueError("Invalid RSS/Atom XML")
+    for item in root.findall(".//item"):
+        title = (item.findtext("title") or "").strip()
+        link = (item.findtext("link") or "").strip()
+        if link and page_url:
+            link = urljoin(page_url, link)
+        if not title or not link or link in seen:
+            continue
+        seen.add(link)
+        pub_raw = item.findtext("pubDate")
+        pub = None
+        if pub_raw:
+            try:
+                pub = parsedate_to_datetime(pub_raw).date().isoformat()
+            except (ValueError, TypeError):
+                pub = str(pub_raw)[:10]
+        guid = item.findtext("guid") or link
+        desc = item.findtext("description")
+        postings.append(make_posting(title, None, "Sweden", None, pub, link, guid, description=desc))
+    return postings
+
+
+SITEMAP_JOB_LEAF_RE = re.compile(
+    r"/(?:jobs?|jobb|lediga[-_]jobb|karriar|careers?|vacancies|positions?|openings?|tjanster|annons)/[^/?#]{3,}",
+    re.I,
+)
+
+
+def extract_sitemap_job_urls(raw: bytes, *, max_urls: int = 50) -> list[str]:
+    """Extract job-detail leaf URLs from a public XML sitemap, newest <lastmod> first."""
+    try:
+        root = ElementTree.fromstring(raw)
+    except ElementTree.ParseError:
+        return []
+    entries: list[tuple[str, str]] = []
+    for elem in root.iter():
+        if elem.tag.lower().endswith("}url") or elem.tag.lower() == "url":
+            loc = ""
+            lastmod = ""
+            for child in elem:
+                ct = child.tag.lower()
+                if ct.endswith("}loc") or ct == "loc":
+                    loc = (child.text or "").strip()
+                elif ct.endswith("}lastmod") or ct == "lastmod":
+                    lastmod = (child.text or "").strip()
+            if loc.startswith(("http://", "https://")) and SITEMAP_JOB_LEAF_RE.search(urlparse(loc).path or ""):
+                entries.append((lastmod, loc))
+    entries.sort(key=lambda pair: (pair[0], pair[1]), reverse=True)
+    seen: set[str] = set()
+    out: list[str] = []
+    for _lm, loc in entries:
+        if loc not in seen:
+            seen.add(loc)
+            out.append(loc)
+            if len(out) >= max_urls:
+                break
+    return out
+
+
+def fetch_sitemap_job_list(
+    http,
+    sitemap_url: str,
+    make_posting,
+    *,
+    safe_get_fn,
+    max_detail_pages: int = 15,
+    resolve_dns: bool = True,
+) -> tuple[list[dict], bool, bytes]:
+    """Bounded sitemap -> job-detail JSON-LD extraction (never crawls general website pages)."""
+    resp = safe_get_fn(http, sitemap_url, timeout=10, resolve_dns=resolve_dns)
+    resp.raise_for_status()
+    if getattr(resp, "status_code", 0) != 200:
+        raise ValueError("Incomplete sitemap response")
+    raw_sitemap = getattr(resp, "content", b"") or b""
+    leaf_urls = extract_sitemap_job_urls(raw_sitemap, max_urls=max_detail_pages + 5)
+    truncated = len(leaf_urls) > max_detail_pages
+    postings: list[dict] = []
+    seen_urls: set[str] = set()
+    for idx, leaf in enumerate(leaf_urls[:max_detail_pages]):
+        if idx > 0:
+            time.sleep(0.2)
+        try:
+            d_resp = safe_get_fn(http, leaf, timeout=10, resolve_dns=resolve_dns)
+            if getattr(d_resp, "status_code", 0) != 200:
+                continue
+            found = parse_jsonld_career_page(getattr(d_resp, "content", b"") or b"", make_posting, page_url=leaf)
+            for p in found:
+                pu = p.get("url") or leaf
+                if pu not in seen_urls:
+                    seen_urls.add(pu)
+                    postings.append(p)
+        except Exception:
+            continue
+    return postings, truncated, raw_sitemap

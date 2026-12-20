@@ -92,15 +92,19 @@ RSS_LINK_RE = re.compile(
     re.I,
 )
 SINGLE_JOB_LEAF_RE = re.compile(
-    r"/(?:karri(?:a|ä)r|jobb|lediga[-_]?jobb|careers?|jobs|positions?|vacancies|openings)/[^/?#]{3,}(?:/[^/?#]+)*/?$",
+    r"/(?:karri(?:a|ä)r|jobb|lediga[-_]?jobb|careers?|jobs|positions?|vacancies|openings|annons|tjanst(?:er)?|rekrytering|ad)/[^/?#]{3,}(?:/[^/?#]+)*/?$",
     re.I,
 )
-JSONLD_RE = re.compile(r'<script[^>]+type=["\']application/ld\+json["\'][^>]*>(.*?)</script>', re.I | re.S)
+SINGLE_JOB_QUERY_RE = re.compile(r"(?:^|&)(?:job|id|ad|position|vacancy|jobid|annons)=", re.I)
+CAREER_HUB_EXACT_RE = re.compile(
+    r"^/(?:[a-z]{2}(?:-[a-z]{2})?/)?(?:karri(?:a|ä)r|jobb|lediga[-_]?jobb|careers?|jobs|vacancies|positions?|openings|tjanster|work[-_]?with[-_]?us|join[-_]?us)/?$",
+    re.I,
+)
 TEAMTAILOR_ASSET_RE = re.compile(r"cdn\.teamtailor\.com|teamtailor-production", re.I)
 VARBI_HTML_RE = re.compile(r"https://([\w-]+)\.varbi\.com/(?:se|en)/", re.I)
 CAREER_HREF_RE = re.compile(r'<a[^>]+href=["\']([^"\'#]+)["\']', re.I)
 CAREER_PATH_RE = re.compile(
-    r"/(?:karri(?:a|ä)r|jobb|lediga[-_]?jobb|careers?|jobs|work[-_]?with[-_]?us|join[-_]?us)(?:/|$|\?)",
+    r"/(?:karri(?:a|ä)r|jobb|lediga[-_]?jobb|careers?|jobs|work[-_]?with[-_]?us|join[-_]?us|vacancies|positions?|openings|tjanster|rekrytering)(?:/|$|\?)",
     re.I,
 )
 BLOCKED_HOSTS = frozenset({"localhost", "metadata.google.internal", "169.254.169.254"})
@@ -275,7 +279,10 @@ def verify_teamtailor_custom(http, host: str, *, resolve_dns: bool = True, timeo
 
 
 def _is_single_job_leaf_url(page_url: str) -> bool:
-    path = urlparse(page_url or "").path or ""
+    parsed = urlparse(page_url or "")
+    path = parsed.path or ""
+    if SINGLE_JOB_QUERY_RE.search(parsed.query or ""):
+        return True
     return bool(SINGLE_JOB_LEAF_RE.search(path))
 
 
@@ -283,7 +290,7 @@ def classify_jsonld_html(html: str, page_url: str) -> tuple[str, int]:
     """Distinguish a multi-job listing page from an individual job detail page in JSON-LD."""
     postings: list[dict] = []
     has_collection_type = False
-    for block in JSONLD_RE.findall(html or ""):
+    for block in ats_adapters.extract_jsonld_blocks(html or ""):
         if "jobposting" not in block.lower():
             continue
         try:
@@ -307,7 +314,10 @@ def classify_jsonld_html(html: str, page_url: str) -> tuple[str, int]:
         return "listing", count
     if _is_single_job_leaf_url(page_url):
         return "single_job_detail", count
-    return "listing", count
+    path = urlparse(page_url or "").path or ""
+    if CAREER_HUB_EXACT_RE.match(path):
+        return "listing", count
+    return "single_job_detail", count
 
 
 def _has_valid_jsonld_jobposting(block: str) -> bool:
@@ -354,7 +364,7 @@ def detect_ats_from_html(
         host = (urlparse(page_url).hostname or "").lower()
         if host and not _is_non_company_host(host):
             return ("teamtailor_custom", host)
-    for block in JSONLD_RE.findall(html):
+    for block in ats_adapters.extract_jsonld_blocks(html):
         if "jobposting" in block.lower():
             ext_ld = ats_adapters.detect_extended_board(block)
             if ext_ld:
@@ -366,6 +376,16 @@ def detect_ats_from_html(
                         return None
                 encoded_url = quote(page_url, safe="")
                 return ("jsonld_career_page", encoded_url)
+    # Generic public RSS/Atom career feeds linked from a career page (reject generic homepage blog feeds)
+    for _ctype, feed_url in ats_adapters.extract_alternate_feed_links(html, page_url):
+        fpath = (urlparse(feed_url).path or "").lower()
+        fhost = (urlparse(feed_url).hostname or "").lower()
+        if not fhost or _is_non_company_host(fhost):
+            continue
+        if fpath.endswith("/jobs.rss"):
+            continue
+        if CAREER_PATH_RE.search(fpath) and not any(tok in fpath for tok in ("/comments", "/news", "/nyheter", "/blog", "/press")):
+            return ("rss_career_feed", quote(feed_url, safe=""))
     return None
 
 
@@ -474,8 +494,13 @@ def discover_sitemap_career_urls(
         nested = _scan_xml(resp.text)
         if len(career_urls) < max_urls and nested and child_checked < 1:
             child_checked += 1
+            # Prioritize career-named child sitemaps before generic nested[0]
+            career_child = next(
+                (u for u in nested if any(tok in u.lower() for tok in ("job", "career", "karriar", "vacanc", "position", "tjanst"))),
+                nested[0],
+            )
             try:
-                c_resp = safe_get(http, nested[0], timeout=8, resolve_dns=resolve_dns)
+                c_resp = safe_get(http, career_child, timeout=8, resolve_dns=resolve_dns)
                 if getattr(c_resp, "status_code", 0) == 200 and getattr(c_resp, "text", None):
                     _scan_xml(c_resp.text)
             except Exception:

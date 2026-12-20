@@ -397,28 +397,64 @@ def personio(raw: bytes) -> list[dict]:
 
 
 VARBI_LINK = re.compile(r'href="([^"]*what:job/jobID:(\d+)[^"]*)"[^>]*>([^<]+)<', re.I)
+VARBI_SEO_ROW = re.compile(
+    r'class="[^"]*position-list-row[^"]*"(.*?)(?=class="[^"]*position-list-row[^"]*"|</section>|</main>|$)',
+    re.I | re.S,
+)
+VARBI_SEO_LINK = re.compile(
+    r'href="([^"]*/job/[^"\s]+?-(\d+)\.html(?:\?[^"]*)?)"[^>]*>\s*([^<]+?)\s*<',
+    re.I,
+)
+VARBI_TOWN = re.compile(r'class="[^"]*\btown\b[^"]*"[^>]*>\s*([^<]+?)\s*<', re.I)
 VARBI_DATE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 
 
 def varbi(raw: bytes) -> list[dict]:
-    """Parse public static HTML job listings from <slug>.varbi.com/se/."""
+    """Parse public static HTML job listings from <slug>.varbi.com/se/ (both SEO /job/...-<id>.html and legacy)."""
     text = raw.decode("utf-8", errors="replace")
-    grouped: dict[str, dict] = {}
-    for href, jid, label in VARBI_LINK.findall(text):
-        clean = " ".join(html_lib.unescape(label).split())
-        if not clean:
+    out: list[dict] = []
+    seen_ids: set[str] = set()
+
+    # 1. Current Varbi HTML layout (position-list-row with /job/<town>/<slug>-<id>.html)
+    for block in VARBI_SEO_ROW.findall(text):
+        m = VARBI_SEO_LINK.search(block)
+        if not m:
             continue
-        entry = grouped.setdefault(jid, {"url": href, "cells": []})
-        if clean not in entry["cells"]:
-            entry["cells"].append(clean)
-    out = []
-    for jid, info in grouped.items():
-        cells = info["cells"]
-        title = cells[0] if cells else ""
-        if not title:
+        href, jid, raw_title = m.group(1), m.group(2), m.group(3)
+        title = " ".join(html_lib.unescape(raw_title).split())
+        if not title or jid in seen_ids:
             continue
-        location = next((c for c in cells[1:] if not VARBI_DATE.match(c)), None)
-        out.append(posting(title, location, "Sweden", None, None, info["url"], jid))
+        seen_ids.add(jid)
+        tm = VARBI_TOWN.search(block)
+        location = " ".join(html_lib.unescape(tm.group(1)).split()) if tm else None
+        out.append(posting(title, location, "Sweden", None, None, href, jid))
+
+    # 1b. Direct SEO link fallback if position-list-row wrapper is absent
+    if not out:
+        for href, jid, raw_title in VARBI_SEO_LINK.findall(text):
+            title = " ".join(html_lib.unescape(raw_title).split())
+            if not title or jid in seen_ids:
+                continue
+            seen_ids.add(jid)
+            out.append(posting(title, None, "Sweden", None, None, href, jid))
+
+    # 2. Legacy Varbi layout (what:job/jobID:<id>)
+    if not out:
+        grouped: dict[str, dict] = {}
+        for href, jid, label in VARBI_LINK.findall(text):
+            clean = " ".join(html_lib.unescape(label).split())
+            if not clean:
+                continue
+            entry = grouped.setdefault(jid, {"url": href, "cells": []})
+            if clean not in entry["cells"]:
+                entry["cells"].append(clean)
+        for jid, info in grouped.items():
+            cells = info["cells"]
+            title = cells[0] if cells else ""
+            if not title:
+                continue
+            location = next((c for c in cells[1:] if not VARBI_DATE.match(c)), None)
+            out.append(posting(title, location, "Sweden", None, None, info["url"], jid))
     return out
 
 
@@ -456,6 +492,8 @@ FEEDS = {
     "bamboohr": ("https://{slug}.bamboohr.com/careers/list", bamboohr),
     "workday": ("workday://{slug}", None),
     "jsonld_career_page": ("jsonld://{slug}", None),
+    "rss_career_feed": ("rss://{slug}", None),
+    "sitemap_job_list": ("sitemap://{slug}", None),
 }
 SR_MAX_PAGES = 10
 TEAMTAILOR_PAGE_SIZE = 100
@@ -510,8 +548,10 @@ def _resp_cache_headers(response) -> tuple[str | None, str | None]:
 
 
 def _is_valid_empty_varbi(raw: bytes) -> bool:
-    """Confirm a 0-job Varbi 200 OK page is a genuine Varbi career portal, not a generic error page."""
+    """Confirm a 0-job Varbi 200 OK page is genuinely empty, not an unparsed active board or error page."""
     text = raw.decode("utf-8", errors="ignore").lower()
+    if "position-list-row" in text or VARBI_SEO_LINK.search(text) or VARBI_LINK.search(text):
+        return False
     return "varbi" in text and any(
         tok in text for tok in ("lediga", "vacancies", "inga lediga", "inga tjänster", "mynetwork", "recruit")
     )
@@ -522,9 +562,127 @@ def _board_completeness(system: str, positions_count: int, truncated: bool) -> s
         if system in ("teamtailor", "teamtailor_custom") and positions_count == TEAMTAILOR_PAGE_SIZE:
             return "likely_truncated"
         return "partial"
-    if system in ("varbi", "jsonld_career_page"):
+    if system in ("varbi", "jsonld_career_page", "rss_career_feed", "sitemap_job_list"):
         return "unknown"
     return "complete"
+
+
+def _completeness_evidence(system: str, positions_count: int, truncated: bool, comp: str) -> str:
+    if comp == "failed":
+        return "incomplete_response"
+    if comp == "likely_truncated":
+        return "repeated_page"
+    if comp == "partial":
+        return "response_limit_reached"
+    if comp == "unknown":
+        if system == "varbi" and positions_count == 0:
+            return "explicit_empty_inventory"
+        return "reference_unavailable"
+    if positions_count == 0:
+        return "explicit_empty_inventory"
+    if system in ("workday", "smartrecruiters", "greenhouse"):
+        return "provider_reported_total"
+    return "pagination_exhausted"
+
+
+def classify_board_error(error: Exception) -> str:
+    """Classify any ATS fetch/parse exception into a concise 16-label safe error taxonomy."""
+    import json as _json
+    import socket
+    import ssl
+    from xml.etree import ElementTree as _ET
+    import requests as _req
+
+    msg = str(error or "")
+    low = msg.lower()
+    if isinstance(error, ats_adapters.RateLimitCooldownError):
+        return "rate_limited"
+    resp = getattr(error, "response", None)
+    code = getattr(resp, "status_code", None)
+    if "suspected transient empty" in low:
+        return "transient_empty_guard"
+    if "suspected partial ats drop" in low:
+        return "partial_drop_guard"
+    if code == 429:
+        return "rate_limited"
+    if code in (401, 403):
+        return "access_restricted"
+    if code in (404, 410) or "invalid workday board slug" in low:
+        return "invalid_tenant"
+    if isinstance(code, int) and 500 <= code < 600:
+        return "server_5xx"
+    if isinstance(error, _req.TooManyRedirects) or "too many redirects" in low:
+        return "redirect_error"
+    if "byte limit" in low:
+        return "oversized_response"
+    if isinstance(error, (_req.exceptions.SSLError, ssl.SSLError)) or "ssl" in low or "certificate" in low:
+        return "tls_error"
+    if isinstance(error, _req.exceptions.ConnectTimeout):
+        return "connect_timeout"
+    if isinstance(error, (_req.exceptions.ReadTimeout, TimeoutError, socket.timeout)):
+        return "read_timeout"
+    if isinstance(error, socket.gaierror) or any(
+        tok in low for tok in ("nameresolutionerror", "could not resolve host", "name or service not known", "getaddrinfo")
+    ):
+        return "dns_error"
+    if isinstance(error, _json.JSONDecodeError):
+        doc_snip = (getattr(error, "doc", "") or "")[:64].lstrip().lower()
+        if doc_snip.startswith(("<html", "<!doctype")):
+            return "unexpected_html"
+        return "invalid_json"
+    if isinstance(error, _ET.ParseError):
+        return "invalid_xml"
+    if any(tok in low for tok in ("invalid teamtailor rss", "invalid personio xml", "invalid jobylon xml", "invalid rss/atom xml")):
+        return "invalid_xml"
+    if isinstance(error, KeyError) or any(
+        tok in low
+        for tok in (
+            "expected ats listing array",
+            "missing workday external path",
+            "invalid workday total",
+            "invalid smartrecruiters",
+            "incomplete ats feed",
+            "ats feed count mismatch",
+            "invalid ats positions",
+            "unverifiable ats listings",
+            "no verifiable jobposting list",
+            "single-job detail page",
+        )
+    ):
+        return "missing_field"
+    if isinstance(error, _req.RequestException):
+        return "connect_timeout"
+    return "missing_field"
+
+
+def interleave_boards(selected: list[tuple[str, str]]) -> list[tuple[str, str]]:
+    """Round-robin boards across provider/cluster buckets so Workday clusters are never burst back-to-back."""
+    buckets: dict[str, list[tuple[str, str]]] = {}
+    for item in selected:
+        system, slug = item
+        if system == "workday":
+            try:
+                host, _t, _s = ats_adapters.parse_workday_slug(slug)
+                bkey = ats_adapters.ProviderRequestManager.bucket_for("workday", f"https://{host}/")
+            except ValueError:
+                bkey = "workday:default"
+        else:
+            bkey = system
+        buckets.setdefault(bkey, []).append(item)
+    ordered_keys = list(buckets.keys())
+    out: list[tuple[str, str]] = []
+    idx = 0
+    while True:
+        added = False
+        for k in ordered_keys:
+            lst = buckets[k]
+            if idx < len(lst):
+                out.append(lst[idx])
+                added = True
+        if not added:
+            break
+        idx += 1
+    return out
 
 
 def _canonical_discovery_method(sources: list[str] | tuple[str, ...], disc_method: str | None = None) -> str:
@@ -556,6 +714,9 @@ def _valid_positions(rows) -> bool:
     )
 
 
+_ACTIVE_REQ_MGR: ats_adapters.ProviderRequestManager | None = None
+
+
 def read_board_conditional(
     http,
     system: str,
@@ -563,6 +724,7 @@ def read_board_conditional(
     *,
     prev_state: dict | None = None,
     resolve_dns: bool = True,
+    req_mgr: ats_adapters.ProviderRequestManager | None = None,
 ) -> tuple[list[dict], bool, bool, str | None, str | None]:
     """Conditional board read -> (positions, truncated, not_modified, etag, last_modified).
 
@@ -581,7 +743,7 @@ def read_board_conditional(
         host, tenant, site = ats_adapters.parse_workday_slug(slug)
         url = f"https://{host}/wday/cxs/{tenant}/{site}/jobs"
         try:
-            found, truncated, first_raw = ats_adapters.fetch_workday(http, slug, posting)
+            found, truncated, first_raw = ats_adapters.fetch_workday(http, slug, posting, req_mgr=req_mgr or _ACTIVE_REQ_MGR)
         except Exception as error:
             rawstore.record_error(SOURCE, relative, url, error)
             raise
@@ -603,6 +765,35 @@ def read_board_conditional(
         rawstore.store(SOURCE, relative, response.content, url=page_url, served=getattr(response, "headers", None))
         etag, lm = _resp_cache_headers(response)
         return found, False, False, etag, lm
+    if system == "rss_career_feed":
+        feed_url = unquote(slug)
+        try:
+            response = safe_get(http, feed_url, timeout=10, resolve_dns=resolve_dns)
+            response.raise_for_status()
+            if response.status_code != 200:
+                raise ValueError("Incomplete career feed")
+            found = ats_adapters.parse_rss_or_atom_career_feed(response.content, posting, page_url=feed_url)
+            if not _valid_positions(found):
+                raise ValueError("Unverifiable ATS listings")
+        except Exception as error:
+            rawstore.record_error(SOURCE, relative, feed_url, error)
+            raise
+        rawstore.store(SOURCE, relative, response.content, url=feed_url, served=getattr(response, "headers", None))
+        etag, lm = _resp_cache_headers(response)
+        return found, False, False, etag, lm
+    if system == "sitemap_job_list":
+        sm_url = unquote(slug)
+        try:
+            found, truncated, raw_sm = ats_adapters.fetch_sitemap_job_list(
+                http, sm_url, posting, safe_get_fn=safe_get, resolve_dns=resolve_dns
+            )
+            if not found or not _valid_positions(found):
+                raise ValueError("No verifiable JobPosting list")
+        except Exception as error:
+            rawstore.record_error(SOURCE, relative, sm_url, error)
+            raise
+        rawstore.store(SOURCE, relative, raw_sm, url=sm_url)
+        return found, truncated, False, None, None
     if system not in FEEDS or FEEDS[system][1] is None:
         raise ValueError(f"Unsupported ATS provider: {system}")
     template, parse = FEEDS[system]
@@ -1003,8 +1194,11 @@ def run(
     not_modified_count = 0
     # Keep partial progress separate from the published daily snapshot. Check older boards
     # first within the selected set so late runs can continue across midnight.
+    global _ACTIVE_REQ_MGR
     selected = order[:max_boards]
     selected.sort(key=lambda k: board_state.get("/".join(k), {}).get("last_checked_at") or "")
+    selected = interleave_boards(selected)
+    _ACTIVE_REQ_MGR = ats_adapters.ProviderRequestManager()
     step_env = os.environ.get("PORTFOLIO_STEP_TIMEOUT_SECONDS")
     poll_budget = max(120, int(step_env.strip()) - 90) if (step_env and step_env.strip().isdigit()) else 2400
     saved = started
@@ -1033,7 +1227,8 @@ def run(
                 found_positions, truncated, not_mod, etag, lm = read_board_conditional(
                     http, system, slug, prev_state=prev_state,
                 )
-            if truncated and not (system in ("teamtailor", "teamtailor_custom") and len(found_positions) >= TEAMTAILOR_PAGE_SIZE):
+            allow_partial_systems = ("teamtailor", "teamtailor_custom", "sitemap_job_list")
+            if truncated and not (system in allow_partial_systems and len(found_positions) > 0):
                 row["truncated"] = True
                 raise ValueError("Truncated ATS feed")
             if not _valid_positions(found_positions):
@@ -1052,6 +1247,11 @@ def run(
             row["last_complete_at"] = day
             has_jobs = len(found_positions) > 0
             comp_label = _board_completeness(system, len(found_positions), truncated)
+            comp_ev = (
+                prev_state.get("completeness_evidence")
+                if (not_mod and prev_state.get("completeness_evidence"))
+                else _completeness_evidence(system, len(found_positions), truncated, comp_label)
+            )
             disc_entry_method = emp_disc_methods.get(key)
             current_method = _canonical_discovery_method(info.get("sources") or [], disc_entry_method)
             first_method = prev_state.get("first_discovery_method") or current_method
@@ -1067,9 +1267,11 @@ def run(
                 "gone": False,
                 "consecutive_failures": 0,
                 "last_error_status": None,
+                "error_category": None,
                 "verified": True,
                 "health_state": "active" if has_jobs else "valid_empty",
                 "completeness": comp_label,
+                "completeness_evidence": comp_ev,
                 "suspected_empty": False,
                 "suspected_drop": False,
                 "not_modified": not_mod,
@@ -1086,24 +1288,33 @@ def run(
                 truncated=truncated,
                 not_modified=not_mod,
                 completeness=comp_label,
+                completeness_evidence=comp_ev,
             )
             positions += [{"day": day, "board": key, "organisation_number": info["organisation_number"], **p}
                           for p in found_positions]
         except Exception as error:
             status_code = getattr(getattr(error, "response", None), "status_code", None)
             err = prev_state.get("pending_error") if prev_state.get("last_checked_at") == day else None
+            err_cat = (
+                prev_state.get("pending_error_category")
+                if prev_state.get("last_checked_at") == day and prev_state.get("pending_error_category")
+                else classify_board_error(error)
+            )
             fail_comp = _board_completeness(system, 0, True) if row.get("truncated") else "failed"
+            fail_ev = _completeness_evidence(system, 0, bool(row.get("truncated")), fail_comp)
             row.update(
                 status="failed",
                 positions=None,
                 truncated=row.get("truncated"),
                 completeness=fail_comp,
+                completeness_evidence=fail_ev,
                 error=err or type(error).__name__,
+                error_category=err_cat,
             )
             is_gone = status_code in (404, 410) or prev_state.get("gone", False)
             if is_gone:
                 h_state = "gone"
-            elif status_code == 429:
+            elif status_code == 429 or err_cat == "rate_limited":
                 h_state = "rate_limited"
             elif status_code in (401, 403):
                 h_state = "access_restricted"
@@ -1116,10 +1327,13 @@ def run(
             corrob = list(dict.fromkeys([*(prev_state.get("corroborating_methods") or []), first_method, current_method]))
             board_state[key] = {
                 **prev_state, "last_checked_at": day, "pending_error": row["error"],
+                "pending_error_category": err_cat,
                 "pending_truncated": row["truncated"],
                 "gone": is_gone,
                 "health_state": h_state,
+                "error_category": err_cat,
                 "completeness": fail_comp,
+                "completeness_evidence": fail_ev,
                 "first_discovered_at": first_at,
                 "first_discovery_method": first_method,
                 "corroborating_methods": corrob,
@@ -1138,11 +1352,13 @@ def run(
                     positions += [{"day": day, "board": key, "organisation_number": info["organisation_number"],
                                    "carried_forward": True, **p} for p in prev_pos]
         boards.append(row)
+    _ACTIVE_REQ_MGR = None
     ok = sum(1 for b in boards if b["status"] == "ok")
     # Only interrupted polls reuse same-day attempts. Retry every board after an outage.
     for state in board_state.values():
         state.pop("pending_success", None)
         state.pop("pending_error", None)
+        state.pop("pending_error_category", None)
         state.pop("pending_truncated", None)
     write_atomic(state_path, board_state)
     if not existing_boards:
