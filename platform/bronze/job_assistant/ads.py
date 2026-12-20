@@ -123,6 +123,7 @@ def project(ad: dict, seen: str) -> dict:
         "nice_to_have": skills(ad.get("nice_to_have")),
         "source_url": public_url(ad.get("webpage_url")) or f"https://arbetsformedlingen.se/platsbanken/annonser/{ad['id']}",
         "application_url": public_url(object_field(ad.get("application_details")).get("url")),
+        "employer_url": public_url(employer.get("url")),
         "application_deadline": ad.get("application_deadline") or None,
         "published": ad.get("publication_date"),
         "changed": source_time(ad),
@@ -364,7 +365,8 @@ def run(until: datetime, http=None, now=None, overlap: timedelta = timedelta(0),
     cursor_before = state.get(cursor_key)
     if reconcile and cursor_before == until.date().isoformat() and ads and state.get("fetched_until"):
         checkpoints.record_source_run(source_id="jobtech_jobsearch", run_id=run_id, started_at=now(),
-                                      finished_at=now(), outcome="skipped_cached")
+                                      finished_at=now(), outcome="skipped_cached",
+                                      cache_reason="already_reconciled_today")
         return {"outcome": "skipped_cached", "windows": [], "ads": len(ads),
                 "current": sum(1 for r in ads.values() if not r.get("removed_at"))}
     record = {"run_id": run_id, "started": now(), "windows": [], "outcome": "running"}

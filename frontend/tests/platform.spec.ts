@@ -228,3 +228,410 @@ test('an ad opens its record inspector and survives reload', async ({
     page.getByRole('heading', { name: 'Data Engineer 1', exact: true }),
   ).toBeVisible()
 })
+
+test('discovery tab renders employer funnel, method comparison, filters and inspector @mobile', async ({
+  page,
+}) => {
+  const rel = 'a'.repeat(64)
+  await page.route('**/data/delivery.json', (r) =>
+    r.fulfill({
+      json: {
+        manifest_url: 'https://data.antonernstsson.com/manifests/current.json',
+      },
+    }),
+  )
+  await page.route('**/manifests/current.json*', (r) =>
+    r.fulfill({
+      json: {
+        schema_version: 2,
+        snapshot: rel,
+        activated_at: at,
+        groups: {
+          'job-assistant': {
+            release: rel,
+            published_at: at,
+            key: `releases/job-assistant/${rel}/manifest.json`,
+            sha256: '0'.repeat(64),
+            bytes: 10,
+            dependencies: {},
+          },
+        },
+        routes: [],
+      },
+    }),
+  )
+  await page.route('**/status/platform-catalog.json*', (r) =>
+    r.fulfill({
+      json: {
+        ...catalog,
+        release: rel,
+        coverage: {
+          open_jobs: 120,
+          sources: [
+            {
+              name: 'platsbanken',
+              jobs: 80,
+              exclusive: 60,
+              first_finder_share: 0.7,
+              median_latency_hours: 1.5,
+              quality: 0.95,
+              share_of_open: 0.67,
+            },
+          ],
+          ats: {
+            monitored: 10,
+            ok: 9,
+            failed: 1,
+            active: 8,
+            empty: 1,
+            jobs: 40,
+            it_jobs: 30,
+          },
+          enrichment: {
+            employers: 100,
+            with_scb: 80,
+            with_domain: 40,
+            with_ats: 10,
+            with_reports: 35,
+            with_ted: 12,
+          },
+        },
+      },
+    }),
+  )
+  await page.route('**/status/platform/demo/intelligence.json*', (r) =>
+    r.fulfill({
+      json: {
+        schema: 1,
+        dataset: 'demo',
+        reconciliation: {
+          summary: {
+            dim_job_open_it: 120,
+            dim_platsbanken_open_it: 80,
+            dim_external_only_open_it: 40,
+            platsbanken_store_open_non_dup: 80,
+            platsbanken_same_source_canonical_merges: 0,
+            platsbanken_open_exact_duplicates: 0,
+          },
+          sources: [],
+        },
+        source_intelligence: {
+          catalog: [],
+          overlap_matrix: [],
+          windows: {},
+          discovery_funnel: {
+            availability: 'available',
+            provider: 'tavily',
+            day: '2026-12-18',
+            queries_last_run: 8,
+            used_month: 54,
+            monthly_cap: 400,
+            remaining_budget: 346,
+            total_candidates: 24,
+            detected_boards: 6,
+            net_new_boards: 4,
+            verified_boards: 4,
+            active_boards: 3,
+            canonical_open_it_jobs: 12,
+            exclusive_open_it_jobs: 9,
+          },
+        },
+        employer_coverage: {
+          summary: {
+            total_registered: 100,
+            verified_org_number: 90,
+            unresolved_name_only: 10,
+            corporate_eligible: 70,
+            public_sector: 20,
+            with_scb: 80,
+            with_sni: 80,
+            with_domain: 40,
+            with_ats_board: 10,
+            with_active_jobs: 30,
+            with_historical_jobs: 50,
+            with_annual_reports: 35,
+            corporate_annual_report_pct: 50,
+            with_ted_contracts: 12,
+          },
+          by_sector: [],
+          opportunities: [],
+        },
+        ats_health: { categories: {}, providers: [], boards: [] },
+        annual_reports: {
+          progress: {
+            processed_archives: 10,
+            remaining_archives: 20,
+            latest_available: null,
+            latest_committed: null,
+            files_read_last_run: 5,
+            bytes_received_last_run: 1000,
+            duration_seconds: 12,
+            estimated_runs_remaining: 4,
+            newly_followed_unscanned: 0,
+            matched_organisations: 35,
+            status: 'ok',
+          },
+          years: [],
+          employer_matrix: [],
+        },
+        quality_diagnostics: [],
+        discovery: {
+          availability: 'available',
+          day: '2026-12-18',
+          overview: {
+            total_employers: 90,
+            intermediaries: 8,
+            with_domain: 40,
+            with_high_confidence_domain: 32,
+            with_ats_detected: 12,
+            with_ats_verified: 10,
+            with_ats_active: 8,
+            ready_for_career_probe: 28,
+            needs_web_discovery: 42,
+            shared_portals_rejected: 5,
+          },
+          funnel: [
+            {
+              stage: 'registered_legal_employers',
+              label: 'Registered legal employers',
+              count: 90,
+              pct: 100,
+            },
+            {
+              stage: 'official_domain',
+              label: 'Official company domain',
+              count: 40,
+              pct: 44.4,
+            },
+          ],
+          methods: [
+            { method: 'homepage_link', count: 7 },
+            { method: 'sitemap', count: 3 },
+          ],
+          employers: [
+            {
+              org_number: '5560360793',
+              name: 'Nordic Cloud AB',
+              hq_city: 'Stockholm',
+              domain: 'nordiccloud.se',
+              domain_confidence: 'high_confidence',
+              domain_source: 'job_links_employer_url',
+              ats_board: 'greenhouse/nordiccloud',
+              ats_system: 'greenhouse',
+              discovery_method: 'homepage_link',
+              lifecycle_state: 'active',
+              health_state: 'active',
+              failure_category: null,
+              is_intermediary: false,
+              is_public_sector: false,
+              open_ads: 6,
+              historical_ads: 24,
+              ted_awards: 2,
+              priority_score: 74.2,
+              priority_tier: 'high',
+              priority_reasons: ['active_hiring:6_open_ads'],
+              next_step: 'monitor_active_board',
+              last_checked_at: '2026-12-18',
+            },
+          ],
+        },
+      },
+    }),
+  )
+  await page.goto('/#platform?view=coverage&tab=discovery')
+  await expect(
+    page.getByRole('heading', {
+      name: 'Autonomous employer discovery overview',
+    }),
+  ).toBeVisible()
+  await expect(page.getByText('homepage_link')).toBeVisible()
+  await page.getByLabel('Search discovery queue').fill('nordiccloud')
+  await page.getByRole('cell', { name: 'Nordic Cloud AB' }).click()
+  const dialog = page.getByRole('dialog', { name: 'Nordic Cloud AB' })
+  await expect(dialog.getByText('active_hiring:6_open_ads')).toBeVisible()
+  await expect(dialog.getByText('greenhouse/nordiccloud')).toBeVisible()
+})
+
+test('sources view separates health, freshness, execution outcome and explains cached/partial reasons @mobile', async ({
+  page,
+}) => {
+  const rel = 'b'.repeat(64)
+  await page.route('**/data/delivery.json', (r) =>
+    r.fulfill({
+      json: {
+        manifest_url: 'https://data.antonernstsson.com/manifests/current.json',
+      },
+    }),
+  )
+  await page.route('**/manifests/current.json*', (r) =>
+    r.fulfill({
+      json: {
+        schema_version: 2,
+        snapshot: rel,
+        activated_at: at,
+        groups: {
+          'job-assistant': {
+            release: rel,
+            published_at: at,
+            key: `releases/job-assistant/${rel}/manifest.json`,
+            sha256: '0'.repeat(64),
+            bytes: 10,
+            dependencies: {},
+          },
+        },
+        routes: [],
+      },
+    }),
+  )
+  await page.route('**/status/platform-catalog.json*', (r) =>
+    r.fulfill({
+      json: {
+        ...catalog,
+        release: rel,
+        coverage: {
+          open_jobs: 120,
+          sources: [],
+          ats: {
+            monitored: 906,
+            verified: 852,
+            failed: 54,
+            empty: 50,
+            active: 802,
+          },
+        },
+      },
+    }),
+  )
+  await page.route('**/status/platform/demo/intelligence.json*', (r) =>
+    r.fulfill({
+      json: {
+        schema: 1,
+        dataset: 'demo',
+        reconciliation: {
+          summary: {
+            dim_job_open_it: 120,
+            dim_platsbanken_open_it: 80,
+            dim_external_only_open_it: 40,
+            platsbanken_store_open_non_dup: 80,
+            platsbanken_same_source_canonical_merges: 0,
+            platsbanken_open_exact_duplicates: 0,
+          },
+          sources: [],
+        },
+        source_intelligence: {
+          catalog: [],
+          overlap_matrix: [],
+          windows: {},
+          discovery_funnel: {
+            availability: 'available',
+            provider: 'tavily',
+            day: '2026-12-19',
+            queries_last_run: 0,
+            used_month: 54,
+            monthly_cap: 400,
+            remaining_budget: 346,
+            total_candidates: 24,
+            detected_boards: 6,
+            verified_boards: 4,
+            active_boards: 3,
+            canonical_open_it_jobs: 12,
+            exclusive_open_it_jobs: 9,
+          },
+        },
+        employer_coverage: {
+          summary: {
+            total_registered: 100,
+            verified_org_number: 90,
+            unresolved_name_only: 10,
+            corporate_eligible: 70,
+            public_sector: 20,
+            with_scb: 80,
+            with_sni: 80,
+            with_domain: 40,
+            with_ats_board: 10,
+            with_active_jobs: 30,
+            with_historical_jobs: 50,
+            with_annual_reports: 35,
+            corporate_annual_report_pct: 50,
+            with_ted_contracts: 12,
+          },
+          by_sector: [],
+          opportunities: [],
+        },
+        ats_health: {
+          categories: { active: 802, empty: 50, network_or_parse_error: 17 },
+          completeness: { complete: 836, likely_truncated_100: 16 },
+          providers: [],
+          boards: [],
+        },
+        annual_reports: {
+          progress: {
+            processed_archives: 706,
+            remaining_archives: 404,
+            latest_available: null,
+            latest_committed: null,
+            files_read_last_run: 3,
+            bytes_received_last_run: 1000,
+            duration_seconds: 12,
+            estimated_runs_remaining: 135,
+            newly_followed_unscanned: 0,
+            matched_organisations: 3059,
+            status: 'partial_success',
+          },
+          years: [],
+          employer_matrix: [],
+        },
+        quality_diagnostics: [],
+        source_health: {
+          job_search: {
+            role: 'reconciliation',
+            execution_outcome: 'cached',
+            health: 'healthy',
+            freshness: 'fresh',
+            cadence_hours: 24,
+            last_collection_at: '2026-12-19T05:01:00Z',
+            last_full_success_at: '2026-12-19T05:01:00Z',
+            reason_code: 'already_reconciled_today',
+            completeness: null,
+          },
+          job_ats: {
+            role: 'ad_source',
+            execution_outcome: 'partial_success',
+            health: 'attention_required',
+            freshness: 'fresh',
+            cadence_hours: 24,
+            last_collection_at: '2026-12-19T05:54:00Z',
+            last_full_success_at: null,
+            reason_code: 'partial_board_failures',
+            completeness: {
+              current: 852,
+              total: 906,
+              unit: 'boards',
+              pct: 94.0,
+              status: 'partial',
+              truncated_boards: 16,
+            },
+          },
+        },
+      },
+    }),
+  )
+  await page.goto('/#platform?view=sources')
+  await expect(page.getByText('Reconciles Platsbanken')).toBeVisible()
+  await page.getByRole('button', { name: /JobSearch/ }).click()
+  const jsDialog = page.getByRole('dialog', { name: 'JobSearch' })
+  await expect(
+    jsDialog.getByText(/Daily reconciliation completed/),
+  ).toBeVisible()
+  await jsDialog.getByRole('button', { name: /Close/ }).click()
+
+  await page.getByRole('button', { name: /ATS ↗/ }).click()
+  const atsDialog = page.getByRole('dialog', { name: 'ATS' })
+  await expect(atsDialog.getByText(/852 of 906 boards verified/)).toBeVisible()
+  await atsDialog
+    .getByRole('button', { name: /network_or_parse_error: 17/ })
+    .click()
+  await expect(page).toHaveURL(
+    /view=coverage.*tab=ats.*atsCat=network_or_parse_error/,
+  )
+})

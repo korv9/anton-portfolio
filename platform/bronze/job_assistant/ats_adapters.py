@@ -11,11 +11,12 @@ import json
 import re
 import time
 from email.utils import parsedate_to_datetime
+from urllib.parse import urljoin
 from xml.etree import ElementTree
 
 from helpers.job_content import redact
 
-WORKDAY_MAX_PAGES = 10
+WORKDAY_MAX_PAGES = 25
 WORKDAY_PAGE_SIZE = 20
 WORKDAY_MAX_DETAILS = 25
 TAG_RE = re.compile(r"<[^>]+>")
@@ -414,6 +415,7 @@ def parse_jsonld_career_page(raw: bytes, make_posting, *, page_url: str = "") ->
     """Extract schema.org JobPosting objects from a public career page's JSON-LD scripts."""
     html = raw.decode("utf-8", errors="replace")
     postings: list[dict] = []
+    seen_keys: set[tuple[str, str]] = set()
     for block in JSONLD_SCRIPT_RE.findall(html):
         try:
             data = json.loads(block.strip())
@@ -438,7 +440,14 @@ def parse_jsonld_career_page(raw: bytes, make_posting, *, page_url: str = "") ->
                 emp_type = ", ".join(str(x) for x in emp_type if x)
             ident = jp.get("identifier")
             req_id = ident.get("value") if isinstance(ident, dict) else ident
-            url = jp.get("url") or page_url
+            raw_url = jp.get("url") if isinstance(jp.get("url"), str) else ""
+            url = urljoin(page_url, raw_url) if (raw_url and page_url) else (raw_url or page_url)
+            if url and not str(url).lower().startswith(("http://", "https://")):
+                url = page_url
+            dedup_key = (str(title).strip().lower(), str(req_id or url or "").strip().lower())
+            if dedup_key in seen_keys:
+                continue
+            seen_keys.add(dedup_key)
             postings.append(make_posting(
                 title,
                 city,

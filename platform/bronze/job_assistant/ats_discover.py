@@ -34,14 +34,20 @@ from xml.etree import ElementTree
 
 from bronze.job_assistant import ats_adapters  # noqa: E402
 from bronze.job_assistant._store import write_atomic  # noqa: E402
+from helpers.employer_resolution import is_non_company_host as _shared_is_non_company_host, root_domain  # noqa: E402
 from helpers.storage import rawstore  # noqa: E402
 
 PAUSE = 0.2  # seconds between probes per host
 RETRY = 30  # days before an employer without a found board is tried again
 RETRY_FOUND = 90  # days before a verified board is re-probed unless 404/410
+RETRY_FAILED = 14  # days before a gone/failed board org is re-probed after a no_board attempt
 DEFAULT_MAX_ORGS = int(os.environ.get("ATS_DISCOVER_MAX_ORGS", "500") or "500")
 MAX_REDIRECTS = 3
 MAX_CAREER_LINKS = 3
+MAX_RESPONSE_BYTES = 2_000_000  # 2 MB cap on fetched HTML/XML/JSON during discovery
+FALLBACK_CAREER_PATHS = ("/careers", "/karriar", "/jobs", "/jobb")
+SITEMAP_LOC_RE = re.compile(r"<loc>\s*([^<\s]+)\s*</loc>", re.I)
+ROBOTS_SITEMAP_RE = re.compile(r"^sitemap:\s*(\S+)", re.I | re.M)
 LEGAL = re.compile(
     r"\b(ab|publ|aktiebolag|sverige|sweden|svenska|scandinavia|nordic|group|holding|"
     r"i|och|&|ltd|as|oy|gmbh|inc)\b"
@@ -74,9 +80,19 @@ NON_COMPANY_HOSTS = frozenset({
     "indeed.com", "glassdoor.com", "monster.se", "jobbsafari.se",
     "careerbuilder.se", "facebook.com", "instagram.com", "x.com", "twitter.com",
 })
-NOT_A_SLUG = frozenset({"app", "www", "career", "careers", "jobs", "api"})
+NOT_A_SLUG = frozenset({
+    "app", "www", "career", "careers", "jobs", "api", "tt",
+    "cdn", "static", "assets", "media", "images", "files",
+    "help", "support", "docs", "blog", "login", "auth", "admin", "status",
+})
+LINK_TAG_RE = re.compile(r"<link\b[^>]+>", re.I)
+ATTR_RE = re.compile(r'([a-zA-Z_:][-a-zA-Z0-9_:.]*)\s*=\s*["\']([^"\']+)["\']')
 RSS_LINK_RE = re.compile(
     r'<link[^>]+rel=["\']alternate["\'][^>]+type=["\']application/rss\+xml["\'][^>]+href=["\']([^"\']+)["\']',
+    re.I,
+)
+SINGLE_JOB_LEAF_RE = re.compile(
+    r"/(?:karri(?:a|ä)r|jobb|lediga[-_]?jobb|careers?|jobs|positions?|vacancies|openings)/[^/?#]{3,}(?:/[^/?#]+)*/?$",
     re.I,
 )
 JSONLD_RE = re.compile(r'<script[^>]+type=["\']application/ld\+json["\'][^>]*>(.*?)</script>', re.I | re.S)
@@ -131,22 +147,72 @@ def validate_public_url(url: str, *, resolve_dns: bool = True) -> str:
     return url
 
 
-def safe_get(http, url: str, *, timeout: int = 20, max_redirects: int = MAX_REDIRECTS, resolve_dns: bool = True):
-    """HTTP GET with SSRF validation on the initial URL and every redirect hop."""
+def _read_bounded_body(resp, max_bytes: int = MAX_RESPONSE_BYTES) -> None:
+    """Enforce a hard byte limit on responses when streaming is supported."""
+    headers = getattr(resp, "headers", None) or {}
+    cl = headers.get("Content-Length") or headers.get("content-length")
+    if cl is not None:
+        try:
+            cl_int = int(cl)
+        except ValueError:
+            cl_int = None
+        if cl_int is not None and cl_int > max_bytes:
+            if hasattr(resp, "close"):
+                resp.close()
+            raise UnsafeUrlError(f"Response exceeds {max_bytes} byte limit ({cl})")
+    iter_content = getattr(resp, "iter_content", None)
+    if callable(iter_content) and getattr(resp, "_content", False) is False:
+        chunks: list[bytes] = []
+        total = 0
+        try:
+            for chunk in iter_content(chunk_size=16384):
+                if not chunk:
+                    continue
+                total += len(chunk)
+                if total > max_bytes:
+                    raise UnsafeUrlError(f"Response stream exceeded {max_bytes} byte limit")
+                chunks.append(chunk)
+            resp._content = b"".join(chunks)
+        finally:
+            if hasattr(resp, "close"):
+                resp.close()
+
+
+def safe_get(
+    http,
+    url: str,
+    *,
+    timeout: int = 20,
+    max_redirects: int = MAX_REDIRECTS,
+    resolve_dns: bool = True,
+    max_bytes: int = MAX_RESPONSE_BYTES,
+):
+    """HTTP GET with SSRF validation on the initial URL and every redirect hop + response-size cap."""
     current = validate_public_url(url, resolve_dns=resolve_dns)
     for _ in range(max_redirects + 1):
-        resp = http.get(current, timeout=timeout, allow_redirects=False)
+        try:
+            resp = http.get(current, timeout=timeout, allow_redirects=False, stream=True)
+        except TypeError:
+            # Lightweight test doubles may not accept stream=True.
+            resp = http.get(current, timeout=timeout, allow_redirects=False)
         loc = (getattr(resp, "headers", None) or {}).get("Location") or (getattr(resp, "headers", None) or {}).get("location")
         if getattr(resp, "status_code", 0) in (301, 302, 303, 307, 308) and loc:
+            if hasattr(resp, "close"):
+                resp.close()
             current = validate_public_url(urljoin(current, loc), resolve_dns=resolve_dns)
             continue
+        _read_bounded_body(resp, max_bytes=max_bytes)
+        try:
+            resp.final_url = current
+        except AttributeError:
+            pass
         return resp
     raise UnsafeUrlError(f"Too many redirects (>{max_redirects}) for {url}")
 
 
 def _is_non_company_host(host: str) -> bool:
     h = host.lower().rstrip(".")
-    return any(h == d or h.endswith(f".{d}") for d in NON_COMPANY_HOSTS)
+    return _shared_is_non_company_host(h) or any(h == d or h.endswith(f".{d}") for d in NON_COMPANY_HOSTS)
 
 
 def detect_board_from_url(url: str | None) -> tuple[str, str] | None:
@@ -169,6 +235,81 @@ def detect_board_from_url(url: str | None) -> tuple[str, str] | None:
     return None
 
 
+def _find_rss_jobs_href(html: str, page_url: str) -> str | None:
+    """Attribute-order-independent lookup of <link rel="alternate" type="application/rss+xml" href=".../jobs.rss">."""
+    for tag in LINK_TAG_RE.findall(html or ""):
+        attrs = {k.lower(): v.strip() for k, v in ATTR_RE.findall(tag)}
+        if "alternate" in attrs.get("rel", "").lower() and "rss+xml" in attrs.get("type", "").lower():
+            href = attrs.get("href")
+            if href:
+                full = urljoin(page_url, href)
+                if urlparse(full).path.rstrip("/").endswith("/jobs.rss"):
+                    return full
+    rss = RSS_LINK_RE.search(html or "")
+    if rss:
+        full = urljoin(page_url, rss.group(1))
+        if urlparse(full).path.rstrip("/").endswith("/jobs.rss"):
+            return full
+    return None
+
+
+def verify_teamtailor_custom(http, host: str, *, resolve_dns: bool = True, timeout: int = 8) -> bool:
+    """Verify that a candidate custom Teamtailor host actually serves a valid /jobs.rss XML feed."""
+    clean = (host or "").strip().lower().rstrip("/")
+    if not clean or _is_non_company_host(clean):
+        return False
+    try:
+        resp = safe_get(http, f"https://{clean}/jobs.rss", timeout=timeout, resolve_dns=resolve_dns)
+    except Exception:
+        return False
+    if getattr(resp, "status_code", 0) != 200:
+        return False
+    text = (getattr(resp, "text", None) or "").lstrip()
+    if not text or ("<rss" not in text[:500].lower() and "<channel" not in text[:800].lower()):
+        return False
+    try:
+        root = ElementTree.fromstring(text.encode("utf-8"))
+        return root.find("channel") is not None
+    except ElementTree.ParseError:
+        return False
+
+
+def _is_single_job_leaf_url(page_url: str) -> bool:
+    path = urlparse(page_url or "").path or ""
+    return bool(SINGLE_JOB_LEAF_RE.search(path))
+
+
+def classify_jsonld_html(html: str, page_url: str) -> tuple[str, int]:
+    """Distinguish a multi-job listing page from an individual job detail page in JSON-LD."""
+    postings: list[dict] = []
+    has_collection_type = False
+    for block in JSONLD_RE.findall(html or ""):
+        if "jobposting" not in block.lower():
+            continue
+        try:
+            data = json.loads(block.strip())
+        except ValueError:
+            continue
+        low = block.lower()
+        if any(t in low for t in ('"itemlist"', '"collectionpage"', '"searchresultspage"')):
+            has_collection_type = True
+        postings.extend(ats_adapters._iter_job_postings(data))
+    if not postings:
+        return "none", 0
+    # Deduplicate by (title, url) so @graph duplicates don't masquerade as 2 jobs
+    distinct = {
+        (str(p.get("title") or p.get("name") or "").strip().lower(), str(p.get("url") or "").strip().lower())
+        for p in postings
+        if p.get("title") or p.get("name")
+    }
+    count = len(distinct)
+    if count >= 2 or (has_collection_type and count >= 1 and not _is_single_job_leaf_url(page_url)):
+        return "listing", count
+    if _is_single_job_leaf_url(page_url):
+        return "single_job_detail", count
+    return "listing", count
+
+
 def _has_valid_jsonld_jobposting(block: str) -> bool:
     try:
         data = json.loads(block.strip())
@@ -177,7 +318,13 @@ def _has_valid_jsonld_jobposting(block: str) -> bool:
     return bool(ats_adapters._iter_job_postings(data))
 
 
-def detect_ats_from_html(html: str, page_url: str) -> tuple[str, str] | None:
+def detect_ats_from_html(
+    html: str,
+    page_url: str,
+    *,
+    allow_teamtailor_asset_only: bool = True,
+    require_listing_jsonld: bool = False,
+) -> tuple[str, str] | None:
     """Deterministically detect ATS providers or schema.org JobPosting JSON-LD from career HTML."""
     if not html:
         return None
@@ -193,25 +340,30 @@ def detect_ats_from_html(html: str, page_url: str) -> tuple[str, str] | None:
     vm = VARBI_HTML_RE.search(html)
     if vm:
         return ("varbi", vm.group(1).lower())
-    rss = RSS_LINK_RE.search(html)
-    if rss:
-        href = urljoin(page_url, rss.group(1))
-        parsed = urlparse(href)
-        if parsed.path.rstrip("/").endswith("/jobs.rss") and parsed.hostname:
-            host = parsed.hostname.lower()
-            if host.endswith(".teamtailor.com"):
-                return ("teamtailor", host.removesuffix(".teamtailor.com"))
-            return ("teamtailor_custom", host)
-    if TEAMTAILOR_ASSET_RE.search(html):
-        host = (urlparse(page_url).hostname or "").lower()
+    rss_href = _find_rss_jobs_href(html, page_url)
+    if rss_href:
+        host = (urlparse(rss_href).hostname or "").lower()
         if host:
+            if host.endswith(".teamtailor.com"):
+                slug = host.removesuffix(".teamtailor.com")
+                if slug not in NOT_A_SLUG:
+                    return ("teamtailor", slug)
+            elif not _is_non_company_host(host):
+                return ("teamtailor_custom", host)
+    if allow_teamtailor_asset_only and TEAMTAILOR_ASSET_RE.search(html):
+        host = (urlparse(page_url).hostname or "").lower()
+        if host and not _is_non_company_host(host):
             return ("teamtailor_custom", host)
     for block in JSONLD_RE.findall(html):
-        if '"JobPosting"' in block or "'JobPosting'" in block:
+        if "jobposting" in block.lower():
             ext_ld = ats_adapters.detect_extended_board(block)
             if ext_ld:
                 return ext_ld
             if _has_valid_jsonld_jobposting(block):
+                if require_listing_jsonld:
+                    kind, _cnt = classify_jsonld_html(html, page_url)
+                    if kind != "listing":
+                        return None
                 encoded_url = quote(page_url, safe="")
                 return ("jsonld_career_page", encoded_url)
     return None
@@ -228,6 +380,7 @@ def _robots_allowed(http, url: str, robots_cache: dict[str, RobotFileParser | No
             resp = safe_get(http, f"{origin}/robots.txt", timeout=8, resolve_dns=resolve_dns)
             if getattr(resp, "status_code", 0) == 200 and getattr(resp, "text", None):
                 rp.parse(resp.text.splitlines())
+                rp._raw_sitemaps = ROBOTS_SITEMAP_RE.findall(resp.text)[:3]  # type: ignore[attr-defined]
                 robots_cache[origin] = rp
             else:
                 robots_cache[origin] = None
@@ -239,8 +392,16 @@ def _robots_allowed(http, url: str, robots_cache: dict[str, RobotFileParser | No
     return cached.can_fetch("*", url)
 
 
+def _url_depth(url: str) -> tuple[int, int, str]:
+    parsed = urlparse(url)
+    segs = [s for s in (parsed.path or "").split("/") if s]
+    # Prefer non-leaf hub paths (0) over leaf job-detail paths (1), then shallowest depth.
+    return (1 if _is_single_job_leaf_url(url) else 0, len(segs), url)
+
+
 def _extract_career_links(html: str, base_url: str) -> list[str]:
     base_host = (urlparse(base_url).hostname or "").lower()
+    base_root = root_domain(base_host) or base_host
     found: list[str] = []
     seen: set[str] = set()
     for href in CAREER_HREF_RE.findall(html or ""):
@@ -248,14 +409,79 @@ def _extract_career_links(html: str, base_url: str) -> list[str]:
         parsed = urlparse(full)
         if parsed.scheme not in ("http", "https"):
             continue
-        if (parsed.hostname or "").lower() != base_host:
+        link_host = (parsed.hostname or "").lower()
+        same_org_host = link_host == base_host or (base_root and root_domain(link_host) == base_root)
+        if not same_org_host:
             continue
-        if CAREER_PATH_RE.search(parsed.path or "") and full not in seen:
+        subdomain_is_career = link_host != base_host and any(
+            link_host.startswith(p) for p in ("career.", "careers.", "jobs.", "jobb.", "karriar.", "work.")
+        )
+        if (CAREER_PATH_RE.search(parsed.path or "") or subdomain_is_career) and full not in seen:
             seen.add(full)
             found.append(full)
-            if len(found) >= MAX_CAREER_LINKS:
-                break
-    return found
+    found.sort(key=_url_depth)
+    return found[:MAX_CAREER_LINKS]
+
+
+def discover_sitemap_career_urls(
+    http,
+    base_url: str,
+    robots_cache: dict[str, RobotFileParser | None],
+    *,
+    resolve_dns: bool = True,
+    max_urls: int = MAX_CAREER_LINKS,
+) -> list[str]:
+    """Bounded XML sitemap inspection (max 1 root sitemap + 1 child sitemap) for career hub URLs."""
+    parsed = urlparse(base_url)
+    if not parsed.hostname:
+        return []
+    origin = f"{parsed.scheme}://{parsed.hostname}"
+    base_root = root_domain(parsed.hostname) or parsed.hostname.lower()
+    cached_rp = robots_cache.get(origin)
+    sitemap_urls: list[str] = list(getattr(cached_rp, "_raw_sitemaps", None) or [])
+    if not sitemap_urls:
+        sitemap_urls = [f"{origin}/sitemap.xml"]
+
+    career_urls: list[str] = []
+    seen: set[str] = set()
+    child_checked = 0
+
+    def _scan_xml(xml_text: str) -> list[str]:
+        nested: list[str] = []
+        for loc in SITEMAP_LOC_RE.findall(xml_text or ""):
+            u = loc.strip()
+            p = urlparse(u)
+            if p.scheme not in ("http", "https") or not p.hostname:
+                continue
+            if root_domain(p.hostname) != base_root:
+                continue
+            if u.lower().endswith(".xml") and "sitemap" in u.lower():
+                nested.append(u)
+            elif CAREER_PATH_RE.search(p.path or "") and u not in seen:
+                seen.add(u)
+                career_urls.append(u)
+                if len(career_urls) >= max_urls * 6:
+                    break
+        return nested
+
+    for sm_url in sitemap_urls[:1]:
+        try:
+            resp = safe_get(http, sm_url, timeout=8, resolve_dns=resolve_dns)
+        except Exception:
+            continue
+        if getattr(resp, "status_code", 0) != 200 or not getattr(resp, "text", None):
+            continue
+        nested = _scan_xml(resp.text)
+        if len(career_urls) < max_urls and nested and child_checked < 1:
+            child_checked += 1
+            try:
+                c_resp = safe_get(http, nested[0], timeout=8, resolve_dns=resolve_dns)
+                if getattr(c_resp, "status_code", 0) == 200 and getattr(c_resp, "text", None):
+                    _scan_xml(c_resp.text)
+            except Exception:
+                pass
+    career_urls.sort(key=_url_depth)
+    return career_urls[:max_urls]
 
 
 def plain(name: str | None) -> str:
@@ -360,7 +586,7 @@ def is_due_for_probe(
     force_reprobe: bool = False,
 ) -> bool:
     """Return True if an organisation should be probed today based on revisit intervals."""
-    if force_reprobe or not entry:
+    if not entry:
         return True
     last_str = entry.get("last_probed_at") or entry.get("tried")
     if not last_str:
@@ -370,6 +596,12 @@ def is_due_for_probe(
     except ValueError:
         return True
     status = entry.get("probe_status") or ("found" if entry.get("board") else "no_board")
+    if force_reprobe:
+        # Prevent infinite 6-hour re-probe loops on gone/failed boards: if we already probed and
+        # found no replacement board, wait RETRY_FAILED days before probing again.
+        if status == "no_board":
+            return last_day + timedelta(days=RETRY_FAILED) <= today
+        return True
     window = RETRY_FOUND if status == "found" else RETRY
     return last_day + timedelta(days=window) <= today
 
@@ -407,29 +639,67 @@ def build_org_queue(
     return due
 
 
-def detect_org_board(
+def detect_org_board_detailed(
     candidate: dict,
     http,
     *,
     robots_cache: dict[str, RobotFileParser | None] | None = None,
     resolve_dns: bool = True,
     allow_slug_probe: bool = True,
+    allow_fallback_paths: bool = True,
+    allow_sitemap: bool = True,
     probe_budget: list[int] | None = None,
-) -> tuple[str | None, str | None, str | None]:
-    """Three-step detection for one organisation -> (board_key, detected_url, probe_status).
-
-    Step 1: Match already-observed ad URLs against known ATS patterns.
-    Step 2: Fetch company domain & internal career pages (SSRF-checked + robots.txt) for ATS/JSON-LD.
-    Step 3: Fallback normalized slug probing against public ATS feeds.
-    """
+    timeout: int = 12,
+) -> dict:
+    """Deterministic multi-stage discovery returning board, URL, status, method, and diagnostics."""
     rcache = robots_cache if robots_cache is not None else {}
+    career_page_found = False
+    failure_category: str | None = None
+    page_classification: str | None = None
+
+    def _result(board: str | None, url: str | None, status: str, method: str | None = None) -> dict:
+        return {
+            "board": board,
+            "detected_url": url,
+            "probe_status": status,
+            "discovery_method": method,
+            "career_page_found": career_page_found or (board is not None),
+            "failure_category": failure_category if board is None else None,
+            "page_classification": page_classification,
+        }
+
+    def _inspect_html(html: str, page_url: str, default_method: str) -> dict | None:
+        nonlocal page_classification
+        # 1. Strong corroborated detection (direct ATS URLs, Varbi, explicit /jobs.rss link, multi-job JSON-LD)
+        hit = detect_ats_from_html(
+            html,
+            page_url,
+            allow_teamtailor_asset_only=False,
+            require_listing_jsonld=True,
+        )
+        if hit:
+            method = "jsonld_career_page" if hit[0] == "jsonld_career_page" else default_method
+            page_classification = "listing_page" if hit[0] == "jsonld_career_page" else "ats_feed"
+            return _result(f"{hit[0]}/{hit[1]}", page_url, "found", method)
+        # 2. Teamtailor widget/CDN asset hint: corroborate live /jobs.rss on this host before accepting
+        if TEAMTAILOR_ASSET_RE.search(html or ""):
+            host = (urlparse(page_url).hostname or "").lower()
+            if host and verify_teamtailor_custom(http, host, resolve_dns=resolve_dns, timeout=min(timeout, 8)):
+                page_classification = "ats_feed"
+                return _result(f"teamtailor_custom/{host}", f"https://{host}/jobs.rss", "found", default_method)
+        # 3. Record single-job JSON-LD leaf pages honestly without registering them as whole boards
+        j_kind, _j_cnt = classify_jsonld_html(html, page_url)
+        if j_kind == "single_job_detail":
+            page_classification = "single_job_detail_page"
+        return None
+
     # Step 1: Observed ad URLs
     for url in candidate.get("ad_urls") or ():
         hit = detect_board_from_url(url)
         if hit:
-            return f"{hit[0]}/{hit[1]}", url, "found"
+            return _result(f"{hit[0]}/{hit[1]}", url, "found", "offline_ad_url")
 
-    # Step 2: Company domain & career pages
+    # Step 2: Company domain & career pages (homepage -> links -> fallback paths -> XML sitemap)
     domain = (candidate.get("domain") or "").strip().lower()
     if not domain:
         for url in candidate.get("ad_urls") or ():
@@ -439,30 +709,91 @@ def detect_org_board(
                 break
     if domain:
         base_url = domain if domain.startswith(("http://", "https://")) else f"https://{domain}/"
+        career_links: list[str] = []
+        effective_base = base_url
         try:
-            if _robots_allowed(http, base_url, rcache, resolve_dns=resolve_dns):
-                resp = safe_get(http, base_url, timeout=15, resolve_dns=resolve_dns)
-                if getattr(resp, "status_code", 0) == 200 and getattr(resp, "text", None):
-                    hit = detect_ats_from_html(resp.text, base_url)
-                    if hit:
-                        return f"{hit[0]}/{hit[1]}", base_url, "found"
-                    for link in _extract_career_links(resp.text, base_url):
+            if not _robots_allowed(http, base_url, rcache, resolve_dns=resolve_dns):
+                failure_category = "robots_disallowed"
+            else:
+                resp = safe_get(http, base_url, timeout=timeout, resolve_dns=resolve_dns)
+                effective_base = getattr(resp, "final_url", None) or base_url
+                code = getattr(resp, "status_code", 0)
+                if code == 429:
+                    failure_category = "rate_limited"
+                elif code in (401, 403):
+                    failure_category = "access_restricted"
+                elif code >= 400:
+                    failure_category = f"http_{code}"
+                elif code == 200 and getattr(resp, "text", None):
+                    found = _inspect_html(resp.text, effective_base, "homepage_html")
+                    if found:
+                        return found
+                    career_links = _extract_career_links(resp.text, effective_base)
+                    if career_links:
+                        career_page_found = True
+                    for link in career_links:
                         if not _robots_allowed(http, link, rcache, resolve_dns=resolve_dns):
                             continue
                         try:
-                            c_resp = safe_get(http, link, timeout=15, resolve_dns=resolve_dns)
-                        except UnsafeUrlError:
+                            c_resp = safe_get(http, link, timeout=timeout, resolve_dns=resolve_dns)
+                        except (UnsafeUrlError, Exception):
                             continue
-                        except Exception:
-                            continue
+                        final_link = getattr(c_resp, "final_url", None) or link
+                        redir_hit = detect_board_from_url(final_link)
+                        if redir_hit:
+                            return _result(f"{redir_hit[0]}/{redir_hit[1]}", final_link, "found", "homepage_link")
                         if getattr(c_resp, "status_code", 0) == 200 and getattr(c_resp, "text", None):
-                            c_hit = detect_ats_from_html(c_resp.text, link)
-                            if c_hit:
-                                return f"{c_hit[0]}/{c_hit[1]}", link, "found"
+                            c_found = _inspect_html(c_resp.text, final_link, "homepage_link")
+                            if c_found:
+                                return c_found
         except UnsafeUrlError:
-            pass
+            failure_category = "unsafe_url"
         except Exception:
-            pass
+            failure_category = "network_error"
+
+        _stop_failures = ("robots_disallowed", "unsafe_url", "rate_limited", "access_restricted", "network_error")
+        # Step 2b: Bounded fallback career paths if homepage yielded no career link
+        if allow_fallback_paths and not career_links and failure_category not in _stop_failures:
+            parsed_base = urlparse(effective_base)
+            if parsed_base.hostname:
+                origin = f"{parsed_base.scheme}://{parsed_base.hostname}"
+                for path in FALLBACK_CAREER_PATHS:
+                    fb_url = f"{origin}{path}"
+                    if not _robots_allowed(http, fb_url, rcache, resolve_dns=resolve_dns):
+                        continue
+                    try:
+                        fb_resp = safe_get(http, fb_url, timeout=timeout, resolve_dns=resolve_dns)
+                    except (UnsafeUrlError, Exception):
+                        continue
+                    final_fb = getattr(fb_resp, "final_url", None) or fb_url
+                    redir_hit = detect_board_from_url(final_fb)
+                    if redir_hit:
+                        return _result(f"{redir_hit[0]}/{redir_hit[1]}", final_fb, "found", "career_path_fallback")
+                    if getattr(fb_resp, "status_code", 0) == 200 and getattr(fb_resp, "text", None):
+                        career_page_found = True
+                        fb_found = _inspect_html(fb_resp.text, final_fb, "career_path_fallback")
+                        if fb_found:
+                            return fb_found
+                        break  # Found a valid career page without ATS; avoid hammering remaining paths
+
+        # Step 2c: Bounded XML sitemap discovery if still nothing found
+        if allow_sitemap and failure_category not in _stop_failures:
+            for sm_link in discover_sitemap_career_urls(http, effective_base, rcache, resolve_dns=resolve_dns):
+                if sm_link in career_links or not _robots_allowed(http, sm_link, rcache, resolve_dns=resolve_dns):
+                    continue
+                try:
+                    sm_resp = safe_get(http, sm_link, timeout=timeout, resolve_dns=resolve_dns)
+                except (UnsafeUrlError, Exception):
+                    continue
+                final_sm = getattr(sm_resp, "final_url", None) or sm_link
+                redir_hit = detect_board_from_url(final_sm)
+                if redir_hit:
+                    return _result(f"{redir_hit[0]}/{redir_hit[1]}", final_sm, "found", "sitemap")
+                if getattr(sm_resp, "status_code", 0) == 200 and getattr(sm_resp, "text", None):
+                    career_page_found = True
+                    sm_found = _inspect_html(sm_resp.text, final_sm, "sitemap")
+                    if sm_found:
+                        return sm_found
 
     # Step 3: Normalized slug probing (fallback)
     name = candidate.get("name") or ""
@@ -471,12 +802,33 @@ def detect_org_board(
             for system in PROBES:
                 if probe_budget is not None:
                     if probe_budget[0] <= 0:
-                        return None, None, "no_board"
+                        return _result(None, None, "no_board")
                     probe_budget[0] -= 1
                 if same(name, probe(http, system, slug)):
-                    return f"{system}/{slug}", PROBES[system].format(slug=slug), "found"
+                    return _result(f"{system}/{slug}", PROBES[system].format(slug=slug), "found", "slug_probe")
 
-    return None, None, "no_board"
+    return _result(None, None, "no_board")
+
+
+def detect_org_board(
+    candidate: dict,
+    http,
+    *,
+    robots_cache: dict[str, RobotFileParser | None] | None = None,
+    resolve_dns: bool = True,
+    allow_slug_probe: bool = True,
+    probe_budget: list[int] | None = None,
+) -> tuple[str | None, str | None, str | None]:
+    """Three-step detection for one organisation -> (board_key, detected_url, probe_status)."""
+    res = detect_org_board_detailed(
+        candidate,
+        http,
+        robots_cache=robots_cache,
+        resolve_dns=resolve_dns,
+        allow_slug_probe=allow_slug_probe,
+        probe_budget=probe_budget,
+    )
+    return res["board"], res["detected_url"], res["probe_status"]
 
 
 def collect_org_candidates(
@@ -628,6 +980,27 @@ def collect_org_candidates(
         except (OSError, ValueError):
             pass
 
+    # 8. Persisted offline employer discovery inventory (works even on raw-only CI runners!)
+    inv_path = rawstore.RAW / "_state" / "employer_discovery.json"
+    if inv_path.is_file():
+        try:
+            inv_emps = (json.loads(inv_path.read_text(encoding="utf-8")).get("employers") or {})
+            for num, info in inv_emps.items():
+                if not isinstance(info, dict) or info.get("is_intermediary"):
+                    continue
+                if info.get("next_step") not in ("probe_career_page", "verify_ats_board"):
+                    continue
+                rec = ensure(str(num), info.get("name"))
+                if info.get("domain") and not rec["domain"]:
+                    rec["domain"] = str(info["domain"])
+                tier = info.get("priority_tier")
+                if tier == "high":
+                    rec["priority"] = min(rec["priority"], 1)
+                elif tier == "medium":
+                    rec["priority"] = min(rec["priority"], 2)
+        except (OSError, ValueError):
+            pass
+
     return list(by_org.values())
 
 
@@ -654,13 +1027,16 @@ def sweep_organisations(
             if processed >= max_orgs:
                 break
             num = cand["organisation_number"]
-            board, det_url, status = detect_org_board(
+            res = detect_org_board_detailed(
                 cand,
                 http,
                 robots_cache=robots_cache,
                 resolve_dns=resolve_dns,
                 probe_budget=budget,
             )
+            board = res["board"]
+            det_url = res["detected_url"]
+            status = res["probe_status"]
             provider = board.split("/", 1)[0] if board and "/" in board else None
             state[num] = {
                 "last_probed_at": today.isoformat(),
@@ -668,6 +1044,9 @@ def sweep_organisations(
                 "detected_provider": provider,
                 "detected_url": det_url,
                 "board": board,
+                "discovery_method": res.get("discovery_method"),
+                "career_page_found": bool(res.get("career_page_found")),
+                "failure_category": res.get("failure_category"),
                 "tried": today.isoformat(),
                 "name": cand.get("name") or num,
             }

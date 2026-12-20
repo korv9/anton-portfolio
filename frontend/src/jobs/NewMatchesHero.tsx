@@ -56,7 +56,6 @@ export default function NewMatchesHero({
   employers,
   prefs,
   onPrefs,
-  onViewMatches,
   onTab,
 }: Props) {
   const [selectedSkills, setSelectedSkills] = useState<string[]>([])
@@ -685,7 +684,7 @@ export default function NewMatchesHero({
               <button
                 type="button"
                 className="ov-text-toggle is-active"
-                onClick={() => onViewMatches()}
+                onClick={() => onTab('')}
               >
                 {l('Explore open roles →', 'Utforska lediga roller →')}
               </button>

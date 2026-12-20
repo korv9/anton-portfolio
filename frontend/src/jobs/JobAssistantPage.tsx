@@ -382,6 +382,7 @@ export default function JobAssistantPage({ route }: { route: Route }) {
   }
   const openMatchesFromOverview = (extra?: { skill?: string }) => {
     setMoved(true)
+    const hasStack = prefs.stack.length > 0
     const nextQ: Query = {
       ...DEFAULT_QUERY,
       stack: prefs.stack.join(','),
@@ -391,8 +392,8 @@ export default function JobAssistantPage({ route }: { route: Route }) {
       work: prefs.work,
       skill: extra?.skill ?? '',
       no_clearance: prefs.no_clearance,
-      pub: prefs.window,
-      match: '1',
+      pub: hasStack ? prefs.window : '',
+      match: hasStack ? '1' : '',
       from: 'overview',
     }
     const p = queryParams(new URLSearchParams(), nextQ, defaultList)
@@ -460,8 +461,14 @@ export default function JobAssistantPage({ route }: { route: Route }) {
   }
   const showTab = (t: Tab) => {
     const p = new URLSearchParams(route.params)
-    if (t === '') p.set('tab', 'ads')
-    else if (t === 'overview') p.set('tab', 'overview')
+    if (t === '') {
+      p.set('tab', 'ads')
+      if (!p.get('stack')) {
+        p.delete('match')
+        p.delete('pub')
+        p.delete('from')
+      }
+    } else if (t === 'overview') p.set('tab', 'overview')
     else p.set('tab', t)
     p.delete('ad')
     if (t !== 'employers') p.delete('org')

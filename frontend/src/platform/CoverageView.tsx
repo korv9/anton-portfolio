@@ -90,10 +90,18 @@ export function CoverageView({
 
   const [atsQ, setAtsQ] = useState('')
   const [atsSys, setAtsSys] = useState('')
-  const [atsCat, setAtsCat] = useState('')
+  const [atsCat, setAtsCat] = useState(() => params.get('atsCat') || '')
   const [atsPage, setAtsPage] = useState(0)
   const [atsOpen, setAtsOpen] = useState<
     Intelligence['ats_health']['boards'][number] | null
+  >(null)
+
+  const [discQ, setDiscQ] = useState('')
+  const [discStep, setDiscStep] = useState('')
+  const [discState, setDiscState] = useState('')
+  const [discPage, setDiscPage] = useState(0)
+  const [discOpen, setDiscOpen] = useState<
+    NonNullable<Intelligence['discovery']>['employers'][number] | null
   >(null)
 
   if (!c) {
@@ -733,58 +741,359 @@ export function CoverageView({
 
       {tab === 'discovery' &&
         (intel ? (
-          <>
-            <h2>
-              {l(
-                'Web Discovery conversion funnel',
-                'Konverteringstratt för Web Discovery',
-              )}
-            </h2>
-            <p>
-              {l(
-                'Only boards explicitly listed in web_candidates.json are attributed to Web Discovery. Discovery candidates are never counted as job advertisements.',
-                'Endast karriärsidor i web_candidates.json tillskrivs Web Discovery. Upptäckta kandidater räknas aldrig som jobbannonser.',
-              )}
-            </p>
-            <Facts
-              items={{
-                [l('Provider', 'Leverantör')]:
-                  intel.source_intelligence.discovery_funnel.provider,
-                [l('Last run date', 'Senaste kördatum')]:
-                  intel.source_intelligence.discovery_funnel.day,
-                [l('Monthly queries used', 'Förbrukade frågor (månad)')]:
-                  intel.source_intelligence.discovery_funnel.used_month != null
-                    ? `${fmt(intel.source_intelligence.discovery_funnel.used_month)} / ${fmt(intel.source_intelligence.discovery_funnel.monthly_cap)}`
-                    : null,
-                [l('Remaining monthly budget', 'Återstående månadsbudget')]:
-                  intel.source_intelligence.discovery_funnel.remaining_budget,
-                [l('Unique candidates', 'Unika kandidater')]:
-                  intel.source_intelligence.discovery_funnel.total_candidates,
-                [l('Detected ATS boards', 'Upptäckta ATS-sidor')]:
-                  intel.source_intelligence.discovery_funnel.detected_boards,
-                [l(
-                  'Net-new ATS boards (Tavily-only)',
-                  'Nettonya ATS-sidor (endast Tavily)',
-                )]: intel.source_intelligence.discovery_funnel.net_new_boards,
-                [l('Verified ATS boards', 'Verifierade ATS-sidor')]:
-                  intel.source_intelligence.discovery_funnel.verified_boards,
-                [l('Active ATS boards', 'Aktiva ATS-sidor')]:
-                  intel.source_intelligence.discovery_funnel.active_boards,
-                [l(
-                  'Canonical open Data/IT jobs',
-                  'Kanoniska öppna Data/IT-jobb',
-                )]:
-                  intel.source_intelligence.discovery_funnel
-                    .canonical_open_it_jobs,
-                [l(
-                  'Exclusive open Data/IT jobs',
-                  'Exklusiva öppna Data/IT-jobb',
-                )]:
-                  intel.source_intelligence.discovery_funnel
-                    .exclusive_open_it_jobs,
-              }}
-            />
-          </>
+          (() => {
+            const disc = intel.discovery
+            const discRows = disc?.employers ?? []
+            const discQuery = discQ.trim().toLowerCase()
+            const filteredDisc = discRows.filter((r) => {
+              if (discStep && r.next_step !== discStep) return false
+              if (discState && r.lifecycle_state !== discState) return false
+              if (discQuery) {
+                const hay = [
+                  r.name,
+                  r.org_number,
+                  r.domain,
+                  r.ats_board,
+                  r.hq_city,
+                ]
+                  .filter(Boolean)
+                  .join(' ')
+                  .toLowerCase()
+                if (!hay.includes(discQuery)) return false
+              }
+              return true
+            })
+            const discTotalPages = Math.max(
+              1,
+              Math.ceil(filteredDisc.length / PAGE_SIZE),
+            )
+            const discSafePage = Math.min(discPage, discTotalPages - 1)
+            const discSlice = filteredDisc.slice(
+              discSafePage * PAGE_SIZE,
+              (discSafePage + 1) * PAGE_SIZE,
+            )
+            const discSteps = Array.from(
+              new Set(discRows.map((r) => r.next_step)),
+            ).sort()
+            const discStates = Array.from(
+              new Set(discRows.map((r) => r.lifecycle_state)),
+            ).sort()
+            return (
+              <>
+                {disc && disc.overview && (
+                  <>
+                    <h2>
+                      {l(
+                        'Autonomous employer discovery overview',
+                        'Översikt för autonom arbetsgivarupptäckt',
+                      )}
+                    </h2>
+                    <p>
+                      {l(
+                        'Offline evidence extraction runs before external HTTP or Tavily calls. Shared third-party ATS/agency portals are rejected from official company domains.',
+                        'Offline-extraktion körs före externa HTTP- eller Tavily-anrop. Delade tredjepartsportaler avvisas från officiella företagsdomäner.',
+                      )}
+                    </p>
+                    <Facts
+                      items={{
+                        [l('Inventory date', 'Inventeringsdatum')]: disc.day,
+                        [l('Legal employers', 'Juridiska arbetsgivare')]:
+                          disc.overview.total_employers,
+                        [l('Official domains', 'Officiella domäner')]:
+                          disc.overview.with_domain,
+                        [l(
+                          'High-confidence / verified domains',
+                          'Verifierade / hög-konfidens-domäner',
+                        )]: disc.overview.with_high_confidence_domain,
+                        [l('ATS boards detected', 'Upptäckta ATS-sidor')]:
+                          disc.overview.with_ats_detected,
+                        [l('ATS boards active', 'Aktiva ATS-sidor')]:
+                          disc.overview.with_ats_active,
+                        [l(
+                          'Ready for career-page probe',
+                          'Redo för karriärsidesökning',
+                        )]: disc.overview.ready_for_career_probe,
+                        [l('Needs web discovery', 'Behöver webbsökning')]:
+                          disc.overview.needs_web_discovery,
+                        [l(
+                          'Staffing / agencies dampened',
+                          'Bemanningsbolag dämpade',
+                        )]: disc.overview.intermediaries,
+                        [l(
+                          'Shared portals rejected',
+                          'Delade portaler avvisade',
+                        )]: disc.overview.shared_portals_rejected,
+                      }}
+                    />
+
+                    {disc.funnel.length > 0 && (
+                      <>
+                        <h3>
+                          {l(
+                            'Employer-to-ATS conversion funnel',
+                            'Konverteringstratt arbetsgivare till ATS',
+                          )}
+                        </h3>
+                        <div className="dp-scroll">
+                          <table>
+                            <thead>
+                              <tr>
+                                <th>{l('Stage', 'Steg')}</th>
+                                <th className="dp-num">
+                                  {l('Employers', 'Arbetsgivare')}
+                                </th>
+                                <th className="dp-num">
+                                  {l('Share', 'Andel')}
+                                </th>
+                              </tr>
+                            </thead>
+                            <tbody>
+                              {disc.funnel.map((st) => (
+                                <tr key={st.stage}>
+                                  <td>{st.label}</td>
+                                  <td className="dp-num">{fmt(st.count)}</td>
+                                  <td className="dp-num">
+                                    {st.pct != null ? `${st.pct}%` : '—'}
+                                  </td>
+                                </tr>
+                              ))}
+                            </tbody>
+                          </table>
+                        </div>
+                      </>
+                    )}
+
+                    {disc.methods.length > 0 && (
+                      <>
+                        <h3>
+                          {l(
+                            'Discovery method comparison',
+                            'Jämförelse av upptäcktsmetoder',
+                          )}
+                        </h3>
+                        <div className="dp-scroll">
+                          <table>
+                            <thead>
+                              <tr>
+                                <th>{l('Method', 'Metod')}</th>
+                                <th className="dp-num">
+                                  {l(
+                                    'Employers attributed',
+                                    'Tillskrivna arbetsgivare',
+                                  )}
+                                </th>
+                              </tr>
+                            </thead>
+                            <tbody>
+                              {disc.methods.map((m) => (
+                                <tr key={m.method}>
+                                  <td className="dp-mono">{m.method}</td>
+                                  <td className="dp-num">{fmt(m.count)}</td>
+                                </tr>
+                              ))}
+                            </tbody>
+                          </table>
+                        </div>
+                      </>
+                    )}
+
+                    {discRows.length > 0 && (
+                      <>
+                        <h3>
+                          {l(
+                            'Prioritized employer discovery queue (top 200)',
+                            'Prioriterad upptäcktskö för arbetsgivare (topp 200)',
+                          )}
+                        </h3>
+                        <div className="dp-tools">
+                          <input
+                            type="search"
+                            value={discQ}
+                            onChange={(e) => {
+                              setDiscQ(e.target.value)
+                              setDiscPage(0)
+                            }}
+                            placeholder={l(
+                              'Search employer, org.nr, domain, board…',
+                              'Sök arbetsgivare, org.nr, domän, board…',
+                            )}
+                            aria-label={l(
+                              'Search discovery queue',
+                              'Sök upptäcktskö',
+                            )}
+                          />
+                          <Select
+                            title={l('Next step', 'Nästa steg')}
+                            value={discStep}
+                            options={discSteps}
+                            change={(v: string) => {
+                              setDiscStep(v)
+                              setDiscPage(0)
+                            }}
+                          />
+                          <Select
+                            title={l('State', 'Status')}
+                            value={discState}
+                            options={discStates}
+                            change={(v: string) => {
+                              setDiscState(v)
+                              setDiscPage(0)
+                            }}
+                          />
+                        </div>
+                        <div className="dp-scroll">
+                          <table>
+                            <thead>
+                              <tr>
+                                <th>{l('Employer', 'Arbetsgivare')}</th>
+                                <th>{l('Domain', 'Domän')}</th>
+                                <th>{l('Confidence', 'Konfidens')}</th>
+                                <th>{l('State', 'Status')}</th>
+                                <th>{l('Next step', 'Nästa steg')}</th>
+                                <th className="dp-num">
+                                  {l('Priority', 'Prioritet')}
+                                </th>
+                              </tr>
+                            </thead>
+                            <tbody>
+                              {discSlice.map((r) => (
+                                <tr
+                                  key={r.org_number}
+                                  className="dp-click"
+                                  onClick={() => setDiscOpen(r)}
+                                >
+                                  <td>
+                                    {r.name ?? r.org_number}
+                                    {r.is_intermediary ? ' · agency' : ''}
+                                  </td>
+                                  <td className="dp-mono">{r.domain ?? '—'}</td>
+                                  <td>{r.domain_confidence ?? '—'}</td>
+                                  <td>{r.lifecycle_state}</td>
+                                  <td className="dp-mono">{r.next_step}</td>
+                                  <td className="dp-num">
+                                    {r.priority_score} ({r.priority_tier})
+                                  </td>
+                                </tr>
+                              ))}
+                            </tbody>
+                          </table>
+                        </div>
+                        <Pager
+                          page={discSafePage}
+                          total={filteredDisc.length}
+                          onPage={setDiscPage}
+                        />
+                        {discOpen && (
+                          <Inspect
+                            title={discOpen.name ?? discOpen.org_number}
+                            close={() => setDiscOpen(null)}
+                          >
+                            <Facts
+                              items={{
+                                [l('Organisation number', 'Org.nr')]:
+                                  discOpen.org_number,
+                                [l('HQ city', 'Säte')]: discOpen.hq_city,
+                                [l('Official domain', 'Officiell domän')]:
+                                  discOpen.domain,
+                                [l('Domain confidence', 'Domänkonfidens')]:
+                                  discOpen.domain_confidence,
+                                [l('Domain source', 'Domänkälla')]:
+                                  discOpen.domain_source,
+                                [l('ATS board', 'ATS-sida')]:
+                                  discOpen.ats_board,
+                                [l('Discovery method', 'Upptäcktsmetod')]:
+                                  discOpen.discovery_method,
+                                [l('Lifecycle state', 'Livscykelstatus')]:
+                                  discOpen.lifecycle_state,
+                                [l('Health state', 'Hälsostatus')]:
+                                  discOpen.health_state,
+                                [l('Failure category', 'Felkategori')]:
+                                  discOpen.failure_category,
+                                [l('Open ads', 'Öppna annonser')]:
+                                  discOpen.open_ads,
+                                [l('Historical ads', 'Historiska annonser')]:
+                                  discOpen.historical_ads,
+                                [l('TED awards', 'TED-kontrakt')]:
+                                  discOpen.ted_awards,
+                                [l('Priority score', 'Prioritetspoäng')]:
+                                  `${discOpen.priority_score} (${discOpen.priority_tier})`,
+                                [l('Priority reasons', 'Prioritetsgrunder')]:
+                                  discOpen.priority_reasons.join(', ') || '—',
+                                [l('Next step', 'Nästa steg')]:
+                                  discOpen.next_step,
+                                [l('Last checked', 'Senast kontrollerad')]:
+                                  discOpen.last_checked_at,
+                              }}
+                            />
+                          </Inspect>
+                        )}
+                      </>
+                    )}
+                  </>
+                )}
+
+                <h2>
+                  {l(
+                    'Web Discovery (Tavily) conversion funnel',
+                    'Konverteringstratt för Web Discovery (Tavily)',
+                  )}
+                </h2>
+                <p>
+                  {l(
+                    'Only boards explicitly listed in web_candidates.json are attributed to Web Discovery. Discovery candidates are never counted as job advertisements.',
+                    'Endast karriärsidor i web_candidates.json tillskrivs Web Discovery. Upptäckta kandidater räknas aldrig som jobbannonser.',
+                  )}
+                </p>
+                <Facts
+                  items={{
+                    [l('Artifact status', 'Artifaktstatus')]:
+                      intel.source_intelligence.discovery_funnel.availability ??
+                      'available',
+                    [l('Provider', 'Leverantör')]:
+                      intel.source_intelligence.discovery_funnel.provider,
+                    [l('Last run date', 'Senaste kördatum')]:
+                      intel.source_intelligence.discovery_funnel.day,
+                    [l('Monthly queries used', 'Förbrukade frågor (månad)')]:
+                      intel.source_intelligence.discovery_funnel.used_month !=
+                      null
+                        ? `${fmt(intel.source_intelligence.discovery_funnel.used_month)} / ${fmt(intel.source_intelligence.discovery_funnel.monthly_cap)}`
+                        : null,
+                    [l('Remaining monthly budget', 'Återstående månadsbudget')]:
+                      intel.source_intelligence.discovery_funnel
+                        .remaining_budget,
+                    [l('Unique candidates', 'Unika kandidater')]:
+                      intel.source_intelligence.discovery_funnel
+                        .total_candidates,
+                    [l('Detected ATS boards', 'Upptäckta ATS-sidor')]:
+                      intel.source_intelligence.discovery_funnel
+                        .detected_boards,
+                    [l(
+                      'Net-new ATS boards (Tavily-only)',
+                      'Nettonya ATS-sidor (endast Tavily)',
+                    )]:
+                      intel.source_intelligence.discovery_funnel.net_new_boards,
+                    [l('Verified ATS boards', 'Verifierade ATS-sidor')]:
+                      intel.source_intelligence.discovery_funnel
+                        .verified_boards,
+                    [l('Active ATS boards', 'Aktiva ATS-sidor')]:
+                      intel.source_intelligence.discovery_funnel.active_boards,
+                    [l(
+                      'Canonical open Data/IT jobs',
+                      'Kanoniska öppna Data/IT-jobb',
+                    )]:
+                      intel.source_intelligence.discovery_funnel
+                        .canonical_open_it_jobs,
+                    [l(
+                      'Exclusive open Data/IT jobs',
+                      'Exklusiva öppna Data/IT-jobb',
+                    )]:
+                      intel.source_intelligence.discovery_funnel
+                        .exclusive_open_it_jobs,
+                  }}
+                />
+              </>
+            )
+          })()
         ) : (
           <Missing loading={!!intelligenceUrl && intel === undefined} />
         ))}
