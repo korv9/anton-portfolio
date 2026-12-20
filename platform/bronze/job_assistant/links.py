@@ -138,12 +138,18 @@ def _accumulate_discovery(raw: dict, discovery: dict) -> None:
     posting = raw.get("originalJobPosting") or {}
     org = posting.get("hiringOrganization") or {}
     employer = (org.get("name") or "").strip() or None
+    employer_url = org.get("url") if isinstance(org.get("url"), str) and org["url"].startswith("http") else None
+    pb_id = None
     urls: list[str] = []
-    if isinstance(org.get("url"), str) and org["url"].startswith("http"):
-        urls.append(org["url"])
+    if employer_url:
+        urls.append(employer_url)
     for link in raw.get("sourceLinks") or ():
         if isinstance(link, dict) and isinstance(link.get("link"), str) and link["link"].startswith("http"):
             urls.append(link["link"])
+            if not pb_id:
+                m_pb = PLATSBANKEN.search(link["link"])
+                if m_pb:
+                    pb_id = m_pb.group(1)
     boards = discovery.setdefault("boards", {})
     domains = discovery.setdefault("domains", {})
     for u in urls:
@@ -155,10 +161,16 @@ def _accumulate_discovery(raw: dict, discovery: dict) -> None:
                 "slug": detected[1],
                 "employer": employer,
                 "ad_count": 0,
+                "platsbanken_ids": [],
+                "employer_urls": [],
             })
             rec["ad_count"] += 1
             if employer and not rec["employer"]:
                 rec["employer"] = employer
+            if pb_id and pb_id not in rec["platsbanken_ids"] and len(rec["platsbanken_ids"]) < 5:
+                rec["platsbanken_ids"].append(pb_id)
+            if employer_url and employer_url not in rec["employer_urls"] and len(rec["employer_urls"]) < 3:
+                rec["employer_urls"].append(employer_url)
             continue
         host = (urlparse(u).hostname or "").lower().removeprefix("www.")
         if host and not ats_discover._is_non_company_host(host):

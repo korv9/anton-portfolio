@@ -68,28 +68,10 @@ def _parse_json(value) -> list:
     return []
 
 
-def _place_matcher(ads_df: pd.DataFrame):
-    pairs: dict[str, str] = {}
-    if not ads_df.empty:
-        sub = ads_df[["municipality", "region"]].dropna().drop_duplicates("municipality")
-        pairs = dict(zip(sub["municipality"].astype(str), sub["region"].astype(str)))
-    ordered = sorted(pairs.items(), key=lambda kv: len(kv[0]), reverse=True)
-    pats = [(re.compile(rf"(?<!\w){re.escape(m)}(?!\w)", re.I), m, r) for m, r in ordered]
-
-    def match(text: str | None) -> tuple[str | None, str | None]:
-        if not text:
-            return None, None
-        for pat, muni, reg in pats:
-            if pat.search(text):
-                return muni, reg
-        return None, None
-
-    return match
-
-
 def model(dbt, session):
     dbt.config(materialized="table")
     sys.path.insert(0, str(Path.cwd()))
+    from helpers.geography import normalize_location
     from helpers.job_content import public_url
     from helpers.vacancy_dedup import data_quality_score, deduplicate_listings, fold_text, safe_external_id
 
@@ -106,7 +88,6 @@ def model(dbt, session):
             companies_df.loc[companies_df["intermediary"] == True, "organisation_number"].dropna().astype(str)  # noqa: E712
         )
 
-    where = _place_matcher(ads_df)
     cutoff = (datetime.now(timezone.utc) - timedelta(days=30)).strftime("%Y-%m-%d")
     listings: list[dict] = []
 
@@ -210,7 +191,10 @@ def model(dbt, session):
             if not url or not url.startswith("https://"):
                 continue
             org = _clean(row.get("organisation_number"))
-            muni, reg = where(_clean(row.get("location")))
+            muni, reg, _ = normalize_location(
+                location_raw=_clean(row.get("location")),
+                workplace_model=_clean(row.get("workplace_model")),
+            )
             span = seen_by_url.get(row.get("url"), {})
             aid = "ats-" + hashlib.sha256(url.encode("utf-8")).hexdigest()[:16]
             listings.append({
@@ -248,14 +232,14 @@ def model(dbt, session):
             if not urls:
                 continue
             org = _clean(row.get("organisation_number"))
-            muni, reg = where(_clean(row.get("city")))
+            muni, reg, _ = normalize_location(location_raw=_clean(row.get("city")))
             listings.append({
                 "id": safe_external_id("jsearch-", jid),
                 "source": "jsearch",
                 "headline": _clean(row.get("title")) or "",
                 "employer": _clean(row.get("employer")) or "",
                 "organisation_number": org,
-                "municipality": muni or _clean(row.get("city")),
+                "municipality": muni,
                 "region": reg,
                 "published": _date_str(row.get("posted")),
                 "first_seen": _date_str(row.get("first_seen_at")),

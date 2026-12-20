@@ -111,6 +111,15 @@ export type Intelligence = {
       canonical_open_it_jobs: number | null
       exclusive_open_it_jobs: number | null
     }
+    jsearch_budget?: {
+      availability: string
+      month: string | null
+      monthly_cap: number
+      used_month: number | null
+      remaining_budget: number | null
+      requests_last_run: number | null
+      skip_reason: string | null
+    }
   }
   employer_coverage: {
     summary: {
@@ -157,6 +166,18 @@ export type Intelligence = {
       missing: string[]
       priority_score: number
     }[]
+    identity_quality?: {
+      verified_org_number: number
+      luhn_valid_org_number: number
+      malformed_org_number: number
+      unresolved_name_only: number
+      ats_boards_total: number
+      ats_boards_linked: number
+      ats_boards_unlinked: number
+      ats_link_rate_pct: number | null
+      active_overrides: number
+      ats_unlinked_outcomes: Record<string, number>
+    }
   }
   ats_health: {
     categories: Record<string, number>
@@ -247,6 +268,27 @@ export type Intelligence = {
     kind: string
     samples?: string[]
   }[]
+  geographic_quality?: {
+    summary: {
+      active_ads: number
+      municipality_resolved: number
+      municipality_pct: number
+      county_only: number
+      remote: number
+      nationwide: number
+      unresolved: number
+    }
+    by_source: {
+      source: string
+      active_ads: number
+      municipality_resolved: number
+      municipality_pct: number
+      county_only: number
+      remote: number
+      nationwide: number
+      unresolved: number
+    }[]
+  }
   job_growth?: {
     availability: string
     snapshots_recorded: number

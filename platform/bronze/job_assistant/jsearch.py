@@ -36,6 +36,7 @@ HOST = "jsearch.p.rapidapi.com"
 URL = f"https://{HOST}/search-v2"  # /search answered 404 from 2026-12-02
 QUERIES = ["data engineer", "data scientist", "machine learning engineer", "analytics engineer",
            "python developer", "AI engineer"]
+DEFAULT_MONTHLY_CAP = 200
 DEGRADED = ingest_run.DEGRADED
 
 
@@ -93,17 +94,47 @@ def project(
 
 
 _LAST_SKIP_REASON: str | None = None
+_LAST_BUDGET: dict[str, object] = {}
 
 
-def run(http=None, key: str | None = None) -> list[dict] | None:
-    global _LAST_SKIP_REASON
+def _monthly_cap(override: int | None = None) -> int:
+    raw = override if override is not None else os.environ.get("JSEARCH_MONTHLY_CAP")
+    try:
+        val = int(raw) if raw is not None and str(raw).strip() else DEFAULT_MONTHLY_CAP
+    except (TypeError, ValueError):
+        val = DEFAULT_MONTHLY_CAP
+    return max(0, val)
+
+
+def run(
+    http=None,
+    key: str | None = None,
+    *,
+    monthly_cap: int | None = None,
+    today: str | None = None,
+) -> list[dict] | None:
+    global _LAST_SKIP_REASON, _LAST_BUDGET
     _LAST_SKIP_REASON = None
+    _LAST_BUDGET = {}
     key = key or os.environ.get("JSEARCH_API_KEY")
     if not key:
         _LAST_SKIP_REASON = "missing_api_key"
         print("JSearch: no JSEARCH_API_KEY, nothing fetched", flush=True)
         return None
-    day = date.today().isoformat()
+    day = today or date.today().isoformat()
+    month = day[:7]
+    month_key = f"monthly_budget:{month}"
+    cap_month = _monthly_cap(monthly_cap)
+    month_cp = ingest_run.get_checkpoint("jsearch", month_key)
+    used_month = int((month_cp or {}).get("checkpoint_value") or 0)
+    remaining = max(0, cap_month - used_month)
+    _LAST_BUDGET = {
+        "month": month,
+        "monthly_cap": cap_month,
+        "used_month": used_month,
+        "remaining_budget": remaining,
+        "requests_this_run": 0,
+    }
     done = rawstore.RAW / SOURCE / "jobs.json"
     snapshot = rawstore.RAW / SOURCE / "positions" / f"{day}.jsonl.gz"
     if not rawstore.full_refresh():
@@ -124,39 +155,66 @@ def run(http=None, key: str | None = None) -> list[dict] | None:
             _LAST_SKIP_REASON = "already_fetched_today"
             print("JSearch: already read today", flush=True)
             return None
+    if remaining <= 0:
+        _LAST_SKIP_REASON = "monthly_budget_exhausted"
+        print(f"JSearch: monthly cap {cap_month} reached ({used_month} used)", flush=True)
+        return None
     http = http or rawstore.session(retries=0)  # Each request consumes quota.
     orgs = org_by_employer()
     jobs: dict[str, dict] = {}
-    for query in QUERIES:
-        params = {"query": f"{query} in Sweden", "country": "se", "date_posted": "week"}
-        relative = f"queries/{day}/{re.sub(r'[^a-z0-9]+', '-', query.lower())}.json"
-        cached = not rawstore.full_refresh() and rawstore.verified_record(SOURCE, relative)
-        try:
-            if cached:
-                for row in json.loads((rawstore.RAW / SOURCE / relative).read_bytes()):
+    requests_made = 0
+    try:
+        for query in QUERIES:
+            params = {"query": f"{query} in Sweden", "country": "se", "date_posted": "week"}
+            relative = f"queries/{day}/{re.sub(r'[^a-z0-9]+', '-', query.lower())}.json"
+            cached = not rawstore.full_refresh() and rawstore.verified_record(SOURCE, relative)
+            try:
+                if cached:
+                    for row in json.loads((rawstore.RAW / SOURCE / relative).read_bytes()):
+                        jobs[row["id"]] = row
+                    continue
+                if used_month + requests_made >= cap_month:
+                    print(f"JSearch: stopping mid-batch at monthly cap {cap_month}", flush=True)
+                    break
+                requests_made += 1
+                response = http.get(URL, params=params, timeout=(5, 15),
+                                    headers={"X-RapidAPI-Key": key, "X-RapidAPI-Host": HOST})
+                response.raise_for_status()
+                if getattr(response, "status_code", 200) != 200:
+                    raise ValueError("Incomplete JSearch response")
+                answer = response.json()
+                data = answer.get("data") if isinstance(answer, dict) else None
+                if not isinstance(data, dict) or answer.get("status") != "OK" or not isinstance(data.get("jobs"), list):
+                    raise ValueError("JSearch invalid response")
+                rows = []
+                for job in data["jobs"]:
+                    if not isinstance(job, dict) or not isinstance(job.get("job_id"), str) or not job["job_id"].strip():
+                        raise ValueError("JSearch invalid job_id")
+                    row = project(job, day=day, org_by_name=orgs)
+                    rows.append(row)
                     jobs[row["id"]] = row
-                continue
-            response = http.get(URL, params=params, timeout=(5, 15),
-                                headers={"X-RapidAPI-Key": key, "X-RapidAPI-Host": HOST})
-            response.raise_for_status()
-            if getattr(response, "status_code", 200) != 200:
-                raise ValueError("Incomplete JSearch response")
-            answer = response.json()
-            data = answer.get("data") if isinstance(answer, dict) else None
-            if not isinstance(data, dict) or answer.get("status") != "OK" or not isinstance(data.get("jobs"), list):
-                raise ValueError("JSearch invalid response")
-            rows = []
-            for job in data["jobs"]:
-                if not isinstance(job, dict) or not isinstance(job.get("job_id"), str) or not job["job_id"].strip():
-                    raise ValueError("JSearch invalid job_id")
-                row = project(job, day=day, org_by_name=orgs)
-                rows.append(row)
-                jobs[row["id"]] = row
-            if rows:
-                rawstore.store(SOURCE, relative, json.dumps(rows, allow_nan=False).encode(), url=response.url)
-        except Exception as error:
-            rawstore.record_error(SOURCE, relative, URL, error)
-            raise
+                if rows:
+                    rawstore.store(SOURCE, relative, json.dumps(rows, allow_nan=False).encode(), url=response.url)
+            except Exception as error:
+                rawstore.record_error(SOURCE, relative, URL, error)
+                raise
+    finally:
+        new_used = used_month + requests_made
+        _LAST_BUDGET = {
+            "month": month,
+            "monthly_cap": cap_month,
+            "used_month": new_used,
+            "remaining_budget": max(0, cap_month - new_used),
+            "requests_this_run": requests_made,
+        }
+        if requests_made > 0:
+            ingest_run.commit_checkpoint(
+                "jsearch",
+                partition_key=month_key,
+                checkpoint_type="cursor",
+                checkpoint_value=str(new_used),
+                status="ok",
+            )
     if not jobs:
         raise ValueError("JSearch returned no jobs across all searches")
     found = sorted(jobs.values(), key=lambda j: j["id"])
@@ -166,7 +224,7 @@ def run(http=None, key: str | None = None) -> list[dict] | None:
     ingest_run.commit_checkpoint(
         "jsearch", checkpoint_type="last_successful_run", checkpoint_value=day, status="ok",
     )
-    print(f"JSearch: {len(found)} jobs from {len(QUERIES)} queries", flush=True)
+    print(f"JSearch: {len(found)} jobs from {len(QUERIES)} queries ({_LAST_BUDGET['remaining_budget']} monthly budget left)", flush=True)
     return found
 
 
@@ -179,6 +237,10 @@ def main() -> None:
     try:
         found = run()
     except Exception as error:  # quota or outage: record it, keep yesterday's jobs.json, go on
+        if _LAST_BUDGET:
+            prev = ingest_run.read_status(status_path)
+            prev.update(_LAST_BUDGET)
+            write_atomic(status_path, prev)
         ingest_run.record_error(status_path, error)
         ingest_run.record_checkpoint_failure("jsearch", checkpoint_type="last_successful_run", last_run_id=run_id, status="degraded")
         ingest_run.record_source_run(
@@ -189,13 +251,18 @@ def main() -> None:
         print(f"JSearch failed: {type(error).__name__}", file=sys.stderr, flush=True)
         sys.exit(DEGRADED)
     if found is not None:
-        ingest_run.record_ok(status_path, {"jobs": len(found)})
+        ingest_run.record_ok(status_path, {"jobs": len(found), **_LAST_BUDGET})
         ingest_run.record_source_run(
             run_id=run_id, source_id="jsearch", started_at=started, outcome="succeeded",
             records_fetched=len(found), records_new=len(found),
             cursor_before=cp_before, cursor_after=date.today().isoformat(),
         )
     else:
+        if _LAST_BUDGET:
+            prev = ingest_run.read_status(status_path)
+            prev.update(_LAST_BUDGET)
+            prev["skip_reason"] = _LAST_SKIP_REASON or "already_fetched_today"
+            write_atomic(status_path, prev)
         ingest_run.record_source_run(
             run_id=run_id, source_id="jsearch", started_at=started, outcome="skipped_cached",
             cursor_before=cp_before, cursor_after=cp_before,

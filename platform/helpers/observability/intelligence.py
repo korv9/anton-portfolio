@@ -277,11 +277,37 @@ def _source_intelligence(db, raw_root: Path) -> dict:
         "canonical_open_it_jobs": canon_wd if cands_exists else None,
         "exclusive_open_it_jobs": excl_wd if cands_exists else None,
     }
+    # JSearch monthly API budget (Sprint 3.4 safeguard)
+    js_status_path = raw_root / "job_jsearch" / "status.json"
+    js_status = _read_json(js_status_path)
+    js_cap = int(js_status["monthly_cap"]) if isinstance(js_status.get("monthly_cap"), int) else 200
+    js_used = int(js_status["used_month"]) if isinstance(js_status.get("used_month"), int) else None
+    js_rem = int(js_status["remaining_budget"]) if isinstance(js_status.get("remaining_budget"), int) else (
+        max(0, js_cap - js_used) if js_used is not None else None
+    )
+    if not js_status_path.exists():
+        js_avail = "artifact_missing"
+    elif js_rem is not None and js_rem <= 0:
+        js_avail = "budget_exhausted"
+    elif js_used is None:
+        js_avail = "not_tracked_yet"
+    else:
+        js_avail = "available"
+    jsearch_budget = {
+        "availability": js_avail,
+        "month": _safe_str(js_status.get("month"), 16),
+        "monthly_cap": js_cap,
+        "used_month": js_used,
+        "remaining_budget": js_rem,
+        "requests_last_run": int(js_status["requests_this_run"]) if isinstance(js_status.get("requests_this_run"), int) else None,
+        "skip_reason": _safe_str(js_status.get("skip_reason"), 48),
+    }
     return {
         "catalog": list(SOURCE_CATALOG),
         "overlap_matrix": overlap_matrix,
         "windows": windows,
         "discovery_funnel": discovery_funnel,
+        "jsearch_budget": jsearch_budget,
     }
 
 
@@ -393,7 +419,131 @@ def _employer_coverage(db) -> dict:
             "missing": missing,
             "priority_score": int(r[11]),
         })
-    return {"summary": summary, "by_sector": by_sector, "opportunities": opportunities}
+    # Sprint 3.4: Employer Identity Quality & ATS Board Resolution Outcomes
+    from helpers.employer_resolution import classify_intermediary, classify_org_number, load_employer_overrides
+
+    luhn_valid = 0
+    malformed_org = 0
+    try:
+        org_nums = db.execute("""
+            select organisation_number
+            from gold.dim_organisation
+            where not is_unknown and organisation_number is not null
+        """).fetchall()
+        for (org_num,) in org_nums:
+            if classify_org_number(str(org_num)).get("status") == "valid_legal_entity":
+                luhn_valid += 1
+            else:
+                malformed_org += 1
+    except duckdb.Error:
+        pass
+
+    overrides = load_employer_overrides()
+    ats_total = 0
+    ats_linked = 0
+    ats_unlinked = 0
+    unlinked_outcomes: Counter[str] = Counter()
+    try:
+        b_rows = db.execute("""
+            with latest as (select max(date_day) as d from gold.fact_career_board_daily)
+            select board, employer_as_written, organisation_number
+            from gold.fact_career_board_daily, latest
+            where date_day = latest.d
+        """).fetchall()
+        for b_id, emp_name, org_num in b_rows:
+            ats_total += 1
+            if org_num:
+                ats_linked += 1
+            else:
+                ats_unlinked += 1
+                ov = overrides.get(str(b_id or ""))
+                ov_type = ov.get("override_type") if ov else None
+                if ov_type == "mark_foreign":
+                    unlinked_outcomes["foreign_or_aggregator"] += 1
+                elif ov_type == "mark_corporate_group":
+                    unlinked_outcomes["corporate_group"] += 1
+                elif ov_type == "mark_intermediary" or classify_intermediary(name=emp_name)[0]:
+                    unlinked_outcomes["recruitment_intermediary"] += 1
+                else:
+                    unlinked_outcomes["unresolved_no_org_evidence"] += 1
+    except duckdb.Error:
+        pass
+
+    identity_quality = {
+        "verified_org_number": int(summary["verified_org_number"]),
+        "luhn_valid_org_number": luhn_valid,
+        "malformed_org_number": malformed_org,
+        "unresolved_name_only": int(summary["unresolved_name_only"]),
+        "ats_boards_total": ats_total,
+        "ats_boards_linked": ats_linked,
+        "ats_boards_unlinked": ats_unlinked,
+        "ats_link_rate_pct": round(100.0 * ats_linked / ats_total, 1) if ats_total else None,
+        "active_overrides": len(overrides),
+        "ats_unlinked_outcomes": dict(unlinked_outcomes),
+    }
+    return {
+        "summary": summary,
+        "by_sector": by_sector,
+        "opportunities": opportunities,
+        "identity_quality": identity_quality,
+    }
+
+
+def _geographic_quality(db) -> dict:
+    """Sprint 3.4: Active Data/IT geographic normalization quality by source."""
+    from helpers.geography import normalize_location
+
+    by_src: dict[str, Counter[str]] = {}
+    totals: Counter[str] = Counter()
+    try:
+        rows = db.execute("""
+            select
+                f.source,
+                f.location_raw,
+                l.municipality,
+                l.region,
+                f.workplace_model
+            from gold.fact_job_ad as f
+            left join gold.dim_location as l using (location_sk)
+            where f.is_open and f.is_data_it and not f.is_duplicate
+        """).fetchall()
+        for src, loc_raw, muni, reg, wp in rows:
+            s = str(src or "unknown")
+            _, _, scope = normalize_location(
+                location_raw=loc_raw,
+                municipality=muni,
+                region=reg,
+                workplace_model=wp,
+            )
+            bucket = by_src.setdefault(s, Counter())
+            bucket["active_ads"] += 1
+            bucket[scope] += 1
+            totals["active_ads"] += 1
+            totals[scope] += 1
+    except duckdb.Error:
+        pass
+
+    def _row(src_name: str, counts: Counter[str]) -> dict:
+        total = int(counts["active_ads"])
+        muni_res = int(counts["municipality_resolved"])
+        return {
+            "source": src_name,
+            "active_ads": total,
+            "municipality_resolved": muni_res,
+            "municipality_pct": round(100.0 * muni_res / total, 1) if total else 0.0,
+            "county_only": int(counts["county_only"]),
+            "remote": int(counts["remote"]),
+            "nationwide": int(counts["nationwide"]),
+            "unresolved": int(counts["unresolved"]),
+        }
+
+    source_rows = sorted(
+        [_row(src, counts) for src, counts in by_src.items()],
+        key=lambda r: (-r["active_ads"], r["source"]),
+    )
+    summary = _row("all", totals)
+    summary.pop("source", None)
+    return {"summary": summary, "by_source": source_rows}
 
 
 def _classify_board(status: str, positions: int | None, truncated: bool | None, state: dict) -> str:
@@ -1598,6 +1748,7 @@ def build(db, dataset: str, *, raw_root: Path = RAW) -> dict:
         "ats_health": ats_health_doc,
         "annual_reports": ar_doc,
         "quality_diagnostics": _quality_diagnostics(db),
+        "geographic_quality": _geographic_quality(db),
         "discovery": _discovery_intelligence(raw_root, db=db),
         "source_health": _source_health(
             db,
