@@ -1,0 +1,24 @@
+version: 2
+
+seeds:
+  - name: employer_overrides
+    description: "Version-controlled, auditable manual overrides for ATS board-to-organisation identity resolution."
+    columns:
+      - name: board_key
+        description: "Canonical ATS board identifier (e.g. 'lever/jobgether')."
+        data_tests: [unique, not_null]
+      - name: override_type
+        description: "Override action: confirm_org, reject_match, mark_foreign, mark_corporate_group, mark_intermediary."
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: ["confirm_org", "reject_match", "mark_foreign", "mark_corporate_group", "mark_intermediary"]
+      - name: organisation_number
+        description: "10-digit Swedish organisation number when override_type is confirm_org or targeted reject_match."
+      - name: reason
+        description: "Human-readable audit justification for the override."
+        data_tests: [not_null]
+      - name: provenance
+        description: "Audit provenance of the override (e.g. manual_pr_review)."
+        data_tests: [not_null]

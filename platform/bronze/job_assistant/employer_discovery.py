@@ -491,11 +491,34 @@ def extract_offline_evidence(
         for item in links_disc.get("boards") or []:
             if not isinstance(item, dict):
                 continue
-            org_nr = normalize_org_number(item.get("organisation_number")) or name_index.get(
-                normalize_company_name(item.get("employer"))
-            )
-            if org_nr and item.get("url"):
+            org_nr = normalize_org_number(item.get("organisation_number"))
+            if not org_nr:
+                matched_orgs = {
+                    ad_id_to_org[str(pb_id)]
+                    for pb_id in (item.get("platsbanken_ids") or ())
+                    if str(pb_id) in ad_id_to_org
+                }
+                if len(matched_orgs) == 1:
+                    org_nr = next(iter(matched_orgs))
+                elif len(matched_orgs) > 1:
+                    continue
+            if not org_nr:
+                org_nr = name_index.get(normalize_company_name(item.get("employer")))
+            if not org_nr or org_nr not in orgs:
+                continue
+            if item.get("url"):
                 _record_url(org_nr, item["url"], "job_links_all")
+            elif item.get("system") and item.get("slug"):
+                b_key = f"{item['system']}/{item['slug']}"
+                if b_key not in ats_evidence[org_nr]:
+                    ats_evidence[org_nr][b_key] = {
+                        "source": "job_links_all",
+                        "system": str(item["system"]),
+                        "slug": str(item["slug"]),
+                    }
+            for emp_u in item.get("employer_urls") or ():
+                if isinstance(emp_u, str) and emp_u.startswith("http"):
+                    _record_url(org_nr, emp_u, "job_links_employer_url")
 
     if not warehouse_path.exists():
         links_dir = raw_root / "job_links" / "data_it"

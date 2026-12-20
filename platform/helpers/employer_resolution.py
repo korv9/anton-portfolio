@@ -15,6 +15,14 @@ from pathlib import Path
 from urllib.parse import urlparse
 
 SEED_PATH = Path(__file__).resolve().parents[1] / "seeds" / "non_company_hosts.csv"
+OVERRIDES_PATH = Path(__file__).resolve().parents[1] / "seeds" / "employer_overrides.csv"
+VALID_OVERRIDE_TYPES = frozenset({
+    "confirm_org",
+    "mark_intermediary",
+    "mark_corporate_group",
+    "mark_foreign",
+    "reject_match",
+})
 
 # Confidence levels for employer domain / career-page / ATS relationships.
 CONFIDENCE_VERIFIED = "verified"
@@ -72,36 +80,87 @@ def _luhn_valid(digits: str) -> bool:
     return total % 10 == 0
 
 
-def normalize_org_number(raw: object) -> str | None:
-    """Normalize a Swedish organisation number (handles hyphens, 16-prefix, SE...01 VAT) + Luhn."""
+def classify_org_number(raw: object) -> dict:
+    """Classify a Swedish org.nr candidate into validation status, normalized 10-digit value, and legal form."""
     if raw is None or isinstance(raw, bool):
-        return None
+        return {"status": "missing", "normalized": None, "legal_form": None}
     text = str(raw).strip().upper()
     if not text:
-        return None
+        return {"status": "missing", "normalized": None, "legal_form": None}
     if text.startswith("SE") and text.endswith("01") and len(text) >= 14:
         text = text[2:-2]
     digits = re.sub(r"\D", "", text)
     if len(digits) == 12 and digits.startswith("16"):
         digits = digits[2:]
-    if not ORG_NR_RE.match(digits):
-        return None
-    return digits if _luhn_valid(digits) else None
+    if len(digits) != 10:
+        return {"status": "malformed", "normalized": None, "legal_form": None}
+    if digits[0] in ("0", "1") or int(digits[2:4]) < 20:
+        return {"status": "sole_trader_or_person", "normalized": None, "legal_form": "sole_trader_or_person"}
+    if not _luhn_valid(digits):
+        return {"status": "invalid_checksum", "normalized": None, "legal_form": None}
+    lead = digits[0]
+    legal_form = {
+        "2": "public_authority",
+        "3": "foreign_entity",
+        "5": "company_ab",
+        "6": "partnership",
+        "7": "cooperative",
+        "8": "nonprofit",
+        "9": "partnership",
+    }.get(lead, "other")
+    return {"status": "valid_legal_entity", "normalized": digits, "legal_form": legal_form}
 
 
-def normalize_company_name(name: str | None) -> str:
-    """Fold diacritics, strip Swedish/Nordic/international legal & regional suffixes, compact to tokens."""
+def normalize_org_number(raw: object) -> str | None:
+    """Normalize a Swedish organisation number (handles hyphens, 16-prefix, SE...01 VAT) + Luhn."""
+    return classify_org_number(raw)["normalized"]
+
+
+def normalize_legal_name(name: str | None) -> str:
+    """Diacritic-folded lowercase legal name preserving Swedish legal suffixes (for exact Tier-2a matching)."""
     if not name:
         return ""
     folded = unicodedata.normalize("NFKD", str(name)).encode("ascii", "ignore").decode("ascii").lower()
     folded = folded.replace("&", " ")
-    folded = LEGAL_SUFFIX_RE.sub(" ", folded)
     return NON_ALNUM_RE.sub(" ", folded).strip()
+
+
+def normalize_company_name(name: str | None) -> str:
+    """Fold diacritics, strip punctuation BEFORE legal suffixes, and compact to normalized tokens."""
+    if not name:
+        return ""
+    clean = normalize_legal_name(name)
+    stripped = LEGAL_SUFFIX_RE.sub(" ", clean)
+    return NON_ALNUM_RE.sub(" ", stripped).strip()
 
 
 def normalize_company_compact(name: str | None) -> str:
     """Compact alphanumeric company name key (no spaces) for fuzzy equality checks."""
     return normalize_company_name(name).replace(" ", "")
+
+
+@lru_cache(maxsize=1)
+def load_employer_overrides() -> dict[str, dict]:
+    """Load auditable version-controlled employer identity overrides from platform/seeds/employer_overrides.csv."""
+    overrides: dict[str, dict] = {}
+    if OVERRIDES_PATH.exists():
+        with OVERRIDES_PATH.open("r", encoding="utf-8", newline="") as handle:
+            for row in csv.DictReader(handle):
+                bkey = (row.get("board_key") or "").strip()
+                otype = (row.get("override_type") or "").strip().lower()
+                if not bkey or otype not in VALID_OVERRIDE_TYPES:
+                    continue
+                org = normalize_org_number(row.get("organisation_number"))
+                if otype == "confirm_org" and not org:
+                    continue
+                overrides[bkey] = {
+                    "board_key": bkey,
+                    "override_type": otype,
+                    "organisation_number": org,
+                    "reason": (row.get("reason") or "").strip(),
+                    "provenance": (row.get("provenance") or "manual_pr_review").strip(),
+                }
+    return overrides
 
 
 @lru_cache(maxsize=1)
@@ -294,4 +353,317 @@ def score_employer_priority(
         "score": score,
         "tier": tier,
         "reasons": reasons,
+    }
+
+
+_STOP_TOKENS = frozenset({
+    "the", "and", "for", "med", "och", "van", "der", "aktiebolag", "ab", "sweden", "sverige",
+    "nordic", "group", "holding", "consulting", "solutions", "services", "tech", "technology",
+    "digital", "systems", "software", "partners", "capital", "invest", "management",
+})
+
+
+class EmployerResolutionIndex:
+    """In-memory deterministic blocking & exact-match index for precision-first (>=99%) employer resolution."""
+
+    def __init__(self, overrides: dict[str, dict] | None = None) -> None:
+        self.overrides = overrides if overrides is not None else load_employer_overrides()
+        self.by_exact_legal_name: dict[str, set[str]] = {}
+        self.by_stripped_name: dict[str, set[str]] = {}
+        self.by_root_domain: dict[str, set[str]] = {}
+        self.by_token: dict[str, set[str]] = {}
+        self.org_meta: dict[str, dict] = {}
+
+    def add_organisation(
+        self,
+        org_number: object,
+        *,
+        name: str | None = None,
+        legal_name: str | None = None,
+        trade_name: str | None = None,
+        domain: str | None = None,
+        sni_code: str | None = None,
+        is_intermediary: bool = False,
+        aliases: list[str] | tuple[str, ...] = (),
+    ) -> None:
+        num = normalize_org_number(org_number)
+        if not num:
+            return
+        meta = self.org_meta.setdefault(num, {
+            "org_number": num,
+            "name": name or legal_name or num,
+            "legal_name": legal_name,
+            "domain": None,
+            "sni_code": sni_code,
+            "is_intermediary": bool(is_intermediary),
+        })
+        if name and meta["name"] == num:
+            meta["name"] = name
+        if legal_name and not meta.get("legal_name"):
+            meta["legal_name"] = legal_name
+        if is_intermediary:
+            meta["is_intermediary"] = True
+        if sni_code and not meta.get("sni_code"):
+            meta["sni_code"] = sni_code
+
+        for candidate_name in (name, legal_name, trade_name, *aliases):
+            if not candidate_name:
+                continue
+            exact = normalize_legal_name(candidate_name)
+            if len(exact) >= 3:
+                self.by_exact_legal_name.setdefault(exact, set()).add(num)
+            stripped = normalize_company_name(candidate_name)
+            if len(stripped) >= 4:
+                self.by_stripped_name.setdefault(stripped, set()).add(num)
+                for tok in stripped.split():
+                    if len(tok) >= 3 and tok not in _STOP_TOKENS:
+                        self.by_token.setdefault(tok, set()).add(num)
+
+        norm_dom = normalize_company_domain(domain)
+        if norm_dom:
+            rdom = root_domain(norm_dom)
+            if rdom and not is_non_company_host(rdom):
+                self.by_root_domain.setdefault(rdom, set()).add(num)
+                if not meta.get("domain"):
+                    meta["domain"] = norm_dom
+
+    def rank_review_candidates(self, name: str | None, *, limit: int = 3) -> list[dict]:
+        """Use token blocking + RapidFuzz (when available) strictly for REVIEW_REQUIRED candidate ranking."""
+        stripped = normalize_company_name(name)
+        if len(stripped) < 3:
+            return []
+        blocked: set[str] = set()
+        for tok in stripped.split():
+            if len(tok) >= 3 and tok not in _STOP_TOKENS:
+                blocked.update(self.by_token.get(tok, ()))
+        if not blocked:
+            return []
+        try:
+            from rapidfuzz import fuzz
+            scorer = lambda a, b: float(fuzz.token_sort_ratio(a, b))
+        except Exception:
+            scorer = lambda a, b: 100.0 if a == b else (75.0 if a in b or b in a else 0.0)
+        scored: list[tuple[float, str, str]] = []
+        for num in blocked:
+            m = self.org_meta.get(num) or {}
+            cname = m.get("name") or num
+            score = scorer(stripped, normalize_company_name(cname))
+            if score >= 65.0:
+                scored.append((score, num, cname))
+        scored.sort(key=lambda x: (-x[0], x[1]))
+        return [{"org_number": num, "name": cname, "similarity": round(sc, 1)} for sc, num, cname in scored[:limit]]
+
+
+def resolve_ats_board_employer(
+    board_key: str,
+    index: EmployerResolutionIndex,
+    *,
+    employer_name: str | None = None,
+    feed_company_name: str | None = None,
+    domain: str | None = None,
+    tier1_org_claims: list[tuple[str, str]] | tuple[tuple[str, str], ...] = (),
+) -> dict:
+    """Precision-first (>=99% target) explainable ATS board-to-employer resolver with strict abstention."""
+    override = index.overrides.get(board_key)
+    rejected_orgs: set[str] = set()
+    if override:
+        otype = override["override_type"]
+        if otype == "confirm_org" and override.get("organisation_number"):
+            return {
+                "organisation_number": override["organisation_number"],
+                "resolution_tier": "VERIFIED",
+                "status": "RESOLVED",
+                "match_rule": "override_confirm_org",
+                "evidence": [f"override:{override.get('provenance', 'manual')}"],
+                "candidates": [],
+            }
+        if otype == "mark_foreign":
+            return {
+                "organisation_number": None,
+                "resolution_tier": None,
+                "status": "FOREIGN_OR_AGGREGATOR",
+                "match_rule": "override_mark_foreign",
+                "evidence": [f"override:{override.get('provenance', 'manual')}"],
+                "candidates": [],
+            }
+        if otype == "mark_corporate_group":
+            return {
+                "organisation_number": None,
+                "resolution_tier": None,
+                "status": "CORPORATE_GROUP",
+                "match_rule": "override_mark_corporate_group",
+                "evidence": [f"override:{override.get('provenance', 'manual')}"],
+                "candidates": [],
+            }
+        if otype == "mark_intermediary":
+            return {
+                "organisation_number": None,
+                "resolution_tier": None,
+                "status": "RECRUITMENT_INTERMEDIARY",
+                "match_rule": "override_mark_intermediary",
+                "evidence": [f"override:{override.get('provenance', 'manual')}"],
+                "candidates": [],
+            }
+        if otype == "reject_match":
+            if override.get("organisation_number"):
+                rejected_orgs.add(override["organisation_number"])
+            else:
+                return {
+                    "organisation_number": None,
+                    "resolution_tier": None,
+                    "status": "UNRESOLVED",
+                    "match_rule": "override_reject_all",
+                    "evidence": [f"override:{override.get('provenance', 'manual')}"],
+                    "candidates": [],
+                }
+
+    # 1. Tier 1: Authoritative Luhn-valid org.nr claims
+    valid_claims: dict[str, list[str]] = {}
+    for raw_num, src in tier1_org_claims:
+        num = normalize_org_number(raw_num)
+        if num and num not in rejected_orgs:
+            valid_claims.setdefault(num, []).append(str(src))
+    if len(valid_claims) > 1:
+        return {
+            "organisation_number": None,
+            "resolution_tier": None,
+            "status": "CONFLICT",
+            "match_rule": "tier1_org_conflict",
+            "evidence": [f"conflict_orgs:{len(valid_claims)}"],
+            "candidates": [{"org_number": k, "sources": v} for k, v in sorted(valid_claims.items())],
+        }
+    if len(valid_claims) == 1:
+        num, srcs = next(iter(valid_claims.items()))
+        return {
+            "organisation_number": num,
+            "resolution_tier": "VERIFIED",
+            "status": "RESOLVED",
+            "match_rule": f"tier1_{srcs[0]}",
+            "evidence": sorted(set(srcs)),
+            "candidates": [],
+        }
+
+    # 2. Pre-Tier-2 Guardrails (foreign/aggregator hosts and intermediaries)
+    norm_dom = normalize_company_domain(domain)
+    if domain and not norm_dom:
+        raw_host = extract_bare_host(domain) or ""
+        if raw_host and is_non_company_host(raw_host):
+            return {
+                "organisation_number": None,
+                "resolution_tier": None,
+                "status": "FOREIGN_OR_AGGREGATOR",
+                "match_rule": "non_company_host_guard",
+                "evidence": [f"non_company_host:{raw_host}"],
+                "candidates": [],
+            }
+    primary_name = employer_name or feed_company_name
+    for cand_interm_name in (employer_name, feed_company_name):
+        is_interm, agency_reason = classify_intermediary(name=cand_interm_name, domain=norm_dom)
+        if is_interm:
+            return {
+                "organisation_number": None,
+                "resolution_tier": None,
+                "status": "RECRUITMENT_INTERMEDIARY",
+                "match_rule": "intermediary_guard",
+                "evidence": [str(agency_reason or "agency_name")],
+                "candidates": [],
+            }
+
+    # 3. Tier 2: Zero-ambiguity deterministic matches (exact legal name, unique stripped name, unique verified domain)
+    name_match_org: str | None = None
+    name_match_rule: str | None = None
+    name_conflict_set: set[str] = set()
+    for cand_name in (employer_name, feed_company_name):
+        if not cand_name:
+            continue
+        exact = normalize_legal_name(cand_name)
+        exact_hits = {n for n in index.by_exact_legal_name.get(exact, ()) if n not in rejected_orgs}
+        if len(exact_hits) == 1:
+            name_match_org = next(iter(exact_hits))
+            name_match_rule = "exact_legal_name_unique"
+            break
+        if len(exact_hits) > 1:
+            name_conflict_set.update(exact_hits)
+            break
+        stripped = normalize_company_name(cand_name)
+        if len(stripped) >= 4:
+            strip_hits = {n for n in index.by_stripped_name.get(stripped, ()) if n not in rejected_orgs}
+            if len(strip_hits) == 1:
+                name_match_org = next(iter(strip_hits))
+                name_match_rule = "stripped_name_unique"
+                break
+            if len(strip_hits) > 1:
+                name_conflict_set.update(strip_hits)
+                break
+
+    dom_match_org: str | None = None
+    if norm_dom:
+        rdom = root_domain(norm_dom)
+        dom_hits = {n for n in index.by_root_domain.get(rdom, ()) if n not in rejected_orgs}
+        if len(dom_hits) == 1:
+            dom_match_org = next(iter(dom_hits))
+        elif len(dom_hits) > 1:
+            name_conflict_set.update(dom_hits)
+
+    # Abstain whenever any signal hit multiple distinct legal entities (never mask ambiguity with another signal)
+    if len(name_conflict_set) > 1:
+        lead_tokens = {
+            (normalize_company_name((index.org_meta.get(n) or {}).get("name")).split() or [""])[0]
+            for n in name_conflict_set
+        }
+        status = "CORPORATE_GROUP" if (len(lead_tokens) == 1 and next(iter(lead_tokens))) else "AMBIGUOUS"
+        return {
+            "organisation_number": None,
+            "resolution_tier": None,
+            "status": status,
+            "match_rule": "multiple_candidates_abstained",
+            "evidence": [f"candidate_count:{len(name_conflict_set)}"],
+            "candidates": [{"org_number": n, "name": (index.org_meta.get(n) or {}).get("name")} for n in sorted(name_conflict_set)[:5]],
+        }
+
+    # Cross-check name vs domain for contradictions
+    if name_match_org and dom_match_org and name_match_org != dom_match_org:
+        return {
+            "organisation_number": None,
+            "resolution_tier": None,
+            "status": "CONFLICT",
+            "match_rule": "name_domain_conflict",
+            "evidence": [f"name:{name_match_org}", f"domain:{dom_match_org}"],
+            "candidates": [{"org_number": name_match_org}, {"org_number": dom_match_org}],
+        }
+
+    chosen = name_match_org or dom_match_org
+    if chosen:
+        meta = index.org_meta.get(chosen) or {}
+        if meta.get("is_intermediary"):
+            return {
+                "organisation_number": None,
+                "resolution_tier": None,
+                "status": "RECRUITMENT_INTERMEDIARY",
+                "match_rule": "matched_org_is_intermediary",
+                "evidence": [f"org:{chosen}"],
+                "candidates": [],
+            }
+        evidence = []
+        if name_match_org and name_match_rule:
+            evidence.append(name_match_rule)
+        if dom_match_org:
+            evidence.append("verified_domain_unique")
+        return {
+            "organisation_number": chosen,
+            "resolution_tier": "HIGH_CONFIDENCE",
+            "status": "RESOLVED",
+            "match_rule": name_match_rule if name_match_org else "verified_domain_unique",
+            "evidence": evidence,
+            "candidates": [],
+        }
+
+    review_cands = index.rank_review_candidates(primary_name)
+    return {
+        "organisation_number": None,
+        "resolution_tier": None,
+        "status": "AMBIGUOUS" if review_cands else "UNRESOLVED",
+        "match_rule": "review_candidates_only" if review_cands else "insufficient_evidence",
+        "evidence": [],
+        "candidates": review_cands,
     }

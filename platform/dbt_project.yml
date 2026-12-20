@@ -35,3 +35,12 @@ seeds:
     # must never be attributed as an employer's official company domain.
     non_company_hosts:
       +tags: [job_assistant]
+    # Auditable manual overrides for ATS board-to-employer identity (confirm, reject, foreign, group, intermediary).
+    employer_overrides:
+      +tags: [job_assistant]
+      +column_types:
+        board_key: varchar
+        override_type: varchar
+        organisation_number: varchar
+        reason: varchar
+        provenance: varchar
