@@ -1,5 +1,6 @@
 -- One row per employer and financial year from Bolagsverket's digital annual reports
--- (annual_reports.py): net turnover, the year's result and average employees, where reported.
+-- (annual_reports.py): net turnover, operating profit (EBIT), net income (Årets resultat),
+-- equity, total assets, personnel costs, average employees, fiscal start date, and currency.
 -- A map's entries give one object per key. Unnesting json_keys beside the whole file, or json_each
 -- (which returns the root document on every row), carried the file on every row and ran the
 -- refresh out of memory.
@@ -17,9 +18,15 @@ years as (
 select
     number as organisation_number_raw,
     cast(year_end as date) as year_end,
+    try_cast(period ->> 'start_date' as date) as start_date,
     try_cast(period ->> 'revenue' as double) as revenue,
+    try_cast(period ->> 'operating_profit' as double) as operating_profit,
     try_cast(period ->> 'profit' as double) as profit,
+    try_cast(period ->> 'equity' as double) as equity,
+    try_cast(period ->> 'total_assets' as double) as total_assets,
+    try_cast(period ->> 'personnel_costs' as double) as personnel_costs,
     try_cast(period ->> 'employees' as double) as employees,
-    cast(null as varchar) as source_file,
+    nullif(trim(period ->> 'currency'), '') as currency,
+    nullif(trim(period ->> 'file'), '') as source_file,
     ingested_at
 from years

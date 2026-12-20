@@ -178,6 +178,26 @@ export type Intelligence = {
       active_overrides: number
       ats_unlinked_outcomes: Record<string, number>
     }
+    cross_domain_matrix?: {
+      total_registered: number
+      resolved_total: number
+      unresolved_name_only: number
+      buckets: {
+        id: string
+        label: string
+        has_jobs: boolean
+        has_financials: boolean
+        has_contracts: boolean
+        count: number
+        pct_of_resolved: number | null
+      }[]
+      intersections: {
+        id: string
+        label: string
+        count: number
+        pct_of_resolved: number | null
+      }[]
+    }
   }
   ats_health: {
     categories: Record<string, number>
@@ -287,6 +307,38 @@ export type Intelligence = {
       remote: number
       nationwide: number
       unresolved: number
+    }[]
+  }
+  statistical_monitors?: {
+    generated_at?: string
+    observations_recorded?: number
+    summary: Record<'ok' | 'warn' | 'critical' | 'insufficient_history', number>
+    checks: {
+      id: string
+      metric: string
+      domain?: string
+      observed: number | null
+      unit?: string
+      expected_low: number | null
+      expected_high: number | null
+      method: string
+      status: 'ok' | 'warn' | 'critical' | 'insufficient_history'
+      history_count: number
+      min_history?: number
+      note?: string | null
+    }[]
+  }
+  historical_coverage?: {
+    generated_at?: string
+    notes?: string[]
+    sources: {
+      source: string
+      domain?: string
+      start_date: string | null
+      end_date: string | null
+      cadence?: string
+      point_in_time: string
+      ml_readiness_note: string
     }[]
   }
   job_growth?: {
@@ -551,6 +603,7 @@ export const problem = (status: string) =>
     'failure',
     'fail',
     'failed',
+    'critical',
     'cancelled',
     'degraded',
     'warning',
