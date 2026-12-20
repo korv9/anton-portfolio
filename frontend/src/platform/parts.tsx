@@ -18,7 +18,10 @@ export function Badge({ value }: { value: string }) {
     delayed: 'Försenad',
     fresh: 'Aktuell',
     cached: 'Cachad',
+    complete: 'Fullständig',
     partial: 'Delvis',
+    likely_truncated: 'Troligen trunkerad',
+    likely_truncated_100: 'Troligen trunkerad (100)',
     time_budget_exceeded: 'Tiden slut',
     skipped_budget: 'Överhoppad (tidsbudget)',
     skipped_disabled: 'Inaktiverad',
@@ -26,9 +29,15 @@ export function Badge({ value }: { value: string }) {
   return (
     <span
       className={
-        problem(value) || value === 'delayed'
+        problem(value) ||
+        [
+          'delayed',
+          'partial',
+          'likely_truncated',
+          'likely_truncated_100',
+        ].includes(value)
           ? 'dp-bad'
-          : ['pass', 'success', 'fresh'].includes(value)
+          : ['pass', 'success', 'fresh', 'complete'].includes(value)
             ? 'dp-good'
             : 'dp-muted'
       }

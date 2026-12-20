@@ -47,6 +47,7 @@ from bronze.job_assistant.ats_discover import (
     collect_org_candidates,
     discover,
     load_discover_state,
+    last_sweep_stats,
     safe_get,
     sweep_organisations,
 )
@@ -457,6 +458,8 @@ FEEDS = {
     "jsonld_career_page": ("jsonld://{slug}", None),
 }
 SR_MAX_PAGES = 10
+TEAMTAILOR_PAGE_SIZE = 100
+TEAMTAILOR_MAX_PAGES = 10
 
 
 def _get_with_retry(http, url: str, *, etag: str | None = None, last_modified: str | None = None):
@@ -516,12 +519,33 @@ def _is_valid_empty_varbi(raw: bytes) -> bool:
 
 def _board_completeness(system: str, positions_count: int, truncated: bool) -> str:
     if truncated:
-        return "truncated"
-    if system in ("teamtailor", "teamtailor_custom") and positions_count >= 100:
-        return "likely_truncated_100"
+        if system in ("teamtailor", "teamtailor_custom") and positions_count == TEAMTAILOR_PAGE_SIZE:
+            return "likely_truncated"
+        return "partial"
     if system in ("varbi", "jsonld_career_page"):
         return "unknown"
     return "complete"
+
+
+def _canonical_discovery_method(sources: list[str] | tuple[str, ...], disc_method: str | None = None) -> str:
+    """Map raw board sources / discovery method to the canonical attribution taxonomy."""
+    dm = (disc_method or "").strip().lower()
+    if dm in ("homepage_html", "homepage_link", "career_path_fallback", "sitemap", "jsonld_career_page", "employer_website_career_probe"):
+        return "employer_website_career_probe"
+    if dm in ("slug_probe", "slug_probe_fallback"):
+        return "slug_probe_fallback"
+    if dm in ("web_discovery", "tavily_web_discovery"):
+        return "tavily_web_discovery"
+    if dm in ("offline_ad_url", "existing_ad_evidence"):
+        return "existing_ad_evidence"
+    srcs = set(sources or ())
+    if srcs & {"hand", "store", "job_links", "jsearch", "job_links_all"}:
+        return "existing_ad_evidence"
+    if "discovered" in srcs or "employer_discovery" in srcs:
+        return "employer_website_career_probe"
+    if "web_discovery" in srcs:
+        return "tavily_web_discovery"
+    return "legacy_pre_ledger"
 
 
 def _valid_positions(rows) -> bool:
@@ -547,7 +571,8 @@ def read_board_conditional(
     """
     prev = prev_state or {}
     # A first-page validator cannot vouch for later pages.
-    if (system == "smartrecruiters" or prev.get("verified") is not True or not prev.get("last_complete_at")
+    tt_multi = system in ("teamtailor", "teamtailor_custom") and len(prev.get("positions") or ()) >= TEAMTAILOR_PAGE_SIZE
+    if (system == "smartrecruiters" or tt_multi or prev.get("verified") is not True or not prev.get("last_complete_at")
             or prev.get("gone") or not _valid_positions(prev.get("positions"))):
         prev = {}
     safe_slug = re.sub(r"[^a-zA-Z0-9._-]+", "_", slug)[:120]
@@ -608,6 +633,41 @@ def read_board_conditional(
         raise
     rawstore.store(SOURCE, relative, response.content, url=url, served=response.headers)
     etag, lm = _resp_cache_headers(response)
+    if system in ("teamtailor", "teamtailor_custom") and len(found) == TEAMTAILOR_PAGE_SIZE:
+        seen_keys = {(p.get("requisition_id") or p.get("url")) for p in found}
+        truncated = False
+        for page in range(1, TEAMTAILOR_MAX_PAGES):
+            time.sleep(0.2)
+            sep = "&" if "?" in url else "?"
+            page_url = f"{url}{sep}offset={page * TEAMTAILOR_PAGE_SIZE}&per_page={TEAMTAILOR_PAGE_SIZE}"
+            try:
+                page_resp = _get_with_retry(http, page_url)
+                batch = parse(page_resp.content)
+                if not _valid_positions(batch):
+                    truncated = True
+                    break
+            except Exception:
+                truncated = True
+                break
+            if not batch:
+                break
+            new_rows = []
+            for p in batch:
+                pk = p.get("requisition_id") or p.get("url")
+                if pk not in seen_keys:
+                    seen_keys.add(pk)
+                    new_rows.append(p)
+            if not new_rows:
+                # Host ignored offset= and repeated page 1; treat as likely truncated.
+                truncated = True
+                break
+            found.extend(new_rows)
+            if len(batch) < TEAMTAILOR_PAGE_SIZE:
+                break
+        else:
+            # Exhausted TEAMTAILOR_MAX_PAGES with a full final page.
+            truncated = True
+        return found, truncated, False, None, None
     if system != "smartrecruiters":
         return found, False, False, etag, lm
     total = json.loads(response.content)["totalFound"]
@@ -843,6 +903,31 @@ def run(
                         entry["sources"].append("job_links_all")
         except (OSError, ValueError):
             pass
+    # Also register offline-detected boards from employer_discovery.json for same-run verification.
+    emp_disc_path = rawstore.RAW / "_state" / "employer_discovery.json"
+    emp_disc_methods: dict[str, str] = {}
+    if emp_disc_path.is_file():
+        try:
+            emp_disc_emps = (json.loads(emp_disc_path.read_text(encoding="utf-8")).get("employers") or {})
+            for org_nr, rec in emp_disc_emps.items():
+                if not isinstance(rec, dict) or not rec.get("ats_board") or "/" not in str(rec["ats_board"]):
+                    continue
+                b_sys, b_slug = str(rec["ats_board"]).split("/", 1)
+                if b_sys in UNSUPPORTED_POLL_PROVIDERS:
+                    continue
+                if rec.get("discovery_method"):
+                    emp_disc_methods[f"{b_sys}/{b_slug}"] = str(rec["discovery_method"])
+                entry = found.setdefault((b_sys, b_slug), {
+                    "organisation_number": history.legal(org_nr),
+                    "employer": rec.get("name"),
+                    "sources": [],
+                })
+                if not entry.get("organisation_number"):
+                    entry["organisation_number"] = history.legal(org_nr)
+                if "employer_discovery" not in entry["sources"]:
+                    entry["sources"].append("employer_discovery")
+        except (OSError, ValueError):
+            pass
     state_path, board_state = _load_board_state(folder)
     prior_disc = load_discover_state()
     failed_orgs = {
@@ -855,6 +940,7 @@ def run(
         if entry.get("board") and (board_state.get(str(entry["board"])) or {}).get("gone")
     }
     known_orgs = {b["organisation_number"] for b in found.values() if b["organisation_number"]}
+    sweep_stats: dict = {}
     if max_orgs > 0:
         org_cands = collect_org_candidates(ads, links_rows, jsearch_rows)
         disc_state = sweep_organisations(
@@ -866,6 +952,7 @@ def run(
             failed_orgs=failed_orgs,
             http=http,
         )
+        sweep_stats = last_sweep_stats()
     elif max_probes:
         names = {}
         for ad in ads.values():
@@ -877,7 +964,7 @@ def run(
         disc_state = load_discover_state()
     if discover_only or (read_today and (max_orgs > 0 or max_probes > 0)):
         found_count = sum(1 for e in disc_state.values() if e.get("board"))
-        result = {"day": day, "orgs_tracked": len(disc_state), "boards_discovered": found_count}
+        result = {"day": day, "orgs_tracked": len(disc_state), "boards_discovered": found_count, **sweep_stats}
         return {**result, "discover_only": True} if discover_only else {**result, "skipped": "already read today"}
     if not max_boards:
         return {"day": day, "skipped": "polling disabled"}
@@ -939,26 +1026,37 @@ def run(
                 raise ValueError("Previously failed during this poll")
             if prev_state.get("pending_success") and prev_state.get("last_complete_at") == day:
                 found_positions = prev_state["positions"]
-                truncated, not_mod = False, prev_state.get("not_modified", False)
+                truncated = bool(prev_state.get("pending_truncated"))
+                not_mod = prev_state.get("not_modified", False)
                 etag, lm = prev_state.get("etag"), prev_state.get("last_modified")
             else:
                 found_positions, truncated, not_mod, etag, lm = read_board_conditional(
                     http, system, slug, prev_state=prev_state,
                 )
-            if truncated:
+            if truncated and not (system in ("teamtailor", "teamtailor_custom") and len(found_positions) >= TEAMTAILOR_PAGE_SIZE):
                 row["truncated"] = True
                 raise ValueError("Truncated ATS feed")
             if not _valid_positions(found_positions):
                 raise ValueError("Invalid ATS positions")
-            # Guard against transient empty 200 OK responses wiping active boards (>=5 jobs).
-            # Require two consecutive empty polls before accepting 0 positions and dropping carry-forward.
-            if not found_positions and len(prev_state.get("positions") or []) >= 5 and not prev_state.get("suspected_empty"):
+            # Guard against transient empty 200 OK responses wiping active boards (>=5 jobs)
+            # and sudden >=75% partial drops on larger boards (>=10 jobs).
+            prev_pos_count = len(prev_state.get("positions") or [])
+            if not found_positions and prev_pos_count >= 5 and not prev_state.get("suspected_empty"):
                 prev_state = {**prev_state, "suspected_empty": True}
                 raise ValueError("Suspected transient empty ATS feed")
+            if found_positions and prev_pos_count >= 10 and len(found_positions) < prev_pos_count * 0.25 and not prev_state.get("suspected_drop"):
+                prev_state = {**prev_state, "suspected_drop": True}
+                raise ValueError("Suspected partial ATS drop")
             if not_mod:
                 not_modified_count += 1
             row["last_complete_at"] = day
             has_jobs = len(found_positions) > 0
+            comp_label = _board_completeness(system, len(found_positions), truncated)
+            disc_entry_method = emp_disc_methods.get(key)
+            current_method = _canonical_discovery_method(info.get("sources") or [], disc_entry_method)
+            first_method = prev_state.get("first_discovery_method") or current_method
+            first_at = prev_state.get("first_discovered_at") or prev_state.get("last_complete_at") or day
+            corrob = list(dict.fromkeys([*(prev_state.get("corroborating_methods") or []), first_method, current_method]))
             board_state[key] = {
                 "last_complete_at": day,
                 "last_checked_at": day,
@@ -971,19 +1069,37 @@ def run(
                 "last_error_status": None,
                 "verified": True,
                 "health_state": "active" if has_jobs else "valid_empty",
-                "completeness": _board_completeness(system, len(found_positions), truncated),
+                "completeness": comp_label,
                 "suspected_empty": False,
+                "suspected_drop": False,
                 "not_modified": not_mod,
                 "pending_success": True,
+                "pending_truncated": truncated,
+                "first_discovered_at": first_at,
+                "first_discovery_method": first_method,
+                "corroborating_methods": corrob,
                 "positions": found_positions,
             }
-            row.update(status="ok", positions=len(found_positions), truncated=truncated, not_modified=not_mod)
+            row.update(
+                status="ok",
+                positions=len(found_positions),
+                truncated=truncated,
+                not_modified=not_mod,
+                completeness=comp_label,
+            )
             positions += [{"day": day, "board": key, "organisation_number": info["organisation_number"], **p}
                           for p in found_positions]
         except Exception as error:
             status_code = getattr(getattr(error, "response", None), "status_code", None)
             err = prev_state.get("pending_error") if prev_state.get("last_checked_at") == day else None
-            row.update(status="failed", positions=None, truncated=row.get("truncated"), error=err or type(error).__name__)
+            fail_comp = _board_completeness(system, 0, True) if row.get("truncated") else "failed"
+            row.update(
+                status="failed",
+                positions=None,
+                truncated=row.get("truncated"),
+                completeness=fail_comp,
+                error=err or type(error).__name__,
+            )
             is_gone = status_code in (404, 410) or prev_state.get("gone", False)
             if is_gone:
                 h_state = "gone"
@@ -993,11 +1109,20 @@ def run(
                 h_state = "access_restricted"
             else:
                 h_state = "failed"
+            disc_entry_method = emp_disc_methods.get(key)
+            current_method = _canonical_discovery_method(info.get("sources") or [], disc_entry_method)
+            first_method = prev_state.get("first_discovery_method") or current_method
+            first_at = prev_state.get("first_discovered_at") or prev_state.get("last_complete_at") or day
+            corrob = list(dict.fromkeys([*(prev_state.get("corroborating_methods") or []), first_method, current_method]))
             board_state[key] = {
                 **prev_state, "last_checked_at": day, "pending_error": row["error"],
                 "pending_truncated": row["truncated"],
                 "gone": is_gone,
                 "health_state": h_state,
+                "completeness": fail_comp,
+                "first_discovered_at": first_at,
+                "first_discovery_method": first_method,
+                "corroborating_methods": corrob,
                 "consecutive_failures": int(prev_state.get("consecutive_failures") or 0) + 1,
                 "last_error_status": status_code,
             }

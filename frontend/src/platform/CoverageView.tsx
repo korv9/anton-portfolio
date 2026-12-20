@@ -91,7 +91,9 @@ export function CoverageView({
   const [atsQ, setAtsQ] = useState('')
   const [atsSys, setAtsSys] = useState('')
   const [atsCat, setAtsCat] = useState(() => params.get('atsCat') || '')
+  const [atsComp, setAtsComp] = useState(() => params.get('atsComp') || '')
   const [atsPage, setAtsPage] = useState(0)
+  const [growthWin, setGrowthWin] = useState('latest_comparable')
   const [atsOpen, setAtsOpen] = useState<
     Intelligence['ats_health']['boards'][number] | null
   >(null)
@@ -149,6 +151,7 @@ export function CoverageView({
   const atsBoards = (intel?.ats_health.boards ?? []).filter((b) => {
     if (atsSys && b.system !== atsSys) return false
     if (atsCat && b.category !== atsCat) return false
+    if (atsComp && (b.completeness || 'unknown') !== atsComp) return false
     if (atsQ) {
       const q = atsQ.toLowerCase()
       return (
@@ -594,6 +597,54 @@ export function CoverageView({
             <h2>{l('ATS failure root causes', 'ATS-hälsa & felorsaker')}</h2>
             <Facts items={intel.ats_health.categories} />
 
+            {intel.ats_health.completeness && (
+              <>
+                <h3>{l('Source completeness', 'Källfullständighet')}</h3>
+                <Facts items={intel.ats_health.completeness} />
+              </>
+            )}
+
+            {intel.ats_health.grain_summary && (
+              <details>
+                <summary>
+                  {l(
+                    'Metric definitions · board count grains',
+                    'Måttdefinitioner · antal karriärsidor',
+                  )}
+                </summary>
+                <Facts
+                  items={{
+                    [l(
+                      'Polled boards (latest day)',
+                      'Avlästa sidor (senaste dag)',
+                    )]: intel.ats_health.grain_summary.polled_boards,
+                    [l(
+                      'Verified boards (HTTP ok)',
+                      'Verifierade sidor (HTTP ok)',
+                    )]: intel.ats_health.grain_summary.verified_boards,
+                    [l(
+                      'Active boards (>0 positions)',
+                      'Aktiva sidor (>0 tjänster)',
+                    )]: intel.ats_health.grain_summary.active_boards,
+                    [l(
+                      'Valid empty boards (0 positions)',
+                      'Giltiga tomma sidor (0 tjänster)',
+                    )]: intel.ats_health.grain_summary.empty_boards,
+                    [l(
+                      'Boards with resolved org.nr',
+                      'Sidor kopplade till org.nr',
+                    )]: intel.ats_health.grain_summary.boards_with_org_number,
+                    [l(
+                      'Employers with current ATS board',
+                      'Arbetsgivare med aktiv ATS-sida',
+                    )]:
+                      intel.ats_health.grain_summary
+                        .employers_with_current_ats_board,
+                  }}
+                />
+              </details>
+            )}
+
             <h2>{l('By ATS provider', 'Per ATS-leverantör')}</h2>
             <div className="dp-scroll">
               <table>
@@ -658,6 +709,17 @@ export function CoverageView({
                   setAtsPage(0)
                 }}
               />
+              {intel.ats_health.completeness && (
+                <Select
+                  title={l('All completeness', 'All fullständighet')}
+                  options={Object.keys(intel.ats_health.completeness)}
+                  value={atsComp}
+                  change={(v) => {
+                    setAtsComp(v)
+                    setAtsPage(0)
+                  }}
+                />
+              )}
             </div>
             <div className="dp-scroll">
               <table>
@@ -666,6 +728,7 @@ export function CoverageView({
                     <th>{l('Board', 'Karriärsida')}</th>
                     <th>{l('Employer', 'Arbetsgivare')}</th>
                     <th>{l('Category', 'Kategori')}</th>
+                    <th>{l('Completeness', 'Fullständighet')}</th>
                     <th>{l('Positions', 'Tjänster')}</th>
                     <th>{l('Exclusive', 'Exklusiva')}</th>
                     <th>{l('Failures', 'Fel i rad')}</th>
@@ -694,6 +757,9 @@ export function CoverageView({
                           />{' '}
                           <small>{b.category}</small>
                         </td>
+                        <td>
+                          <Badge value={b.completeness ?? 'unknown'} />
+                        </td>
                         <td>{fmt(b.positions)}</td>
                         <td>{fmt(b.exclusive_jobs)}</td>
                         <td>{fmt(b.consecutive_failures)}</td>
@@ -717,6 +783,10 @@ export function CoverageView({
                     [l('Discovery sources', 'Upptäcktskällor')]:
                       atsOpen.sources.join(', '),
                     [l('Category', 'Kategori')]: atsOpen.category,
+                    [l('Completeness', 'Fullständighet')]:
+                      atsOpen.completeness ?? 'unknown',
+                    [l('Limitation reason', 'Begränsningsorsak')]:
+                      atsOpen.limitation_reason,
                     [l('Positions', 'Tjänster')]: atsOpen.positions,
                     [l('Data/IT positions', 'Data/IT-tjänster')]:
                       atsOpen.relevant_positions,
@@ -863,6 +933,41 @@ export function CoverageView({
                       </>
                     )}
 
+                    {disc.queue && (
+                      <>
+                        <h3>
+                          {l(
+                            'Discovery queue status & throughput',
+                            'Status & genomströmning för upptäcktskön',
+                          )}
+                        </h3>
+                        <Facts
+                          items={{
+                            [l('Eligible now', 'Redo att probas nu')]:
+                              disc.queue.eligible_now,
+                            [l('In cooldown', 'I viloperiod')]:
+                              disc.queue.in_cooldown,
+                            [l('Processed today', 'Bearbetade idag')]:
+                              disc.queue.probed_today_total,
+                            [l('Probed last run', 'Probad senaste körning')]:
+                              disc.queue.orgs_probed_last_run,
+                            [l(
+                              'Boards found last run',
+                              'Nya sidor senaste körning',
+                            )]: disc.queue.boards_found_last_run,
+                            [l(
+                              'Last discovery run',
+                              'Senaste upptäcktskörning',
+                            )]: disc.queue.last_run_at,
+                            [l(
+                              'Est. runs remaining',
+                              'Uppskattade körningar kvar',
+                            )]: disc.queue.estimated_runs_remaining,
+                          }}
+                        />
+                      </>
+                    )}
+
                     {disc.methods.length > 0 && (
                       <>
                         <h3>
@@ -877,10 +982,25 @@ export function CoverageView({
                               <tr>
                                 <th>{l('Method', 'Metod')}</th>
                                 <th className="dp-num">
-                                  {l(
-                                    'Employers attributed',
-                                    'Tillskrivna arbetsgivare',
-                                  )}
+                                  {l('Employers', 'Arbetsgivare')}
+                                </th>
+                                <th className="dp-num">
+                                  {l('Verified boards', 'Verifierade sidor')}
+                                </th>
+                                <th className="dp-num">
+                                  {l('Active', 'Aktiva')}
+                                </th>
+                                <th className="dp-num">
+                                  {l('Raw jobs', 'Råa jobb')}
+                                </th>
+                                <th className="dp-num">
+                                  {l('Data/IT', 'Data/IT')}
+                                </th>
+                                <th className="dp-num">
+                                  {l('Exclusive', 'Exklusiva')}
+                                </th>
+                                <th className="dp-num">
+                                  {l('Credits', 'Krediter')}
                                 </th>
                               </tr>
                             </thead>
@@ -889,6 +1009,36 @@ export function CoverageView({
                                 <tr key={m.method}>
                                   <td className="dp-mono">{m.method}</td>
                                   <td className="dp-num">{fmt(m.count)}</td>
+                                  <td className="dp-num">
+                                    {m.verified_boards != null
+                                      ? fmt(m.verified_boards)
+                                      : '—'}
+                                  </td>
+                                  <td className="dp-num">
+                                    {m.active_boards != null
+                                      ? fmt(m.active_boards)
+                                      : '—'}
+                                  </td>
+                                  <td className="dp-num">
+                                    {m.raw_positions != null
+                                      ? fmt(m.raw_positions)
+                                      : '—'}
+                                  </td>
+                                  <td className="dp-num">
+                                    {m.open_it_jobs != null
+                                      ? fmt(m.open_it_jobs)
+                                      : '—'}
+                                  </td>
+                                  <td className="dp-num">
+                                    {m.exclusive_open_it_jobs != null
+                                      ? fmt(m.exclusive_open_it_jobs)
+                                      : '—'}
+                                  </td>
+                                  <td className="dp-num">
+                                    {m.credits_used != null
+                                      ? fmt(m.credits_used)
+                                      : '—'}
+                                  </td>
                                 </tr>
                               ))}
                             </tbody>
@@ -896,6 +1046,19 @@ export function CoverageView({
                         </div>
                       </>
                     )}
+
+                    {disc.unsupported_patterns &&
+                      Object.keys(disc.unsupported_patterns).length > 0 && (
+                        <>
+                          <h3>
+                            {l(
+                              'Unresolved career-page patterns',
+                              'Ouppklarade karriärsidemönster',
+                            )}
+                          </h3>
+                          <Facts items={disc.unsupported_patterns} />
+                        </>
+                      )}
 
                     {discRows.length > 0 && (
                       <>
@@ -1244,6 +1407,187 @@ export function CoverageView({
                 )]: intel.reconciliation.summary.expected_published_total,
               }}
             />
+
+            <h2>
+              {l(
+                'Job growth & index reconciliation',
+                'Jobbtillväxt & indexavstämning',
+              )}
+            </h2>
+            {intel.job_growth ? (
+              (() => {
+                const jg = intel.job_growth
+                const winKeys = ['latest_comparable', '24h', '7d', '30d']
+                const winLabels: Record<string, string> = {
+                  latest_comparable: l('Latest release', 'Senaste release'),
+                  '24h': l('Last 24h', 'Senaste 24h'),
+                  '7d': l('Last 7d', 'Senaste 7d'),
+                  '30d': l('Last 30d', 'Senaste 30d'),
+                }
+                const activeWin = jg.windows[growthWin]
+                return (
+                  <>
+                    <div className="dp-tools">
+                      {winKeys.map((wk) => {
+                        const w = jg.windows[wk]
+                        const avail = w?.availability === 'available'
+                        return (
+                          <button
+                            key={wk}
+                            type="button"
+                            aria-pressed={growthWin === wk}
+                            disabled={!avail}
+                            onClick={() => setGrowthWin(wk)}
+                          >
+                            {winLabels[wk]}
+                          </button>
+                        )
+                      })}
+                    </div>
+                    {activeWin?.availability === 'available' ? (
+                      <div className="dp-scroll">
+                        <table>
+                          <thead>
+                            <tr>
+                              <th>{l('Component', 'Komponent')}</th>
+                              <th className="dp-num">{l('Jobs', 'Jobb')}</th>
+                            </tr>
+                          </thead>
+                          <tbody>
+                            <tr>
+                              <td>
+                                {l(
+                                  'Opening active canonical IT jobs',
+                                  'Ingående aktiva Data/IT-jobb',
+                                )}
+                              </td>
+                              <td className="dp-num">
+                                {fmt(activeWin.opening_active)}
+                              </td>
+                            </tr>
+                            <tr>
+                              <td>
+                                {l(
+                                  '+ New from existing sources',
+                                  '+ Nya från befintliga källor',
+                                )}
+                              </td>
+                              <td className="dp-num">
+                                +{fmt(activeWin.added_existing_sources)}
+                              </td>
+                            </tr>
+                            <tr>
+                              <td>
+                                {l(
+                                  '+ New from newly discovered sources',
+                                  '+ Nya från nyupptäckta källor',
+                                )}
+                              </td>
+                              <td className="dp-num">
+                                +{fmt(activeWin.added_newly_discovered_sources)}
+                              </td>
+                            </tr>
+                            <tr>
+                              <td>
+                                {l('+ Reopened jobs', '+ Återöppnade jobb')}
+                              </td>
+                              <td className="dp-num">
+                                +{fmt(activeWin.reopened)}
+                              </td>
+                            </tr>
+                            <tr>
+                              <td>
+                                {l('− Confirmed closed', '− Bekräftat stängda')}
+                              </td>
+                              <td className="dp-num">
+                                −{fmt(activeWin.removed_confirmed_closed)}
+                              </td>
+                            </tr>
+                            <tr>
+                              <td>
+                                {l(
+                                  '− Expired past deadline',
+                                  '− Utgångna efter sista datum',
+                                )}
+                              </td>
+                              <td className="dp-num">
+                                −{fmt(activeWin.removed_expired)}
+                              </td>
+                            </tr>
+                            <tr>
+                              <td>
+                                {l(
+                                  '− Deduplication merges',
+                                  '− Sammanslagningar (dedup)',
+                                )}
+                              </td>
+                              <td className="dp-num">
+                                −{fmt(activeWin.removed_dedup_merge)}
+                              </td>
+                            </tr>
+                            <tr>
+                              <td>
+                                {l(
+                                  '− Temporarily unavailable source',
+                                  '− Tillfälligt otillgänglig källa',
+                                )}
+                              </td>
+                              <td className="dp-num">
+                                −{fmt(activeWin.removed_source_unavailable)}
+                              </td>
+                            </tr>
+                            <tr>
+                              <td>
+                                {l(
+                                  '− Reclassified / other',
+                                  '− Omklassificerade / övrigt',
+                                )}
+                              </td>
+                              <td className="dp-num">
+                                −{fmt(activeWin.removed_reclassified_or_other)}
+                              </td>
+                            </tr>
+                            <tr>
+                              <td>
+                                <strong>
+                                  {l(
+                                    'Closing active canonical IT jobs',
+                                    'Utgående aktiva Data/IT-jobb',
+                                  )}
+                                </strong>
+                              </td>
+                              <td className="dp-num">
+                                <strong>{fmt(activeWin.closing_active)}</strong>
+                              </td>
+                            </tr>
+                            <tr>
+                              <td>
+                                {l(
+                                  'Unexplained difference',
+                                  'Oförklarad differens',
+                                )}
+                              </td>
+                              <td className="dp-num">
+                                {fmt(activeWin.unexplained_diff)}
+                              </td>
+                            </tr>
+                          </tbody>
+                        </table>
+                      </div>
+                    ) : (
+                      <p>
+                        {l(
+                          `Collecting prospective snapshots (${jg.snapshots_recorded} recorded). Reconciliation unlocks automatically once two comparable releases exist for this window.`,
+                          `Samlar prospektiva ögonblicksbilder (${jg.snapshots_recorded} sparade). Avstämning aktiveras automatiskt när två jämförbara releaser finns för detta fönster.`,
+                        )}
+                      </p>
+                    )}
+                  </>
+                )
+              })()
+            ) : (
+              <Missing loading={false} />
+            )}
 
             <h2>
               {l(

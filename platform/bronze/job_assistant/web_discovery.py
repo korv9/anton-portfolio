@@ -36,7 +36,6 @@ ZERO_HIT_COOLDOWN_DAYS = 30
 ATS_PATTERNS = (
     "site:teamtailor.com/jobs",
     "site:varbi.com",
-    "site:reachmee.com",
     "site:myworkdayjobs.com",
     "site:jobylon.com",
     "site:jobs.lever.co",
@@ -74,14 +73,28 @@ def _warehouse_hints() -> tuple[list[str], list[tuple[str, str]]]:
     employers: list[tuple[str, str]] = []
 
     # 1. Prefer persisted offline employer discovery inventory (works on raw-only CI runners too!)
+    disc_resolved: set[str] = set()
+    disc_state_path = rawstore.RAW / "_state" / "ats_discover_state.json"
+    if disc_state_path.is_file():
+        try:
+            ds = json.loads(disc_state_path.read_text(encoding="utf-8"))
+            if isinstance(ds, dict):
+                disc_resolved = {str(k) for k, v in ds.items() if isinstance(v, dict) and v.get("board")}
+        except (OSError, ValueError):
+            pass
+
     inv_path = rawstore.RAW / "_state" / "employer_discovery.json"
     if inv_path.is_file():
         try:
             inv = json.loads(inv_path.read_text(encoding="utf-8"))
             from bronze.job_assistant.employer_discovery import select_discovery_queue
 
-            queue = select_discovery_queue(inv, mode="tavily_domain", limit=25, include_intermediaries=False)
-            employers = [(r["org_number"], r["name"]) for r in queue if r.get("org_number") and r.get("name")]
+            queue = select_discovery_queue(inv, mode="tavily_domain", limit=35, include_intermediaries=False)
+            employers = [
+                (r["org_number"], r["name"])
+                for r in queue
+                if r.get("org_number") and r.get("name") and str(r["org_number"]) not in disc_resolved
+            ][:25]
         except Exception:
             pass
 
@@ -142,7 +155,7 @@ def build_query_pool(
             region = regions[(idx + pass_idx * 5) % len(regions)]
             _add({"query": f"{pattern} ({sector}) {region} Sverige", "kind": "sector_region"})
     for region in regions[:8]:
-        _add({"query": f'site:varbi.com OR site:reachmee.com "{region}" lediga jobb', "kind": "public_sector"})
+        _add({"query": f'site:varbi.com "{region}" lediga jobb', "kind": "public_sector"})
     return pool
 
 
@@ -353,6 +366,15 @@ def run(
     new_boards = 0
     new_candidates = 0
     raw_hits = []
+    category_stats: dict[str, dict[str, int]] = {}
+    for ck_name, ck_vals in (prev_status.get("category_stats") or {}).items():
+        if isinstance(ck_vals, dict):
+            category_stats[str(ck_name)] = {
+                "queries": int(ck_vals.get("queries") or 0),
+                "zero_hits": int(ck_vals.get("zero_hits") or 0),
+                "new_candidates": int(ck_vals.get("new_candidates") or 0),
+                "new_boards": int(ck_vals.get("new_boards") or 0),
+            }
     soft_deadline = time.monotonic() + 75.0
     try:
         for item in batch:
@@ -361,19 +383,25 @@ def run(
             urls = search_provider(http, prov, key, item["query"])
             executed += 1
             query_history[item["query"]] = day
+            kind = str(item.get("kind") or "other")
+            cat_bucket = category_stats.setdefault(kind, {"queries": 0, "zero_hits": 0, "new_candidates": 0, "new_boards": 0})
+            cat_bucket["queries"] += 1
             found = extract_candidates(urls, org_num=item.get("organisation_number"), employer=item.get("employer"))
             if not found:
                 query_zero_hits[item["query"]] = day
+                cat_bucket["zero_hits"] += 1
             else:
                 query_zero_hits.pop(item["query"], None)
-            raw_hits.append({"query": item["query"], "kind": item.get("kind"), "hits": len(found)})
+            raw_hits.append({"query": item["query"], "kind": kind, "hits": len(found)})
             for cand in found:
                 ck = cand.get("board") or cand.get("domain")
                 if ck and ck not in by_key:
                     by_key[ck] = {**cand, "discovered_on": day}
                     new_candidates += 1
+                    cat_bucket["new_candidates"] += 1
                     if cand.get("board"):
                         new_boards += 1
+                        cat_bucket["new_boards"] += 1
     finally:
         if executed > 0:
             actual_next_cursor = planned_next_cursor if executed == len(batch) else (cursor + executed) % len(pool)
@@ -394,6 +422,7 @@ def run(
                 "monthly_cap": cap_month,
                 "remaining_budget": new_remaining,
                 "next_cursor": actual_next_cursor,
+                "category_stats": category_stats,
                 "query_history": _prune_query_history(query_history, day),
                 "query_zero_hits": _prune_query_history(query_zero_hits, day, keep_days=ZERO_HIT_COOLDOWN_DAYS + 7),
             })
