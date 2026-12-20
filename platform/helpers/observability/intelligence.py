@@ -6,11 +6,13 @@ error messages, credentials, or personal contact information.
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import re
 from collections import Counter
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from urllib.parse import unquote, urlparse
 
 import duckdb
 
@@ -411,8 +413,43 @@ def _classify_board(status: str, positions: int | None, truncated: bool | None, 
     return "network_or_parse_error"
 
 
+def _sanitize_board_id(board_id: str) -> str:
+    """Return a URL-free, safe public identifier for any ATS board (including workday & jsonld)."""
+    if SAFE_ID.match(board_id) and "http" not in board_id.lower():
+        return board_id
+    digest = hashlib.sha256(board_id.encode("utf-8", errors="ignore")).hexdigest()[:8]
+    if board_id.startswith("workday/") and "http" not in board_id.lower():
+        cleaned = re.sub(r"[^a-zA-Z0-9_./:-]+", "/", board_id)
+        return cleaned[:120]
+    if board_id.startswith("jsonld_career_page/"):
+        raw_slug = board_id.split("/", 1)[1]
+        host = (urlparse(unquote(raw_slug)).hostname or "site").lower()
+        host = re.sub(r"[^a-z0-9.-]+", "", host)[:64] or "site"
+        return f"jsonld_career_page/{host}#{digest}"
+    sys_prefix = re.sub(r"[^a-z0-9_]+", "", board_id.split("/", 1)[0].lower())[:24] or "board"
+    return f"{sys_prefix}/id#{digest}"
+
+
+def _normalize_completeness(raw_comp: str | None, *, status: str, system: str, positions: int | None, truncated: bool | None) -> str:
+    if status != "ok":
+        return "partial" if truncated else "failed"
+    if raw_comp in ("complete", "partial", "likely_truncated", "unknown", "failed"):
+        return str(raw_comp)
+    if raw_comp == "likely_truncated_100":
+        return "likely_truncated"
+    if raw_comp == "truncated" or truncated:
+        if system in ("teamtailor", "teamtailor_custom") and int(positions or 0) == 100:
+            return "likely_truncated"
+        return "partial"
+    if system in ("teamtailor", "teamtailor_custom") and int(positions or 0) == 100:
+        return "likely_truncated"
+    if system in ("varbi", "jsonld_career_page"):
+        return "unknown"
+    return "complete"
+
+
 def _ats_health(db, raw_root: Path) -> dict:
-    """Per-provider summary, failure root-cause buckets, and bounded per-board health inventory."""
+    """Per-provider summary, failure root-cause buckets, grain counts, and bounded per-board health inventory."""
     board_state = _read_json(raw_root / "_state" / "board_state.json") or _read_json(raw_root / "job_ats" / "board_state.json")
     rows = db.execute("""
         with latest as (select max(date_day) as d from gold.fact_career_board_daily),
@@ -441,33 +478,37 @@ def _ats_health(db, raw_root: Path) -> dict:
     providers: dict[str, dict] = {}
     completeness_counts: Counter[str] = Counter()
     boards = []
+    boards_with_org = 0
+    employers_with_current_ats: set[str] = set()
     for r in rows:
         board_id = str(r[0] or "")
-        if not SAFE_ID.match(board_id):
+        if not board_id:
             continue
+        safe_board_id = _sanitize_board_id(board_id)
         sys_name = str(r[1] or "unknown")[:40]
         st = board_state.get(board_id) or {}
-        cat = _classify_board(str(r[5] or "failed"), r[6], r[7], st)
+        status_str = str(r[5] or "failed")
+        cat = _classify_board(status_str, r[6], r[7], st)
         categories[cat] += 1
-        if r[5] != "ok":
-            comp = "failed"
-        elif st.get("completeness") in ("complete", "likely_truncated_100", "truncated", "unknown"):
-            comp = str(st["completeness"])
-        elif sys_name in ("teamtailor", "teamtailor_custom") and int(r[6] or 0) >= 100:
-            comp = "likely_truncated_100"
-        elif r[7]:
-            comp = "truncated"
-        elif sys_name in ("varbi", "jsonld_career_page"):
-            comp = "unknown"
-        else:
-            comp = "complete"
+        comp = _normalize_completeness(
+            st.get("completeness"),
+            status=status_str,
+            system=sys_name,
+            positions=r[6],
+            truncated=r[7],
+        )
         completeness_counts[comp] += 1
+        org_num = str(r[3]) if r[3] and SAFE_ORG.match(str(r[3])) else None
+        if org_num:
+            boards_with_org += 1
+            employers_with_current_ats.add(org_num)
         p = providers.setdefault(sys_name, {
             "system": sys_name, "monitored": 0, "verified": 0, "active": 0, "empty": 0,
-            "failed": 0, "positions": 0, "relevant_positions": 0, "exclusive_jobs": 0,
+            "failed": 0, "complete": 0, "partial": 0, "likely_truncated": 0, "unknown": 0,
+            "positions": 0, "relevant_positions": 0, "exclusive_jobs": 0,
         })
         p["monitored"] += 1
-        if r[5] == "ok":
+        if status_str == "ok":
             p["verified"] += 1
             if (r[6] or 0) > 0:
                 p["active"] += 1
@@ -475,20 +516,32 @@ def _ats_health(db, raw_root: Path) -> dict:
                 p["empty"] += 1
         else:
             p["failed"] += 1
+        if comp in ("complete", "partial", "likely_truncated", "unknown"):
+            p[comp] += 1
         p["positions"] += int(r[6] or 0)
         p["relevant_positions"] += int(r[8] or 0)
         p["exclusive_jobs"] += int(r[9] or 0)
         raw_sources = r[4] if isinstance(r[4], (list, tuple)) else []
         safe_sources = [s for s in raw_sources if isinstance(s, str) and re.fullmatch(r"[a-z0-9_]{1,32}", s)]
+        limitation = None
+        if comp == "likely_truncated":
+            limitation = "feed_capped_at_100"
+        elif comp == "partial":
+            limitation = "pagination_cap_or_partial_page"
+        elif comp == "unknown":
+            limitation = "html_no_provider_total"
+        elif comp == "failed":
+            limitation = cat
         boards.append({
-            "board": board_id,
+            "board": safe_board_id,
             "system": sys_name,
             "employer": _safe_str(r[2], 90),
-            "org_number": str(r[3]) if r[3] and SAFE_ORG.match(str(r[3])) else None,
+            "org_number": org_num,
             "sources": safe_sources,
-            "status": "ok" if r[5] == "ok" else "failed",
+            "status": "ok" if status_str == "ok" else "failed",
             "category": cat,
             "completeness": comp,
+            "limitation_reason": limitation,
             "positions": int(r[6]) if r[6] is not None else None,
             "relevant_positions": int(r[8] or 0),
             "exclusive_jobs": int(r[9] or 0),
@@ -497,11 +550,22 @@ def _ats_health(db, raw_root: Path) -> dict:
             "last_complete_at": _safe_str(st.get("last_complete_at"), 16),
             "last_checked_at": _safe_str(st.get("last_checked_at"), 16),
         })
+    monitored_total = sum(categories.values())
+    verified_total = int(categories.get("active", 0)) + int(categories.get("empty", 0))
     return {
         "categories": dict(categories),
         "completeness": dict(completeness_counts),
+        "grain_summary": {
+            "polled_boards": monitored_total,
+            "verified_boards": verified_total,
+            "active_boards": int(categories.get("active", 0)),
+            "empty_boards": int(categories.get("empty", 0)),
+            "failed_boards": max(0, monitored_total - verified_total),
+            "boards_with_org_number": boards_with_org,
+            "employers_with_current_ats_board": len(employers_with_current_ats),
+        },
         "providers": sorted(providers.values(), key=lambda x: (-x["exclusive_jobs"], -x["monitored"])),
-        "boards": boards[:1000],
+        "boards": boards[:1200],
     }
 
 
@@ -577,6 +641,9 @@ def _annual_reports(db, raw_root: Path) -> dict:
             "newly_followed_unscanned": ar_status.get("newly_followed_unscanned") if isinstance(ar_status.get("newly_followed_unscanned"), int) else None,
             "matched_organisations": len(org_years),
             "status": _safe_str(ar_status.get("status"), 32),
+            "source_updated_at": _safe_str(ar_status.get("source_updated_at"), 32),
+            "last_checked_at": _safe_str(ar_status.get("last_checked_at"), 32),
+            "last_success_at": _safe_str(ar_status.get("last_success_at"), 32),
         },
         "years": sorted(year_stats.values(), key=lambda x: x["year"]),
         "employer_matrix": employer_matrix,
@@ -661,24 +728,29 @@ def _safe_board(value: object) -> str | None:
     if not isinstance(value, str):
         return None
     s = value.strip()
-    if "http" in s.lower() or "://" in s or not SAFE_ID.match(s):
+    if not s or "://" in s or s.lower().startswith(("http", "ftp")):
         return None
-    return s
+    return _sanitize_board_id(s)
 
 
-def _discovery_intelligence(raw_root: Path) -> dict:
-    """Allowlisted, URL-free employer discovery inventory summary, funnel, method breakdown, and top 200 queue."""
+def _discovery_intelligence(raw_root: Path, db=None) -> dict:
+    """Allowlisted, URL-free employer discovery inventory summary, queue, funnel, method comparison, and top 200 queue."""
     inv_path = raw_root / "_state" / "employer_discovery.json"
     if not inv_path.exists():
         return {
             "availability": "artifact_missing",
             "day": None,
             "overview": None,
+            "queue": None,
+            "unsupported_patterns": {},
             "funnel": [],
             "methods": [],
             "employers": [],
         }
     inv = _read_json(inv_path)
+    disc_status = _read_json(raw_root / "job_ats" / "discovery_status.json")
+    web_status = _read_json(raw_root / "web_discovery" / "status.json")
+    board_state = _read_json(raw_root / "_state" / "board_state.json") or _read_json(raw_root / "job_ats" / "board_state.json")
     summary = inv.get("summary") if isinstance(inv.get("summary"), dict) else {}
     total = int(summary.get("total_employers") or 0)
     with_dom = int(summary.get("with_domain") or 0)
@@ -686,6 +758,11 @@ def _discovery_intelligence(raw_root: Path) -> dict:
     with_ats_det = int(summary.get("with_ats_detected") or 0)
     with_ats_ver = int(summary.get("with_ats_verified") or 0)
     with_ats_act = int(summary.get("with_ats_active") or 0)
+    ready_probe = int(summary.get("ready_for_career_probe") or 0)
+    eligible_now = int(summary.get("eligible_for_career_probe_now") if summary.get("eligible_for_career_probe_now") is not None else ready_probe)
+    in_cooldown = int(summary.get("in_cooldown") or 0)
+    processed_today = int(summary.get("processed_today") or 0)
+    probed_today_total = int(summary.get("probed_today_total") or 0)
 
     def _pct(n: int) -> float | None:
         return round(100.0 * n / total, 1) if total > 0 else None
@@ -698,10 +775,38 @@ def _discovery_intelligence(raw_root: Path) -> dict:
         "with_ats_detected": with_ats_det,
         "with_ats_verified": with_ats_ver,
         "with_ats_active": with_ats_act,
-        "ready_for_career_probe": int(summary.get("ready_for_career_probe") or 0),
+        "ready_for_career_probe": ready_probe,
+        "eligible_for_career_probe_now": eligible_now,
         "needs_web_discovery": int(summary.get("needs_web_discovery") or 0),
         "shared_portals_rejected": len(inv.get("shared_portals_rejected") or []),
     }
+
+    orgs_probed_last = disc_status.get("orgs_probed") if isinstance(disc_status.get("orgs_probed"), int) else None
+    boards_found_last = disc_status.get("boards_found_this_run") if isinstance(disc_status.get("boards_found_this_run"), int) else None
+    est_runs = (
+        max(1, (eligible_now + orgs_probed_last - 1) // orgs_probed_last)
+        if (orgs_probed_last and orgs_probed_last > 0 and eligible_now > 0)
+        else None
+    )
+    queue_summary = {
+        "total_ready": ready_probe,
+        "eligible_now": eligible_now,
+        "in_cooldown": in_cooldown,
+        "processed_today": processed_today,
+        "probed_today_total": probed_today_total,
+        "orgs_probed_last_run": orgs_probed_last,
+        "boards_found_last_run": boards_found_last,
+        "last_run_at": _safe_str(disc_status.get("last_ok"), 32),
+        "estimated_runs_remaining": est_runs,
+    }
+
+    raw_patterns = inv.get("unsupported_patterns") if isinstance(inv.get("unsupported_patterns"), dict) else {}
+    unsupported_patterns = {
+        tok: int(cnt or 0)
+        for k, cnt in sorted(raw_patterns.items(), key=lambda kv: (-int(kv[1] or 0), str(kv[0])))
+        if (tok := _safe_token(k)) is not None and int(cnt or 0) > 0
+    }
+
     funnel = [
         {"stage": "registered_legal_employers", "label": "Registered legal employers", "count": total, "pct": 100.0 if total else None},
         {"stage": "official_domain", "label": "Official company domain", "count": with_dom, "pct": _pct(with_dom)},
@@ -711,12 +816,90 @@ def _discovery_intelligence(raw_root: Path) -> dict:
         {"stage": "ats_active", "label": "ATS board active (>0 jobs)", "count": with_ats_act, "pct": _pct(with_ats_act)},
     ]
 
+    # Immutable first-touch Discovery Method Comparison (zero double-counting across runs)
+    def _norm_method(raw_m: str | None, sources: list[str] | None = None) -> str:
+        m = (raw_m or "").strip().lower()
+        if m in ("homepage_html", "homepage_link", "career_path_fallback", "sitemap", "jsonld_career_page", "employer_website_career_probe", "deterministic_probe"):
+            return "employer_website_career_probe"
+        if m in ("slug_probe", "slug_probe_fallback"):
+            return "slug_probe_fallback"
+        if m in ("web_discovery", "tavily_web_discovery"):
+            return "tavily_web_discovery"
+        if m in ("offline_ad_url", "existing_ad_evidence", "job_links_url", "job_links_employer_url", "jsearch_link", "ads_application_url", "platsbanken_application_url"):
+            return "existing_ad_evidence"
+        srcs = set(sources or ())
+        if srcs & {"hand", "store", "job_links", "jsearch", "job_links_all"}:
+            return "existing_ad_evidence"
+        if "discovered" in srcs or "employer_discovery" in srcs:
+            return "employer_website_career_probe"
+        if "web_discovery" in srcs:
+            return "tavily_web_discovery"
+        return "legacy_pre_ledger"
+
     method_counts = inv.get("method_counts") if isinstance(inv.get("method_counts"), dict) else {}
-    methods = [
-        {"method": tok, "count": int(cnt or 0)}
-        for k, cnt in sorted(method_counts.items(), key=lambda kv: (-int(kv[1] or 0), str(kv[0])))
-        if (tok := _safe_token(k)) is not None
-    ]
+    method_buckets: dict[str, dict] = {}
+    for k, cnt in method_counts.items():
+        tok = _norm_method(str(k))
+        b = method_buckets.setdefault(tok, {
+            "method": tok,
+            "count": 0,
+            "verified_boards": 0,
+            "active_boards": 0,
+            "raw_positions": 0,
+            "open_it_jobs": 0,
+            "exclusive_open_it_jobs": 0,
+            "credits_used": int(web_status.get("used_month") or 0) if tok == "tavily_web_discovery" else 0,
+        })
+        b["count"] += int(cnt or 0)
+
+    if db is not None:
+        try:
+            board_rows = db.execute("""
+                with latest as (select max(date_day) as d from gold.fact_career_board_daily),
+                bj as (
+                    select
+                        r.board,
+                        count(distinct r.canonical_job_id) filter (where r.is_open and not r.is_duplicate and j.current_status = 'open' and j.is_data_it)::bigint as open_it,
+                        count(distinct r.canonical_job_id) filter (where r.is_open and not r.is_duplicate and j.current_status = 'open' and j.is_data_it and j.source_count = 1)::bigint as excl_it
+                    from gold.fact_job_ad as r
+                    left join gold.dim_job as j using (canonical_job_id)
+                    where r.source = 'ats' and r.board is not null
+                    group by 1
+                )
+                select b.board, b.sources, b.status, coalesce(b.position_count, 0)::bigint,
+                       coalesce(bj.open_it, 0)::bigint, coalesce(bj.excl_it, 0)::bigint
+                from gold.fact_career_board_daily as b, latest
+                left join bj on bj.board = b.board
+                where b.date_day = latest.d and b.board is not null
+            """).fetchall()
+            for b_id, b_srcs, b_status, b_pos, open_it, excl_it in board_rows:
+                st = board_state.get(str(b_id)) if isinstance(board_state, dict) else None
+                raw_m = st.get("first_discovery_method") if isinstance(st, dict) else None
+                tok = _norm_method(raw_m, list(b_srcs) if isinstance(b_srcs, (list, tuple)) else [])
+                bucket = method_buckets.setdefault(tok, {
+                    "method": tok,
+                    "count": 0,
+                    "verified_boards": 0,
+                    "active_boards": 0,
+                    "raw_positions": 0,
+                    "open_it_jobs": 0,
+                    "exclusive_open_it_jobs": 0,
+                    "credits_used": int(web_status.get("used_month") or 0) if tok == "tavily_web_discovery" else 0,
+                })
+                if b_status == "ok":
+                    bucket["verified_boards"] += 1
+                    if int(b_pos or 0) > 0:
+                        bucket["active_boards"] += 1
+                bucket["raw_positions"] += int(b_pos or 0)
+                bucket["open_it_jobs"] += int(open_it or 0)
+                bucket["exclusive_open_it_jobs"] += int(excl_it or 0)
+        except duckdb.Error:
+            pass
+
+    methods = sorted(
+        method_buckets.values(),
+        key=lambda x: (-x["exclusive_open_it_jobs"], -x["verified_boards"], -x["count"], x["method"]),
+    )
 
     raw_emps = inv.get("employers") if isinstance(inv.get("employers"), dict) else {}
     ranked = sorted(
@@ -743,6 +926,10 @@ def _discovery_intelligence(raw_root: Path) -> dict:
             "lifecycle_state": _safe_token(r.get("lifecycle_state")) or "unprobed",
             "health_state": _safe_token(r.get("health_state")) or "none",
             "failure_category": _safe_token(r.get("failure_category")),
+            "career_page_pattern": _safe_token(r.get("career_page_pattern")),
+            "queue_status": _safe_token(r.get("queue_status")),
+            "next_eligible_at": _safe_str(r.get("next_eligible_at"), 16),
+            "attempt_count": int(r.get("attempt_count") or 0),
             "is_intermediary": bool(r.get("is_intermediary")),
             "is_public_sector": bool(r.get("is_public_sector")),
             "open_ads": int(r.get("open_ads") or 0),
@@ -759,9 +946,256 @@ def _discovery_intelligence(raw_root: Path) -> dict:
         "availability": "available",
         "day": _safe_str(inv.get("day"), 16),
         "overview": overview,
+        "queue": queue_summary,
+        "unsupported_patterns": unsupported_patterns,
         "funnel": funnel,
         "methods": methods,
         "employers": employers,
+    }
+
+
+def _reconcile_job_growth_pair(db, s0: dict, s1: dict) -> dict:
+    """Exact set-partition reconciliation between opening snapshot s0 and closing snapshot s1."""
+    open0 = s0.get("active_jobs") or {}
+    open1 = s1.get("active_jobs") or {}
+    ids0 = set(open0.keys())
+    ids1 = set(open1.keys())
+    added = ids1 - ids0
+    removed = ids0 - ids1
+    known_boards0 = set(s0.get("known_boards") or [])
+    failed_boards1 = set(s1.get("failed_boards") or [])
+    s0_day = str(s0.get("day") or "")[:10]
+    s1_day = str(s1.get("day") or "")[:10]
+
+    # Look up current dim_job metadata & reopened events for added/removed IDs
+    dim_meta: dict[str, tuple[str | None, bool, str | None, str | None]] = {}
+    reopened_ids: set[str] = set()
+    merged_away_ids: set[str] = set()
+    if added or removed:
+        try:
+            for cid, st, is_it, first_d, dl_d in db.execute(
+                "select canonical_job_id, current_status, is_data_it, cast(first_seen_date as varchar), cast(application_deadline_date as varchar) from gold.dim_job"
+            ).fetchall():
+                c_str = str(cid)
+                if c_str in added or c_str in removed:
+                    dim_meta[c_str] = (str(st) if st else None, bool(is_it), str(first_d)[:10] if first_d else None, str(dl_d)[:10] if dl_d else None)
+            if added and s0_day:
+                for (cid,) in db.execute(
+                    "select distinct canonical_job_id from gold.fact_job_lifecycle_event where event_type = 'reopened' and cast(event_date as varchar) > ? and cast(event_date as varchar) <= ?",
+                    [s0_day, s1_day or "9999-12-31"],
+                ).fetchall():
+                    if str(cid) in added:
+                        reopened_ids.add(str(cid))
+            if removed:
+                for (m_json,) in db.execute(
+                    "select merged_ids_json from gold.dim_job where current_status = 'open' and is_data_it and merged_ids_json is not null"
+                ).fetchall():
+                    try:
+                        m_list = json.loads(m_json) if isinstance(m_json, str) else []
+                        for mid in m_list or ():
+                            if str(mid) in removed:
+                                merged_away_ids.add(str(mid))
+                    except ValueError:
+                        continue
+        except duckdb.Error:
+            pass
+
+    reopened = 0
+    added_new_sources = 0
+    added_existing = 0
+    for cid in added:
+        meta = dim_meta.get(cid)
+        first_d = meta[2] if meta else None
+        src, board = open1[cid][0], open1[cid][1]
+        if cid in reopened_ids or (first_d and s0_day and first_d < s0_day):
+            reopened += 1
+        elif src == "ats" and board and board not in known_boards0:
+            added_new_sources += 1
+        else:
+            added_existing += 1
+
+    rem_merge = 0
+    rem_unavail = 0
+    rem_expired = 0
+    rem_closed = 0
+    rem_other = 0
+    for cid in removed:
+        meta = dim_meta.get(cid)
+        cur_st = meta[0] if meta else None
+        is_it = meta[1] if meta else False
+        dl_d = meta[3] if meta else None
+        src, board = open0[cid][0], open0[cid][1]
+        if cid in merged_away_ids:
+            rem_merge += 1
+        elif cur_st == "open" and not is_it:
+            rem_other += 1
+        elif src == "ats" and board and board in failed_boards1:
+            rem_unavail += 1
+        elif cur_st == "expired" or (dl_d and s1_day and dl_d < s1_day):
+            rem_expired += 1
+        elif cur_st in ("closed", "removed"):
+            rem_closed += 1
+        else:
+            rem_other += 1
+
+    opening_cnt = len(ids0)
+    closing_cnt = len(ids1)
+    total_add = added_existing + added_new_sources + reopened
+    total_rem = rem_closed + rem_expired + rem_merge + rem_unavail + rem_other
+    unexplained = closing_cnt - (opening_cnt + total_add - total_rem)
+    return {
+        "availability": "available",
+        "opening_ts": _safe_str(s0.get("ts"), 32),
+        "closing_ts": _safe_str(s1.get("ts"), 32),
+        "opening_dataset": _safe_str(s0.get("dataset"), 64),
+        "closing_dataset": _safe_str(s1.get("dataset"), 64),
+        "opening_active": opening_cnt,
+        "added_existing_sources": added_existing,
+        "added_newly_discovered_sources": added_new_sources,
+        "reopened": reopened,
+        "removed_confirmed_closed": rem_closed,
+        "removed_expired": rem_expired,
+        "removed_dedup_merge": rem_merge,
+        "removed_source_unavailable": rem_unavail,
+        "removed_reclassified_or_other": rem_other,
+        "closing_active": closing_cnt,
+        "net_change": closing_cnt - opening_cnt,
+        "unexplained_diff": unexplained,
+    }
+
+
+def _parse_iso(value: object) -> datetime | None:
+    if not isinstance(value, str) or not value.strip():
+        return None
+    try:
+        dt = datetime.fromisoformat(value.strip().replace("Z", "+00:00"))
+        return dt if dt.tzinfo else dt.replace(tzinfo=timezone.utc)
+    except ValueError:
+        return None
+
+
+def _job_growth(db, dataset: str, raw_root: Path) -> dict:
+    """Prospective snapshot-based Job Growth Accounting (never fabricates missing history)."""
+    now = datetime.now(timezone.utc)
+    now_iso = now.isoformat(timespec="seconds")
+    today_str = now.date().isoformat()
+    snap_path = raw_root / "_state" / "job_growth_snapshots.jsonl"
+
+    # Build current snapshot from gold.dim_job + fact_career_board_daily (URL-free, PII-free)
+    active_jobs: dict[str, list[str | None]] = {}
+    by_source: Counter[str] = Counter()
+    known_boards: list[str] = []
+    failed_boards: list[str] = []
+    try:
+        for cid, csrc, board in db.execute("""
+            with ats_board as (
+                select canonical_job_id, min(board) as board
+                from gold.fact_job_ad
+                where source = 'ats' and is_open and not is_duplicate and board is not null
+                group by 1
+            )
+            select j.canonical_job_id, j.canonical_source, ab.board
+            from gold.dim_job as j
+            left join ats_board as ab using (canonical_job_id)
+            where j.current_status = 'open' and j.is_data_it
+        """).fetchall():
+            cid_s = str(cid)
+            src_s = str(csrc or "unknown")
+            safe_b = _sanitize_board_id(str(board)) if board else None
+            active_jobs[cid_s] = [src_s, safe_b]
+            by_source[src_s] += 1
+        for board, st in db.execute("""
+            with latest as (select max(date_day) as d from gold.fact_career_board_daily)
+            select b.board, b.status
+            from gold.fact_career_board_daily as b, latest
+            where b.date_day = latest.d and b.board is not null
+        """).fetchall():
+            b_s = _sanitize_board_id(str(board))
+            known_boards.append(b_s)
+            if st != "ok":
+                failed_boards.append(b_s)
+    except duckdb.Error:
+        return {"availability": "unavailable", "snapshots_recorded": 0, "windows": {}}
+
+    curr_snap = {
+        "ts": now_iso,
+        "day": today_str,
+        "dataset": dataset,
+        "open_it_count": len(active_jobs),
+        "by_source": dict(by_source),
+        "active_jobs": active_jobs,
+        "known_boards": sorted(set(known_boards)),
+        "failed_boards": sorted(set(failed_boards)),
+    }
+
+    # Load prior snapshots (if any), upsert current dataset, prune full ID sets older than 35d
+    history: list[dict] = []
+    if snap_path.is_file():
+        try:
+            for line in snap_path.read_text(encoding="utf-8").splitlines():
+                line = line.strip()
+                if not line:
+                    continue
+                rec = json.loads(line)
+                if isinstance(rec, dict) and rec.get("dataset") != dataset:
+                    history.append(rec)
+        except (OSError, ValueError):
+            history = []
+
+    cutoff_35d = (now.date() - timedelta(days=35)).isoformat()
+    pruned: list[dict] = []
+    for rec in history:
+        if str(rec.get("day") or "")[:10] < cutoff_35d:
+            rec = {k: v for k, v in rec.items() if k not in ("active_jobs", "known_boards", "failed_boards")}
+        pruned.append(rec)
+    pruned.append(curr_snap)
+    # Keep at most 180 snapshots bounded
+    pruned = pruned[-180:]
+    try:
+        snap_path.parent.mkdir(parents=True, exist_ok=True)
+        tmp = snap_path.with_suffix(".jsonl.tmp")
+        tmp.write_text("\n".join(json.dumps(r, separators=(",", ":")) for r in pruned) + "\n", encoding="utf-8")
+        tmp.replace(snap_path)
+    except OSError:
+        pass
+
+    comparable = [r for r in pruned[:-1] if isinstance(r.get("active_jobs"), dict)]
+
+    def _pick_window(hours: float | None) -> dict:
+        if not comparable:
+            return {"availability": "insufficient_history", "reason": "prospective_snapshots_started_today"}
+        if hours is None:
+            return _reconcile_job_growth_pair(db, comparable[-1], curr_snap)
+        target = now - timedelta(hours=hours)
+        best = None
+        best_dist = None
+        min_age = hours * 0.5
+        max_age = hours * 1.75
+        for cand in comparable:
+            ts = _parse_iso(cand.get("ts"))
+            if ts is None:
+                continue
+            age_h = (now - ts).total_seconds() / 3600.0
+            if min_age <= age_h <= max_age:
+                dist = abs((ts - target).total_seconds())
+                if best_dist is None or dist < best_dist:
+                    best = cand
+                    best_dist = dist
+        if best is None:
+            return {"availability": "insufficient_history", "reason": "window_not_yet_spanned"}
+        return _reconcile_job_growth_pair(db, best, curr_snap)
+
+    windows = {
+        "latest_comparable": _pick_window(None),
+        "24h": _pick_window(24.0),
+        "7d": _pick_window(168.0),
+        "30d": _pick_window(720.0),
+    }
+    return {
+        "availability": "available" if comparable else "collecting_baseline",
+        "snapshots_recorded": len(pruned),
+        "current_open_it": len(active_jobs),
+        "windows": windows,
     }
 
 
@@ -914,7 +1348,12 @@ def _source_health(
             verified = active + empty
             failed = max(0, monitored - verified)
             comp_map = ats_health.get("completeness") or {}
-            likely_trunc = int(comp_map.get("likely_truncated_100") or 0) + int(comp_map.get("truncated") or 0)
+            likely_trunc = (
+                int(comp_map.get("likely_truncated") or 0)
+                + int(comp_map.get("likely_truncated_100") or 0)
+                + int(comp_map.get("partial") or 0)
+                + int(comp_map.get("truncated") or 0)
+            )
             if monitored > 0:
                 completeness = {
                     "current": verified,
@@ -954,6 +1393,12 @@ def _source_health(
             rem = int(prog.get("remaining_archives") or 0)
             tot = proc + rem
             ar_status = prog.get("status")
+            files_read_last = int(prog.get("files_read_last_run") or 0)
+            ar_col = prog.get("source_updated_at") or (prog.get("last_checked_at") if files_read_last > 0 else None)
+            if ar_col:
+                last_col = ar_col
+            if prog.get("last_success_at"):
+                last_full = prog.get("last_success_at")
             if tot > 0:
                 completeness = {
                     "current": proc,
@@ -982,7 +1427,7 @@ def _source_health(
             elif exec_outcome == "degraded":
                 health = "degraded"
             elif exec_outcome == "partial_success":
-                health = "attention_required"
+                health = "healthy" if (reason == "backlog_in_progress" and freshness != "stale") else "attention_required"
             elif exec_outcome == "cached":
                 health = "healthy" if freshness in ("fresh", "unknown") else "attention_required"
             elif exec_outcome == "success":
@@ -1013,12 +1458,13 @@ def build(db, dataset: str, *, raw_root: Path = RAW) -> dict:
         "schema": 1,
         "dataset": dataset,
         "reconciliation": _reconciliation(db),
+        "job_growth": _job_growth(db, dataset, raw_root),
         "source_intelligence": source_intel,
         "employer_coverage": _employer_coverage(db),
         "ats_health": ats_health_doc,
         "annual_reports": ar_doc,
         "quality_diagnostics": _quality_diagnostics(db),
-        "discovery": _discovery_intelligence(raw_root),
+        "discovery": _discovery_intelligence(raw_root, db=db),
         "source_health": _source_health(
             db,
             raw_root,

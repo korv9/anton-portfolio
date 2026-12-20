@@ -422,8 +422,14 @@ def extract_offline_evidence(
                     if not org_nr or org_nr not in orgs or "/" not in str(board):
                         continue
                     system, slug = str(board).split("/", 1)
+                    existing_ev = ats_evidence[org_nr].get(str(board))
+                    first_method = (
+                        existing_ev.get("source")
+                        if isinstance(existing_ev, dict) and existing_ev.get("source") not in (None, "warehouse_ats_board")
+                        else "warehouse_ats_board"
+                    )
                     ats_evidence[org_nr][str(board)] = {
-                        "source": "warehouse_ats_board",
+                        "source": first_method,
                         "system": system,
                         "slug": slug,
                         "wh_status": b_status,
@@ -559,6 +565,7 @@ def extract_offline_evidence(
     employers_out: dict[str, dict] = {}
     summary = Counter()
     method_counts = Counter()
+    pattern_counts = Counter()
 
     for org_nr, info in orgs.items():
         prev = prev_employers.get(org_nr) if isinstance(prev_employers, dict) else None
@@ -719,16 +726,50 @@ def extract_offline_evidence(
             next_step = "tavily_domain_discovery"
 
         ds_entry = disc_state.get(org_nr) if isinstance(disc_state, dict) and isinstance(disc_state.get(org_nr), dict) else None
-        prev_checked = (prev or {}).get("last_checked_at")
-        ds_checked = ds_entry.get("last_probed_at") if ds_entry else None
+        prev_checked = (prev or {}).get("last_checked_at") or (prev or {}).get("last_attempt_at")
+        ds_checked = (ds_entry.get("last_attempt_at") or ds_entry.get("last_probed_at")) if ds_entry else None
         freshest_checked = max([d for d in (prev_checked, ds_checked) if isinstance(d, str)], default=None)
+        ds_is_fresher = bool(ds_entry and (not isinstance(prev_checked, str) or (isinstance(ds_checked, str) and ds_checked >= prev_checked)))
         if chosen_board is not None:
             merged_failure = None
-        elif ds_entry and (not isinstance(prev_checked, str) or (isinstance(ds_checked, str) and ds_checked >= prev_checked)):
+            merged_pattern = (
+                (ds_entry.get("career_page_pattern") if ds_is_fresher else None)
+                or (prev or {}).get("career_page_pattern")
+                or ("jsonld_listing" if chosen_system == "jsonld_career_page" else ("unsupported_portal" if chosen_system == "reachmee" else "ats_feed"))
+            )
+        elif ds_is_fresher:
             merged_failure = ds_entry.get("failure_category")
+            merged_pattern = ds_entry.get("career_page_pattern") or (prev or {}).get("career_page_pattern")
         else:
             merged_failure = (prev or {}).get("failure_category")
+            merged_pattern = (prev or {}).get("career_page_pattern")
         merged_career_page = bool((prev or {}).get("career_page_found")) or bool(ds_entry and ds_entry.get("career_page_found"))
+        merged_next_eligible = (
+            (ds_entry.get("next_eligible_at") if ds_is_fresher else None)
+            or (prev or {}).get("next_eligible_at")
+            or (ds_entry.get("next_eligible_at") if ds_entry else None)
+        )
+        merged_attempts = max(
+            int((prev or {}).get("attempt_count") or 0),
+            int((ds_entry or {}).get("attempt_count") or 0),
+        )
+        today_str = _today_str()
+        if next_step == "probe_career_page":
+            if freshest_checked and str(freshest_checked)[:10] == today_str:
+                queue_status = "processed_today"
+            elif merged_next_eligible and str(merged_next_eligible)[:10] > today_str:
+                queue_status = "cooldown"
+            else:
+                queue_status = "eligible"
+        elif next_step in ("monitor_active_board", "monitor_empty_board"):
+            queue_status = "resolved"
+        else:
+            queue_status = "waiting"
+
+        # Prefer immutable board_state first_discovery_method when available
+        bs_chosen = board_state.get(chosen_board) if (chosen_board and isinstance(board_state, dict)) else None
+        if isinstance(bs_chosen, dict) and bs_chosen.get("first_discovery_method"):
+            discovery_method = bs_chosen["first_discovery_method"]
 
         record = {
             "org_number": org_nr,
@@ -752,7 +793,12 @@ def extract_offline_evidence(
             "health_state": health_state,
             "failure_category": merged_failure,
             "career_page_found": merged_career_page,
+            "career_page_pattern": merged_pattern,
             "last_checked_at": freshest_checked,
+            "last_attempt_at": freshest_checked,
+            "next_eligible_at": merged_next_eligible,
+            "attempt_count": merged_attempts,
+            "queue_status": queue_status,
             "priority_score": prio["score"],
             "priority_tier": prio["tier"],
             "priority_reasons": prio["reasons"],
@@ -775,10 +821,20 @@ def extract_offline_evidence(
             summary["with_ats_active"] += 1
         if next_step == "probe_career_page":
             summary["ready_for_career_probe"] += 1
+            if queue_status == "eligible":
+                summary["eligible_for_career_probe_now"] += 1
+            elif queue_status == "cooldown":
+                summary["in_cooldown"] += 1
+            elif queue_status == "processed_today":
+                summary["processed_today"] += 1
         elif next_step == "tavily_domain_discovery":
             summary["needs_web_discovery"] += 1
+        if freshest_checked and str(freshest_checked)[:10] == today_str:
+            summary["probed_today_total"] += 1
         if discovery_method:
             method_counts[discovery_method] += 1
+        if merged_pattern and chosen_board is None:
+            pattern_counts[merged_pattern] += 1
 
     return {
         "schema": SCHEMA_VERSION,
@@ -788,6 +844,7 @@ def extract_offline_evidence(
         "shared_portals_rejected": sorted(shared_portals),
         "source_extraction": dict(source_stats),
         "method_counts": dict(method_counts),
+        "unsupported_patterns": dict(pattern_counts),
         "employers": employers_out,
     }
 
@@ -798,9 +855,11 @@ def select_discovery_queue(
     mode: str = "career_probe",
     limit: int = 200,
     include_intermediaries: bool = False,
+    today: str | None = None,
 ) -> list[dict]:
     """Return prioritized employers ready for deterministic career-page probing or Tavily fallback."""
     employers = (inventory or {}).get("employers") or {}
+    check_day = today or _today_str()
     out: list[dict] = []
     for rec in employers.values():
         if not isinstance(rec, dict):
@@ -810,6 +869,9 @@ def select_discovery_queue(
         if mode == "career_probe":
             if rec.get("next_step") != "probe_career_page" or not rec.get("domain"):
                 continue
+            next_elig = rec.get("next_eligible_at")
+            if isinstance(next_elig, str) and next_elig[:10] > check_day:
+                continue
         elif mode == "tavily_domain":
             if rec.get("next_step") != "tavily_domain_discovery":
                 continue
@@ -817,7 +879,15 @@ def select_discovery_queue(
             if rec.get("next_step") != "verify_ats_board" or not rec.get("ats_board"):
                 continue
         out.append(rec)
-    out.sort(key=lambda r: (-float(r.get("priority_score") or 0), -int(r.get("open_ads") or 0), r["org_number"]))
+    out.sort(
+        key=lambda r: (
+            0 if int(r.get("attempt_count") or 0) == 0 else 1,
+            str(r.get("next_eligible_at") or "0000-00-00")[:10] if int(r.get("attempt_count") or 0) > 0 else "0000-00-00",
+            -float(r.get("priority_score") or 0),
+            -int(r.get("open_ads") or 0),
+            r["org_number"],
+        )
+    )
     return out[:limit]
 
 

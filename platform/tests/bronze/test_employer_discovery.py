@@ -324,8 +324,10 @@ def test_varbi_valid_empty_and_ats_completeness_and_source_health(tmp_path: Path
     assert ats._is_valid_empty_varbi(b"<html><body>Varbi Recruit - Inga lediga tj\xc3\xa4nster just nu</body></html>")
     assert not ats._is_valid_empty_varbi(b"<html><body>Page not found</body></html>")
 
-    # Teamtailor 100-item RSS silent truncation marker & Workday pagination cap
-    assert ats._board_completeness("teamtailor", 100, False) == "likely_truncated_100"
+    # Teamtailor RSS pagination completeness & Workday pagination cap
+    assert ats._board_completeness("teamtailor", 100, True) == "likely_truncated"
+    assert ats._board_completeness("teamtailor", 250, True) == "partial"
+    assert ats._board_completeness("teamtailor", 100, False) == "complete"
     assert ats._board_completeness("teamtailor", 42, False) == "complete"
     assert ats_adapters.WORKDAY_MAX_PAGES == 25
 

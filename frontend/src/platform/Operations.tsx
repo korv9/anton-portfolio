@@ -402,11 +402,14 @@ export function Sources(
                         ...(intel?.ats_health?.completeness
                           ? {
                               [l(
-                                'Likely truncated at 100 (Teamtailor RSS)',
-                                'Troligen kapade vid 100 (Teamtailor RSS)',
+                                'Likely truncated / partial boards',
+                                'Troligen kapade / delvisa sidor',
                               )]:
-                                intel.ats_health.completeness
-                                  .likely_truncated_100 ?? 0,
+                                (intel.ats_health.completeness
+                                  .likely_truncated ?? 0) +
+                                (intel.ats_health.completeness
+                                  .likely_truncated_100 ?? 0) +
+                                (intel.ats_health.completeness.partial ?? 0),
                             }
                           : {}),
                       }}
