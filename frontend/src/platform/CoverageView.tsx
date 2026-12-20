@@ -755,12 +755,24 @@ export function CoverageView({
                                 : 'failed'
                             }
                           />{' '}
-                          <small>{b.category}</small>
+                          <small>{b.failure_category ?? b.category}</small>
                         </td>
                         <td>
                           <Badge value={b.completeness ?? 'unknown'} />
                         </td>
-                        <td>{fmt(b.positions)}</td>
+                        <td>
+                          {fmt(b.positions)}
+                          {b.status !== 'ok' &&
+                            b.previous_valid_positions != null && (
+                              <>
+                                {' '}
+                                <small>
+                                  ({l('prev', 'tidigare')}{' '}
+                                  {fmt(b.previous_valid_positions)})
+                                </small>
+                              </>
+                            )}
+                        </td>
                         <td>{fmt(b.exclusive_jobs)}</td>
                         <td>{fmt(b.consecutive_failures)}</td>
                       </tr>
@@ -783,11 +795,21 @@ export function CoverageView({
                     [l('Discovery sources', 'Upptäcktskällor')]:
                       atsOpen.sources.join(', '),
                     [l('Category', 'Kategori')]: atsOpen.category,
+                    [l('Failure category', 'Felkategori')]:
+                      atsOpen.failure_category,
                     [l('Completeness', 'Fullständighet')]:
                       atsOpen.completeness ?? 'unknown',
+                    [l('Completeness evidence', 'Fullständighetsbevis')]:
+                      atsOpen.completeness_evidence,
                     [l('Limitation reason', 'Begränsningsorsak')]:
                       atsOpen.limitation_reason,
+                    [l('Recovery strategy', 'Återhämtningsstrategi')]:
+                      atsOpen.recovery_strategy,
                     [l('Positions', 'Tjänster')]: atsOpen.positions,
+                    [l(
+                      'Previous valid positions',
+                      'Tidigare giltiga tjänster',
+                    )]: atsOpen.previous_valid_positions,
                     [l('Data/IT positions', 'Data/IT-tjänster')]:
                       atsOpen.relevant_positions,
                     [l('Exclusive jobs', 'Exklusiva jobb')]:
@@ -1044,8 +1066,102 @@ export function CoverageView({
                             </tbody>
                           </table>
                         </div>
+                        {disc.attribution_reconciliation && (
+                          <Facts
+                            items={{
+                              [l(
+                                'Monitored boards total',
+                                'Bevakade sidor totalt',
+                              )]:
+                                disc.attribution_reconciliation
+                                  .monitored_boards_total,
+                              [l(
+                                'Boards without org.nr (board-only grain)',
+                                'Sidor utan org.nr (endast sidnivå)',
+                              )]:
+                                disc.attribution_reconciliation
+                                  .boards_without_org_number_total,
+                              [l('Live positions', 'Aktuella tjänster')]:
+                                disc.attribution_reconciliation
+                                  .live_positions_total,
+                              [l(
+                                'Carried-forward positions',
+                                'Vidareförda tjänster',
+                              )]:
+                                disc.attribution_reconciliation
+                                  .carried_forward_positions_total,
+                              [l(
+                                'Unexplained position delta',
+                                'Oförklarad differens',
+                              )]:
+                                disc.attribution_reconciliation
+                                  .unexplained_position_delta,
+                            }}
+                          />
+                        )}
                       </>
                     )}
+
+                    {disc.custom_career_pages &&
+                      disc.custom_career_pages.supported_patterns.length >
+                        0 && (
+                        <>
+                          <h3>
+                            {l(
+                              'Supported custom career-page extractors',
+                              'Stödda egna karriärsideextraktorer',
+                            )}
+                          </h3>
+                          <div className="dp-scroll">
+                            <table>
+                              <thead>
+                                <tr>
+                                  <th>{l('Pattern', 'Mönster')}</th>
+                                  <th className="dp-num">
+                                    {l('Pages', 'Sidor')}
+                                  </th>
+                                  <th className="dp-num">
+                                    {l('Active', 'Aktiva')}
+                                  </th>
+                                  <th className="dp-num">
+                                    {l('Positions', 'Tjänster')}
+                                  </th>
+                                  <th className="dp-num">
+                                    {l('Data/IT', 'Data/IT')}
+                                  </th>
+                                  <th className="dp-num">
+                                    {l('Exclusive', 'Exklusiva')}
+                                  </th>
+                                </tr>
+                              </thead>
+                              <tbody>
+                                {disc.custom_career_pages.supported_patterns.map(
+                                  (cp) => (
+                                    <tr key={cp.pattern}>
+                                      <td className="dp-mono">{cp.pattern}</td>
+                                      <td className="dp-num">
+                                        {fmt(cp.pages)}
+                                      </td>
+                                      <td className="dp-num">
+                                        {fmt(cp.active_pages)}
+                                      </td>
+                                      <td className="dp-num">
+                                        {fmt(cp.positions)}
+                                      </td>
+                                      <td className="dp-num">
+                                        {fmt(cp.open_it_jobs)}
+                                      </td>
+                                      <td className="dp-num">
+                                        {fmt(cp.exclusive_open_it_jobs)}
+                                      </td>
+                                    </tr>
+                                  ),
+                                )}
+                              </tbody>
+                            </table>
+                          </div>
+                        </>
+                      )}
 
                     {disc.unsupported_patterns &&
                       Object.keys(disc.unsupported_patterns).length > 0 && (
