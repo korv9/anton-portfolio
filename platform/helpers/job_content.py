@@ -63,8 +63,21 @@ NEGATED = r'inget krav|inte ett krav|krävs inte|not required|not a requirement|
 REQUIRED_HEADING = (
     r'^\s*(?:krav|skallkrav|kvalifikationer|qualifications|requirements|must.have|'
     r'vem\s+är\s+du|din\s+profil|om\s+dig|vi\s+söker\s+dig\s+som|who\s+you\s+are|'
-    r'your\s+profile|what\s+you\s+bring)\s*[:?]?\s*$'
+    r'your\s+profile|what\s+you\s+bring|för\s+att\s+lyckas(?:\s+i\s+rollen)?|'
+    r'det\s+här\s+behöver\s+du|vi\s+ser\s+(?:gärna\s+)?att\s+du\s+har|'
+    r'vi\s+tror\s+att\s+du\s+har|du\s+ska\s+(?:även\s+)?ha)\s*[:?]?\s*$'
     r'|(?:du|som|you)\s+(?:har|have|bring)\s*:\s*$'
+)
+# A heading that resets an active requirement/preferred section so employer boilerplate or
+# role descriptions are not misclassified as required/preferred skills.
+NEUTRAL_HEADING = (
+    r'^\s*(?:om\s+oss|about\s+us|vilka\s+är\s+vi|om\s+teamet|about\s+the\s+team|'
+    r'om\s+företaget|om\s+bolaget|about\s+the\s+company|vår\s+teknikstack|'
+    r'om\s+rollen|om\s+tjänsten|about\s+the\s+role|din\s+roll|your\s+role|'
+    r'arbetsuppgifter|vad\s+du\s+kommer\s+(?:att\s+)?göra|responsibilities|what\s+you(?:\'ll|\s+will)\s+do|'
+    r'vi\s+erbjuder|vad\s+vi\s+erbjuder|what\s+we\s+offer|förmåner|benefits|'
+    r'om\s+anställningen|anställningsform|villkor|övrigt|ansökan|hur\s+du\s+ansöker|how\s+to\s+apply|'
+    r'kontakt|contact|facklig\w*\s+(?:kontakt\w*|företrädare|representant\w*))\s*[:?]?\s*$'
 )
 # Spoken languages other than the Swedish and English rule below, named as a skill to have.
 LANGUAGES = (r'\b(?:spanska|spanish|tyska|german|franska|french|finska|finnish|norska|norwegian|danska|danish|'
@@ -195,7 +208,11 @@ _LANG_QUAL = (r'(?:flytande|fluent|proficien\w*|mycket goda?\s+(?:kunskaper\s+i)
               r'|written\s+and\s+spoken|speaking\s+and\s+writing|in\s+speech\s+and\s+writing)')
 _LANG_CODE = (('sv', r'\b(?:svenska|swedish)\b(?!\s+(?:or\s+eu\s+)?(?:driver\'?s?\s+licen|körkort|medborgarskap|citizenship|marknad|företag|myndighet|kron))'),
               ('en', r'\b(?:engelska|english)\b'))
-_WORKPLACE_MAP = {'distansarbete': 'remote', 'hybridarbete': 'hybrid', 'arbete på plats': 'onsite'}
+_WORKPLACE_MAP = {
+    'distansarbete': 'remote', 'remote': 'remote',
+    'hybridarbete': 'hybrid', 'hybrid': 'hybrid',
+    'arbete på plats': 'onsite', 'onsite': 'onsite', 'on-site': 'onsite', 'on site': 'onsite',
+}
 _HYBRID_WORK = (r'\b(?:hybridarbete|hybrid-?modell|hybridarbetsplats|hybridupplägg|hybridkontor)\b'
                 r'|\bhybrid\b(?!-?\s*(?:cloud|moln|it\b|infra\w*|miljö\w*|network\w*|nätverk\w*|architect\w*|arkitektur\w*|platform\w*|plattform\w*|system\w*|data\b))'
                 r'|(?:delvis|partly|partially)\s+(?:på\s+distans|hemifrån|remote)'
@@ -297,14 +314,20 @@ def requirements(text, ad, skills=None):
     heading = None
     for line_number, line in enumerate(text.splitlines(), 1):
         if not line.strip():
-            heading = None
+            # Preserve active heading across blank lines between a heading and its bullet list;
+            # section boundaries are reset explicitly by NEUTRAL_HEADING or a new heading below.
             continue
         # A line that ends in a colon may be longer ("Det är ett plus om du har erfarenhet inom något av följande:").
         short_heading = ((len(line) < 65 and not re.search(r'[.!?]', line))
                          or (len(line) < 90 and line.rstrip().endswith(':')))
-        if short_heading and (line.rstrip().endswith(':') or re.fullmatch(r'\s*(?:krav|skallkrav|kvalifikationer|qualifications|requirements|must.have|meriterande|preferred|vem\s+är\s+du|din\s+profil|om\s+dig|who\s+you\s+are|your\s+profile|what\s+you\s+bring)\s*\??\s*', line, re.I)):
-            heading = ('preferred' if re.search(PREFERRED, line, re.I) else
-                       'required' if re.search(REQUIRED_HEADING, line, re.I) else None)
+        if short_heading:
+            if re.search(NEUTRAL_HEADING, line, re.I):
+                heading = None
+            elif (line.rstrip().endswith(':')
+                  or re.search(REQUIRED_HEADING, line, re.I)
+                  or re.fullmatch(r'\s*(?:meriterande|önskvärt|preferred|nice.to.have|bonus)\s*[:?]?\s*', line, re.I)):
+                heading = ('preferred' if re.search(PREFERRED, line, re.I) else
+                           'required' if re.search(REQUIRED_HEADING, line, re.I) else None)
         for sentence in _SENTENCE_SPLIT.split(line):
             level = ('ambiguous' if re.search(NEGATED, sentence, re.I) else
                      # Under a "Meriterande:" heading, "du har ..." is still a merit.

@@ -651,7 +651,8 @@ export const SKILL_TAXONOMY: readonly SkillPattern[] = [
   {
     skill: 'Excel',
     kind: 'platform',
-    pattern: '(?:^|[^a-z ]|(?:^|[^o]) |(?:^|[^t])o )excel\\b',
+    pattern:
+      '(?:^|[,/(;:•-] ?|(?:ms|microsoft|i|med|av|och|samt|eller|in|with|using|and|or) )excel\\b|\\bexcel[- ](?:makro|macro|ark|sheet|fil|rapport|modell|vba)\\w*',
   },
   {
     skill: 'Azure Functions',
@@ -798,6 +799,240 @@ export const SKILL_TAXONOMY: readonly SkillPattern[] = [
     kind: 'practice',
     pattern:
       '\\bkravhantering\\b|\\brequirements (?:management|engineering)\\b',
+  },
+  {
+    skill: 'DevOps',
+    kind: 'practice',
+    pattern: '\\bdevops\\b',
+  },
+  {
+    skill: 'GDPR',
+    kind: 'practice',
+    pattern: '\\bgdpr\\b',
+  },
+  {
+    skill: 'Microsoft 365',
+    kind: 'platform',
+    pattern: '\\b(?:microsoft|ms) 365\\b|\\bm365\\b|\\boffice 365\\b',
+  },
+  {
+    skill: 'ITIL',
+    kind: 'practice',
+    pattern: '\\bitil\\b',
+  },
+  {
+    skill: 'AI Agents',
+    kind: 'practice',
+    pattern: '\\bai[- ]agents?\\b|\\bagentic ai\\b|\\bai[- ]agenter\\b',
+  },
+  {
+    skill: 'IAM',
+    kind: 'practice',
+    pattern: '\\biam\\b|\\bidentity and access management\\b',
+  },
+  {
+    skill: 'C',
+    kind: 'language',
+    pattern:
+      '\\bc/c\\+\\+\\b|\\bc\\+\\+/c\\b|\\bansi c\\b|\\bembedded c\\b|\\bc-programmering\\b|\\bc programming\\b|\\bprogramming in c\\b|\\bprogrammering i c\\b',
+  },
+  {
+    skill: 'Claude',
+    kind: 'platform',
+    pattern: '\\bclaude\\b|\\banthropic\\b',
+  },
+  {
+    skill: 'GitOps',
+    kind: 'practice',
+    pattern: '\\bgitops\\b',
+  },
+  {
+    skill: 'ISO 27001',
+    kind: 'practice',
+    pattern: '\\biso ?27001\\b',
+  },
+  {
+    skill: 'Cisco',
+    kind: 'platform',
+    pattern: '\\bcisco\\b',
+  },
+  {
+    skill: 'DevSecOps',
+    kind: 'practice',
+    pattern: '\\bdevsecops\\b',
+  },
+  {
+    skill: 'NIS2',
+    kind: 'practice',
+    pattern: '\\bnis ?2\\b',
+  },
+  {
+    skill: 'MCP',
+    kind: 'practice',
+    pattern:
+      '\\bmodel context protocol\\b|\\bmcp[- ]?(?:server|client|tool)s?\\b',
+  },
+  {
+    skill: 'OpenTelemetry',
+    kind: 'platform',
+    pattern: '\\bopentelemetry\\b|\\botel\\b',
+  },
+  {
+    skill: 'Confluence',
+    kind: 'platform',
+    pattern: '\\bconfluence\\b',
+  },
+  {
+    skill: 'PKI',
+    kind: 'practice',
+    pattern: '\\bpki\\b|\\bpublic key infrastructure\\b',
+  },
+  {
+    skill: 'Zero Trust',
+    kind: 'practice',
+    pattern: '\\bzero trust\\b',
+  },
+  {
+    skill: 'FPGA',
+    kind: 'platform',
+    pattern: '\\bfpga\\b',
+  },
+  {
+    skill: 'TOGAF',
+    kind: 'practice',
+    pattern: '\\btogaf\\b',
+  },
+  {
+    skill: 'Figma',
+    kind: 'platform',
+    pattern: '\\bfigma\\b',
+  },
+  {
+    skill: 'Yocto',
+    kind: 'platform',
+    pattern: '\\byocto\\b',
+  },
+  {
+    skill: 'AWS CloudFormation',
+    kind: 'platform',
+    pattern: '\\bcloudformation\\b',
+  },
+  {
+    skill: 'ELK Stack',
+    kind: 'platform',
+    pattern: '\\belk[- ]stack\\b|\\blogstash\\b|\\bkibana\\b',
+  },
+  {
+    skill: 'AUTOSAR',
+    kind: 'platform',
+    pattern: '\\bautosar\\b',
+  },
+  {
+    skill: 'OWASP',
+    kind: 'practice',
+    pattern: '\\bowasp\\b',
+  },
+  {
+    skill: 'DynamoDB',
+    kind: 'database',
+    pattern: '\\bdynamodb\\b',
+  },
+  {
+    skill: 'Azure Synapse',
+    kind: 'platform',
+    pattern: '\\bazure synapse\\b|\\bsynapse analytics\\b',
+  },
+  {
+    skill: 'SIEM/SOAR',
+    kind: 'practice',
+    pattern:
+      '\\bsiem\\b|\\bsiem/soar\\b|\\bsoar[- ](?:platform|tool|solution|system)\\b',
+  },
+  {
+    skill: 'OpenAPI/Swagger',
+    kind: 'practice',
+    pattern: '\\bopenapi\\b|\\bswagger\\b',
+  },
+  {
+    skill: 'AWS Lambda',
+    kind: 'cloud',
+    pattern: '\\baws lambda\\b',
+  },
+  {
+    skill: 'LangChain',
+    kind: 'framework',
+    pattern: '\\blangchain\\b',
+  },
+  {
+    skill: 'Tableau',
+    kind: 'platform',
+    pattern: '\\btableau\\b',
+  },
+  {
+    skill: 'HashiCorp Vault',
+    kind: 'platform',
+    pattern: '\\bhashicorp vault\\b|\\bvault by hashicorp\\b',
+  },
+  {
+    skill: 'scikit-learn',
+    kind: 'framework',
+    pattern: '\\bscikit-learn\\b|\\bsklearn\\b',
+  },
+  {
+    skill: 'Splunk',
+    kind: 'platform',
+    pattern: '\\bsplunk\\b',
+  },
+  {
+    skill: 'gRPC',
+    kind: 'practice',
+    pattern: '\\bgrpc\\b',
+  },
+  {
+    skill: 'LangGraph',
+    kind: 'framework',
+    pattern: '\\blanggraph\\b',
+  },
+  {
+    skill: 'Datadog',
+    kind: 'platform',
+    pattern: '\\bdatadog\\b',
+  },
+  {
+    skill: 'Tailwind CSS',
+    kind: 'framework',
+    pattern: '\\btailwind(?:\\s*css)?\\b',
+  },
+  {
+    skill: 'Apache Iceberg',
+    kind: 'platform',
+    pattern:
+      '\\bapache iceberg\\b|\\biceberg[- ](?:table|format|catalog|lakehouse)\\b',
+  },
+  {
+    skill: 'ClickHouse',
+    kind: 'database',
+    pattern: '\\bclickhouse\\b',
+  },
+  {
+    skill: 'Amazon Redshift',
+    kind: 'database',
+    pattern: '\\b(?:amazon |aws )?redshift\\b',
+  },
+  {
+    skill: 'Apache Flink',
+    kind: 'framework',
+    pattern: '\\b(?:apache )?flink\\b',
+  },
+  {
+    skill: 'Dagster',
+    kind: 'platform',
+    pattern: '\\bdagster\\b',
+  },
+  {
+    skill: 'Polars',
+    kind: 'framework',
+    pattern: '\\bpolars\\b',
   },
 ] as const
 

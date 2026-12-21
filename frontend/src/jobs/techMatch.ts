@@ -243,6 +243,9 @@ export function parseTechnicalNeeds(
     }
   }
 
+  // Skills covered by an explicit alternative group ("Python or R") are evaluated as one
+  // alternative unit and must not also be double-counted as standalone required skills.
+  for (const g of alternatives) for (const s of g) required.delete(s)
   // Skills that are explicitly required or preferred are not merely contextual
   for (const s of required) contextual.delete(s)
   for (const g of alternatives) for (const s of g) contextual.delete(s)

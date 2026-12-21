@@ -309,6 +309,53 @@ export type Intelligence = {
       unresolved: number
     }[]
   }
+  classification_quality?: {
+    classifier_version: string
+    taxonomy_skill_count: number
+    active_ads: number
+    overview: {
+      role_classified_pct: number
+      role_rule_pct: number
+      role_ml_fallback_pct: number
+      seniority_classified_pct: number
+      work_mode_classified_pct: number
+      junior_eligible_pct: number
+    }
+    work_mode_breakdown: Record<string, number>
+    by_source: {
+      source: string
+      active_ads: number
+      full_text_pct: number
+      role_pct: number
+      ml_fallback_pct: number
+      seniority_pct: number
+      work_mode_pct: number
+      junior_pct: number
+    }[]
+    benchmark?: {
+      status: string
+      split: string
+      label_type: string
+      threshold: number
+      train_rows: number
+      test_rows: number
+      train_orgs: number
+      test_orgs: number
+      employer_overlap: number
+      models: Record<
+        string,
+        {
+          coverage_pct: number
+          accuracy_pct: number
+          precision_macro_pct: number
+          recall_macro_pct: number
+          f1_macro_pct: number
+          fallback_count?: number
+          fallback_accuracy_pct?: number | null
+        }
+      >
+    } | null
+  }
   statistical_monitors?: {
     generated_at?: string
     observations_recorded?: number

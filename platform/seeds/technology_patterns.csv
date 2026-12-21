@@ -126,7 +126,7 @@ Power Platform,platform,\bpower platform\b|\bpower ?apps\b|\bpower automate\b
 ServiceNow,platform,\bservicenow\b
 SAP,platform,\bsap\b
 Salesforce,platform,\bsalesforce\b
-Excel,platform,(?:^|[^a-z ]|(?:^|[^o]) |(?:^|[^t])o )excel\b
+Excel,platform,"(?:^|[,/(;:•-] ?|(?:ms|microsoft|i|med|av|och|samt|eller|in|with|using|and|or) )excel\b|\bexcel[- ](?:makro|macro|ark|sheet|fil|rapport|modell|vba)\w*"
 Azure Functions,cloud,\bazure functions\b
 Azure Data Factory,platform,\bazure data factory\b|\bdata factory\b
 SSIS,platform,\bssis\b
@@ -156,3 +156,49 @@ RAG,practice,\brag\b|\bretrieval[ -]augmented
 Copilot,platform,\bcopilot\b
 OpenAI,platform,\bopenai\b
 requirements management,practice,\bkravhantering\b|\brequirements (?:management|engineering)\b
+DevOps,practice,\bdevops\b
+GDPR,practice,\bgdpr\b
+Microsoft 365,platform,\b(?:microsoft|ms) 365\b|\bm365\b|\boffice 365\b
+ITIL,practice,\bitil\b
+AI Agents,practice,\bai[- ]agents?\b|\bagentic ai\b|\bai[- ]agenter\b
+IAM,practice,\biam\b|\bidentity and access management\b
+C,language,\bc/c\+\+\b|\bc\+\+/c\b|\bansi c\b|\bembedded c\b|\bc-programmering\b|\bc programming\b|\bprogramming in c\b|\bprogrammering i c\b
+Claude,platform,\bclaude\b|\banthropic\b
+GitOps,practice,\bgitops\b
+ISO 27001,practice,\biso ?27001\b
+Cisco,platform,\bcisco\b
+DevSecOps,practice,\bdevsecops\b
+NIS2,practice,\bnis ?2\b
+MCP,practice,\bmodel context protocol\b|\bmcp[- ]?(?:server|client|tool)s?\b
+OpenTelemetry,platform,\bopentelemetry\b|\botel\b
+Confluence,platform,\bconfluence\b
+PKI,practice,\bpki\b|\bpublic key infrastructure\b
+Zero Trust,practice,\bzero trust\b
+FPGA,platform,\bfpga\b
+TOGAF,practice,\btogaf\b
+Figma,platform,\bfigma\b
+Yocto,platform,\byocto\b
+AWS CloudFormation,platform,\bcloudformation\b
+ELK Stack,platform,\belk[- ]stack\b|\blogstash\b|\bkibana\b
+AUTOSAR,platform,\bautosar\b
+OWASP,practice,\bowasp\b
+DynamoDB,database,\bdynamodb\b
+Azure Synapse,platform,\bazure synapse\b|\bsynapse analytics\b
+SIEM/SOAR,practice,\bsiem\b|\bsiem/soar\b|\bsoar[- ](?:platform|tool|solution|system)\b
+OpenAPI/Swagger,practice,\bopenapi\b|\bswagger\b
+AWS Lambda,cloud,\baws lambda\b
+LangChain,framework,\blangchain\b
+Tableau,platform,\btableau\b
+HashiCorp Vault,platform,\bhashicorp vault\b|\bvault by hashicorp\b
+scikit-learn,framework,\bscikit-learn\b|\bsklearn\b
+Splunk,platform,\bsplunk\b
+gRPC,practice,\bgrpc\b
+LangGraph,framework,\blanggraph\b
+Datadog,platform,\bdatadog\b
+Tailwind CSS,framework,\btailwind(?:\s*css)?\b
+Apache Iceberg,platform,\bapache iceberg\b|\biceberg[- ](?:table|format|catalog|lakehouse)\b
+ClickHouse,database,\bclickhouse\b
+Amazon Redshift,database,\b(?:amazon |aws )?redshift\b
+Apache Flink,framework,\b(?:apache )?flink\b
+Dagster,platform,\bdagster\b
+Polars,framework,\bpolars\b

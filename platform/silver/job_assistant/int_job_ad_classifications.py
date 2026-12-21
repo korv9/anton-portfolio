@@ -1,8 +1,9 @@
-"""Silver: deterministic + cached-AI role, seniority, graduate, and internship classifications
-for all non-duplicate Data/IT advertisements in int_job_ad.
+"""Silver: deterministic + confidence-gated ML fallback + cached-AI role, seniority, graduate,
+internship, and 5-state workplace classifications for all non-duplicate Data/IT ads in int_job_ad.
 
-Reuses platform/helpers/job_roles.py so SQL Gold marts and frontend exports share the exact same
-Swedish/English role and seniority rules without duplicating regex logic in SQL.
+Reuses platform/helpers/job_roles.py (deterministic rules) and platform/helpers/role_ml.py
+(confidence-gated TF-IDF + LogisticRegression fallback at p >= 0.60) so SQL Gold marts and
+frontend exports share one versioned classification layer without duplicating regex logic in SQL.
 Never treats missing experience requirements as junior; keeps internships/LIA distinct from
 permanent junior/graduate roles.
 """
@@ -22,11 +23,15 @@ COLUMNS = [
     "published_date",
     "is_open",
     "role_family",
+    "role_source",
+    "role_confidence",
     "experience_level",
     "is_graduate",
     "is_internship",
     "is_junior_role",
     "is_remote",
+    "work_mode",
+    "classifier_version",
 ]
 
 # Avoid bare Swedish adjective "intern" ("internal", e.g. "Intern IT-support"); require English intern context or explicit Swedish internship terms.
@@ -43,10 +48,12 @@ def _clean_str(val) -> str:
 
 
 def _load_ai_seniority(repo_root: Path) -> dict[str, dict]:
-    for candidate in (
+    candidates = (
+        Path.cwd() / "warehouse" / "raw" / "job_assistant" / "seniority.json",
         repo_root / "warehouse" / "raw" / "job_assistant" / "seniority.json",
         Path.cwd().parent / "warehouse" / "raw" / "job_assistant" / "seniority.json",
-    ):
+    )
+    for candidate in candidates:
         if candidate.exists():
             try:
                 data = json.loads(candidate.read_text(encoding="utf-8"))
@@ -58,27 +65,43 @@ def _load_ai_seniority(repo_root: Path) -> dict[str, dict]:
     return {}
 
 
+def _empty_frame() -> pd.DataFrame:
+    return pd.DataFrame({c: pd.Series(dtype="object") for c in COLUMNS}).astype(
+        {
+            "is_open": "bool",
+            "is_graduate": "bool",
+            "is_internship": "bool",
+            "is_junior_role": "bool",
+            "is_remote": "bool",
+        }
+    )
+
+
 def model(dbt, session):
     dbt.config(materialized="table")
     sys.path.insert(0, str(Path.cwd()))
-    from helpers.job_roles import facts
+    from helpers.job_roles import CLASSIFIER_VERSION, classify_workplace, facts
+    from helpers.role_ml import RoleMLClassifier
 
     df = dbt.ref("int_job_ad").df()
     if df.empty:
-        return pd.DataFrame({c: pd.Series(dtype="object") for c in COLUMNS}).astype(
-            {
-                "is_open": "bool",
-                "is_graduate": "bool",
-                "is_internship": "bool",
-                "is_junior_role": "bool",
-                "is_remote": "bool",
-            }
-        )
+        return _empty_frame()
 
-    sub = df[(df["is_duplicate"] == False) & (df["is_data_it"] == True)]  # noqa: E712
+    sub = df[(df["is_duplicate"] == False) & (df["is_data_it"] == True)].sort_values("job_ad_sk")  # noqa: E712
+    if sub.empty:
+        return _empty_frame()
+
     ai_cache = _load_ai_seniority(Path.cwd().parent)
 
-    rows = []
+    # Pass 1: deterministic rules + cached AI seniority/role
+    records: list[dict] = []
+    train_titles: list[str] = []
+    train_bodies: list[str] = []
+    train_labels: list[str] = []
+    fallback_indices: list[int] = []
+    fallback_titles: list[str] = []
+    fallback_bodies: list[str] = []
+
     for row in sub[
         ["job_ad_sk", "organisation_number", "source", "raw_external_id", "published_date", "is_open", "title", "description", "brief", "workplace_model"]
     ].itertuples(index=False):
@@ -88,46 +111,68 @@ def model(dbt, session):
         wp_s = _clean_str(wp)
 
         f = facts(title_s, body_s, wp_s or None)
+        wm = classify_workplace(body_s, wp_s or None)
         role_family = f.get("role")
+        role_source = "rule" if role_family else None
+        role_confidence = 1.0 if role_family else None
         exp_level = f.get("experience_level")
         is_grad = bool(f.get("graduate"))
-        is_rem = bool(f.get("remote"))
+        is_rem = wm == "remote"
 
-        # Merge cached AI seniority/role only where deterministic rules left them unset
+        ai_role_s = ""
+        ai_level_s = ""
         if src == "platsbanken" and raw_ext_id:
             ai = ai_cache.get(str(raw_ext_id))
             if isinstance(ai, dict):
-                if not exp_level and ai.get("level") in ("junior", "mid", "senior"):
-                    exp_level = ai["level"]
-                if not role_family and isinstance(ai.get("role"), str) and ai["role"] != "other":
-                    role_family = ai["role"]
+                ai_level_s = str(ai.get("level") or "")
+                ai_role_s = str(ai.get("role") or "")
+                if not exp_level and ai_level_s in ("junior", "mid", "senior"):
+                    exp_level = ai_level_s
+                if not role_family and ai_role_s and ai_role_s != "other":
+                    role_family = ai_role_s
+                    role_source = "ai_cache"
+                    role_confidence = 0.85
 
         is_intern = bool(INTERNSHIP_RE.search(title_s))
-        # Permanent junior/graduate role excludes pure internship/LIA/thesis postings
         is_junior_role = (exp_level == "junior" or is_grad) and not is_intern
 
-        rows.append({
+        idx = len(records)
+        if role_source == "rule" and role_family:
+            train_titles.append(title_s)
+            train_bodies.append(body_s)
+            train_labels.append(role_family)
+        elif role_family is None and (title_s or body_s):
+            fallback_indices.append(idx)
+            fallback_titles.append(title_s)
+            fallback_bodies.append(body_s)
+
+        records.append({
             "job_ad_sk": str(job_ad_sk),
             "organisation_number": None if (org_num is None or pd.isna(org_num)) else str(org_num),
             "source": str(src),
             "published_date": None if (pub_date is None or pd.isna(pub_date)) else pub_date,
             "is_open": bool(is_open),
             "role_family": role_family,
+            "role_source": role_source,
+            "role_confidence": role_confidence,
             "experience_level": exp_level,
             "is_graduate": is_grad and not is_intern,
             "is_internship": is_intern,
             "is_junior_role": is_junior_role,
             "is_remote": is_rem,
+            "work_mode": wm,
+            "classifier_version": CLASSIFIER_VERSION,
         })
 
-    if not rows:
-        return pd.DataFrame({c: pd.Series(dtype="object") for c in COLUMNS}).astype(
-            {
-                "is_open": "bool",
-                "is_graduate": "bool",
-                "is_internship": "bool",
-                "is_junior_role": "bool",
-                "is_remote": "bool",
-            }
-        )
-    return pd.DataFrame(rows, columns=COLUMNS)
+    # Pass 2: confidence-gated ML fallback (p >= 0.60) on ads left unclassified by deterministic rules
+    if fallback_indices and train_labels:
+        clf = RoleMLClassifier()
+        if clf.fit(train_titles, train_bodies, train_labels):
+            preds = clf.predict_batch(fallback_titles, fallback_bodies)
+            for idx, pred in zip(fallback_indices, preds):
+                if pred.role_family is not None:
+                    records[idx]["role_family"] = pred.role_family
+                    records[idx]["role_source"] = "ml_fallback"
+                    records[idx]["role_confidence"] = pred.confidence
+
+    return pd.DataFrame(records, columns=COLUMNS)
