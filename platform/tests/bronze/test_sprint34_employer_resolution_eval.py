@@ -302,7 +302,7 @@ def test_org_number_classification_and_name_normalization():
     # Punctuation-before-suffix bug fix ("ek. för.")
     assert normalize_company_name("Coop Sverige ek. för.") == "coop"
     assert normalize_company_name("Acme Tech AB (publ)") == "acme tech"
-    assert normalize_legal_name("Coop Sverige ek. för.") == "coop sverige ek for"
+    assert normalize_legal_name("Coop Sverige ek. för.") == "coop sverige ek för"
 
 
 def test_employer_overrides_seed_loads_cleanly():

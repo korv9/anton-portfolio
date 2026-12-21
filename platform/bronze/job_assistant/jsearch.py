@@ -78,6 +78,7 @@ def project(
         "day": day or stamped[:10],
         "id": job.get("job_id"),
         "employer": employer,
+        "employer_website": public_url(job.get("employer_website")),
         "organisation_number": org_num,
         "title": job.get("job_title"),
         "city": job.get("job_city"),

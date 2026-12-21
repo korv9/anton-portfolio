@@ -53,8 +53,14 @@ type EmpTypeFilter =
   | 'consulting'
   | 'staffing_recruitment'
   | 'public_sector'
+  | 'unknown'
 type EmpSizeFilter =
-  '' | 'micro_1_9' | 'small_10_49' | 'medium_50_249' | 'large_250_plus'
+  | ''
+  | 'micro_1_9'
+  | 'small_10_49'
+  | 'medium_50_249'
+  | 'large_250_plus'
+  | 'unknown'
 
 type EmployerEntry = {
   num: string
@@ -87,6 +93,7 @@ type EmployerEntry = {
   industryLabel: string
   skills: string[]
   roles: string[]
+  capabilities: string[]
   shardPath?: string
   stackMatch: EmployerStackMatch
 }
@@ -121,11 +128,13 @@ type SavedEmpState = {
   industryFilter?: string
   sizeFilter?: EmpSizeFilter
   cityFilter?: string
+  capabilityFilter?: string
   onlyOpen?: boolean
   onlyZeroOpen?: boolean
   onlyJunior?: boolean
   onlyGrad?: boolean
   onlyGrowing?: boolean
+  onlyRevGrowing?: boolean
   onlyContracts?: boolean
   onlyStackMatch?: boolean
 }
@@ -219,6 +228,12 @@ export default function EmployersView({
   const [onlyJunior, setOnlyJunior] = useState(Boolean(initial.onlyJunior))
   const [onlyGrad, setOnlyGrad] = useState(Boolean(initial.onlyGrad))
   const [onlyGrowing, setOnlyGrowing] = useState(Boolean(initial.onlyGrowing))
+  const [onlyRevGrowing, setOnlyRevGrowing] = useState(
+    Boolean(initial.onlyRevGrowing),
+  )
+  const [capabilityFilter, setCapabilityFilter] = useState(
+    initial.capabilityFilter ?? '',
+  )
   const [onlyContracts, setOnlyContracts] = useState(
     Boolean(initial.onlyContracts),
   )
@@ -230,6 +245,8 @@ export default function EmployersView({
       initial.onlyJunior ||
       initial.onlyGrad ||
       initial.onlyGrowing ||
+      initial.onlyRevGrowing ||
+      initial.capabilityFilter ||
       initial.onlyContracts,
     ),
   )
@@ -247,11 +264,13 @@ export default function EmployersView({
           industryFilter,
           sizeFilter,
           cityFilter,
+          capabilityFilter,
           onlyOpen,
           onlyZeroOpen,
           onlyJunior,
           onlyGrad,
           onlyGrowing,
+          onlyRevGrowing,
           onlyContracts,
           onlyStackMatch,
         }),
@@ -267,11 +286,13 @@ export default function EmployersView({
     industryFilter,
     sizeFilter,
     cityFilter,
+    capabilityFilter,
     onlyOpen,
     onlyZeroOpen,
     onlyJunior,
     onlyGrad,
     onlyGrowing,
+    onlyRevGrowing,
     onlyContracts,
     onlyStackMatch,
   ])
@@ -319,6 +340,7 @@ export default function EmployersView({
           industryLabel: it.industry ?? '',
           skills,
           roles: it.top_roles ?? [],
+          capabilities: it.capabilities ?? [],
           shardPath: it.shard_path,
           stackMatch,
         }
@@ -373,6 +395,7 @@ export default function EmployersView({
           industryLabel: '',
           skills,
           roles: [],
+          capabilities: [],
           stackMatch: computeEmployerStackMatch(skills, cleanUserStack, {
             openCount: open,
           }),
@@ -440,11 +463,13 @@ export default function EmployersView({
     setIndustryFilter('')
     setSizeFilter('')
     setCityFilter('')
+    setCapabilityFilter('')
     setOnlyOpen(false)
     setOnlyZeroOpen(false)
     setOnlyJunior(false)
     setOnlyGrad(false)
     setOnlyGrowing(false)
+    setOnlyRevGrowing(false)
     setOnlyContracts(false)
     setOnlyStackMatch(false)
   }
@@ -463,15 +488,22 @@ export default function EmployersView({
       )
         return false
       if (typeFilter && item.businessModel !== typeFilter) return false
-      if (industryFilter && item.industryLabel !== industryFilter) return false
+      if (industryFilter === '__unknown__') {
+        if (item.industryLabel) return false
+      } else if (industryFilter && item.industryLabel !== industryFilter) {
+        return false
+      }
       if (sizeFilter && item.sizeBand !== sizeFilter) return false
       if (cityFilter && item.city !== cityFilter) return false
+      if (capabilityFilter && !item.capabilities.includes(capabilityFilter))
+        return false
       if (onlyOpen && item.open === 0) return false
       if (onlyZeroOpen && (item.open > 0 || item.adsTotal === 0)) return false
       if (onlyJunior && item.juniorTotal === 0 && item.juniorOpen === 0)
         return false
       if (onlyGrad && item.grad12m === 0) return false
       if (onlyGrowing && !item.isWorkforceGrowing) return false
+      if (onlyRevGrowing && !item.isRevenueGrowing) return false
       if (onlyContracts && item.awards === 0) return false
       if (
         onlyStackMatch &&
@@ -533,6 +565,8 @@ export default function EmployersView({
     onlyJunior,
     onlyGrad,
     onlyGrowing,
+    onlyRevGrowing,
+    capabilityFilter,
     onlyContracts,
     onlyStackMatch,
     sortBy,
@@ -715,6 +749,8 @@ export default function EmployersView({
     onlyJunior ||
     onlyGrad ||
     onlyGrowing ||
+    onlyRevGrowing ||
+    capabilityFilter ||
     onlyContracts ||
     onlyStackMatch,
   )
@@ -898,6 +934,7 @@ export default function EmployersView({
                   ['consulting', ['Consulting', 'Konsult']],
                   ['staffing_recruitment', ['Staffing', 'Bemanning']],
                   ['public_sector', ['Public', 'Offentlig']],
+                  ['unknown', ['Unknown', 'Okänd']],
                 ] as [EmpTypeFilter, [string, string]][]
               ).map(([k, lbl]) => (
                 <RailOption
@@ -927,6 +964,9 @@ export default function EmployersView({
                     {ind} ({n})
                   </option>
                 ))}
+                <option value="__unknown__">
+                  {l('Unknown / not classified', 'Okänd / ej klassificerad')}
+                </option>
               </select>
             </RailField>
           )}
@@ -950,6 +990,9 @@ export default function EmployersView({
               </option>
               <option value="large_250_plus">
                 {l('Large (250+)', 'Stora (250+)')}
+              </option>
+              <option value="unknown">
+                {l('Size not reported', 'Storlek saknas')}
               </option>
             </select>
           </RailField>
@@ -1010,6 +1053,37 @@ export default function EmployersView({
             <summary className="jm-ed-label">
               {l('More filters', 'Fler filter')}
             </summary>
+            <RailField label={l('Observed hiring area', 'Kompetensområde')}>
+              <select
+                className="jm-ed-select"
+                value={capabilityFilter}
+                onChange={(e) => setCapabilityFilter(e.target.value)}
+                aria-label={l(
+                  'Filter by observed hiring area',
+                  'Filtrera efter kompetensområde',
+                )}
+              >
+                <option value="">{l('Any area', 'Alla områden')}</option>
+                <option value="software_engineering">
+                  {l('Software Engineering', 'Mjukvaruutveckling')}
+                </option>
+                <option value="data_bi">
+                  {l('Data Engineering & BI', 'Data Engineering & BI')}
+                </option>
+                <option value="ai_ml">
+                  {l('AI & Machine Learning', 'AI & Maskininlärning')}
+                </option>
+                <option value="cloud_devops">
+                  {l('Cloud & DevOps', 'Moln & DevOps')}
+                </option>
+                <option value="cybersecurity">
+                  {l('Cybersecurity', 'Cybersäkerhet')}
+                </option>
+                <option value="recurring_junior">
+                  {l('Recurring Junior Hiring', 'Återkommande juniorroller')}
+                </option>
+              </select>
+            </RailField>
             <RailInline>
               <RailOption
                 active={onlyJunior}
@@ -1028,6 +1102,12 @@ export default function EmployersView({
                 onClick={() => setOnlyGrowing((v) => !v)}
               >
                 {l('Growing team', 'Växande team')}
+              </RailOption>
+              <RailOption
+                active={onlyRevGrowing}
+                onClick={() => setOnlyRevGrowing((v) => !v)}
+              >
+                {l('Growing revenue', 'Växande omsättning')}
               </RailOption>
               <RailOption
                 active={onlyContracts}

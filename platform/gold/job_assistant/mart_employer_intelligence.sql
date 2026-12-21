@@ -96,6 +96,50 @@ top_junior_roles as (
     where junior_cnt > 0
     group by 1
 ),
+capability_counts as (
+    select organisation_number, 'software_engineering' as capability, count(*)::bigint as ads
+    from ad_base
+    where role_family in ('software', 'fullstack', 'frontend', 'python_backend', 'embedded')
+    group by 1
+    having count(*) >= 2
+    union all
+    select organisation_number, 'cloud_devops' as capability, count(*)::bigint as ads
+    from ad_base
+    where role_family = 'devops_cloud'
+    group by 1
+    having count(*) >= 2
+    union all
+    select organisation_number, 'ai_ml' as capability, count(*)::bigint as ads
+    from ad_base
+    where role_family in ('applied_ai', 'ml_engineering', 'data_science')
+    group by 1
+    having count(*) >= 2
+    union all
+    select organisation_number, 'cybersecurity' as capability, count(*)::bigint as ads
+    from ad_base
+    where role_family = 'security'
+    group by 1
+    having count(*) >= 2
+    union all
+    select organisation_number, 'data_bi' as capability, count(*)::bigint as ads
+    from ad_base
+    where role_family in ('data_engineering', 'analytics_engineering', 'data_analysis', 'bi')
+    group by 1
+    having count(*) >= 2
+    union all
+    select organisation_number, 'recurring_junior' as capability, count(*)::bigint as ads
+    from ad_base
+    where is_junior_role
+    group by 1
+    having count(*) >= 2
+),
+observed_capabilities as (
+    select
+        organisation_number,
+        cast(to_json(list({'capability': capability, 'ads': ads} order by ads desc, capability asc)) as varchar) as observed_capabilities_json
+    from capability_counts
+    group by 1
+),
 fin_latest as (
     select
         organisation_number,
@@ -146,11 +190,31 @@ assembled as (
         d.legal_form,
         case
             when coalesce(d.sector, '') = 'public' then 'public_sector'
-            when coalesce(d.is_intermediary, false) or coalesce(d.sni_code, '') like '78%' then 'staffing_recruitment'
-            when coalesce(d.kind, '') = 'consultancy' or coalesce(d.sni_code, '') like '6202%' or coalesce(d.sni_code, '') like '7022%' then 'consulting'
-            when d.organisation_number is not null then 'product_or_direct'
+            when coalesce(d.sni_code, '') like '78%'
+                 or regexp_matches(lower(coalesce(d.name, '') || ' ' || coalesce(d.legal_name, '')), '\b(bemanning|rekrytering|staffing|recruiting|recruitment|headhunting|academic work|poolia|experis|bravura|manpower|randstad|adecco)\b')
+                then 'staffing_recruitment'
+            when coalesce(d.sni_code, '') like '6220%'
+                 or coalesce(d.sni_code, '') like '7020%'
+                 or coalesce(d.sni_code, '') like '7112%'
+                 or coalesce(d.kind, '') = 'consultancy'
+                 or coalesce(d.is_intermediary, false)
+                then 'consulting'
+            when d.sni_code is not null then 'product_or_direct'
             else 'unknown'
         end as business_model,
+        case
+            when coalesce(d.sector, '') = 'public' then 'scb_sector'
+            when coalesce(d.sni_code, '') like '78%' then 'scb_sni_2025'
+            when regexp_matches(lower(coalesce(d.name, '') || ' ' || coalesce(d.legal_name, '')), '\b(bemanning|rekrytering|staffing|recruiting|recruitment|headhunting|academic work|poolia|experis|bravura|manpower|randstad|adecco)\b')
+                then 'name_rule'
+            when coalesce(d.sni_code, '') like '6220%'
+                 or coalesce(d.sni_code, '') like '7020%'
+                 or coalesce(d.sni_code, '') like '7112%'
+                then 'scb_sni_2025'
+            when coalesce(d.kind, '') = 'consultancy' or coalesce(d.is_intermediary, false) then 'industry_model'
+            when d.sni_code is not null then 'scb_sni_2025'
+            else 'unknown'
+        end as business_model_source,
         case
             when coalesce(d.sector, '') = 'public' and coalesce(d.sni_code, '') like '85%' then 'Education & Research'
             when coalesce(d.sector, '') = 'public' and coalesce(d.sni_code, '') like '86%' then 'Healthcare'
@@ -160,13 +224,14 @@ assembled as (
             when coalesce(d.sni_code, '') like '64%' or coalesce(d.sni_code, '') like '65%' or coalesce(d.sni_code, '') like '66%' then 'Finance & Fintech'
             when coalesce(d.sni_code, '') like '86%' or coalesce(d.sni_code, '') like '87%' or coalesce(d.sni_code, '') like '21%' then 'Healthcare & Life Science'
             when coalesce(d.sni_code, '') like '35%' or coalesce(d.sni_code, '') like '36%' or coalesce(d.sni_code, '') like '38%' then 'Energy & Utilities'
-            when coalesce(d.sni_code, '') like '8422%' or coalesce(d.sni_code, '') like '2540%' or coalesce(d.sni_code, '') like '3030%' then 'Defence & Aerospace'
+            when coalesce(d.sni_code, '') like '8422%' or coalesce(d.sni_code, '') like '2530%' or coalesce(d.sni_code, '') like '2540%' or coalesce(d.sni_code, '') like '3030%' then 'Defence & Aerospace'
             when coalesce(d.sni_code, '') like '45%' or coalesce(d.sni_code, '') like '46%' or coalesce(d.sni_code, '') like '47%' then 'Retail & E-commerce'
             when coalesce(d.sni_code, '') like '49%' or coalesce(d.sni_code, '') like '50%' or coalesce(d.sni_code, '') like '51%' or coalesce(d.sni_code, '') like '52%' or coalesce(d.sni_code, '') like '53%' then 'Transport & Logistics'
-            when coalesce(d.sni_code, '') like '41%' or coalesce(d.sni_code, '') like '42%' or coalesce(d.sni_code, '') like '43%' or coalesce(d.sni_code, '') like '68%' then 'Construction & Real Estate'
+            when coalesce(d.sni_code, '') like '41%' or coalesce(d.sni_code, '') like '42%' or coalesce(d.sni_code, '') like '43%' or coalesce(d.sni_code, '') like '68%' or coalesce(d.section_code, '') = 'M' then 'Construction & Real Estate'
             when coalesce(d.sni_code, '') like '85%' or coalesce(d.sni_code, '') like '72%' then 'Education & Research'
             when coalesce(d.section_code, '') = 'C' then 'Manufacturing'
-            when coalesce(d.section_code, '') in ('M', 'N') then 'Professional Services'
+            when coalesce(d.section_code, '') = 'N' then 'Professional Services'
+            when coalesce(d.section_code, '') = 'O' then 'Admin & Support Services'
             when d.section_text is not null then 'Other'
             else 'Unknown'
         end as industry_group,
@@ -206,6 +271,7 @@ assembled as (
         end as junior_share_12m,
         tr.top_roles_json,
         tjr.top_junior_roles_json,
+        oc.observed_capabilities_json,
         fl.latest_report_year,
         coalesce(fl.financial_years_count, 0)::integer as financial_years_count,
         fl.latest_revenue,
@@ -240,6 +306,7 @@ assembled as (
     left join primary_place as pp on pp.organisation_number = d.organisation_number
     left join top_roles as tr on tr.organisation_number = d.organisation_number
     left join top_junior_roles as tjr on tjr.organisation_number = d.organisation_number
+    left join observed_capabilities as oc on oc.organisation_number = d.organisation_number
     left join fin_latest as fl on fl.organisation_number = d.organisation_number
     left join ted_agg as ta on ta.organisation_number = d.organisation_number
     where not d.is_unknown
@@ -254,6 +321,7 @@ select
     cast(sector as varchar) as sector,
     cast(legal_form as varchar) as legal_form,
     cast(business_model as varchar) as business_model,
+    cast(business_model_source as varchar) as business_model_source,
     cast(industry_group as varchar) as industry_group,
     cast(sni_code as varchar) as sni_code,
     cast(sni_text as varchar) as sni_text,
@@ -282,6 +350,7 @@ select
     cast(junior_share_12m as double) as junior_share_12m,
     cast(top_roles_json as varchar) as top_roles_json,
     cast(top_junior_roles_json as varchar) as top_junior_roles_json,
+    cast(observed_capabilities_json as varchar) as observed_capabilities_json,
     cast(latest_report_year as integer) as latest_report_year,
     cast(financial_years_count as integer) as financial_years_count,
     cast(latest_revenue as double) as latest_revenue,

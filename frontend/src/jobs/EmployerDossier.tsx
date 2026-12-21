@@ -420,11 +420,41 @@ export default function EmployerDossier({
               </p>
             )}
 
+          {detail && detail.capabilities && detail.capabilities.length > 0 && (
+            <p className="ja-muted" style={{ marginTop: '0.5rem' }}>
+              <strong>
+                {l('Observed hiring areas:', 'Observerade kompetensområden:')}
+              </strong>{' '}
+              {detail.capabilities
+                .map((c) => {
+                  const lbl: Record<string, [string, string]> = {
+                    software_engineering: [
+                      'Software Engineering',
+                      'Mjukvaruutveckling',
+                    ],
+                    cloud_devops: ['Cloud & DevOps', 'Moln & DevOps'],
+                    ai_ml: ['AI & Machine Learning', 'AI & Maskininlärning'],
+                    cybersecurity: ['Cybersecurity', 'Cybersäkerhet'],
+                    data_bi: ['Data Engineering & BI', 'Data Engineering & BI'],
+                    recurring_junior: [
+                      'Recurring Junior Hiring',
+                      'Återkommande juniorroller',
+                    ],
+                  }
+                  const name = lbl[c.capability]
+                    ? l(...lbl[c.capability])
+                    : c.capability
+                  return `${name} (${c.ads} ${l('ads', 'annonser')})`
+                })
+                .join(' · ')}
+            </p>
+          )}
+
           {detail && (
             <p className="ja-muted" style={{ fontSize: '0.82rem' }}>
               {l(
-                `Data & methodology: updated ${detail.provenance.as_of_date} · observed ads ${detail.provenance.first_ad_date ?? '—'} to ${detail.provenance.last_ad_date ?? '—'} · ${detail.provenance.financial_years_count} Bolagsverket financial year(s) · figures reflect observed advertisements and public filings, not confirmed hires.`,
-                `Data & metod: uppdaterad ${detail.provenance.as_of_date} · observerade annonser ${detail.provenance.first_ad_date ?? '—'} till ${detail.provenance.last_ad_date ?? '—'} · ${detail.provenance.financial_years_count} årsredovisningar · siffror avser observerade annonser och offentliga handlingar, inte bekräftade anställningar.`,
+                `Data & methodology: updated ${detail.provenance.as_of_date} · observed ads ${detail.provenance.first_ad_date ?? '—'} to ${detail.provenance.last_ad_date ?? '—'} · ${detail.provenance.financial_years_count} Bolagsverket financial year(s)${detail.sni_code ? ` · ${detail.sni_version ?? 'SNI 2025'} ${detail.sni_code}` : ''}${detail.business_model_source && detail.business_model_source !== 'unknown' ? ` · model source: ${detail.business_model_source}` : ''} · figures reflect observed advertisements and public filings, not confirmed hires.`,
+                `Data & metod: uppdaterad ${detail.provenance.as_of_date} · observerade annonser ${detail.provenance.first_ad_date ?? '—'} till ${detail.provenance.last_ad_date ?? '—'} · ${detail.provenance.financial_years_count} årsredovisningar${detail.sni_code ? ` · ${detail.sni_version ?? 'SNI 2025'} ${detail.sni_code}` : ''}${detail.business_model_source && detail.business_model_source !== 'unknown' ? ` · klassificeringskälla: ${detail.business_model_source}` : ''} · siffror avser observerade annonser och offentliga handlingar, inte bekräftade anställningar.`,
               )}
             </p>
           )}

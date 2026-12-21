@@ -71,14 +71,14 @@ def build_payloads(con) -> tuple[dict, dict[str, dict]]:
     emp_rows = con.execute("""
         select
             organisation_number, name, legal_name, domain, sector, legal_form,
-            business_model, industry_group, sni_code, sni_text,
+            business_model, business_model_source, industry_group, sni_code, sni_text,
             primary_municipality, primary_region, municipality_count,
             open_total, open_platsbanken, open_career_board, open_elsewhere,
             ads_7d, ads_30d, ads_90d, ads_12m, ads_historical_total, active_months_12m,
             first_ad_date, last_ad_date, hiring_status,
             open_junior_count, junior_ads_12m, junior_ads_total,
             graduate_ads_12m, internship_ads_12m, last_junior_ad_date, junior_share_12m,
-            top_roles_json, top_junior_roles_json,
+            top_roles_json, top_junior_roles_json, observed_capabilities_json,
             latest_report_year, financial_years_count,
             latest_revenue, latest_profit, latest_employees, profit_margin, revenue_per_employee,
             is_comparable_yoy, revenue_yoy_pct, employees_yoy_delta, employees_yoy_pct,
@@ -226,13 +226,13 @@ def build_payloads(con) -> tuple[dict, dict[str, dict]]:
     for r in emp_rows:
         (
             org, name, legal_name, domain, sector, legal_form,
-            biz_model, industry, sni_code, sni_text,
+            biz_model, biz_model_src, industry, sni_code, sni_text,
             city, region, muni_cnt,
             open_tot, open_pb, open_cb, open_el,
             ads_7d, ads_30d, ads_90d, ads_12m, ads_hist, active_m_12m,
             first_ad, last_ad, hiring_status,
             j_open, j_12m, j_tot, grad_12m, intern_12m, last_j_ad, j_share,
-            top_roles_j, top_j_roles_j,
+            top_roles_j, top_j_roles_j, obs_caps_j,
             rep_yr, fin_cnt,
             rev, prof, emp, pm, rpe,
             comp_yoy, rev_yoy, emp_delta, emp_yoy,
@@ -245,6 +245,8 @@ def build_payloads(con) -> tuple[dict, dict[str, dict]]:
         org_skills = skills_by_org.get(org, [])
         top_roles = _parse_json_list(top_roles_j)
         top_j_roles = _parse_json_list(top_j_roles_j)
+        obs_caps = _parse_json_list(obs_caps_j)
+        cap_slugs = [x["capability"] for x in obs_caps if isinstance(x, dict) and x.get("capability")]
 
         raw_item = {
             "org": org,
@@ -274,6 +276,7 @@ def build_payloads(con) -> tuple[dict, dict[str, dict]]:
             "junior_share_12m": _num(j_share, 4),
             "top_roles": [x["role"] for x in top_roles[:3] if isinstance(x, dict) and x.get("role")] or None,
             "top_skills": [s["skill"] for s in org_skills[:8]] or None,
+            "capabilities": cap_slugs or None,
             "fin_years": int(fin_cnt) or None,
             "is_comparable_yoy": True if comp_yoy else None,
             "report_year": int(rep_yr) if rep_yr is not None else None,
@@ -304,9 +307,12 @@ def build_payloads(con) -> tuple[dict, dict[str, dict]]:
             "sector": sector,
             "legal_form": legal_form,
             "business_model": biz_model,
+            "business_model_source": biz_model_src,
             "industry": industry,
             "sni_code": sni_code,
             "sni_text": sni_text,
+            "sni_version": "SNI 2025" if sni_code else None,
+            "capabilities": obs_caps,
             "size_band": size_band,
             "primary_municipality": city,
             "primary_region": region,

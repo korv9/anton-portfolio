@@ -71,6 +71,7 @@ def _parse_json(value) -> list:
 def model(dbt, session):
     dbt.config(materialized="table")
     sys.path.insert(0, str(Path.cwd()))
+    from helpers.employer_resolution import EmployerResolutionIndex, resolve_listing_employer
     from helpers.geography import normalize_location
     from helpers.job_content import public_url
     from helpers.vacancy_dedup import data_quality_score, deduplicate_listings, fold_text, safe_external_id
@@ -83,10 +84,30 @@ def model(dbt, session):
     companies_df = dbt.ref("int_org_companies").df()
 
     intermediaries: set[str] = set()
-    if not companies_df.empty and "intermediary" in companies_df.columns:
-        intermediaries = set(
-            companies_df.loc[companies_df["intermediary"] == True, "organisation_number"].dropna().astype(str)  # noqa: E712
-        )
+    emp_index = EmployerResolutionIndex()
+    if not companies_df.empty:
+        if "intermediary" in companies_df.columns:
+            intermediaries = set(
+                companies_df.loc[companies_df["intermediary"] == True, "organisation_number"].dropna().astype(str)  # noqa: E712
+            )
+        for row in companies_df.to_dict("records"):
+            org_num = _clean(row.get("organisation_number"))
+            if not org_num:
+                continue
+            emp_index.add_organisation(
+                org_num,
+                legal_name=_clean(row.get("legal_name")),
+                trade_name=_clean(row.get("trade_name")),
+                domain=_clean(row.get("domain")),
+                sni_code=_clean(row.get("sni_code")),
+                is_intermediary=org_num in intermediaries,
+            )
+    if not ads_df.empty and {"organisation_number", "employer"}.issubset(ads_df.columns):
+        for row in ads_df[["organisation_number", "employer"]].dropna().drop_duplicates().to_dict("records"):
+            org_num = _clean(row.get("organisation_number"))
+            emp_name = _clean(row.get("employer"))
+            if org_num and emp_name:
+                emp_index.add_organisation(org_num, name=emp_name, is_intermediary=org_num in intermediaries)
 
     cutoff = (datetime.now(timezone.utc) - timedelta(days=30)).strftime("%Y-%m-%d")
     listings: list[dict] = []
@@ -151,13 +172,23 @@ def model(dbt, session):
             urls = [x["url"] for x in link_items if isinstance(x, dict) and public_url(x.get("url"))]
             if not urls:
                 continue
+            emp_name = _clean(row.get("employer")) or ""
+            emp_url = _clean(row.get("employer_url"))
+            cand_urls = [u for u in ([emp_url] + urls) if u]
+            resolved = resolve_listing_employer(
+                employer_name=emp_name,
+                urls=cand_urls,
+                index=emp_index,
+                allow_intermediary=True,
+            )
+            org = resolved.get("organisation_number")
             listings.append({
                 "id": safe_external_id("links-", lid),
                 "source": "job_links",
                 "platsbanken_id": pb_ad_id,
                 "headline": _clean(row.get("headline")) or "",
-                "employer": _clean(row.get("employer")) or "",
-                "organisation_number": None,
+                "employer": emp_name,
+                "organisation_number": org,
                 "municipality": _clean(row.get("municipality")),
                 "region": _clean(row.get("region")),
                 "published": _date_str(row.get("published")),
@@ -171,7 +202,7 @@ def model(dbt, session):
                 "application_url": urls[0],
                 "all_urls": urls,
                 "has_text": bool(_clean(row.get("brief"))),
-                "intermediary": False,
+                "intermediary": org in intermediaries if org else False,
             })
 
     # 3. ATS career boards (priority 3) — retain all Swedish roles (both Data/IT and non-IT)
@@ -232,12 +263,22 @@ def model(dbt, session):
             if not urls:
                 continue
             org = _clean(row.get("organisation_number"))
+            emp_name = _clean(row.get("employer")) or ""
+            pub_url = _clean(row.get("publisher_url"))
+            if not org:
+                resolved = resolve_listing_employer(
+                    employer_name=emp_name,
+                    urls=[u for u in ([pub_url] + urls) if u],
+                    index=emp_index,
+                    allow_intermediary=True,
+                )
+                org = resolved.get("organisation_number")
             muni, reg, _ = normalize_location(location_raw=_clean(row.get("city")))
             listings.append({
                 "id": safe_external_id("jsearch-", jid),
                 "source": "jsearch",
                 "headline": _clean(row.get("title")) or "",
-                "employer": _clean(row.get("employer")) or "",
+                "employer": emp_name,
                 "organisation_number": org,
                 "municipality": muni,
                 "region": reg,
