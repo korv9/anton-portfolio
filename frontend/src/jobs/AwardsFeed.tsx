@@ -29,7 +29,7 @@ type Props = {
   counties: Map<string, string>
   /** The first publication day shown (the period). */
   since: string
-  onEmployer: (number: string) => void
+  onOpenItem: (item: string) => void
 }
 
 /** Where an award is performed, in words. */
@@ -105,7 +105,7 @@ export default function AwardsFeed({
   query,
   counties,
   since,
-  onEmployer,
+  onOpenItem,
 }: Props) {
   const mine = new Set(stack)
   const county = countyOf(query.place, counties)
@@ -134,7 +134,6 @@ export default function AwardsFeed({
   const shownRows = rows.slice(0, SHOWN)
   const isSingle = (a: Award) =>
     a.intensity === 'high' || (a.kind !== 'framework' && a.winners === 1)
-  const brickLookup = new Map<string, string>()
   const brickGroups: BrickGroup[] = [
     {
       key: 'single',
@@ -155,8 +154,7 @@ export default function AwardsFeed({
       label: sec.label,
       count: sec.items.length,
       items: sec.items.map(({ id, o, a, inNotice }) => {
-        const brickId = `${a.publication_number}-${id}`
-        brickLookup.set(brickId, id)
+        const brickId = `contract::${a.publication_number}::${id}`
         const valueM =
           a.value != null && a.value >= 1_000_000
             ? `${Math.round(a.value / 1_000_000)}`
@@ -208,8 +206,7 @@ export default function AwardsFeed({
       chosenSet={emptyChosen}
       focusedGroupKey={focusedGroup}
       onOpenCard={(brickId) => {
-        const orgId = brickLookup.get(brickId)
-        if (orgId) onEmployer(orgId)
+        if (brickId.startsWith('contract::')) onOpenItem(brickId)
       }}
       onCloseCard={() => setFocusedGroup(null)}
       onFocusGroup={(k) => setFocusedGroup((cur) => (cur === k ? null : k))}
