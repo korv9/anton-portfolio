@@ -13,11 +13,13 @@ the store. A file is read again only when its ETag changes.
 from __future__ import annotations
 
 import io
+import json
 import zipfile
 from datetime import datetime, timezone
 
 from bronze.job_assistant._store import load_ads, store_dir, write_atomic  # noqa: E402
 from bronze.job_assistant import history  # noqa: E402
+from helpers.core.config import RAW  # noqa: E402
 from helpers.storage import ingest_run, rawstore  # noqa: E402
 
 BULK = "https://vardefulla-datamangder.bolagsverket.se/scb/scb_bulkfil.zip"
@@ -27,6 +29,29 @@ NAMES = "https://www.scb.se/globalassets/sni-2025.xlsx"
 def followed() -> set[str]:
     numbers = set(history.employer_years())
     numbers |= {n for r in load_ads(store_dir() / "ads.json").values() if (n := history.legal(r.get("organisation_number")))}
+    # Sprint 3.9: include TED award winners and ATS career-board orgs (zero extra HTTP cost)
+    ted_dir = RAW / "ted" / "results"
+    if ted_dir.is_dir():
+        for p in ted_dir.glob("*.json"):
+            try:
+                doc = json.loads(p.read_text(encoding="utf-8"))
+                for t in doc.get("tenders") or []:
+                    for w in t.get("winners") or []:
+                        if n := history.legal(w.get("org_id") or w.get("organisation_number")):
+                            numbers.add(n)
+            except (OSError, ValueError):
+                continue
+    ats_dir = RAW / "job_ats" / "boards"
+    if ats_dir.is_dir():
+        for p in sorted(ats_dir.glob("*.json"))[-3:]:
+            try:
+                doc = json.loads(p.read_text(encoding="utf-8"))
+                boards = doc.get("boards") if isinstance(doc, dict) else doc
+                for b in (boards or []):
+                    if isinstance(b, dict) and (n := history.legal(b.get("organisation_number"))):
+                        numbers.add(n)
+            except (OSError, ValueError):
+                continue
     return numbers
 
 

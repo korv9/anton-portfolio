@@ -46,8 +46,8 @@ def test_org_number_and_swedish_name_normalization():
     assert employer_resolution.normalize_org_number("199001011234") is None
     assert employer_resolution.normalize_org_number("not-a-number") is None
 
-    # Swedish legal suffix & diacritic folding
-    assert employer_resolution.normalize_company_name("Försäkringskassan AB (publ)") == "forsakringskassan"
+    # Swedish legal suffix stripping (preserving å/ä/ö so Håbo != Habo)
+    assert employer_resolution.normalize_company_name("Försäkringskassan AB (publ)") == "försäkringskassan"
     assert employer_resolution.normalize_company_name("Acme Sverige Holding Aktiebolag") == "acme"
     assert employer_resolution.normalize_company_name("Nordic Tech Group Nordic AB") == "tech"
 

@@ -43,7 +43,8 @@ def test_export_employers_v2_payloads_and_check(tmp_path: Path):
     con.execute("""
         create table gold.mart_employer_intelligence (
             organisation_number varchar, name varchar, legal_name varchar, domain varchar,
-            sector varchar, legal_form varchar, business_model varchar, industry_group varchar,
+            sector varchar, legal_form varchar, business_model varchar, business_model_source varchar,
+            industry_group varchar,
             sni_code varchar, sni_text varchar, primary_municipality varchar, primary_region varchar,
             municipality_count integer, open_total bigint, open_platsbanken bigint,
             open_career_board bigint, open_elsewhere bigint, ads_7d bigint, ads_30d bigint,
@@ -52,6 +53,7 @@ def test_export_employers_v2_payloads_and_check(tmp_path: Path):
             open_junior_count bigint, junior_ads_12m bigint, junior_ads_total bigint,
             graduate_ads_12m bigint, internship_ads_12m bigint, last_junior_ad_date date,
             junior_share_12m double, top_roles_json varchar, top_junior_roles_json varchar,
+            observed_capabilities_json varchar,
             latest_report_year integer, financial_years_count integer, latest_revenue double,
             latest_profit double, latest_employees double, profit_margin double,
             revenue_per_employee double, is_comparable_yoy boolean, revenue_yoy_pct double,
@@ -66,24 +68,25 @@ def test_export_employers_v2_payloads_and_check(tmp_path: Path):
         insert into gold.mart_employer_intelligence values
         (
             '5567321707', 'Nordic Tech', 'Nordic Tech AB', 'nordictech.se',
-            'private', 'Aktiebolag', 'product_or_direct', 'Technology',
+            'private', 'Aktiebolag', 'product_or_direct', 'scb_sni_2025', 'Technology',
             '62010', 'Dataprogrammering', 'Stockholm', 'Stockholms län',
             1, 2, 1, 1, 0, 1, 2, 4, 10, 15, 6,
             date '2025-01-10', date '2026-12-10', 'hiring_now',
             1, 3, 4, 1, 1, date '2026-12-10',
             0.3, '[{"role":"data_engineering","count":6}]', '[{"role":"data_engineering","count":3}]',
+            '[{"capability":"data_bi","ads":6}]',
             2025, 2, 50000000, 5000000, 35, 0.1, 1428571,
             true, 0.25, 5, 0.1667, 'small_10_49', true, true,
             2, 1, 1, 1, 2, 1200000, date '2026-10-01'
         ),
         (
             '5560000001', 'Proactive Corp', 'Proactive Corp AB', null,
-            'private', 'Aktiebolag', 'consulting', 'Technology',
+            'private', 'Aktiebolag', 'consulting', 'scb_sni_2025', 'Technology',
             '62020', 'Datakonsultverksamhet', 'Stockholm', 'Stockholms län',
             1, 0, 0, 0, 0, 0, 0, 0, 5, 12, 4,
             date '2024-05-01', date '2026-08-01', 'historically_active',
             0, 0, 0, 0, 0, null,
-            null, null, null,
+            null, null, null, null,
             null, 0, null, null, null, null, null,
             false, null, null, null, 'unknown', false, false,
             0, 0, 0, 0, 0, null, null

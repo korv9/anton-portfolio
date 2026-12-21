@@ -1339,10 +1339,16 @@ models:
         description: 'Classification: Swedish legal form.'
       - name: business_model
         data_type: VARCHAR
-        description: 'Classification: consulting, staffing_recruitment, public_sector, product_or_direct, or unknown.'
+        description: 'Classification: consulting, staffing_recruitment, public_sector, product_or_direct, or unknown (SNI 2025).'
         data_tests:
           - not_null
           - accepted_values: {arguments: {values: [consulting, staffing_recruitment, public_sector, product_or_direct, unknown]}}
+      - name: business_model_source
+        data_type: VARCHAR
+        description: 'Provenance: scb_sector, scb_sni_2025, industry_model, name_rule, or unknown.'
+        data_tests:
+          - not_null
+          - accepted_values: {arguments: {values: [scb_sector, scb_sni_2025, industry_model, name_rule, unknown]}}
       - name: industry_group
         data_type: VARCHAR
         description: 'Classification: Human-readable industry group derived from SCB SNI/section.'
@@ -1447,6 +1453,9 @@ models:
       - name: top_junior_roles_json
         data_type: VARCHAR
         description: 'Attribute: JSON list of top 3 junior role families and counts.'
+      - name: observed_capabilities_json
+        data_type: VARCHAR
+        description: 'Signal: JSON list of observed hiring capability areas (>=2 distinct Data/IT ads) with ad counts.'
       - name: latest_report_year
         data_type: INTEGER
         description: 'Attribute: Latest financial reporting fiscal year.'
