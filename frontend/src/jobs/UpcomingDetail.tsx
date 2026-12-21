@@ -5,11 +5,13 @@
  * navigation strictly behind an explicit "View original source ↗" action.
  */
 import { l } from '../i18n'
+import { loaded, useJson } from '../useJson'
 import BrickCard from './BrickCard'
 import { buildEmployerTimelines } from './contractLinks'
 import {
   https,
   type Award,
+  type ContractMatchesFile,
   type Employers,
   type Organisations,
   type Row,
@@ -63,6 +65,9 @@ export default function UpcomingDetail({
   onOpenAd,
   onExploreJobs,
 }: UpcomingDetailProps) {
+  const contractMatchesFile = loaded(
+    useJson<ContractMatchesFile>('job-assistant/contract-matches.json'),
+  )
   const parts = item.split('::')
   const kind = parts[0]
 
@@ -106,6 +111,15 @@ export default function UpcomingDetail({
     }))
     const noticeSkills = (award.skills ?? []).map((s) => s.skill)
     const orgSkills = (org.skills?.asked ?? []).slice(0, 8).map(([s]) => s)
+    const contractKey = `${pubNum}::${orgId}`
+    const contractIntel = contractMatchesFile?.by_contract[contractKey]
+    const baseline = contractMatchesFile?.baselines[orgId]
+    const tierBadge = (tier: string) =>
+      tier === 'verified_reference'
+        ? l('Verified reference', 'Verifierad referens')
+        : tier === 'strong_inferred'
+          ? l('Strong indicator', 'Stark indikator')
+          : l('Weak indicator', 'Svag indikator')
 
     return (
       <article
@@ -246,6 +260,71 @@ export default function UpcomingDetail({
               )}
             </section>
           )}
+
+          {baseline && (
+            <section className="ja-section">
+              <h3>
+                {l(
+                  'Historical advertising behaviour vs baseline',
+                  'Historiskt annonsbeteende mot baslinje',
+                )}
+              </h3>
+              <p className="ja-prose-muted">
+                {l(
+                  `Across ${baseline.eligible_awards} point-in-time eligible TED awards for ${org.name} (${baseline.window}), Data/IT ads appeared within 60 days after publication in ${baseline.post_60d_pct}% of awards (${baseline.followed_within_60d}/${baseline.eligible_awards}, avg ${baseline.avg_post_ads_60d} ads) versus ${baseline.pre_60d_pct}% in the 60 days immediately before (${baseline.baseline_pre_60d}/${baseline.eligible_awards}, avg ${baseline.avg_pre_ads_60d} ads; ${baseline.diff_pp >= 0 ? '+' : ''}${baseline.diff_pp} pp). This is observed historical frequency, not proof of contract-driven hiring.`,
+                  `Bland ${baseline.eligible_awards} tidpunktssäkra TED-tilldelningar för ${org.name} (${baseline.window}) publicerades Data/IT-annonser inom 60 dagar efter publicering i ${baseline.post_60d_pct}% av fallen (${baseline.followed_within_60d}/${baseline.eligible_awards}, snitt ${baseline.avg_post_ads_60d} annonser) jämfört med ${baseline.pre_60d_pct}% under de 60 dagarna före (${baseline.baseline_pre_60d}/${baseline.eligible_awards}, snitt ${baseline.avg_pre_ads_60d} annonser; ${baseline.diff_pp >= 0 ? '+' : ''}${baseline.diff_pp} pp). Detta är observerad historik, inte bevis på kontraktsdriven rekrytering.`,
+                )}
+              </p>
+            </section>
+          )}
+
+          {contractIntel &&
+            (contractIntel.matches.length > 0 ||
+              contractIntel.pre_award_count > 0) && (
+              <section className="ja-section">
+                <h3>
+                  {l(
+                    'Award-to-advertising timeline (non-causal)',
+                    'Tidslinje tilldelning till annonsering (ej kausal)',
+                  )}
+                </h3>
+                <p className="ja-prose-muted">
+                  {l(
+                    `Anchored strictly on TED publication date (${award.published ?? '—'}). ${contractIntel.pre_award_count} Data/IT ad(s) were published in the 30 days before publication and ${contractIntel.matches.length} matched post-publication ad(s) are shown below.`,
+                    `Förankrad i TED-publiceringsdatum (${award.published ?? '—'}). ${contractIntel.pre_award_count} Data/IT-annons(er) publicerades 30 dagar före publicering och ${contractIntel.matches.length} matchade annonser efter publicering visas nedan.`,
+                  )}
+                </p>
+                {contractIntel.matches.length > 0 && (
+                  <ul className="ja-bullet-list">
+                    {contractIntel.matches.map((m) => (
+                      <li key={m.canonical_job_id}>
+                        {m.is_open ? (
+                          <button
+                            type="button"
+                            className="btn-text"
+                            onClick={() => onOpenAd(m.ad_id)}
+                          >
+                            {m.headline}
+                          </button>
+                        ) : (
+                          <span>{m.headline}</span>
+                        )}{' '}
+                        <span className="ja-muted">
+                          · +{m.days_after_award}d ·{' '}
+                          {tierBadge(m.evidence_tier)}
+                          {m.matched_skills.length > 0
+                            ? ` · ${m.matched_skills.join(', ')}`
+                            : ''}
+                          {m.competing_contracts_count > 1
+                            ? ` · ${l(`${m.competing_contracts_count} overlapping awards`, `${m.competing_contracts_count} överlappande kontrakt`)}`
+                            : ''}
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </section>
+            )}
 
           {sig && (
             <section className="ja-section">

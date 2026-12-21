@@ -40,10 +40,12 @@ const SECTORS: Record<string, [string, string]> = {
   other: ['Other legal form', 'Annan juridisk form'],
 }
 
-type DossierTab = 'overview' | 'ads' | 'contracts' | 'financials'
+export type DossierTab = 'overview' | 'ads' | 'contracts' | 'financials'
 
 type Props = {
   orgNumber: string
+  section?: DossierTab
+  onSectionChange?: (tab: DossierTab) => void
   shardPath?: string
   userStack?: string[]
   org?: Organisation
@@ -86,6 +88,8 @@ const positionTag = (role: string | null | undefined) => {
 
 export default function EmployerDossier({
   orgNumber,
+  section,
+  onSectionChange,
   shardPath,
   userStack = [],
   org,
@@ -103,7 +107,12 @@ export default function EmployerDossier({
   onBack,
   backLabel,
 }: Props) {
-  const [sub, setSub] = useState<DossierTab>('overview')
+  const [localSub, setLocalSub] = useState<DossierTab>(section ?? 'overview')
+  const requestedSub: DossierTab = section ?? localSub
+  const setSub = (next: DossierTab) => {
+    setLocalSub(next)
+    onSectionChange?.(next)
+  }
   const [adFilter, setAdFilter] = useState('')
   const [copied, setCopied] = useState(false)
   const shardFile = loaded(
@@ -144,6 +153,8 @@ export default function EmployerDossier({
     (emp?.section && employersFile?.varsel?.sections[emp.section.code]) ||
     sector === 'public',
   )
+  const sub: DossierTab =
+    requestedSub === 'financials' && !hasFinancials ? 'overview' : requestedSub
   const employerSkillNames = useMemo(() => {
     if (detail && detail.skills.length > 0)
       return detail.skills.map((s) => s.skill)

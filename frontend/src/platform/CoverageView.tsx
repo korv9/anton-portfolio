@@ -12,6 +12,7 @@ import { Badge, Facts, Inspect, Missing, Select } from './parts'
 const TABS = [
   'sources',
   'employers',
+  'contracts',
   'ats',
   'discovery',
   'annual_reports',
@@ -127,6 +128,7 @@ export function CoverageView({
   const tabLabels: Record<Tab, string> = {
     sources: l('Sources', 'Källor'),
     employers: l('Employers', 'Arbetsgivare'),
+    contracts: l('Contracts', 'Kontrakt'),
     ats: 'ATS',
     discovery: l('Discovery', 'Upptäckt'),
     annual_reports: l('Annual reports', 'Årsredovisningar'),
@@ -1628,6 +1630,310 @@ export function CoverageView({
               </table>
             </div>
           </>
+        ) : (
+          <Missing loading={!!intelligenceUrl && intel === undefined} />
+        ))}
+
+      {tab === 'contracts' &&
+        (intel?.contract_intelligence ? (
+          (() => {
+            const ci = intel.contract_intelligence
+            const es = ci.event_study
+            const ba = intel.employer_coverage.brick_availability
+            return (
+              <>
+                <p>
+                  {l(
+                    'Point-in-time-safe procurement intelligence anchored on TED published_date. Distinguishes verified TED facts, non-causal statistical overlap, and matched within-employer baselines.',
+                    'Tidpunktssäker upphandlingsanalys förankrad i TED published_date. Skiljer på verifierade TED-fakta, icke-kausalt statistiskt överlapp och matchade baslinjer inom samma arbetsgivare.',
+                  )}
+                </p>
+
+                <h2>
+                  {l('Procurement data inventory', 'Upphandlingsinventering')}
+                </h2>
+                <Facts
+                  items={{
+                    [l('Resolved TED awards', 'Kopplade TED-tilldelningar')]:
+                      ci.inventory.resolved_awards,
+                    [l('Distinct notices', 'Unika annonser')]:
+                      ci.inventory.distinct_notices,
+                    [l('Distinct Swedish suppliers', 'Unika leverantörer')]:
+                      ci.inventory.distinct_suppliers,
+                    [l('eForms coverage', 'eForms-täckning')]:
+                      ci.inventory.eforms_pct != null
+                        ? `${ci.inventory.eforms_pct}%`
+                        : '—',
+                    [l('With decision date', 'Med beslutsdatum')]:
+                      ci.inventory.with_decision_date_pct != null
+                        ? `${ci.inventory.with_decision_date_pct}%`
+                        : '—',
+                    [l('With signed date', 'Med signeringsdatum')]:
+                      ci.inventory.with_signed_date_pct != null
+                        ? `${ci.inventory.with_signed_date_pct}%`
+                        : '—',
+                    [l('Framework share', 'Ramavtalsandel')]:
+                      ci.inventory.framework_pct != null
+                        ? `${ci.inventory.framework_pct}%`
+                        : '—',
+                    [l(
+                      'Single-winner direct awards',
+                      'Ensam direkt tilldelning',
+                    )]: ci.inventory.single_winner_direct_count,
+                  }}
+                />
+
+                <h2>
+                  {l(
+                    'Contract-to-job match distribution (non-causal)',
+                    'Fördelning av kontrakt-till-jobb-matchningar (ej kausal)',
+                  )}
+                </h2>
+                <Facts
+                  items={{
+                    [l('Total observed pairs', 'Totalt observerade par')]:
+                      ci.match_distribution.total_matches,
+                    [l('Verified reference', 'Verifierad referens')]:
+                      ci.match_distribution.tiers.verified_reference ?? 0,
+                    [l('Strong inferred', 'Stark indikator')]:
+                      ci.match_distribution.tiers.strong_inferred ?? 0,
+                    [l('Weak inferred', 'Svag indikator')]:
+                      ci.match_distribution.tiers.weak_inferred ?? 0,
+                    [l(
+                      'Pre-award (-30 to -1d)',
+                      'Före publicering (-30 till -1d)',
+                    )]: ci.match_distribution.tiers.pre_award ?? 0,
+                    [l(
+                      'Strong with skill overlap',
+                      'Starka med tekniköverlapp',
+                    )]:
+                      ci.match_distribution.strong_with_skills_pct != null
+                        ? `${ci.match_distribution.strong_with_skills_pct}%`
+                        : '—',
+                    [l(
+                      'Avg competing contracts / job',
+                      'Snitt konkurrerande kontrakt / jobb',
+                    )]: ci.match_distribution.avg_competing_contracts ?? '—',
+                  }}
+                />
+
+                {es.status === 'ok' && es.ml_readiness && (
+                  <>
+                    <h2>
+                      {l(
+                        'Point-in-time event study & ML readiness',
+                        'Tidpunktssäker händelsestudie & ML-mognad',
+                      )}
+                    </h2>
+                    <p>
+                      <Badge value="warn" />{' '}
+                      <strong>
+                        {l(
+                          'Not ready for causal/timing ML',
+                          'Ej redo för kausal/tidsmässig ML',
+                        )}
+                        :
+                      </strong>{' '}
+                      {es.ml_readiness.summary}
+                    </p>
+                    <Facts
+                      items={{
+                        [l('Anchor date', 'Ankardatum')]:
+                          es.anchor_date ?? 'published_date',
+                        [l('Unbiased window', 'Osnedvridet fönster')]:
+                          es.window_start && es.window_end
+                            ? `${es.window_start} .. ${es.window_end}`
+                            : '—',
+                        [l(
+                          'Complete 60d follow-up days',
+                          'Kompletta 60d-dagar',
+                        )]: es.complete_60d_days ?? 0,
+                        [l('60d post-award ad rate', '60d annonsandel')]:
+                          es.post_award_rates?.rate_60d_pct != null
+                            ? `${es.post_award_rates.rate_60d_pct}%`
+                            : '—',
+                        [l('60d junior ad rate', '60d juniorandel')]:
+                          es.post_award_rates?.junior_60d_pct != null
+                            ? `${es.post_award_rates.junior_60d_pct}%`
+                            : '—',
+                      }}
+                    />
+
+                    {es.matched_controls && es.matched_controls.length > 0 && (
+                      <>
+                        <h3>
+                          {l(
+                            'Matched same-employer 60-day controls (±60d clean buffer)',
+                            'Matchade 60-dagarskontroller inom samma arbetsgivare (±60d buffert)',
+                          )}
+                        </h3>
+                        <div className="dp-scroll">
+                          <table>
+                            <thead>
+                              <tr>
+                                <th>{l('Cohort', 'Kohort')}</th>
+                                <th>{l('Events', 'Händelser')}</th>
+                                <th>{l('Employers', 'Arbetsgivare')}</th>
+                                <th>
+                                  {l('Treated 60d', 'Efter tilldelning 60d')}
+                                </th>
+                                <th>{l('Control 60d', 'Kontroll 60d')}</th>
+                                <th>{l('Diff (pp)', 'Skillnad (pp)')}</th>
+                                <th>{l('95% CI (pp)', '95% KI (pp)')}</th>
+                                <th>{l('p-value', 'p-värde')}</th>
+                                <th>{l('Placebo (pp)', 'Placebo (pp)')}</th>
+                              </tr>
+                            </thead>
+                            <tbody>
+                              {es.matched_controls.map((mc) => (
+                                <tr key={mc.cohort}>
+                                  <td>
+                                    <code>{mc.cohort}</code>
+                                  </td>
+                                  <td>{fmt(mc.events)}</td>
+                                  <td>{fmt(mc.employers)}</td>
+                                  <td>
+                                    {mc.treated_60d_pct != null
+                                      ? `${mc.treated_60d_pct}%`
+                                      : '—'}
+                                  </td>
+                                  <td>
+                                    {mc.control_60d_pct != null
+                                      ? `${mc.control_60d_pct}%`
+                                      : '—'}
+                                  </td>
+                                  <td>
+                                    {mc.diff_pp != null
+                                      ? `${mc.diff_pp > 0 ? '+' : ''}${mc.diff_pp}`
+                                      : '—'}
+                                  </td>
+                                  <td>
+                                    {mc.ci95_low_pp != null &&
+                                    mc.ci95_high_pp != null
+                                      ? `[${mc.ci95_low_pp}, ${mc.ci95_high_pp}]`
+                                      : '—'}
+                                  </td>
+                                  <td>
+                                    {mc.p_value != null ? mc.p_value : '—'}
+                                  </td>
+                                  <td>
+                                    {mc.placebo_diff_pp != null
+                                      ? `${mc.placebo_diff_pp > 0 ? '+' : ''}${mc.placebo_diff_pp}`
+                                      : '—'}
+                                  </td>
+                                </tr>
+                              ))}
+                            </tbody>
+                          </table>
+                        </div>
+                      </>
+                    )}
+                  </>
+                )}
+
+                {ba && ba.by_source.length > 0 && (
+                  <>
+                    <h2>
+                      {l(
+                        'Employer Brick availability on open canonical Data/IT ads',
+                        'Tillgänglighet för Arbetsgivarbricka på öppna Data/IT-annonser',
+                      )}
+                    </h2>
+                    <Facts
+                      items={{
+                        [l(
+                          'Open canonical Data/IT ads',
+                          'Öppna kanoniska Data/IT-annonser',
+                        )]: ba.open_jobs,
+                        [l('With valid org.nr', 'Med giltigt org.nr')]:
+                          ba.with_org_number,
+                        [l(
+                          'With Employer Brick profile',
+                          'Med Arbetsgivarbricka',
+                        )]:
+                          `${fmt(ba.with_employer_brick)} (${ba.coverage_pct ?? 0}%)`,
+                      }}
+                    />
+                    <div className="dp-scroll">
+                      <table>
+                        <thead>
+                          <tr>
+                            <th>{l('Canonical source', 'Kanonisk källa')}</th>
+                            <th>{l('Open IT jobs', 'Öppna IT-jobb')}</th>
+                            <th>{l('Valid org.nr', 'Giltigt org.nr')}</th>
+                            <th>{l('Employer Brick', 'Arbetsgivarbricka')}</th>
+                            <th>{l('Coverage', 'Täckning')}</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {ba.by_source.map((s) => (
+                            <tr key={s.source}>
+                              <td>
+                                <code>{s.source}</code>
+                              </td>
+                              <td>{fmt(s.open_jobs)}</td>
+                              <td>{fmt(s.with_org_number)}</td>
+                              <td>{fmt(s.with_employer_brick)}</td>
+                              <td>
+                                {s.coverage_pct != null
+                                  ? `${s.coverage_pct}%`
+                                  : '—'}
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  </>
+                )}
+
+                {ci.top_suppliers.length > 0 && (
+                  <>
+                    <h2>
+                      {l(
+                        'Top resolved public IT procurement suppliers',
+                        'Största kopplade leverantörer av offentliga IT-kontrakt',
+                      )}
+                    </h2>
+                    <div className="dp-scroll">
+                      <table>
+                        <thead>
+                          <tr>
+                            <th>{l('Employer', 'Arbetsgivare')}</th>
+                            <th>{l('Org.nr', 'Org.nr')}</th>
+                            <th>{l('TED awards', 'TED-tilldelningar')}</th>
+                            <th>{l('Active IT jobs', 'Aktiva IT-jobb')}</th>
+                            <th>
+                              {l('Historical IT jobs', 'Historiska IT-jobb')}
+                            </th>
+                            <th>{l('Strong matches', 'Starka matchningar')}</th>
+                            <th>{l('Financials', 'Ekonomi')}</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {ci.top_suppliers.map((s) => (
+                            <tr key={s.org_number}>
+                              <td>{s.name ?? s.org_number}</td>
+                              <td>
+                                <code>{s.org_number}</code>
+                              </td>
+                              <td>{fmt(s.awards)}</td>
+                              <td>{fmt(s.active_it_jobs)}</td>
+                              <td>{fmt(s.historical_it_jobs)}</td>
+                              <td>{fmt(s.strong_matches)}</td>
+                              <td>
+                                {s.has_financials ? <Badge value="ok" /> : '—'}
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  </>
+                )}
+              </>
+            )
+          })()
         ) : (
           <Missing loading={!!intelligenceUrl && intel === undefined} />
         ))}
