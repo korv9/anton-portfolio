@@ -8,7 +8,12 @@
  */
 import { useDeferredValue, useEffect, useMemo, useRef, useState } from 'react'
 import { l } from '../i18n'
-import { setHashParams, type Route } from '../router'
+import {
+  goBackOrFallback,
+  returnLabelOf,
+  setHashParams,
+  type Route,
+} from '../router'
 import AdDetail from './AdDetail'
 import { Notes } from './Bar'
 import Filters, { FilterControls, activeFilterCount, type Tab } from './Filters'
@@ -18,7 +23,7 @@ import JobBackdrop from './JobBackdrop'
 import OverviewBoard from './OverviewBoard'
 import EmployersView from './EmployersView'
 import ProfileView from './ProfileView'
-import Upcoming from './Upcoming'
+import Upcoming, { type UpcomingView } from './Upcoming'
 import ScopeBar from './ScopeBar'
 import CoreShares from './CoreShares'
 import { coreShares } from './shares'
@@ -365,13 +370,20 @@ export default function JobAssistantPage({ route }: { route: Route }) {
       all.find((r) => r.ad.id === adId || r.merged_ids?.includes(adId)))
     : undefined
 
-  const go = (params: URLSearchParams, push = false) =>
-    setHashParams(route.path, params, push)
+  const go = (
+    params: URLSearchParams,
+    push = false,
+    meta?: { returnLabel?: string },
+  ) => setHashParams(route.path, params, push, meta)
   const setQuery = (q: Query, push = false, keepTab = false) => {
     setMoved(true)
     const p = queryParams(route.params, q, defaultList)
     if (!keepTab) p.set('tab', 'ads')
-    if (p.get('tab') !== 'upcoming') p.delete('days')
+    if (p.get('tab') !== 'upcoming') {
+      p.delete('days')
+      p.delete('uview')
+      p.delete('item')
+    }
     if (p.get('tab') !== 'profile') p.delete('owner')
     if (q.list !== query.list) p.delete('ad')
     go(p, push)
@@ -422,43 +434,118 @@ export default function JobAssistantPage({ route }: { route: Route }) {
   }
   // Role, place and period keep the view they were changed in.
   const setScope = (q: Query, push = false) => setQuery(q, push, true)
+  const currentReturnLabel = (): string => {
+    if (adId) return l('Back to advertisement', 'Tillbaka till annonsen')
+    if (tab === 'employers')
+      return route.params.get('org')
+        ? l('Back to employer', 'Tillbaka till arbetsgivaren')
+        : l('Back to employers', 'Tillbaka till arbetsgivare')
+    if (tab === 'upcoming') {
+      const it = route.params.get('item')
+      if (it?.startsWith('contract::'))
+        return l('Back to contract details', 'Tillbaka till kontraktsdetaljer')
+      if (it?.startsWith('pos::'))
+        return l('Back to position details', 'Tillbaka till tjänstedetaljer')
+      if (it?.startsWith('signal::'))
+        return l('Back to hiring signal', 'Tillbaka till rekryteringssignal')
+      return l('Back to Upcoming', 'Tillbaka till Kommande')
+    }
+    if (tab === 'overview')
+      return l('Back to Overview', 'Tillbaka till översikt')
+    if (tab === 'profile') return l('Back to Profile', 'Tillbaka till Profil')
+    return query.focus
+      ? l('Back to group', 'Tillbaka till gruppen')
+      : l('Back to the map', 'Tillbaka till kartan')
+  }
   const withAd = (id: string) => {
-    const p = new URLSearchParams(route.params)
+    const p =
+      tab === ''
+        ? new URLSearchParams(route.params)
+        : new URLSearchParams(query.stack ? { stack: query.stack } : undefined)
     p.set('ad', id)
     p.set('tab', 'ads')
+    p.delete('item')
+    p.delete('uview')
     return p
   }
   const href = (id: string) => `${route.path}?${withAd(id)}`
   const open = (id: string) => {
     setMoved(true)
     openedHere.current = { id, y: window.scrollY }
-    go(withAd(id), true)
+    go(withAd(id), true, { returnLabel: currentReturnLabel() })
   }
   const openInList = (id: string) => {
-    setMoved(true)
-    const p = new URLSearchParams(route.params)
-    p.set('tab', 'ads')
-    p.delete('view')
-    p.delete('focus')
-    p.set('ad', id)
-    go(p, true)
+    open(id)
   }
   const openEmployer = (orgNumber: string) => {
     setMoved(true)
-    const p = new URLSearchParams(route.params)
+    const p = new URLSearchParams()
+    if (query.stack) p.set('stack', query.stack)
     p.set('tab', 'employers')
     p.set('org', orgNumber)
+    go(p, true, { returnLabel: currentReturnLabel() })
+  }
+  const upcomingViewRaw = route.params.get('uview')
+  const upcomingView: UpcomingView =
+    upcomingViewRaw === 'signals' ||
+    upcomingViewRaw === 'contracts' ||
+    upcomingViewRaw === 'team'
+      ? upcomingViewRaw
+      : 'jobs'
+  const upcomingItem = route.params.get('item') || undefined
+  const setUpcomingView = (v: UpcomingView) => {
+    const p = new URLSearchParams(route.params)
+    p.set('tab', 'upcoming')
+    if (v === 'jobs') p.delete('uview')
+    else p.set('uview', v)
+    p.delete('item')
+    go(p, false)
+  }
+  const openUpcomingItem = (item: string) => {
+    setMoved(true)
+    const p = new URLSearchParams(route.params)
+    p.set('tab', 'upcoming')
+    if (item.startsWith('contract::')) p.set('uview', 'contracts')
+    else if (item.startsWith('signal::')) p.set('uview', 'signals')
+    p.set('item', item)
     p.delete('ad')
-    go(p, true)
+    p.delete('org')
+    go(p, true, { returnLabel: currentReturnLabel() })
+  }
+  const closeUpcomingItem = () => {
+    goBackOrFallback(() => {
+      const p = new URLSearchParams(route.params)
+      p.delete('item')
+      p.set('tab', 'upcoming')
+      go(p, false)
+    })
   }
   const close = () => {
-    if (openedHere.current?.id === adId) history.back()
-    else {
+    goBackOrFallback(() => {
       const p = new URLSearchParams(route.params)
       p.delete('ad')
-      go(p)
-    }
+      go(p, false)
+    })
   }
+  const closeEmployer = () => {
+    goBackOrFallback(() => {
+      const p = new URLSearchParams()
+      if (query.stack) p.set('stack', query.stack)
+      p.set('tab', 'employers')
+      go(p, false)
+    })
+  }
+  const filterEmployerAds = (org: string) =>
+    setQuery(
+      {
+        ...DEFAULT_QUERY,
+        stack: query.stack,
+        org,
+        view: 'map',
+        map: '',
+      },
+      true,
+    )
   const showTab = (t: Tab) => {
     const p = new URLSearchParams(route.params)
     if (t === '') {
@@ -471,8 +558,15 @@ export default function JobAssistantPage({ route }: { route: Route }) {
     } else if (t === 'overview') p.set('tab', 'overview')
     else p.set('tab', t)
     p.delete('ad')
-    if (t !== 'employers') p.delete('org')
-    if (t !== 'upcoming') p.delete('days')
+    if (t !== 'employers') {
+      p.delete('org')
+      p.delete('section')
+    }
+    if (t !== 'upcoming') {
+      p.delete('days')
+      p.delete('uview')
+      p.delete('item')
+    }
     if (t !== 'profile') p.delete('owner')
     if (t === 'overview') {
       p.delete('pub')
@@ -505,7 +599,7 @@ export default function JobAssistantPage({ route }: { route: Route }) {
   // Back on the list (mobile) or map (all viewports), restore scroll and focus to the opened ad.
   useEffect(() => {
     const last = openedHere.current
-    if (adId || !last) return
+    if (adId || !last || tab !== '') return
     if (narrow() || isMap) window.scrollTo({ top: last.y })
     const container = isMap ? mapRef.current : listRef.current
     container
@@ -514,7 +608,7 @@ export default function JobAssistantPage({ route }: { route: Route }) {
       )
       ?.focus({ preventScroll: true })
     openedHere.current = null
-  }, [adId, isMap])
+  }, [adId, isMap, tab])
 
   const kept = records.available
     ? unsynced
@@ -534,7 +628,7 @@ export default function JobAssistantPage({ route }: { route: Route }) {
   const lockMap =
     (isMap && !adId && !query.focus) ||
     (tab === 'employers' && !route.params.get('org')) ||
-    tab === 'upcoming'
+    (tab === 'upcoming' && !upcomingItem)
 
   useEffect(() => {
     document.documentElement.classList.toggle('jm-lock-scroll', lockMap)
@@ -646,21 +740,14 @@ export default function JobAssistantPage({ route }: { route: Route }) {
             ...(cv?.profile.skills ?? []),
           ]}
           onSelectOrg={openEmployer}
-          onClearOrg={() => showTab('employers')}
           onOpenAd={open}
-          onSkill={(skill) => setQuery({ ...query, skill, list: 'all' }, true)}
-          onFilterEmployerAds={(org) =>
-            setQuery(
-              {
-                ...DEFAULT_QUERY,
-                org,
-                view: 'map',
-                map: '',
-              },
-              true,
-            )
+          onOpenContract={(pubNum, orgId) =>
+            openUpcomingItem(`contract::${pubNum}::${orgId}`)
           }
-          onBack={() => history.back()}
+          onSkill={(skill) => setQuery({ ...query, skill, list: 'all' }, true)}
+          onFilterEmployerAds={filterEmployerAds}
+          onBack={closeEmployer}
+          backLabel={returnLabelOf() ?? l('All employers', 'Alla arbetsgivare')}
         />
       ) : tab === 'profile' ? (
         <ProfileView
@@ -687,7 +774,19 @@ export default function JobAssistantPage({ route }: { route: Route }) {
                 query={query}
                 onQuery={setScope}
                 counties={counties}
+                rows={all}
+                view={upcomingView}
+                onView={setUpcomingView}
+                selectedItem={upcomingItem}
+                backLabel={
+                  returnLabelOf() ??
+                  l('Back to Upcoming', 'Tillbaka till Kommande')
+                }
+                onOpenItem={openUpcomingItem}
+                onBackFromItem={closeUpcomingItem}
                 onEmployer={openEmployer}
+                onOpenAd={open}
+                onExploreJobs={filterEmployerAds}
               />
             ) : (
               <>
@@ -715,7 +814,7 @@ export default function JobAssistantPage({ route }: { route: Route }) {
                       )}
                     </button>
                   )}
-                {isMap && (
+                {isMap && !adId && (
                   <GroupBar
                     query={query}
                     onQuery={setQuery}
@@ -736,81 +835,82 @@ export default function JobAssistantPage({ route }: { route: Route }) {
                   />
                 )}
                 {isMap ? (
-                  adId && opened ? (
-                    <div className="jm-detail-overlay">
-                      <AdDetail
-                        key={opened.ad.id}
-                        row={opened}
-                        opened
-                        onMark={markJob}
-                        kept={kept}
-                        today={day}
-                        stack={
-                          stackOf(query.stack).length
-                            ? stackOf(query.stack)
-                            : prefs.stack
+                  <>
+                    {adId && opened ? (
+                      <div className="jm-detail-overlay">
+                        <AdDetail
+                          key={opened.ad.id}
+                          row={opened}
+                          opened
+                          onMark={markJob}
+                          kept={kept}
+                          today={day}
+                          stack={
+                            stackOf(query.stack).length
+                              ? stackOf(query.stack)
+                              : prefs.stack
+                          }
+                          similar={similar(opened, all)}
+                          href={href}
+                          onOpenAd={open}
+                          onBack={close}
+                          backLabel={
+                            returnLabelOf() ??
+                            (query.focus
+                              ? l('Back to group', 'Tillbaka till gruppen')
+                              : l('Back to the map', 'Tillbaka till kartan'))
+                          }
+                          onSkill={(skill) =>
+                            setQuery({ ...query, skill, list: 'all' }, true)
+                          }
+                          onEmployer={openEmployer}
+                          featureKinds={featureKinds}
+                          cvMatch={
+                            cv && cv.profile.skills.length > 0
+                              ? (cvScores.get(opened.ad.id) ??
+                                scoreCvMatch(opened, cv.profile))
+                              : null
+                          }
+                        />
+                      </div>
+                    ) : adId ? (
+                      <div className="jm-detail-overlay">
+                        <Gone
+                          id={adId}
+                          ad={data.ads.ads.find((a) => a.id === adId)}
+                          onBack={close}
+                        />
+                      </div>
+                    ) : null}
+                    <div
+                      className="jm-map-host"
+                      hidden={Boolean(adId)}
+                      style={adId ? { display: 'none' } : undefined}
+                    >
+                      <JobMap
+                        groups={mapGroups}
+                        brickGroups={customBrickData?.groups}
+                        total={
+                          customBrickData ? customBrickData.total : shown.length
                         }
-                        similar={similar(opened, all)}
+                        dim={groupDim}
+                        focusKey={query.focus}
+                        onFocus={(focus) =>
+                          setQuery({ ...query, focus }, Boolean(focus))
+                        }
                         href={href}
-                        onBack={close}
-                        backLabel={
-                          query.focus
-                            ? l('Back to group', 'Tillbaka till gruppen')
-                            : l('Back to the map', 'Tillbaka till kartan')
-                        }
-                        onSkill={(skill) =>
-                          setQuery({ ...query, skill, list: 'all' }, true)
-                        }
+                        onOpen={open}
+                        onOpenInList={openInList}
+                        onMark={markJob}
                         onEmployer={openEmployer}
-                        featureKinds={featureKinds}
-                        cvMatch={
-                          cv && cv.profile.skills.length > 0
-                            ? (cvScores.get(opened.ad.id) ??
-                              scoreCvMatch(opened, cv.profile))
-                            : null
-                        }
+                        onFilterEmployerAds={filterEmployerAds}
+                        day={day}
+                        chosen={chosenSkills}
+                        empty={l(...EMPTY[query.list])}
+                        mapRef={mapRef}
                       />
                     </div>
-                  ) : adId ? (
-                    <div className="jm-detail-overlay">
-                      <Gone
-                        id={adId}
-                        ad={data.ads.ads.find((a) => a.id === adId)}
-                        onBack={close}
-                      />
-                    </div>
-                  ) : (
-                    <JobMap
-                      groups={mapGroups}
-                      brickGroups={customBrickData?.groups}
-                      total={
-                        customBrickData ? customBrickData.total : shown.length
-                      }
-                      dim={groupDim}
-                      focusKey={query.focus}
-                      onFocus={(focus) => setQuery({ ...query, focus }, true)}
-                      href={href}
-                      onOpen={open}
-                      onOpenInList={openInList}
-                      onMark={markJob}
-                      onEmployer={openEmployer}
-                      onFilterEmployerAds={(org) =>
-                        setQuery(
-                          {
-                            ...DEFAULT_QUERY,
-                            org,
-                            view: 'map',
-                            map: '',
-                          },
-                          true,
-                        )
-                      }
-                      day={day}
-                      chosen={chosenSkills}
-                      empty={l(...EMPTY[query.list])}
-                      mapRef={mapRef}
-                    />
-                  )
+                  </>
                 ) : null}
               </>
             )}

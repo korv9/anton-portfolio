@@ -96,11 +96,12 @@ type Props = {
   rows: Row[]
   userStack?: string[]
   onSelectOrg: (orgNumber: string) => void
-  onClearOrg?: () => void
   onOpenAd: (id: string) => void
+  onOpenContract?: (publicationNumber: string, orgNumber: string) => void
   onSkill: (skill: string) => void
   onFilterEmployerAds?: (orgNumber: string) => void
   onBack?: () => void
+  backLabel?: string
 }
 
 const fmtEmployees = (n: number) =>
@@ -157,11 +158,12 @@ export default function EmployersView({
   rows,
   userStack = [],
   onSelectOrg,
-  onClearOrg,
   onOpenAd,
+  onOpenContract,
   onSkill,
   onFilterEmployerAds,
   onBack,
+  backLabel,
 }: Props) {
   const indexFile = loaded(
     useJson<EmployerIndexFile>('job-assistant/employers/index.json'),
@@ -218,6 +220,14 @@ export default function EmployersView({
   )
   const [onlyStackMatch, setOnlyStackMatch] = useState(
     Boolean(initial.onlyStackMatch),
+  )
+  const [moreFiltersOpen, setMoreFiltersOpen] = useState(() =>
+    Boolean(
+      initial.onlyJunior ||
+      initial.onlyGrad ||
+      initial.onlyGrowing ||
+      initial.onlyContracts,
+    ),
   )
   const [focusedGroup, setFocusedGroup] = useState<string | null>(null)
 
@@ -435,38 +445,6 @@ export default function EmployersView({
     setOnlyStackMatch(false)
   }
 
-  const applyPreset = (
-    preset:
-      'stack' | 'junior' | 'proactive' | 'growing' | 'contracts' | 'consulting',
-  ) => {
-    resetAllFilters()
-    if (preset === 'stack') {
-      setOnlyStackMatch(true)
-      setSortBy('stack')
-      setGroupBy('stack')
-    } else if (preset === 'junior') {
-      setOnlyJunior(true)
-      setSortBy('junior')
-      setGroupBy('activity')
-    } else if (preset === 'proactive') {
-      setOnlyZeroOpen(true)
-      setSortBy(cleanUserStack.length > 0 ? 'stack' : 'ads12m')
-      setGroupBy('industry')
-    } else if (preset === 'growing') {
-      setOnlyGrowing(true)
-      setSortBy('emp_growth')
-      setGroupBy('size')
-    } else if (preset === 'contracts') {
-      setOnlyContracts(true)
-      setSortBy('contracts')
-      setGroupBy('type')
-    } else if (preset === 'consulting') {
-      setTypeFilter('consulting')
-      setSortBy(cleanUserStack.length > 0 ? 'stack' : 'open')
-      setGroupBy('activity')
-    }
-  }
-
   const filtered = useMemo(() => {
     const needle = q.trim().toLowerCase()
     const list = allEntries.filter((item) => {
@@ -611,8 +589,8 @@ export default function EmployersView({
           add(
             'proactive',
             l(
-              'Hired previously (0 open now)',
-              'Har rekryterat tidigare (0 öppna nu)',
+              'Previously advertised · No open roles',
+              'Annonserat tidigare · Inga öppna roller',
             ),
             item,
           )
@@ -761,10 +739,12 @@ export default function EmployersView({
           openAds={openAdsForOrg}
           allRows={rows}
           onOpenAd={onOpenAd}
+          onOpenContract={onOpenContract}
           onSelectOrg={onSelectOrg}
           onSkill={onSkill}
           onFilterEmployerAds={onFilterEmployerAds}
-          onBack={onClearOrg ?? onBack}
+          onBack={onBack}
+          backLabel={backLabel}
         />
       </div>
     )
@@ -828,49 +808,6 @@ export default function EmployersView({
             aria-label={l('Search employer', 'Sök arbetsgivare')}
           />
         </RailField>
-
-        <RailSection title={l('Quick discovery', 'Snabbval')}>
-          <RailInline>
-            {cleanUserStack.length > 0 && (
-              <RailOption
-                active={onlyStackMatch}
-                onClick={() => applyPreset('stack')}
-              >
-                {l('My stack', 'Min stack')}
-              </RailOption>
-            )}
-            <RailOption
-              active={onlyJunior}
-              onClick={() => applyPreset('junior')}
-            >
-              {l('Junior history', 'Juniorhistorik')}
-            </RailOption>
-            <RailOption
-              active={onlyZeroOpen}
-              onClick={() => applyPreset('proactive')}
-            >
-              {l('0 open (hired before)', '0 öppna (rekryterat förr)')}
-            </RailOption>
-            <RailOption
-              active={onlyGrowing}
-              onClick={() => applyPreset('growing')}
-            >
-              {l('Growing team', 'Växande team')}
-            </RailOption>
-            <RailOption
-              active={onlyContracts}
-              onClick={() => applyPreset('contracts')}
-            >
-              {l('Public contracts', 'Offentliga kontrakt')}
-            </RailOption>
-            <RailOption
-              active={typeFilter === 'consulting'}
-              onClick={() => applyPreset('consulting')}
-            >
-              {l('Consultancies', 'Konsultbolag')}
-            </RailOption>
-          </RailInline>
-        </RailSection>
 
         <RailSection title={l('Group by', 'Gruppera')}>
           <RailList>
@@ -1035,7 +972,7 @@ export default function EmployersView({
                 setOnlyZeroOpen(false)
               }}
             >
-              {l('Hiring now', 'Öppna nu')}
+              {l('Open positions', 'Öppna roller')}
             </RailOption>
             <RailOption
               active={onlyZeroOpen}
@@ -1044,31 +981,10 @@ export default function EmployersView({
                 setOnlyOpen(false)
               }}
             >
-              {l('0 open (proactive)', '0 öppna (proaktiv)')}
-            </RailOption>
-            <RailOption
-              active={onlyJunior}
-              onClick={() => setOnlyJunior((v) => !v)}
-            >
-              {l('Junior history', 'Juniorhistorik')}
-            </RailOption>
-            <RailOption
-              active={onlyGrad}
-              onClick={() => setOnlyGrad((v) => !v)}
-            >
-              {l('Graduate / trainee', 'Nyex / trainee')}
-            </RailOption>
-            <RailOption
-              active={onlyGrowing}
-              onClick={() => setOnlyGrowing((v) => !v)}
-            >
-              {l('Growing team', 'Växande team')}
-            </RailOption>
-            <RailOption
-              active={onlyContracts}
-              onClick={() => setOnlyContracts((v) => !v)}
-            >
-              {l('Won contracts', 'Vunnit kontrakt')}
+              {l(
+                'Previously advertised · No open roles',
+                'Annonserat tidigare · Inga öppna',
+              )}
             </RailOption>
             {cleanUserStack.length > 0 && (
               <RailOption
@@ -1079,6 +995,42 @@ export default function EmployersView({
               </RailOption>
             )}
           </RailInline>
+
+          <details
+            className="jm-ed-advanced"
+            open={moreFiltersOpen}
+            onToggle={(e) => setMoreFiltersOpen(e.currentTarget.open)}
+          >
+            <summary className="jm-ed-label">
+              {l('More filters', 'Fler filter')}
+            </summary>
+            <RailInline>
+              <RailOption
+                active={onlyJunior}
+                onClick={() => setOnlyJunior((v) => !v)}
+              >
+                {l('Junior history', 'Juniorhistorik')}
+              </RailOption>
+              <RailOption
+                active={onlyGrad}
+                onClick={() => setOnlyGrad((v) => !v)}
+              >
+                {l('Graduate / trainee', 'Nyex / trainee')}
+              </RailOption>
+              <RailOption
+                active={onlyGrowing}
+                onClick={() => setOnlyGrowing((v) => !v)}
+              >
+                {l('Growing team', 'Växande team')}
+              </RailOption>
+              <RailOption
+                active={onlyContracts}
+                onClick={() => setOnlyContracts((v) => !v)}
+              >
+                {l('Public contracts', 'Offentliga kontrakt')}
+              </RailOption>
+            </RailInline>
+          </details>
         </RailSection>
       </EditorialRail>
 

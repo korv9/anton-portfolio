@@ -3,7 +3,7 @@
  * grouped jobBricks walls on the right for Career boards, Hiring signals, New contracts,
  * and Team building.
  */
-import { useMemo, useState } from 'react'
+import { useMemo } from 'react'
 import { l } from '../i18n'
 import { loaded, useJson } from '../useJson'
 import AwardsFeed from './AwardsFeed'
@@ -17,21 +17,32 @@ import {
   RailSection,
   type LegendItem,
 } from './EditorialRail'
-import type { Employers, Organisations, Signals } from './model'
+import type { Employers, Organisations, Row, Signals } from './model'
 import { PERIODS, type Query } from './query'
 import { ALL_SWEDEN, PROFILE_KEYS, PROFILES, type Profile } from './scope'
 import { stackOf } from './stack'
 import TeamSignals from './TeamSignals'
+import UpcomingDetail from './UpcomingDetail'
 import WatchJobs from './WatchJobs'
+
+export type UpcomingView = 'jobs' | 'signals' | 'contracts' | 'team'
 
 type Props = {
   query: Query
   onQuery: (q: Query, push?: boolean) => void
   counties: Map<string, string>
+  rows: Row[]
+  view: UpcomingView
+  onView: (v: UpcomingView) => void
+  selectedItem?: string
+  backLabel?: string
+  onOpenItem: (item: string) => void
+  onBackFromItem: () => void
   onEmployer: (number: string) => void
+  onOpenAd: (id: string) => void
+  onExploreJobs: (orgNumber: string) => void
 }
-type View = 'jobs' | 'signals' | 'contracts' | 'team'
-const VIEWS: [View, [string, string]][] = [
+const VIEWS: [UpcomingView, [string, string]][] = [
   ['jobs', ['Career boards', 'Karriärsidor']],
   ['signals', ['Hiring signals', 'Rekryteringssignaler']],
   ['contracts', ['New contracts', 'Nya kontrakt']],
@@ -42,13 +53,22 @@ export default function Upcoming({
   query,
   onQuery,
   counties,
+  rows,
+  view,
+  onView,
+  selectedItem,
+  backLabel,
+  onOpenItem,
+  onBackFromItem,
   onEmployer,
+  onOpenAd,
+  onExploreJobs,
 }: Props) {
   const orgFile = useJson<Organisations>('job-assistant/organisations.json')
   const orgs = loaded(orgFile)
-  const signals = loaded(useJson<Signals>('job-assistant/signals.json'))
+  const signalsFile = useJson<Signals>('job-assistant/signals.json')
+  const signals = loaded(signalsFile)
   const employers = loaded(useJson<Employers>('job-assistant/employers.json'))
-  const [view, setView] = useState<View>('jobs')
 
   const topPlaces = useMemo(() => {
     const uniqueCounties = [...new Set(counties.values())].sort((a, b) =>
@@ -57,7 +77,10 @@ export default function Upcoming({
     return uniqueCounties
   }, [counties])
 
-  if (orgFile === null)
+  if (
+    orgFile === null ||
+    (selectedItem?.startsWith('signal::') && signalsFile === null)
+  )
     return (
       <p className="ja-empty" role="status">
         {l('Loading…', 'Laddar…')}
@@ -132,6 +155,25 @@ export default function Upcoming({
               },
             ]
 
+  if (selectedItem) {
+    return (
+      <div className="jm-detail-overlay">
+        <UpcomingDetail
+          item={selectedItem}
+          orgs={orgs}
+          employers={employers ?? undefined}
+          signals={signals ?? undefined}
+          rows={rows}
+          backLabel={backLabel}
+          onBack={onBackFromItem}
+          onEmployer={onEmployer}
+          onOpenAd={onOpenAd}
+          onExploreJobs={onExploreJobs}
+        />
+      </div>
+    )
+  }
+
   return (
     <section
       className="ja-upcoming jb-rail-layout"
@@ -162,7 +204,7 @@ export default function Upcoming({
                 key={v}
                 large
                 active={view === v}
-                onClick={() => setView(v)}
+                onClick={() => onView(v)}
               >
                 {l(name[0], name[1])}
               </RailOption>
@@ -233,7 +275,11 @@ export default function Upcoming({
       </EditorialRail>
 
       {view === 'team' ? (
-        <TeamSignals since={since} onEmployer={onEmployer} />
+        <TeamSignals
+          since={since}
+          onEmployer={onEmployer}
+          onOpenAd={onOpenAd}
+        />
       ) : view === 'jobs' || view === 'signals' ? (
         <WatchJobs
           mode={view}
@@ -244,6 +290,7 @@ export default function Upcoming({
           counties={counties}
           since={since}
           onEmployer={onEmployer}
+          onOpenItem={onOpenItem}
         />
       ) : (
         <AwardsFeed
@@ -252,7 +299,7 @@ export default function Upcoming({
           query={query}
           counties={counties}
           since={since}
-          onEmployer={onEmployer}
+          onOpenItem={onOpenItem}
         />
       )}
     </section>

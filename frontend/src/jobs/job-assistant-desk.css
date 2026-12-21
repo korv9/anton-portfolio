@@ -523,25 +523,177 @@
 .ja-apply {
   justify-self: start;
 }
-/* Wide enough for both (the list plus about 46rem): the text, and the quick facts beside it. */
-@container desk (min-width: 69rem) {
+/* Responsive AdDetail + Contextual Employer Brick layout:
+   - Mobile / Tablet (< 960px): back -> head -> EmployerBrick -> body -> facts
+   - Desktop (>= 960px): ~73% ad content on left, ~27% sticky EmployerBrick + Quick facts on right */
+.ja-detail-head {
+  grid-area: head;
+}
+.ja-detail-rail {
+  display: contents;
+}
+.ja-detail-employer-slot {
+  grid-area: employer;
+}
+.ja-detail-main {
+  grid-area: body;
+  display: block;
+}
+.ja-facts {
+  grid-area: facts;
+  margin-top: var(--sp-4);
+  align-self: start;
+  padding: var(--sp-4);
+  border-radius: var(--radius);
+  background: var(--color-canvas);
+}
+.ja-detail {
+  grid-template-areas:
+    'back'
+    'head'
+    'employer'
+    'body'
+    'facts';
+  gap: var(--sp-4);
+}
+.ja-back {
+  grid-area: back;
+}
+.ja-employer-brick {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.4rem;
+  width: 100%;
+  text-align: left;
+  padding: 1rem 1.1rem;
+  border: 0;
+  border-radius: 0;
+  background: var(--jb-brick-none, #26211d);
+  color: var(--jb-ink, #f4f2ed);
+  cursor: pointer;
+  transition:
+    outline-color 140ms ease,
+    background-color 140ms ease;
+}
+.ja-employer-brick:hover,
+.ja-employer-brick:focus-visible {
+  outline: 1.5px solid var(--jb-ink, #f4f2ed);
+  outline-offset: -1.5px;
+}
+.ja-eb-kicker {
+  font-family: var(--font-mono);
+  font-size: 0.72rem;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--jb-ink-2, #cbc3ba);
+}
+.ja-eb-name {
+  font-size: 1.05rem;
+  font-weight: 700;
+  line-height: 1.25;
+  color: var(--jb-ink, #f4f2ed);
+}
+.ja-eb-meta,
+.ja-eb-note,
+.ja-eb-signal {
+  font-size: 0.84rem;
+  color: var(--jb-ink-2, #cbc3ba);
+}
+.ja-eb-metrics {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  margin-top: 0.2rem;
+  font-family: var(--font-mono);
+  font-size: 0.82rem;
+  color: var(--jb-ink, #f4f2ed);
+}
+.ja-eb-metrics strong {
+  color: var(--jb-accent-junior, #8dd6b8);
+}
+.ja-eb-skills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+  margin-top: 0.25rem;
+}
+.ja-eb-skill {
+  font-family: var(--font-mono);
+  font-size: 0.76rem;
+  padding: 0.12rem 0.4rem;
+  background: rgba(255, 255, 255, 0.06);
+  color: var(--jb-tag-lo, #ece6df);
+}
+.ja-eb-skill.is-hit {
+  color: var(--jb-tag-hi, #60a5fa);
+  font-weight: 600;
+}
+.ja-eb-cta {
+  margin-top: 0.35rem;
+  font-family: var(--font-mono);
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: var(--jb-accent-junior, #8dd6b8);
+}
+[data-js-theme='light'] .ja-employer-brick {
+  background: var(--color-surface);
+  color: var(--color-ink);
+  border: 1px solid var(--color-border-control);
+}
+[data-js-theme='light'] .ja-eb-kicker {
+  color: var(--color-ink-secondary);
+}
+[data-js-theme='light'] .ja-eb-name,
+[data-js-theme='light'] .ja-eb-metrics {
+  color: var(--color-ink);
+}
+[data-js-theme='light'] .ja-eb-meta,
+[data-js-theme='light'] .ja-eb-note,
+[data-js-theme='light'] .ja-eb-signal {
+  color: var(--color-ink-secondary);
+}
+[data-js-theme='light'] .ja-eb-metrics strong,
+[data-js-theme='light'] .ja-eb-cta,
+[data-js-theme='light'] .ja-eb-skill.is-hit {
+  color: var(--color-accent-focal);
+}
+[data-js-theme='light'] .ja-eb-skill {
+  background: var(--color-sheet);
+  color: var(--color-ink);
+}
+@media (min-width: 960px) {
+  .ja-detail {
+    grid-template-columns: minmax(0, 1fr) clamp(17.5rem, 27%, 22rem);
+    grid-template-rows: auto auto 1fr;
+    grid-template-areas:
+      'back back'
+      'head rail'
+      'body rail';
+    gap: var(--sp-4) var(--sp-6);
+    align-items: start;
+  }
+  .ja-detail-rail {
+    display: flex;
+    flex-direction: column;
+    gap: var(--sp-4);
+    grid-area: rail;
+    position: sticky;
+    top: calc(var(--header-h, 4.5rem) + var(--sp-3));
+    max-height: calc(100dvh - var(--header-h, 4.5rem) - var(--sp-5));
+    overflow-y: auto;
+  }
+  .ja-detail-employer-slot,
+  .ja-facts {
+    grid-area: auto;
+    margin-top: 0;
+  }
   .ja-facts dl,
   .ja-actions {
     grid-template-columns: minmax(0, 1fr);
   }
   .ja-apply {
     justify-self: stretch;
-  }
-  .ja-detail {
-    grid-template-columns: minmax(0, 1fr) 17rem;
-    gap: var(--sp-6);
-  }
-  .ja-detail-main {
-    display: block;
-  }
-  .ja-facts {
-    order: 0;
-    margin-top: 0;
   }
 }
 /* Under 760 px the open ad replaces the list, with a back button; the list keeps the page scroll. */
@@ -558,7 +710,6 @@
   }
   .ja-detail {
     padding-inline: 0;
-    /* Opened, it scrolls to just below the sticky site header, back button first. */
     scroll-margin-top: calc(var(--header-h, 4rem) + var(--sp-2));
   }
   .ja-desk[data-open='true'] .ja-list-pane,
@@ -568,15 +719,10 @@
   .ja-back {
     display: inline-flex;
   }
-  /* On a phone the ad's text comes straight after the title; the facts and actions follow it. */
-  .ja-facts {
-    order: 4;
-  }
   .ja:has(.ja-desk[data-open='true']) .ja-lists,
   .ja:has(.ja-desk[data-open='true']) .ja-sidebar {
     display: none;
   }
-  /* No ad is open on a phone until one is tapped, so the first is not marked. */
   .ja-desk[data-open='false'] .ja-item[aria-current='true'] {
     background: none;
     box-shadow: none;
