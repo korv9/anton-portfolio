@@ -15,9 +15,10 @@ import { type Delivered, type ExpTone, type Features } from './model'
 type Props = {
   since: string
   onEmployer: (number: string) => void
+  onOpenAd: (adId: string) => void
 }
 
-export default function TeamSignals({ since, onEmployer }: Props) {
+export default function TeamSignals({ since, onEmployer, onOpenAd }: Props) {
   const adsFile = loaded(useJson<Delivered['ads']>('job-assistant/ads.json'))
   const featuresFile = loaded(useJson<Features>('job-assistant/features.json'))
   const [focusedGroup, setFocusedGroup] = useState<string | null>(null)
@@ -114,9 +115,8 @@ export default function TeamSignals({ since, onEmployer }: Props) {
       focusedGroupKey={focusedGroup}
       onOpenCard={(id) => {
         const target = targets.get(id)
-        if (target?.orgNumber) onEmployer(target.orgNumber)
-        else if (target?.url)
-          window.open(target.url, '_blank', 'noopener,noreferrer')
+        if (id) onOpenAd(id)
+        else if (target?.orgNumber) onEmployer(target.orgNumber)
       }}
       onCloseCard={() => setFocusedGroup(null)}
       onFocusGroup={(k) => setFocusedGroup((cur) => (cur === k ? null : k))}

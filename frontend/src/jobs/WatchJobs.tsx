@@ -27,6 +27,7 @@ type Props = {
   counties: Map<string, string>
   since: string
   onEmployer: (number: string) => void
+  onOpenItem: (item: string) => void
 }
 
 const SHOWN = 400
@@ -40,6 +41,7 @@ export default function WatchJobs({
   counties,
   since,
   onEmployer,
+  onOpenItem,
 }: Props) {
   const [focusedGroup, setFocusedGroup] = useState<string | null>(null)
   const emptyChosen = useMemo(() => new Set<string>(), [])
@@ -81,9 +83,9 @@ export default function WatchJobs({
         label: prettyRole(roleKey),
         count: items.length,
         items: items.map(({ id, o, p }) => {
-          const url = https(p.url)
-          const brickId = `pos:${p.url}`
-          links.set(brickId, { url: url ?? null, orgId: id })
+          const posIdx = o.positions ? o.positions.indexOf(p) : -1
+          const brickId = posIdx >= 0 ? `pos::${id}::${posIdx}` : `pos:${p.url}`
+          links.set(brickId, { url: https(p.url) ?? null, orgId: id })
           const age = daysBetween(p.first_seen, refDay)
           const tone: ExpTone =
             age != null && age <= 7
@@ -187,9 +189,12 @@ export default function WatchJobs({
         chosenSet={emptyChosen}
         focusedGroupKey={focusedGroup}
         onOpenCard={(brickId) => {
+          if (brickId.startsWith('pos::')) {
+            onOpenItem(brickId)
+            return
+          }
           const hit = jobCanvas.links.get(brickId)
-          if (hit?.url) window.open(hit.url, '_blank', 'noopener,noreferrer')
-          else if (hit) onEmployer(hit.orgId)
+          if (hit) onEmployer(hit.orgId)
         }}
         onCloseCard={() => setFocusedGroup(null)}
         onFocusGroup={(k) => setFocusedGroup((cur) => (cur === k ? null : k))}
@@ -215,7 +220,7 @@ export default function WatchJobs({
       brickGroups={signalGroups}
       chosenSet={emptyChosen}
       focusedGroupKey={focusedGroup}
-      onOpenCard={(orgId) => onEmployer(orgId)}
+      onOpenCard={(orgId) => onOpenItem(`signal::${orgId}`)}
       onCloseCard={() => setFocusedGroup(null)}
       onFocusGroup={(k) => setFocusedGroup((cur) => (cur === k ? null : k))}
       empty={l(

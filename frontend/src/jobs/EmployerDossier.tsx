@@ -54,10 +54,12 @@ type Props = {
   openAds: Row[]
   allRows?: Row[]
   onOpenAd: (id: string) => void
+  onOpenContract?: (publicationNumber: string, orgNumber: string) => void
   onSelectOrg?: (orgNumber: string) => void
   onSkill: (name: string) => void
   onFilterEmployerAds?: (orgNumber: string) => void
   onBack?: () => void
+  backLabel?: string
 }
 
 const compactExpBadge = (facts: Row['facts']) => {
@@ -94,12 +96,15 @@ export default function EmployerDossier({
   openAds,
   allRows = [],
   onOpenAd,
+  onOpenContract,
   onSelectOrg,
   onSkill,
   onFilterEmployerAds,
   onBack,
+  backLabel,
 }: Props) {
   const [sub, setSub] = useState<DossierTab>('overview')
+  const [adFilter, setAdFilter] = useState('')
   const [copied, setCopied] = useState(false)
   const shardFile = loaded(
     useJson<EmployerShardFile>(shardPath ? `job-assistant/${shardPath}` : ''),
@@ -233,7 +238,7 @@ export default function EmployerDossier({
               className="btn-text ja-back-inline"
               onClick={onBack}
             >
-              ← {l('Back', 'Tillbaka')}
+              ← {backLabel ?? l('Back', 'Tillbaka')}
             </button>
           )}
           <h2 id="ja-dossier-title">{name}</h2>
@@ -456,6 +461,151 @@ export default function EmployerDossier({
             )}
           </div>
 
+          {(openAds.length > 0 || positions.length > 0) &&
+            (() => {
+              const needle = adFilter.trim().toLowerCase()
+              const shownOpen = needle
+                ? openAds.filter(
+                    (r) =>
+                      r.ad.headline.toLowerCase().includes(needle) ||
+                      (r.ad.municipality ?? '')
+                        .toLowerCase()
+                        .includes(needle) ||
+                      (r.features ?? []).some((f) =>
+                        f.toLowerCase().includes(needle),
+                      ),
+                  )
+                : openAds
+              return (
+                <section
+                  className="ja-dossier-open-ads"
+                  aria-labelledby="ja-dossier-open-title"
+                >
+                  <div className="ja-card-head">
+                    <h3 id="ja-dossier-open-title">
+                      {l('Open positions', 'Öppna roller')}{' '}
+                      <span className="ja-count">
+                        {shownOpen.length + (needle ? 0 : positions.length)}
+                      </span>
+                    </h3>
+                    <div
+                      style={{
+                        display: 'flex',
+                        gap: '0.6rem',
+                        alignItems: 'center',
+                      }}
+                    >
+                      {openAds.length >= 4 && (
+                        <input
+                          type="search"
+                          className="jm-ed-select"
+                          style={{ maxWidth: '14rem' }}
+                          value={adFilter}
+                          onChange={(e) => setAdFilter(e.target.value)}
+                          placeholder={l(
+                            'Filter roles or skills…',
+                            'Filtrera roller eller teknik…',
+                          )}
+                          aria-label={l(
+                            'Filter employer open positions',
+                            'Filtrera arbetsgivarens öppna roller',
+                          )}
+                        />
+                      )}
+                      {openAds.length + positions.length > 8 && (
+                        <button
+                          type="button"
+                          className="btn-text"
+                          onClick={() => setSub('ads')}
+                        >
+                          {l(
+                            `See all ${openAds.length + positions.length} →`,
+                            `Se alla ${openAds.length + positions.length} →`,
+                          )}
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                  <ul className="jb-brick-wall">
+                    {shownOpen.slice(0, 8).map((r) => {
+                      const tone = expTone(r.facts)
+                      const badge = compactExpBadge(r.facts)
+                      return (
+                        <li key={r.ad.id}>
+                          <BrickCard
+                            tone={tone}
+                            title={r.ad.headline}
+                            subtitle={adSubtitle(r)}
+                            tags={r.features?.slice(0, 3)}
+                            metric={badge.num}
+                            metricUnit={badge.unit}
+                            onClick={() => onOpenAd(r.ad.id)}
+                          />
+                        </li>
+                      )
+                    })}
+                    {!needle &&
+                      shownOpen.length < 8 &&
+                      positions.slice(0, 8 - shownOpen.length).map((p) => {
+                        const safeUrl = https(p.url)
+                        return (
+                          <li key={p.url}>
+                            <BrickCard
+                              tone="junior"
+                              title={p.title}
+                              subtitle={
+                                p.location ?? l('Career board', 'Karriärsida')
+                              }
+                              tags={[positionTag(p.role)]}
+                              metric={safeUrl ? '↗' : undefined}
+                              href={safeUrl ?? undefined}
+                              external={Boolean(safeUrl)}
+                            />
+                          </li>
+                        )
+                      })}
+                  </ul>
+                </section>
+              )
+            })()}
+
+          {onOpenContract && awards.length > 0 && (
+            <section className="ja-dossier-contracts-preview">
+              <div className="ja-card-head">
+                <h3>
+                  {l('Recent public contracts', 'Senaste offentliga kontrakt')}{' '}
+                  <span className="ja-count">{awards.length}</span>
+                </h3>
+                <button
+                  type="button"
+                  className="btn-text"
+                  onClick={() => setSub('contracts')}
+                >
+                  {l('All contracts →', 'Alla kontrakt →')}
+                </button>
+              </div>
+              <ul className="jb-brick-wall">
+                {awards.slice(0, 3).map((a) => (
+                  <li key={a.publication_number}>
+                    <BrickCard
+                      tone={a.winners === 1 ? 'junior' : 'mid'}
+                      title={
+                        a.title ??
+                        l('Public IT contract', 'Offentligt IT-kontrakt')
+                      }
+                      subtitle={`${a.buyer ?? '–'} · ${a.published}`}
+                      tags={(a.skills ?? []).slice(0, 3).map((s) => s.skill)}
+                      metric={a.winners === 1 ? '1w' : 'TED'}
+                      onClick={() =>
+                        onOpenContract(a.publication_number, orgNumber)
+                      }
+                    />
+                  </li>
+                ))}
+              </ul>
+            </section>
+          )}
+
           <dl className="ja-company-facts ja-dossier-facts">
             {emp?.sni && emp.sni.length > 0 && (
               <div className="ja-fact-wide">
@@ -674,72 +824,6 @@ export default function EmployerDossier({
                 ))}
               </ul>
             </div>
-          )}
-
-          {(openAds.length > 0 || positions.length > 0) && (
-            <section
-              className="ja-dossier-open-ads"
-              aria-labelledby="ja-dossier-open-title"
-            >
-              <div className="ja-card-head">
-                <h3 id="ja-dossier-open-title">
-                  {l('Open ads', 'Öppna annonser')}{' '}
-                  <span className="ja-count">
-                    {openAds.length + positions.length}
-                  </span>
-                </h3>
-                {openAds.length + positions.length > 8 && (
-                  <button
-                    type="button"
-                    className="btn-text"
-                    onClick={() => setSub('ads')}
-                  >
-                    {l(
-                      `See all ${openAds.length + positions.length} →`,
-                      `Se alla ${openAds.length + positions.length} →`,
-                    )}
-                  </button>
-                )}
-              </div>
-              <ul className="jb-brick-wall">
-                {openAds.slice(0, 8).map((r) => {
-                  const tone = expTone(r.facts)
-                  const badge = compactExpBadge(r.facts)
-                  return (
-                    <li key={r.ad.id}>
-                      <BrickCard
-                        tone={tone}
-                        title={r.ad.headline}
-                        subtitle={adSubtitle(r)}
-                        tags={r.features?.slice(0, 3)}
-                        metric={badge.num}
-                        metricUnit={badge.unit}
-                        onClick={() => onOpenAd(r.ad.id)}
-                      />
-                    </li>
-                  )
-                })}
-                {openAds.length < 8 &&
-                  positions.slice(0, 8 - openAds.length).map((p) => {
-                    const safeUrl = https(p.url)
-                    return (
-                      <li key={p.url}>
-                        <BrickCard
-                          tone="junior"
-                          title={p.title}
-                          subtitle={
-                            p.location ?? l('Career board', 'Karriärsida')
-                          }
-                          tags={[positionTag(p.role)]}
-                          metric={safeUrl ? '↗' : undefined}
-                          href={safeUrl ?? undefined}
-                          external={Boolean(safeUrl)}
-                        />
-                      </li>
-                    )
-                  })}
-              </ul>
-            </section>
           )}
         </div>
       )}
