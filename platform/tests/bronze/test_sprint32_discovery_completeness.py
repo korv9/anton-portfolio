@@ -181,6 +181,9 @@ def test_ats_health_counts_workday_and_jsonld_without_safe_id_drop_and_sanitizes
 
 
 def test_annual_reports_last_collection_at_propagated_to_source_health(tmp_path: Path):
+    from datetime import datetime, timedelta, timezone
+
+    recent_ts = (datetime.now(timezone.utc) - timedelta(hours=1)).isoformat(timespec="seconds")
     con = duckdb.connect(":memory:")
     ar_doc = {
         "progress": {
@@ -188,9 +191,9 @@ def test_annual_reports_last_collection_at_propagated_to_source_health(tmp_path:
             "remaining_archives": 376,
             "files_read_last_run": 12,
             "status": "partial_success",
-            "source_updated_at": "2026-12-20T12:15:22+00:00",
-            "last_checked_at": "2026-12-20T12:15:22+00:00",
-            "last_success_at": "2026-12-20T12:15:22+00:00",
+            "source_updated_at": recent_ts,
+            "last_checked_at": recent_ts,
+            "last_success_at": recent_ts,
         }
     }
     sh = intelligence._source_health(
@@ -200,8 +203,8 @@ def test_annual_reports_last_collection_at_propagated_to_source_health(tmp_path:
         ats_health={"categories": {}, "completeness": {}},
         annual_reports=ar_doc,
     )
-    assert sh["annual_reports"]["last_collection_at"] == "2026-12-20T12:15:22+00:00"
-    assert sh["annual_reports"]["last_full_success_at"] == "2026-12-20T12:15:22+00:00"
+    assert sh["annual_reports"]["last_collection_at"] == recent_ts
+    assert sh["annual_reports"]["last_full_success_at"] == recent_ts
     assert sh["annual_reports"]["reason_code"] == "backlog_in_progress"
     assert sh["annual_reports"]["health"] == "healthy"
 

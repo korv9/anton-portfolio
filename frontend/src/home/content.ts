@@ -19,8 +19,8 @@ export const FEATURED_PROJECT = {
   title: t('jobBricks', 'jobBricks'),
   paragraphs: [
     t(
-      'En daglig datapipeline som samlar svenska techannonser, Bolagsverket-ekonomi och vunna EU-upphandlingar i en interaktiv karta med CV-matchning.',
-      'A daily data pipeline bringing together Swedish tech job ads, Bolagsverket financials and won EU public tenders in an interactive brick map with CV matching.',
+      'Jobbsök och dataplattform för över 5 000 svenska IT-roller med årsredovisningar i iXBRL, DuckDB, dbt, roll- och teknikklassificering samt Cloudflare Workers och R2.',
+      'Job search and data platform for over 5,000 Swedish IT roles built with Python, iXBRL annual reports, DuckDB, dbt, NLP role and skill classification, Cloudflare Workers and R2.',
     ),
   ],
   cta: t('Utforska jobBricks', 'Explore jobBricks'),
