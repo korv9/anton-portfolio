@@ -37,6 +37,9 @@ MONITOR_SPECS: tuple[dict[str, Any], ...] = (
     {"id": "role_classified_pct", "metric": "Active IT ads with classified role family", "domain": "classification", "kind": "rate", "unit": "%"},
     {"id": "seniority_classified_pct", "metric": "Active IT ads with classified seniority", "domain": "classification", "kind": "rate", "unit": "%"},
     {"id": "work_mode_classified_pct", "metric": "Active IT ads with classified work mode", "domain": "classification", "kind": "rate", "unit": "%"},
+    {"id": "employer_brick_coverage_pct", "metric": "Open IT ads with Employer Brick", "domain": "employers", "kind": "rate", "unit": "%"},
+    {"id": "employer_biz_model_classified_pct", "metric": "Employers with classified business model", "domain": "employers", "kind": "rate", "unit": "%"},
+    {"id": "employer_industry_classified_pct", "metric": "Employers with classified SNI 2025 industry", "domain": "employers", "kind": "rate", "unit": "%"},
 )
 
 
@@ -223,6 +226,8 @@ def extract_current_metrics(
     rec_by_src = {s.get("source"): s for s in (reconciliation.get("sources") or []) if isinstance(s, dict)}
     emp_sum = employer_coverage.get("summary") or {}
     id_qual = employer_coverage.get("identity_quality") or {}
+    brick_av = employer_coverage.get("brick_availability") or {}
+    emp_cls = employer_coverage.get("classification_quality") or {}
     ats_grain = ats_health.get("grain_summary") or {}
     geo_sum = geographic_quality.get("summary") or {}
     diag = {q.get("id"): q.get("count") for q in quality_diagnostics if isinstance(q, dict)}
@@ -248,6 +253,9 @@ def extract_current_metrics(
         "role_classified_pct": cls_ov.get("role_classified_pct"),
         "seniority_classified_pct": cls_ov.get("seniority_classified_pct"),
         "work_mode_classified_pct": cls_ov.get("work_mode_classified_pct"),
+        "employer_brick_coverage_pct": brick_av.get("coverage_pct"),
+        "employer_biz_model_classified_pct": emp_cls.get("business_model_pct"),
+        "employer_industry_classified_pct": emp_cls.get("industry_pct"),
     }
 
 

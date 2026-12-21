@@ -211,6 +211,27 @@ export type Intelligence = {
         coverage_pct: number | null
       }[]
     }
+    classification_quality?: {
+      total_employers: number
+      business_model_classified: number
+      business_model_pct: number | null
+      industry_classified: number
+      industry_pct: number | null
+      size_band_classified: number
+      size_band_pct: number | null
+      capabilities_observed: number
+      capabilities_pct: number | null
+      by_business_model: Record<string, number>
+      by_business_model_source: Record<string, number>
+    }
+    identity_review_queue?: {
+      source: string
+      employer_name: string
+      open_jobs: number
+      sample_job_id: string | null
+      reason: string
+      suggested_action: string
+    }[]
   }
   ats_health: {
     categories: Record<string, number>

@@ -46,8 +46,8 @@ ORG_NR_RE = re.compile(r"^[2-9][0-9][2-9][0-9]{7}$")
 # Swedish legal suffixes & regional/group tokens stripped during normalized name matching.
 LEGAL_SUFFIX_RE = re.compile(
     r"\b("
-    r"aktiebolag|ab|publ|hb|kb|handelsbolag|kommanditbolag|"
-    r"ekonomisk\s+forening|ek\s+for|filial|stiftelse|"
+    r"aktiebolaget|aktiebolag|ab|publ|hb|kb|handelsbolag|kommanditbolag|"
+    r"ekonomisk\s+förening|ek\s+för|ekonomisk\s+forening|ek\s+for|filial|stiftelse|"
     r"sverige|sweden|svenska|scandinavia|nordic|nordics|europe|"
     r"group|holding|international|intl|global|"
     r"ltd|limited|inc|corp|corporation|gmbh|as|a/s|oy|oyj|bv|nv|plc|llc|"
@@ -55,7 +55,9 @@ LEGAL_SUFFIX_RE = re.compile(
     r")\b",
     re.I,
 )
-NON_ALNUM_RE = re.compile(r"[^a-z0-9]+")
+NON_ALNUM_RE = re.compile(r"[^a-z0-9åäö]+")
+_SV_PRESERVE = str.maketrans({"å": "\u0001", "ä": "\u0002", "ö": "\u0003"})
+_SV_RESTORE = str.maketrans({"\u0001": "å", "\u0002": "ä", "\u0003": "ö"})
 
 # Name-based recruitment agency / staffing intermediary patterns (used alongside SCB SNI 78xxx).
 AGENCY_NAME_RE = re.compile(
@@ -117,10 +119,11 @@ def normalize_org_number(raw: object) -> str | None:
 
 
 def normalize_legal_name(name: str | None) -> str:
-    """Diacritic-folded lowercase legal name preserving Swedish legal suffixes (for exact Tier-2a matching)."""
+    """Lowercase legal name preserving Swedish å/ä/ö and legal suffixes (folds non-Swedish accents)."""
     if not name:
         return ""
-    folded = unicodedata.normalize("NFKD", str(name)).encode("ascii", "ignore").decode("ascii").lower()
+    lowered = unicodedata.normalize("NFC", str(name)).lower().translate(_SV_PRESERVE)
+    folded = unicodedata.normalize("NFKD", lowered).encode("ascii", "ignore").decode("ascii").translate(_SV_RESTORE)
     folded = folded.replace("&", " ")
     return NON_ALNUM_RE.sub(" ", folded).strip()
 
@@ -666,4 +669,110 @@ def resolve_ats_board_employer(
         "match_rule": "review_candidates_only" if review_cands else "insufficient_evidence",
         "evidence": [],
         "candidates": review_cands,
+    }
+
+
+def resolve_listing_employer(
+    *,
+    employer_name: str | None,
+    urls: list[str] | tuple[str, ...] = (),
+    index: EmployerResolutionIndex,
+    allow_intermediary: bool = True,
+) -> dict:
+    """Precision-first deterministic employer resolution for job listings (JobAd Links, JSearch, ATS).
+
+    Precedence:
+      1. Unique exact legal/display/alias name (Swedish å/ä/ö preserved)
+      2. Unique normalized company name (len >= 4)
+      3. Unique verified company root domain extracted from employer/apply URLs (excluding non_company_hosts)
+    Abstains whenever >1 distinct verified legal entity matches or name & domain disagree.
+    """
+    raw_name = (employer_name or "").strip()
+    name_org: str | None = None
+    name_rule: str | None = None
+    ambiguous_cands: set[str] = set()
+
+    if raw_name:
+        exact = normalize_legal_name(raw_name)
+        exact_hits = index.by_exact_legal_name.get(exact, set()) if len(exact) >= 3 else set()
+        if len(exact_hits) == 1:
+            name_org = next(iter(exact_hits))
+            name_rule = "exact_legal_or_alias_unique"
+        elif len(exact_hits) > 1:
+            ambiguous_cands |= exact_hits
+        else:
+            stripped = normalize_company_name(raw_name)
+            stripped_hits = index.by_stripped_name.get(stripped, set()) if len(stripped) >= 4 else set()
+            if len(stripped_hits) == 1:
+                name_org = next(iter(stripped_hits))
+                name_rule = "normalized_name_unique"
+            elif len(stripped_hits) > 1:
+                ambiguous_cands |= stripped_hits
+
+    dom_orgs: set[str] = set()
+    for u in urls:
+        norm_dom = normalize_company_domain(u)
+        if not norm_dom:
+            continue
+        rdom = root_domain(norm_dom)
+        if not rdom or is_non_company_host(rdom):
+            continue
+        dom_orgs |= index.by_root_domain.get(rdom, set())
+    dom_org = next(iter(dom_orgs)) if len(dom_orgs) == 1 else None
+
+    if name_org and dom_orgs and name_org not in dom_orgs:
+        return {
+            "organisation_number": None,
+            "status": "CONFLICT",
+            "match_rule": "name_domain_conflict",
+            "candidate_count": len(dom_orgs) + 1,
+        }
+
+    if ambiguous_cands and not dom_org:
+        return {
+            "organisation_number": None,
+            "status": "AMBIGUOUS",
+            "match_rule": "multiple_legal_entities",
+            "candidate_count": len(ambiguous_cands),
+        }
+
+    # If name was ambiguous (e.g. corporate group) but domain uniquely pinpoints one of those legal entities, accept it.
+    if ambiguous_cands and dom_org:
+        if dom_org in ambiguous_cands:
+            chosen = dom_org
+            rule = "domain_disambiguated_unique"
+        else:
+            return {
+                "organisation_number": None,
+                "status": "CONFLICT",
+                "match_rule": "ambiguous_name_domain_mismatch",
+                "candidate_count": len(ambiguous_cands) + 1,
+            }
+    elif name_org:
+        chosen = name_org
+        rule = name_rule or "name_unique"
+    elif dom_org:
+        chosen = dom_org
+        rule = "verified_domain_unique"
+    else:
+        return {
+            "organisation_number": None,
+            "status": "UNRESOLVED",
+            "match_rule": "insufficient_evidence",
+            "candidate_count": len(dom_orgs),
+        }
+
+    meta = index.org_meta.get(chosen) or {}
+    if not allow_intermediary and meta.get("is_intermediary"):
+        return {
+            "organisation_number": None,
+            "status": "RECRUITMENT_INTERMEDIARY",
+            "match_rule": "matched_org_is_intermediary",
+            "candidate_count": 1,
+        }
+    return {
+        "organisation_number": chosen,
+        "status": "RESOLVED",
+        "match_rule": rule,
+        "candidate_count": 1,
     }

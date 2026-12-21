@@ -509,6 +509,203 @@ export function CoverageView({
               }}
             />
 
+            {intel.employer_coverage.brick_availability && (
+              <>
+                <h2>
+                  {l(
+                    'Employer Brick & identity coverage by source',
+                    'Arbetsgivarbricka & identitetstäckning per källa',
+                  )}
+                </h2>
+                <Facts
+                  items={{
+                    [l(
+                      'Open canonical Data/IT jobs',
+                      'Öppna kanoniska Data/IT-jobb',
+                    )]: intel.employer_coverage.brick_availability.open_jobs,
+                    [l('With valid Swedish org.nr', 'Med giltigt org.nr')]:
+                      intel.employer_coverage.brick_availability
+                        .with_org_number,
+                    [l('With Employer Brick', 'Med Arbetsgivarbricka')]:
+                      `${fmt(intel.employer_coverage.brick_availability.with_employer_brick)} (${intel.employer_coverage.brick_availability.coverage_pct ?? 0}%)`,
+                    [l('Missing Employer Brick', 'Saknar Arbetsgivarbricka')]:
+                      Math.max(
+                        0,
+                        intel.employer_coverage.brick_availability.open_jobs -
+                          intel.employer_coverage.brick_availability
+                            .with_employer_brick,
+                      ),
+                  }}
+                />
+                <div className="dp-scroll">
+                  <table>
+                    <thead>
+                      <tr>
+                        <th>{l('Source', 'Källa')}</th>
+                        <th>{l('Open IT jobs', 'Öppna IT-jobb')}</th>
+                        <th>{l('Valid org.nr', 'Giltigt org.nr')}</th>
+                        <th>{l('Employer Brick', 'Arbetsgivarbricka')}</th>
+                        <th>{l('Unresolved', 'Olösta')}</th>
+                        <th>{l('Coverage', 'Täckning')}</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {intel.employer_coverage.brick_availability.by_source.map(
+                        (s) => (
+                          <tr key={s.source}>
+                            <td>
+                              <code>{s.source}</code>
+                            </td>
+                            <td>{fmt(s.open_jobs)}</td>
+                            <td>{fmt(s.with_org_number)}</td>
+                            <td>{fmt(s.with_employer_brick)}</td>
+                            <td>
+                              {fmt(
+                                Math.max(
+                                  0,
+                                  s.open_jobs - s.with_employer_brick,
+                                ),
+                              )}
+                            </td>
+                            <td>
+                              {s.coverage_pct != null
+                                ? `${s.coverage_pct}%`
+                                : '—'}
+                            </td>
+                          </tr>
+                        ),
+                      )}
+                    </tbody>
+                  </table>
+                </div>
+              </>
+            )}
+
+            {intel.employer_coverage.classification_quality && (
+              <>
+                <h2>
+                  {l(
+                    'Company classification quality (SNI 2025 & observed capabilities)',
+                    'Företagsklassificeringskvalitet (SNI 2025 & observerade kompetenser)',
+                  )}
+                </h2>
+                <Facts
+                  items={{
+                    [l(
+                      'Business model classified',
+                      'Affärsmodell klassificerad',
+                    )]:
+                      `${fmt(intel.employer_coverage.classification_quality.business_model_classified)} (${intel.employer_coverage.classification_quality.business_model_pct ?? 0}%)`,
+                    [l('SNI 2025 industry classified', 'SNI 2025-bransch')]:
+                      `${fmt(intel.employer_coverage.classification_quality.industry_classified)} (${intel.employer_coverage.classification_quality.industry_pct ?? 0}%)`,
+                    [l('Workforce size known', 'Företagsstorlek känd')]:
+                      `${fmt(intel.employer_coverage.classification_quality.size_band_classified)} (${intel.employer_coverage.classification_quality.size_band_pct ?? 0}%)`,
+                    [l(
+                      'Observed hiring capabilities',
+                      'Observerade kompetensområden',
+                    )]:
+                      `${fmt(intel.employer_coverage.classification_quality.capabilities_observed)} (${intel.employer_coverage.classification_quality.capabilities_pct ?? 0}%)`,
+                  }}
+                />
+                <div className="dp-scroll">
+                  <table>
+                    <thead>
+                      <tr>
+                        <th>{l('Business model', 'Affärsmodell')}</th>
+                        <th>{l('Employers', 'Arbetsgivare')}</th>
+                        <th>{l('Share', 'Andel')}</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {Object.entries(
+                        intel.employer_coverage.classification_quality
+                          .by_business_model,
+                      ).map(([k, v]) => {
+                        const tot =
+                          intel.employer_coverage.classification_quality
+                            ?.total_employers || 1
+                        return (
+                          <tr key={k}>
+                            <td>
+                              <code>{k}</code>
+                            </td>
+                            <td>{fmt(v)}</td>
+                            <td>{((100 * v) / tot).toFixed(1)}%</td>
+                          </tr>
+                        )
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              </>
+            )}
+
+            {intel.employer_coverage.identity_review_queue &&
+              intel.employer_coverage.identity_review_queue.length > 0 && (
+                <>
+                  <h2>
+                    {l(
+                      'Employer identity review queue (read-only)',
+                      'Granskningskö för arbetsgivaridentitet (skrivskyddad)',
+                    )}
+                  </h2>
+                  <p>
+                    {l(
+                      'Unresolved open-job employers ranked by active vacancy impact. Confirm or reject via platform/seeds/employer_overrides.csv.',
+                      'Olösta arbetsgivare med öppna annonser rankade efter påverkan. Bekräfta eller avvisa via platform/seeds/employer_overrides.csv.',
+                    )}
+                  </p>
+                  <div className="dp-scroll">
+                    <table>
+                      <thead>
+                        <tr>
+                          <th>{l('Employer name', 'Arbetsgivarnamn')}</th>
+                          <th>{l('Source', 'Källa')}</th>
+                          <th>{l('Open IT jobs', 'Öppna IT-jobb')}</th>
+                          <th>{l('Reason', 'Orsak')}</th>
+                          <th>{l('Suggested action', 'Föreslagen åtgärd')}</th>
+                          <th>{l('Sample', 'Exempel')}</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {intel.employer_coverage.identity_review_queue
+                          .slice(0, 25)
+                          .map((q) => (
+                            <tr key={`${q.source}-${q.employer_name}`}>
+                              <td>{q.employer_name}</td>
+                              <td>
+                                <code>{q.source}</code>
+                              </td>
+                              <td>{fmt(q.open_jobs)}</td>
+                              <td>
+                                <code>{q.reason}</code>
+                              </td>
+                              <td>{q.suggested_action}</td>
+                              <td>
+                                {q.sample_job_id ? (
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      go({
+                                        view: 'inspect',
+                                        id: q.sample_job_id!,
+                                      })
+                                    }
+                                  >
+                                    <code>{q.sample_job_id}</code> →
+                                  </button>
+                                ) : (
+                                  '—'
+                                )}
+                              </td>
+                            </tr>
+                          ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </>
+              )}
+
             {intel.employer_coverage.identity_quality && (
               <>
                 <h2>

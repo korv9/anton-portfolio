@@ -26,42 +26,80 @@ export default function EmployerBrick({
 
   const match =
     userStack.length > 0
-      ? computeEmployerStackMatch(userStack, item.top_skills ?? [])
+      ? computeEmployerStackMatch(item.top_skills ?? [], userStack, {
+          openCount: item.open,
+          ads12m: item.ads_12m,
+          junior12m: item.junior_12m,
+        })
       : null
 
+  const sizeShort: Record<string, string> = {
+    micro_1_9: '1–9',
+    small_10_49: '10–49',
+    medium_50_249: '50–249',
+    large_250_plus: '250+',
+  }
+  const capLabels: Record<string, [string, string]> = {
+    software_engineering: ['Software Eng', 'Mjukvara'],
+    cloud_devops: ['Cloud & DevOps', 'Moln & DevOps'],
+    ai_ml: ['AI & ML', 'AI & ML'],
+    cybersecurity: ['Cybersecurity', 'Cybersäkerhet'],
+    data_bi: ['Data & BI', 'Data & BI'],
+    recurring_junior: ['Junior hiring', 'Juniorrekrytering'],
+  }
+
   const metaParts: string[] = []
-  if (item.industry && item.industry !== 'Unknown')
-    metaParts.push(item.industry)
-  else if (item.business_model === 'consulting')
+  if (item.business_model === 'consulting')
     metaParts.push(l('Consulting', 'Konsult'))
   else if (item.business_model === 'staffing_recruitment')
     metaParts.push(l('Staffing', 'Bemanning'))
   else if (item.business_model === 'public_sector')
     metaParts.push(l('Public sector', 'Offentlig sektor'))
-  if (item.city) metaParts.push(item.city)
+  else if (item.business_model === 'product_or_direct')
+    metaParts.push(l('Direct / product', 'Direkt / produkt'))
+  if (item.industry && item.industry !== 'Unknown')
+    metaParts.push(item.industry)
+  if (item.size_band && sizeShort[item.size_band])
+    metaParts.push(
+      `${sizeShort[item.size_band]} ${l('employees', 'anställda')}`,
+    )
+  if (item.city && metaParts.length < 4) metaParts.push(item.city)
 
   const junior12m = item.junior_12m ?? 0
   const juniorTotal = item.junior_total ?? 0
   const juniorOpen = item.junior_open ?? 0
   const ted12m = item.ted_12m ?? 0
   const hasJuniorHistory = junior12m > 0 || juniorTotal > 0
+  const capSummary = (item.capabilities ?? [])
+    .filter((c) => c !== 'recurring_junior' && capLabels[c])
+    .slice(0, 2)
+    .map((c) => l(...capLabels[c]))
+    .join(' · ')
   const signalText =
     ted12m > 0
       ? l(
           `${ted12m} public contract${ted12m > 1 ? 's' : ''} (12m)`,
           `${ted12m} ${ted12m > 1 ? 'offentliga kontrakt' : 'offentligt kontrakt'} (12 mån)`,
         )
-      : item.emp_yoy_pct != null && item.emp_yoy_pct >= 5
+      : item.is_workforce_growing && item.emp_yoy_pct != null
         ? l(
             `Workforce ${formatPctSigned(item.emp_yoy_pct)} YoY`,
             `Anställda ${formatPctSigned(item.emp_yoy_pct)} YoY`,
           )
-        : null
+        : capSummary
+          ? `${l('Observed', 'Observerat')}: ${capSummary}`
+          : null
 
-  const topSkills = (item.top_skills ?? []).slice(0, 4)
   const matchedSet = new Set(
     (match?.matchedSkills ?? []).map((s: string) => s.toLowerCase()),
   )
+  const topSkills = [...(item.top_skills ?? [])]
+    .sort(
+      (a, b) =>
+        Number(matchedSet.has(b.toLowerCase())) -
+        Number(matchedSet.has(a.toLowerCase())),
+    )
+    .slice(0, 4)
 
   return (
     <button

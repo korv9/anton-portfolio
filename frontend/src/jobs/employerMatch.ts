@@ -33,7 +33,9 @@ export type EmployerIndexItem = {
   junior_share_12m?: number | null
   top_roles?: string[]
   top_skills?: string[]
+  capabilities?: string[]
   fin_years?: number
+  is_comparable_yoy?: boolean
   report_year?: number | null
   employees?: number | null
   emp_yoy_delta?: number | null
@@ -109,9 +111,12 @@ export type EmployerShardDetail = {
   sector: string
   legal_form: string | null
   business_model: string
+  business_model_source?: string
   industry: string
   sni_code: string | null
   sni_text: string | null
+  sni_version?: string | null
+  capabilities?: { capability: string; ads: number }[]
   size_band: string
   primary_municipality: string | null
   primary_region: string | null

@@ -557,6 +557,8 @@ def _employer_coverage(db) -> dict:
         "intersections": intersections_out,
     }
     brick_availability = _employer_brick_availability(db)
+    classification_quality = _employer_classification_quality(db)
+    identity_review_queue = _employer_identity_review_queue(db)
     return {
         "summary": summary,
         "by_sector": by_sector,
@@ -564,6 +566,8 @@ def _employer_coverage(db) -> dict:
         "identity_quality": identity_quality,
         "cross_domain_matrix": cross_domain_matrix,
         "brick_availability": brick_availability,
+        "classification_quality": classification_quality,
+        "identity_review_queue": identity_review_queue,
     }
 
 
@@ -613,6 +617,106 @@ def _employer_brick_availability(db) -> dict:
         "coverage_pct": round(100.0 * tot_profile / tot_open, 1) if tot_open else None,
         "by_source": by_source,
     }
+
+
+def _employer_classification_quality(db) -> dict:
+    """Sprint 3.9: Multidimensional employer classification coverage & provenance breakdown."""
+    total = 0
+    biz_classified = 0
+    ind_classified = 0
+    size_classified = 0
+    caps_observed = 0
+    by_biz: dict[str, int] = {}
+    by_src: dict[str, int] = {}
+    try:
+        r = db.execute("""
+            select
+                count(*)::bigint,
+                count(*) filter (where business_model <> 'unknown')::bigint,
+                count(*) filter (where industry_group <> 'Unknown')::bigint,
+                count(*) filter (where workforce_size_band <> 'unknown')::bigint,
+                count(*) filter (where observed_capabilities_json is not null)::bigint
+            from gold.mart_employer_intelligence
+        """).fetchone()
+        if r:
+            total, biz_classified, ind_classified, size_classified, caps_observed = [int(x or 0) for x in r]
+        for k, v in db.execute(
+            "select business_model, count(*)::bigint from gold.mart_employer_intelligence group by 1 order by 2 desc"
+        ).fetchall():
+            by_biz[str(k)] = int(v or 0)
+        for k, v in db.execute(
+            "select business_model_source, count(*)::bigint from gold.mart_employer_intelligence group by 1 order by 2 desc"
+        ).fetchall():
+            by_src[str(k)] = int(v or 0)
+    except duckdb.Error:
+        pass
+    pct = lambda n: round(100.0 * n / total, 1) if total else None  # noqa: E731
+    return {
+        "total_employers": total,
+        "business_model_classified": biz_classified,
+        "business_model_pct": pct(biz_classified),
+        "industry_classified": ind_classified,
+        "industry_pct": pct(ind_classified),
+        "size_band_classified": size_classified,
+        "size_band_pct": pct(size_classified),
+        "capabilities_observed": caps_observed,
+        "capabilities_pct": pct(caps_observed),
+        "by_business_model": by_biz,
+        "by_business_model_source": by_src,
+    }
+
+
+def _employer_identity_review_queue(db) -> list[dict]:
+    """Sprint 3.9: Privacy-safe read-only queue of unresolved open-job employers ranked by open vacancies.
+
+    Strictly excludes `platsbanken` (where missing org.nr is typically a natural-person sole trader /
+    enskild firma) and rejects any string containing URLs, emails, or "Last, First" personal-name
+    patterns so PII can never enter public `intelligence.json`.
+    """
+    queue: list[dict] = []
+    personal_comma_re = re.compile(r"^[A-ZÅÄÖ][a-zåäö-]+,\s+[A-ZÅÄÖ][a-zåäö-]+$")
+    try:
+        rows = db.execute("""
+            select
+                coalesce(canonical_source, 'unknown') as source,
+                coalesce(nullif(trim(employer_name), ''), '(unnamed)') as employer_name,
+                count(*)::bigint as open_jobs,
+                min(canonical_job_id) as sample_job_id
+            from gold.dim_job
+            where current_status = 'open'
+              and is_data_it
+              and coalesce(canonical_source, '') <> 'platsbanken'
+              and (organisation_number is null or not regexp_matches(organisation_number, '^[0-9]{10}$'))
+            group by 1, 2
+            order by open_jobs desc, source asc, employer_name asc
+            limit 80
+        """).fetchall()
+        for src, emp_name, oj, sample_id in rows:
+            src_s = str(src)
+            clean_name = _safe_str(emp_name, 100) or "(unnamed)"
+            lower_n = clean_name.lower()
+            if "http://" in lower_n or "https://" in lower_n or "@" in clean_name or personal_comma_re.match(clean_name):
+                continue
+            if src_s == "ats":
+                reason = "unlinked_ats_board"
+                action = "Verify domain or add employer_overrides.csv entry"
+            elif src_s == "job_links":
+                reason = "ambiguous_or_unregistered_name"
+                action = "Review corporate group / brand alias or verify domain"
+            else:
+                reason = "missing_org_evidence"
+                action = "Verify legal entity or mark foreign/intermediary"
+            queue.append({
+                "source": src_s,
+                "employer_name": clean_name,
+                "open_jobs": int(oj or 0),
+                "sample_job_id": str(sample_id) if sample_id and SAFE_ID.match(str(sample_id)) else None,
+                "reason": reason,
+                "suggested_action": action,
+            })
+    except duckdb.Error:
+        pass
+    return queue
 
 
 def _contract_intelligence(db) -> dict:
