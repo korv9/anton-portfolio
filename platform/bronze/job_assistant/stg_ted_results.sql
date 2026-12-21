@@ -33,9 +33,16 @@ parties as (
         json -> 'tenders' -> tender_id ->> 'party_id' as party_id,
         try_cast(json -> 'tenders' -> tender_id -> 'value' ->> 'amount' as double) as tender_value,
         json -> 'tenders' -> tender_id -> 'value' ->> 'currency' as tender_currency,
-        -- The contracts of this lot that name this tender.
-        list_filter(lot.contracts, lambda c: list_contains(
-            from_json(json -> 'contracts' -> c -> 'tenders', '["VARCHAR"]'), tender_id)) as contract_ids
+        -- Prefer contracts naming this tender directly; fall back to lot-level contracts when
+        -- eForms omits per-tender back-references (recovers SettledContract dates & framework flags).
+        coalesce(
+            nullif(
+                list_filter(lot.contracts, lambda c: list_contains(
+                    from_json(json -> 'contracts' -> c -> 'tenders', '["VARCHAR"]'), tender_id)),
+                []
+            ),
+            case when tender_id is not null then lot.contracts else [] end
+        ) as contract_ids
     from tenders
 ),
 tenderers as (

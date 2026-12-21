@@ -50,6 +50,7 @@ import duckdb
 from bronze.job_assistant.ads import write_atomic  # noqa: E402
 from gold.job_assistant.export_texts import iso, rows  # noqa: E402
 from gold.job_assistant.places import matcher, performed  # noqa: E402
+from helpers.contract_event_study import compute_employer_award_baselines  # noqa: E402
 from helpers.core import db as warehouse_db  # noqa: E402
 from helpers.job_roles import contract_roles, role  # noqa: E402
 from silver.job_assistant.ted_nlp import load_ted_nlp  # noqa: E402
@@ -94,6 +95,7 @@ def contract_matches_by_org(db) -> dict[str, list[dict]]:
             select organisation_number, publication_number, canonical_job_id,
                    days_after_award, match_score, evidence_tier, matched_skills_json, explanation
             from gold.fact_contract_job_match
+            where not is_pre_award
             order by match_score desc, job_published_date desc
         """)
     except duckdb.CatalogException as exc:
@@ -262,6 +264,109 @@ def problems(data: dict, employers: dict) -> list[str]:
     return out
 
 
+def build_contract_matches(db, now: datetime) -> dict:
+    """Compact, allowlisted contract-to-job evidence + per-employer baselines for UpcomingDetail and AdDetail.
+
+    Strictly non-causal, point-in-time-safe (anchored on TED published_date). Never includes raw
+    descriptions, external URLs, or PII.
+    """
+    baselines = compute_employer_award_baselines(db)
+    by_contract: dict[str, dict] = {}
+    by_job: dict[str, list[dict]] = {}
+    try:
+        found = rows(db, """
+            select
+                m.publication_number,
+                m.organisation_number,
+                m.canonical_job_id,
+                j.title as headline,
+                j.municipality,
+                j.current_status,
+                j.canonical_source,
+                j.merged_ids_json,
+                m.award_ref_date,
+                m.job_published_date,
+                m.days_after_award,
+                m.is_pre_award,
+                m.is_framework_agreement,
+                m.winners_on_notice,
+                m.competing_contracts_count,
+                m.match_score,
+                m.evidence_tier,
+                m.matched_skills_json,
+                a.notice_title,
+                a.buyer_name
+            from gold.fact_contract_job_match as m
+            join gold.dim_job as j using (canonical_job_id)
+            left join gold.fact_ted_award as a
+              on a.publication_number = m.publication_number
+             and a.organisation_number = m.organisation_number
+            order by
+                case m.evidence_tier
+                    when 'verified_reference' then 0
+                    when 'strong_inferred' then 1
+                    when 'weak_inferred' then 2
+                    else 3
+                end,
+                m.match_score desc,
+                m.days_after_award asc,
+                m.canonical_job_id asc
+        """)
+    except duckdb.CatalogException as exc:
+        print(f"organisations: fact_contract_job_match unavailable ({exc})", file=sys.stderr)
+        found = []
+
+    for r in found:
+        ckey = f"{r['publication_number']}::{r['organisation_number']}"
+        entry = by_contract.setdefault(ckey, {"pre_award_count": 0, "matches": []})
+        if r.get("is_pre_award"):
+            entry["pre_award_count"] += 1
+            continue
+        skills = json.loads(r.get("matched_skills_json") or "[]")
+        merged_ids = json.loads(r.get("merged_ids_json") or "[]")
+        ad_id = next((str(x) for x in merged_ids if str(x).isdigit()), None) or r["canonical_job_id"]
+        if len(entry["matches"]) < 8:
+            entry["matches"].append({
+                "canonical_job_id": r["canonical_job_id"],
+                "ad_id": ad_id,
+                "headline": r.get("headline") or "",
+                "municipality": r.get("municipality"),
+                "job_published_date": iso(r.get("job_published_date")),
+                "days_after_award": int(r["days_after_award"]),
+                "match_score": float(r["match_score"]),
+                "evidence_tier": r["evidence_tier"],
+                "matched_skills": skills[:6],
+                "competing_contracts_count": int(r.get("competing_contracts_count") or 1),
+                "is_open": r.get("current_status") == "open",
+            })
+        if r["evidence_tier"] in ("verified_reference", "strong_inferred") and r.get("current_status") == "open":
+            jbucket = by_job.setdefault(r["canonical_job_id"], [])
+            if len(jbucket) < 3:
+                jbucket.append({
+                    "publication_number": r["publication_number"],
+                    "organisation_number": r["organisation_number"],
+                    "title": r.get("notice_title"),
+                    "buyer": r.get("buyer_name"),
+                    "published_date": iso(r.get("award_ref_date")),
+                    "days_after_award": int(r["days_after_award"]),
+                    "match_score": float(r["match_score"]),
+                    "evidence_tier": r["evidence_tier"],
+                    "matched_skills": skills[:6],
+                    "is_framework_agreement": bool(r.get("is_framework_agreement")),
+                    "winners_on_notice": int(r.get("winners_on_notice") or 1),
+                })
+
+    return {
+        "schema_version": 1,
+        "generated_at": now.isoformat(timespec="seconds"),
+        "method": "gold.fact_contract_job_match, gold.fact_ted_award, helpers.contract_event_study "
+                  "(platform/gold/job_assistant/organisations.py)",
+        "baselines": baselines,
+        "by_contract": by_contract,
+        "by_job": by_job,
+    }
+
+
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--check", type=Path, help="delivery root to check instead of writing")
@@ -272,12 +377,20 @@ def main() -> None:
         found = problems(json.loads((folder / "organisations.json").read_text(encoding="utf-8")), employers)
         print("\n".join(found) or "job-assistant organisations: valid")
         sys.exit(1 if found else 0)
+    now = datetime.now(timezone.utc)
     with warehouse_db.connect(DATABASE) as db:
-        data = build(db, datetime.now(timezone.utc))
+        data = build(db, now)
+        cm_data = build_contract_matches(db, now)
     if found := problems(data, employers):
         sys.exit("\n".join(found))
     write_atomic(OUT / "organisations.json", data)
-    print(f"organisations.json: {len(data['organisations'])} organisations", flush=True)
+    write_atomic(OUT / "contract-matches.json", cm_data)
+    print(
+        f"organisations.json: {len(data['organisations'])} organisations; "
+        f"contract-matches.json: {len(cm_data['by_contract'])} contracts, "
+        f"{len(cm_data['by_job'])} jobs, {len(cm_data['baselines'])} baselines",
+        flush=True,
+    )
 
 
 if __name__ == "__main__":

@@ -312,6 +312,54 @@ export type Organisations = {
   /** Award notices, and how many of them have their eForms results read. */
   ted_coverage?: { notices: number; eforms: number }
 }
+export type EmployerAwardBaseline = {
+  eligible_awards: number
+  followed_within_60d: number
+  baseline_pre_60d: number
+  post_60d_pct: number
+  pre_60d_pct: number
+  diff_pp: number
+  avg_post_ads_60d: number
+  avg_pre_ads_60d: number
+  window: string
+}
+export type ContractJobMatchItem = {
+  canonical_job_id: string
+  ad_id: string
+  headline: string
+  municipality: string | null
+  job_published_date: string | null
+  days_after_award: number
+  match_score: number
+  evidence_tier: 'verified_reference' | 'strong_inferred' | 'weak_inferred'
+  matched_skills: string[]
+  competing_contracts_count: number
+  is_open: boolean
+}
+export type JobContractMatchItem = {
+  publication_number: string
+  organisation_number: string
+  title: string | null
+  buyer: string | null
+  published_date: string | null
+  days_after_award: number
+  match_score: number
+  evidence_tier: 'verified_reference' | 'strong_inferred'
+  matched_skills: string[]
+  is_framework_agreement: boolean
+  winners_on_notice: number
+}
+export type ContractMatchesFile = {
+  schema_version: number
+  generated_at: string
+  method: string
+  baselines: Record<string, EmployerAwardBaseline>
+  by_contract: Record<
+    string,
+    { pre_award_count: number; matches: ContractJobMatchItem[] }
+  >
+  by_job: Record<string, JobContractMatchItem[]>
+}
 export type Employers = {
   months: string[]
   hiring?: { years: string[]; partial: string }

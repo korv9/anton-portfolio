@@ -556,12 +556,195 @@ def _employer_coverage(db) -> dict:
         "buckets": buckets_out,
         "intersections": intersections_out,
     }
+    brick_availability = _employer_brick_availability(db)
     return {
         "summary": summary,
         "by_sector": by_sector,
         "opportunities": opportunities,
         "identity_quality": identity_quality,
         "cross_domain_matrix": cross_domain_matrix,
+        "brick_availability": brick_availability,
+    }
+
+
+def _employer_brick_availability(db) -> dict:
+    """Sprint 3.8: How many open canonical Data/IT ads have a valid org.nr and Employer Brick profile."""
+    by_source = []
+    tot_open = 0
+    tot_org = 0
+    tot_profile = 0
+    try:
+        rows = db.execute("""
+            select
+                coalesce(j.canonical_source, 'unknown') as source,
+                count(*)::bigint as open_jobs,
+                count(*) filter (
+                    where j.organisation_number is not null
+                      and regexp_matches(j.organisation_number, '^[0-9]{10}$')
+                )::bigint as with_org_number,
+                count(*) filter (
+                    where m.organisation_number is not null
+                )::bigint as with_employer_brick
+            from gold.dim_job as j
+            left join gold.mart_employer_intelligence as m
+              on m.organisation_number = j.organisation_number
+            where j.current_status = 'open' and j.is_data_it
+            group by 1
+            order by 2 desc
+        """).fetchall()
+        for src, oj, wo, wb in rows:
+            oj_i, wo_i, wb_i = int(oj or 0), int(wo or 0), int(wb or 0)
+            tot_open += oj_i
+            tot_org += wo_i
+            tot_profile += wb_i
+            by_source.append({
+                "source": str(src),
+                "open_jobs": oj_i,
+                "with_org_number": wo_i,
+                "with_employer_brick": wb_i,
+                "coverage_pct": round(100.0 * wb_i / oj_i, 1) if oj_i else None,
+            })
+    except duckdb.Error:
+        pass
+    return {
+        "open_jobs": tot_open,
+        "with_org_number": tot_org,
+        "with_employer_brick": tot_profile,
+        "coverage_pct": round(100.0 * tot_profile / tot_open, 1) if tot_open else None,
+        "by_source": by_source,
+    }
+
+
+def _contract_intelligence(db) -> dict:
+    """Sprint 3.8: Procurement DQ inventory, contract-to-job match distribution, and PIT event study."""
+    from helpers.contract_event_study import run_event_study
+
+    inv = {
+        "resolved_awards": 0,
+        "distinct_notices": 0,
+        "distinct_suppliers": 0,
+        "eforms_pct": None,
+        "with_decision_date_pct": None,
+        "with_signed_date_pct": None,
+        "with_value_count": 0,
+        "framework_pct": None,
+        "single_winner_direct_count": 0,
+    }
+    try:
+        r = db.execute("""
+            select
+                count(*)::bigint,
+                count(distinct publication_number)::bigint,
+                count(distinct organisation_number)::bigint,
+                count(*) filter (where result_source = 'eforms')::bigint,
+                count(*) filter (where winner_decision_date is not null)::bigint,
+                count(*) filter (where contract_signed_date is not null)::bigint,
+                count(*) filter (where awarded_value is not null)::bigint,
+                count(*) filter (where is_framework_agreement)::bigint,
+                count(*) filter (where not coalesce(is_framework_agreement, false) and coalesce(winners_on_notice, 1) = 1)::bigint
+            from gold.fact_ted_award
+        """).fetchone()
+        if r and int(r[0] or 0) > 0:
+            n = int(r[0])
+            inv = {
+                "resolved_awards": n,
+                "distinct_notices": int(r[1] or 0),
+                "distinct_suppliers": int(r[2] or 0),
+                "eforms_pct": round(100.0 * int(r[3] or 0) / n, 1),
+                "with_decision_date_pct": round(100.0 * int(r[4] or 0) / n, 1),
+                "with_signed_date_pct": round(100.0 * int(r[5] or 0) / n, 1),
+                "with_value_count": int(r[6] or 0),
+                "framework_pct": round(100.0 * int(r[7] or 0) / n, 1),
+                "single_winner_direct_count": int(r[8] or 0),
+            }
+    except duckdb.Error:
+        pass
+
+    tiers = {"verified_reference": 0, "strong_inferred": 0, "weak_inferred": 0, "pre_award": 0}
+    total_matches = 0
+    strong_with_skills_pct = None
+    avg_competing = None
+    try:
+        t_rows = db.execute("""
+            select evidence_tier, count(*)::bigint
+            from gold.fact_contract_job_match
+            group by 1
+        """).fetchall()
+        for t_name, cnt in t_rows:
+            if t_name in tiers:
+                tiers[t_name] = int(cnt or 0)
+            total_matches += int(cnt or 0)
+        s_row = db.execute("""
+            select
+                count(*) filter (where evidence_tier = 'strong_inferred' and skill_overlap_score > 0)::bigint,
+                count(*) filter (where evidence_tier = 'strong_inferred')::bigint,
+                round(avg(competing_contracts_count), 2)
+            from gold.fact_contract_job_match
+            where not is_pre_award
+        """).fetchone()
+        if s_row:
+            if int(s_row[1] or 0) > 0:
+                strong_with_skills_pct = round(100.0 * int(s_row[0] or 0) / int(s_row[1]), 1)
+            avg_competing = float(s_row[2]) if s_row[2] is not None else None
+    except duckdb.Error:
+        pass
+
+    top_suppliers = []
+    try:
+        sup_rows = db.execute("""
+            with m_agg as (
+                select
+                    organisation_number,
+                    count(*) filter (where evidence_tier in ('verified_reference', 'strong_inferred'))::bigint as strong_matches
+                from gold.fact_contract_job_match
+                group by 1
+            )
+            select
+                d.organisation_number,
+                d.name,
+                coalesce(c.ted_award_count, 0)::bigint as awards,
+                coalesce(c.open_ad_count, 0)::bigint as active_it_jobs,
+                coalesce(c.ad_count, 0)::bigint as historical_it_jobs,
+                coalesce(ma.strong_matches, 0)::bigint as strong_matches,
+                (d.report_year_end is not null) as has_financials
+            from gold.dim_organisation as d
+            join gold.mart_organisation_current as c using (organisation_sk)
+            left join m_agg as ma on ma.organisation_number = d.organisation_number
+            where d.organisation_number is not null
+              and coalesce(c.ted_award_count, 0) > 0
+            order by awards desc, active_it_jobs desc, d.name asc
+            limit 15
+        """).fetchall()
+        for org_num, name, aw, act, hist, sm, fin in sup_rows:
+            if not SAFE_ORG.match(str(org_num)):
+                continue
+            top_suppliers.append({
+                "org_number": str(org_num),
+                "name": _safe_str(name, 100),
+                "awards": int(aw or 0),
+                "active_it_jobs": int(act or 0),
+                "historical_it_jobs": int(hist or 0),
+                "strong_matches": int(sm or 0),
+                "has_financials": bool(fin),
+            })
+    except duckdb.Error:
+        pass
+
+    try:
+        event_study = run_event_study(db)
+    except Exception:
+        event_study = {"status": "error"}
+
+    return {
+        "inventory": inv,
+        "match_distribution": {
+            "total_matches": total_matches,
+            "tiers": tiers,
+            "strong_with_skills_pct": strong_with_skills_pct,
+            "avg_competing_contracts": avg_competing,
+        },
+        "event_study": event_study,
+        "top_suppliers": top_suppliers,
     }
 
 
@@ -2048,6 +2231,7 @@ def build(db, dataset: str, *, raw_root: Path = RAW) -> dict:
         "quality_diagnostics": qual_diag,
         "geographic_quality": geo_qual,
         "classification_quality": cls_qual,
+        "contract_intelligence": _contract_intelligence(db),
         "statistical_monitors": stat_monitors,
         "historical_coverage": _historical_coverage(db),
         "discovery": _discovery_intelligence(raw_root, db=db),

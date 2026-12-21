@@ -460,6 +460,11 @@ def test_duckdb_memory_limit_set_in_organisations_and_signals(tmp_path, monkeypa
     monkeypatch.setattr(duckdb, "connect", lambda *a, **kw: FakeConn())
     monkeypatch.setattr(organisations, "OUT", folder)
     monkeypatch.setattr(organisations, "build", lambda db, now: {"organisations": {}})
+    monkeypatch.setattr(
+        organisations,
+        "build_contract_matches",
+        lambda db, now: {"baselines": {}, "by_contract": {}, "by_job": {}},
+    )
     monkeypatch.setattr("sys.argv", ["organisations.py"])
     organisations.main()
 
