@@ -16,7 +16,7 @@ export const EXPERIENCE: {
   tech: string[]
 }[] = [
   {
-    role: 'Analytics Engineer',
+    role: 'Data Engineer',
     org: 'Avtalat',
     kind: t('LIA-praktik', 'LIA internship'),
     period: t('jan 2026 – jun 2026', 'Jan 2026 – Jun 2026'),
@@ -24,31 +24,38 @@ export const EXPERIENCE: {
       {
         heading: t('Pipeline', 'Pipeline'),
         text: t(
-          'Byggde ut en ETL-pipeline för Freshservice i Azure Databricks med PySpark och Spark SQL, så att den klarar fler instanser och fler analyser.',
-          'Extended a Freshservice ETL pipeline in Azure Databricks with PySpark and Spark SQL so it handles more instances and more analyses.',
+          'Anpassade en Azure Databricks-pipeline till ytterligare en Freshservice-instans med andra tabeller och fält.',
+          'Adapted an Azure Databricks pipeline to a second Freshservice instance with different tables and fields.',
         ),
       },
       {
         heading: t('Rapportering', 'Reporting'),
         text: t(
-          'Byggde Power BI-rapporter och semantiska modeller med DirectQuery och DAX som ersatte manuell rapportering med självbetjäning.',
-          'Built Power BI reports and semantic models with DirectQuery and DAX that replaced manual reporting with self-service.',
+          'Ersatte manuell rapportering med Power BI-rapporter och semantiska modeller med DAX och DirectQuery.',
+          'Replaced manual reporting with Power BI reports and semantic models using DAX and DirectQuery.',
         ),
       },
       {
-        heading: t('Analys', 'Analysis'),
+        heading: t('Examensarbete', 'Thesis'),
         text: t(
-          'Gjorde en reproducerbar NLP-analys av 21 633 incidentposter där datakvaliteten bedömdes med hänsyn till GDPR och anonymisering.',
-          'Ran a reproducible NLP analysis of 21,633 incident records, assessing data quality with GDPR and anonymisation in mind.',
+          'Använde oövervakad inlärning för att hitta återkommande problem i ITSM-incidentdata.',
+          'Used unsupervised learning to identify recurring issues in ITSM incident data for my thesis.',
+        ),
+      },
+      {
+        heading: t('AI-prototyper', 'AI prototypes'),
+        text: t(
+          'Byggde mindre prototyper för att testa hur AI kunde stötta teamets dagliga arbete.',
+          'Built small prototypes to explore how AI could support the team’s day-to-day work.',
         ),
       },
     ],
     tech: [
       'Azure Databricks',
       'PySpark',
-      'Spark SQL',
       'Power BI',
       'DAX',
+      'DirectQuery',
       'NLP',
     ],
   },
@@ -61,32 +68,32 @@ export const EXPERIENCE: {
       {
         heading: t('Inläsning', 'Ingestion'),
         text: t(
-          'Byggde pipelines i Python, PySpark och Spark SQL som läser in över 80 000 Freshservice-poster från ett REST-API till ett lakehouse i Azure Databricks.',
-          'Built Python, PySpark and Spark SQL pipelines that load 80,000+ Freshservice records from a REST API into an Azure Databricks lakehouse.',
-        ),
-      },
-      {
-        heading: t('Bearbetning', 'Processing'),
-        text: t(
-          'Införde inkrementell bearbetning i Bronze-, Silver- och Gold-lager med validering, skydd mot att NULL skriver över data och felhantering.',
-          'Set up incremental Bronze, Silver and Gold processing with validation, NULL-overwrite protection and error handling.',
+          'Byggde en PySpark-pipeline i Databricks som läser in över 80 000 poster från Freshservices REST-API.',
+          'Built a PySpark pipeline in Databricks to load 80,000+ records from the Freshservice REST API.',
         ),
       },
       {
         heading: t('Modellering', 'Modelling'),
         text: t(
-          'Modellerade en stjärnmodell i Gold-lagret med hashade surrogatnycklar för semantiska modeller och ITSM-rapportering.',
-          'Modelled a Gold-layer star schema with hashed surrogate keys for semantic models and ITSM reporting.',
+          'Omvandlade rå ärendedata till fakta- och dimensionstabeller i Delta Lake för incidentrapportering.',
+          'Transformed raw ticket data into fact and dimension tables in Delta Lake for incident reporting.',
+        ),
+      },
+      {
+        heading: t('Drift & kvalitet', 'Scheduling'),
+        text: t(
+          'Schemalade dagliga inkrementella laddningar och lade till datavalidering och felhantering.',
+          'Scheduled daily incremental loads and added data validation and error handling.',
         ),
       },
     ],
     tech: [
       'Python',
       'PySpark',
-      'Spark SQL',
       'Azure Databricks',
       'Delta Lake',
       'REST API',
+      'SQL',
     ],
   },
 ]
@@ -143,19 +150,16 @@ export const THESIS = {
 export const ADDITIONAL = {
   role: t('Maskinoperatör', 'Machine Operator'),
   org: 'Delicato AB',
-  period: '2022 – 2025',
+  period: t('2022 – 2025, 2026 – nu', '2022 – 2025, 2026 – present'),
   text: t(
-    'Produktion, kvalitetskontroll och teknisk felsökning. Vice ordförande i den lokala fackklubben.',
-    'Production, quality control and technical troubleshooting. Vice-chair of the local union club.',
+    'Kör produktionsutrustning, kontrollerar produktkvalitet och felsöker driftstörningar på linjen.',
+    'Operate production equipment, check product quality and troubleshoot faults on the line.',
   ),
 }
 
 /** Earlier studies outside the field, listed after the main education. */
 export const ADDITIONAL_EDUCATION = {
-  title: t(
-    'Socionomprogrammet med urban profil',
-    'Social Work Programme (urban specialisation)',
-  ),
+  title: t('Socionomprogrammet', 'Social Work Programme'),
   school: 'Södertörn University',
   period: '2021 – 2022',
   text: t(
@@ -176,8 +180,8 @@ export const EDUCATION: {
     school: 'JENSEN Yrkeshögskola',
     period: '2024 – 2026',
     note: t(
-      'Tvåårig yrkeshögskoleutbildning som kombinerar fullstackutveckling med tillämpad AI. Utbildningen omfattade frontend och backend, Pythonprogrammering, databaser och webbapplikationer samt datautvinning, maskininlärning och deep learning. Examen juni 2026.',
-      'Two-year vocational programme combining fullstack development with applied AI. Covered frontend and backend development, Python programming, databases and web applications, as well as data mining, machine learning and deep learning. Graduated June 2026.',
+      'Yrkeshögskoleutbildning (400 YH-poäng) inom fullstackutveckling och tillämpad AI: Python, SQL, databaser, webbapplikationer, maskininlärning och deep learning.',
+      'Higher Vocational Education (400 YH credits) combining fullstack development and applied AI: Python, SQL, databases, web applications, machine learning and deep learning.',
     ),
   },
 ]
