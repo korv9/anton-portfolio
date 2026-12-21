@@ -156,13 +156,13 @@ function Profile() {
                 title={b(ADDITIONAL.role)}
                 subtitle={ADDITIONAL.org}
                 tags={[l('Operations', 'Drift & QA')]}
-                metric="22–25"
+                metric={l('22–now', '22–nu')}
                 onClick={() =>
                   setOpenBrick({
                     tone: 'none',
                     title: b(ADDITIONAL.role),
                     subtitle: ADDITIONAL.org,
-                    period: ADDITIONAL.period,
+                    period: b(ADDITIONAL.period),
                     summary: b(ADDITIONAL.text),
                   })
                 }
@@ -252,11 +252,11 @@ function Profile() {
                 tone="junior"
                 title={b(FEATURED_PROJECT.title)}
                 subtitle={l(
-                  'Swedish tech jobs, company financials & EU tenders',
-                  'Svenska techjobb, bolagsdata & EU-upphandlingar',
+                  'Job search & data platform for Swedish IT roles',
+                  'Jobbsök & dataplattform för svenska IT-roller',
                 )}
                 tags={['DuckDB', 'dbt', 'React']}
-                metric="2 500+"
+                metric="5 000+"
                 metricUnit="→"
                 href="#jobbricks"
               />,
