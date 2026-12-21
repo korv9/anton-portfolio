@@ -366,8 +366,18 @@ export default function JobAssistantPage({ route }: { route: Route }) {
     [all, query.place, query.role, data],
   )
   const opened = adId
-    ? (shown.find((r) => r.ad.id === adId || r.merged_ids?.includes(adId)) ??
-      all.find((r) => r.ad.id === adId || r.merged_ids?.includes(adId)))
+    ? (shown.find(
+        (r) =>
+          r.ad.id === adId ||
+          r.canonical_id === adId ||
+          r.merged_ids?.includes(adId),
+      ) ??
+      all.find(
+        (r) =>
+          r.ad.id === adId ||
+          r.canonical_id === adId ||
+          r.merged_ids?.includes(adId),
+      ))
     : undefined
 
   const go = (
@@ -477,6 +487,21 @@ export default function JobAssistantPage({ route }: { route: Route }) {
   const openInList = (id: string) => {
     open(id)
   }
+  const employerSectionRaw = route.params.get('section')
+  const employerSection =
+    employerSectionRaw === 'ads' ||
+    employerSectionRaw === 'contracts' ||
+    employerSectionRaw === 'financials'
+      ? employerSectionRaw
+      : 'overview'
+  const setEmployerSection = (
+    section: 'overview' | 'ads' | 'contracts' | 'financials',
+  ) => {
+    const p = new URLSearchParams(route.params)
+    if (section === 'overview') p.delete('section')
+    else p.set('section', section)
+    go(p, false)
+  }
   const openEmployer = (orgNumber: string) => {
     setMoved(true)
     const p = new URLSearchParams()
@@ -510,6 +535,7 @@ export default function JobAssistantPage({ route }: { route: Route }) {
     p.set('item', item)
     p.delete('ad')
     p.delete('org')
+    p.delete('section')
     go(p, true, { returnLabel: currentReturnLabel() })
   }
   const closeUpcomingItem = () => {
@@ -733,6 +759,8 @@ export default function JobAssistantPage({ route }: { route: Route }) {
       ) : tab === 'employers' ? (
         <EmployersView
           selectedOrg={route.params.get('org') ?? undefined}
+          selectedSection={employerSection}
+          onSelectSection={setEmployerSection}
           rows={all}
           userStack={[
             ...stackOf(query.stack),
@@ -864,6 +892,9 @@ export default function JobAssistantPage({ route }: { route: Route }) {
                             setQuery({ ...query, skill, list: 'all' }, true)
                           }
                           onEmployer={openEmployer}
+                          onOpenContract={(pubNum, orgId) =>
+                            openUpcomingItem(`contract::${pubNum}::${orgId}`)
+                          }
                           featureKinds={featureKinds}
                           cvMatch={
                             cv && cv.profile.skills.length > 0

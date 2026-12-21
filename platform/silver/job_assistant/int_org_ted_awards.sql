@@ -112,19 +112,39 @@ skills as (
     -- The technologies the procurement documents name (int_ted_notice_skills), with the words found.
     select publication_number, list({'skill': skill, 'matched': matched} order by skill) as notice_skills
     from {{ ref('int_ted_notice_skills') }} group by 1
+),
+notice_awarded_totals as (
+    -- Detect multi-winner notices where individual tender values repeat the notice total
+    -- (even when is_framework_agreement is unflagged in eForms BT-768).
+    select
+        publication_number,
+        sum(raw_awarded_value) as sum_raw_awarded_value
+    from eforms
+    group by 1
 )
--- Multi-supplier framework agreements often repeat the full framework ceiling on every winner;
--- withhold individual awarded_value when is_framework_agreement and winners_on_notice > 1.
+-- Multi-supplier framework agreements and over-attributed multi-winner notices often repeat the
+-- full notice ceiling on every winner; withhold per-winner awarded_value whenever either holds.
 select
     e.* exclude (raw_awarded_value, raw_awarded_value_currency),
-    case when not (coalesce(e.is_framework_agreement, false) and w.winners_on_notice > 1)
-        then e.raw_awarded_value end as awarded_value,
-    case when not (coalesce(e.is_framework_agreement, false) and w.winners_on_notice > 1)
-        then e.raw_awarded_value_currency end as awarded_value_currency,
+    case
+        when coalesce(e.is_framework_agreement, false) and w.winners_on_notice > 1 then null
+        when w.winners_on_notice > 1
+             and e.notice_value is not null and e.notice_value > 0
+             and coalesce(nat.sum_raw_awarded_value, 0) > e.notice_value * 1.05 then null
+        else e.raw_awarded_value
+    end as awarded_value,
+    case
+        when coalesce(e.is_framework_agreement, false) and w.winners_on_notice > 1 then null
+        when w.winners_on_notice > 1
+             and e.notice_value is not null and e.notice_value > 0
+             and coalesce(nat.sum_raw_awarded_value, 0) > e.notice_value * 1.05 then null
+        else e.raw_awarded_value_currency
+    end as awarded_value_currency,
     w.winners_on_notice, c.cpv_codes, c.ojs_number, c.notice_title, c.notice_text, k.notice_skills,
     'eforms' as result_source
 from eforms as e
 join eforms_winners as w using (publication_number)
+left join notice_awarded_totals as nat using (publication_number)
 left join cpv as c using (publication_number)
 left join skills as k using (publication_number)
 union all by name

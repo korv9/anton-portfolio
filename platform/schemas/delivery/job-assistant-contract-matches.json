@@ -1,0 +1,14 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "required": ["schema_version", "generated_at", "method", "baselines", "by_contract", "by_job"],
+  "additionalProperties": false,
+  "properties": {
+    "schema_version": {"const": 1},
+    "generated_at": {"type": "string", "minLength": 10},
+    "method": {"type": "string", "minLength": 1},
+    "baselines": {"type": "object"},
+    "by_contract": {"type": "object"},
+    "by_job": {"type": "object"}
+  }
+}

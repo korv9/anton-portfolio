@@ -18,7 +18,7 @@ import {
   RailOption,
   RailSection,
 } from './EditorialRail'
-import EmployerDossier from './EmployerDossier'
+import EmployerDossier, { type DossierTab } from './EmployerDossier'
 import {
   computeEmployerStackMatch,
   formatPctSigned,
@@ -93,6 +93,8 @@ type EmployerEntry = {
 
 type Props = {
   selectedOrg?: string
+  selectedSection?: DossierTab
+  onSelectSection?: (section: DossierTab) => void
   rows: Row[]
   userStack?: string[]
   onSelectOrg: (orgNumber: string) => void
@@ -155,6 +157,8 @@ const BIZ_LABELS: Record<string, [string, string]> = {
 
 export default function EmployersView({
   selectedOrg,
+  selectedSection,
+  onSelectSection,
   rows,
   userStack = [],
   onSelectOrg,
@@ -729,6 +733,8 @@ export default function EmployersView({
         <EmployerDossier
           key={selectedOrg}
           orgNumber={selectedOrg}
+          section={selectedSection}
+          onSectionChange={onSelectSection}
           shardPath={selectedEntry?.shardPath}
           userStack={cleanUserStack}
           org={orgsFile?.organisations[selectedOrg]}

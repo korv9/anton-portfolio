@@ -41,11 +41,12 @@ def test_contract_job_matches_subscores_and_evidence_tiers():
         create table int_org_ted_awards (
             publication_number varchar, organisation_number varchar,
             published_date date, winner_decision_date date, contract_signed_date date,
-            is_framework_agreement boolean, awarded_value double, awarded_value_currency varchar,
+            is_framework_agreement boolean, winners_on_notice integer,
+            awarded_value double, awarded_value_currency varchar,
             cpv_codes varchar[], places struct(nuts varchar, anywhere varchar, city varchar)[]
         );
         insert into int_org_ted_awards values
-            ('834667-2026', '5560360793', '2026-11-01', '2026-10-25', '2026-11-01', false, 5000000, 'SEK',
+            ('834667-2026', '5560360793', '2026-11-01', '2026-10-25', '2026-11-01', false, 1, 5000000, 'SEK',
              ['72310000'], [{'nuts': 'SE110', 'anywhere': null, 'city': 'Stockholm'}]);
 
         create table int_ted_notice_skills (publication_number varchar, skill varchar);
@@ -56,10 +57,14 @@ def test_contract_job_matches_subscores_and_evidence_tiers():
 
         create table int_job_ad (
             source varchar, canonical_job_id varchar, external_job_id varchar, is_duplicate boolean,
-            title varchar, description varchar, brief varchar, competencies varchar[]
+            title varchar, description varchar, brief varchar, competencies varchar[],
+            ingested_at timestamptz
         );
         insert into int_job_ad values
-            ('platsbanken', 'job-strong', 'job-strong', false, 'Senior Data Engineer', 'Build Python and Snowflake pipelines in Stockholm.', null, null);
+            ('platsbanken', 'job-verified', 'job-verified', false, 'Data Engineer', 'Work on our new public sector delivery under TED 834667-2026.', null, null, null),
+            ('platsbanken', 'job-strong', 'job-strong', false, 'Senior Data Engineer', 'Build Python and Snowflake pipelines in Stockholm.', null, null, null),
+            ('platsbanken', 'job-weak', 'job-weak', false, 'HR Specialist', 'Support HR operations in Malmö.', null, null, null),
+            ('platsbanken', 'job-pre', 'job-pre', false, 'Senior Data Engineer', 'Build Python and Snowflake pipelines in Stockholm.', null, null, null);
 
         create table int_canonical_jobs (
             canonical_job_id varchar, organisation_number varchar, headline varchar,
@@ -70,14 +75,9 @@ def test_contract_job_matches_subscores_and_evidence_tiers():
             ('job-verified', '5560360793', 'Data Engineer', 'data engineer', 'Stockholms län', 'Stockholm', '2026-11-10', true),
             ('job-strong', '5560360793', 'Senior Data Engineer', 'senior data engineer', 'Stockholms län', 'Stockholm', '2026-11-15', true),
             ('job-weak', '5560360793', 'HR Specialist', 'hr specialist', 'Skåne län', 'Malmö', '2027-01-15', false),
+            ('job-pre', '5560360793', 'Senior Data Engineer', 'senior data engineer', 'Stockholms län', 'Stockholm', '2026-10-20', true),
             ('job-too-late', '5560360793', 'Data Engineer', 'data engineer', 'Stockholms län', 'Stockholm', '2027-03-15', true),
             ('job-other-org', '5560000001', 'Data Engineer', 'data engineer', 'Stockholms län', 'Stockholm', '2026-11-15', true);
-
-        create table int_job_assistant_ads (ad_id varchar, description varchar, ingested_at timestamptz);
-        insert into int_job_assistant_ads values
-            ('job-verified', 'Work on our new public sector delivery under TED 834667-2026.', null),
-            ('job-strong', 'Build Python and Snowflake pipelines in Stockholm.', null),
-            ('job-weak', 'Support HR operations in Malmö.', null);
     """)
 
     rows = {
@@ -88,7 +88,8 @@ def test_contract_job_matches_subscores_and_evidence_tiers():
             from ({sql})
         """).fetchall()
     }
-    assert set(rows) == {"job-verified", "job-strong", "job-weak"}  # too-late & other-org excluded
+    assert set(rows) == {"job-verified", "job-strong", "job-weak", "job-pre"}  # too-late & other-org excluded
+    assert rows["job-pre"][2] == "pre_award"
 
     ver = rows["job-verified"]
     assert ver[1] == 1.0

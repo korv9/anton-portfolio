@@ -1133,15 +1133,33 @@ models:
         data_tests: [not_null]
       - name: days_after_award
         data_type: INTEGER
-        description: 'Measure: Days between award_ref_date and job_published_date (in [-7, 90]).'
+        description: 'Measure: Days between TED published_date (award_ref_date) and job_published_date (in [-30, 90]).'
         data_tests: [not_null]
+      - name: is_pre_award
+        data_type: BOOLEAN
+        description: 'Attribute: True when job_published_date precedes TED published_date (excluded from strong_inferred).'
+        data_tests: [not_null]
+      - name: is_framework_agreement
+        data_type: BOOLEAN
+        description: 'Attribute: True when the TED notice is a framework agreement.'
+        data_tests: [not_null]
+      - name: winners_on_notice
+        data_type: INTEGER
+        description: 'Measure: Total winning organisations on the TED notice.'
+        data_tests: [not_null]
+      - name: competing_contracts_count
+        data_type: INTEGER
+        description: 'Measure: Number of distinct TED awards matched to the same canonical_job_id in the window.'
+        data_tests:
+          - not_null
+          - between: {arguments: {min: 1, max: 500}}
       - name: is_org_exact_match
         data_type: BOOLEAN
         description: 'Attribute: True when matched on exact legal organisation number.'
         data_tests: [not_null]
       - name: temporal_proximity_score
         data_type: DOUBLE
-        description: 'Measure: Sub-score for temporal proximity.'
+        description: 'Measure: Sub-score for temporal proximity (0.0 for pre-award).'
         data_tests: [not_null]
       - name: skill_overlap_score
         data_type: DOUBLE
@@ -1162,13 +1180,15 @@ models:
       - name: match_score
         data_type: DOUBLE
         description: 'Measure: Combined explainable score in [0, 1].'
-        data_tests: [not_null]
-      - name: evidence_tier
-        data_type: VARCHAR
-        description: 'Attribute: verified_reference, strong_inferred, or weak_inferred.'
         data_tests:
           - not_null
-          - accepted_values: {arguments: {values: [verified_reference, strong_inferred, weak_inferred]}}
+          - between: {arguments: {min: 0, max: 1}}
+      - name: evidence_tier
+        data_type: VARCHAR
+        description: 'Attribute: verified_reference, strong_inferred, weak_inferred, or pre_award.'
+        data_tests:
+          - not_null
+          - accepted_values: {arguments: {values: [verified_reference, strong_inferred, weak_inferred, pre_award]}}
       - name: explanation
         data_type: VARCHAR
         description: 'Attribute: Human-readable non-causal explanation.'

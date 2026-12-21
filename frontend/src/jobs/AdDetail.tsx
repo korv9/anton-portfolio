@@ -5,8 +5,10 @@
  * technology is a button that filters the board on it.
  */
 import { l } from '../i18n'
+import { loaded, useJson } from '../useJson'
 import type { CvMatchResult } from './cvMatch'
 import { https, workModeOf, type Mine, type Row, type WorkMode } from './data'
+import type { ContractMatchesFile } from './model'
 import AdText from './AdText'
 import EmployerBrick from './EmployerBrick'
 import { day, expLabel, expTone, left } from './labels'
@@ -35,6 +37,8 @@ type Props = {
   onSkill: (name: string) => void
   /** Opens the employer profile for this organisation number. */
   onEmployer: (number: string) => void
+  /** Opens an internal contract detail view for a potentially related TED award. */
+  onOpenContract?: (publicationNumber: string, orgNumber: string) => void
   /** Skill name -> kind (cloud, platform, language, database, framework, practice). */
   featureKinds?: Map<string, string>
   /** Optional custom label for the back button (e.g., when opened from Map view). */
@@ -73,12 +77,19 @@ export default function AdDetail({
   onBack,
   onSkill,
   onEmployer,
+  onOpenContract,
   featureKinds,
   backLabel,
   cvMatch,
 }: Props) {
   const { ad, mine } = row
   const orgNum = ad.organisation_number ?? undefined
+  const contractMatchesFile = loaded(
+    useJson<ContractMatchesFile>('job-assistant/contract-matches.json'),
+  )
+  const jobMatchKey =
+    row.canonical_id ?? ad.id.replace(/^links-(?=(?:ats|jsearch)-)/, '')
+  const relatedContracts = contractMatchesFile?.by_job[jobMatchKey] ?? []
   const source = https(ad.source_url)
   const apply = https(ad.application_url) ?? source
   const place = [ad.municipality, ad.region].filter(Boolean).join(', ')
@@ -356,6 +367,52 @@ export default function AdDetail({
             )}
           </section>
         )}
+        {relatedContracts.length > 0 && (
+          <section aria-labelledby="ja-related-contracts">
+            <h3 id="ja-related-contracts">
+              {l(
+                'Potentially related public contracts (inferred)',
+                'Potentiellt relaterade offentliga kontrakt (indikator)',
+              )}
+            </h3>
+            <p className="ja-muted">
+              {l(
+                'Same verified employer within 90 days of TED publication with matching technology or direct-award evidence. Temporal/skill overlap only — not confirmed contract staffing.',
+                'Samma verifierade arbetsgivare inom 90 dagar från TED-publicering med matchande tekniker eller direkt tilldelning. Endast tids-/tekniköverlapp — inte bekräftad bemanning.',
+              )}
+            </p>
+            <ul className="ja-similar">
+              {relatedContracts.slice(0, 3).map((c) => (
+                <li key={`${c.publication_number}::${c.organisation_number}`}>
+                  {onOpenContract ? (
+                    <button
+                      type="button"
+                      className="btn-text"
+                      onClick={() =>
+                        onOpenContract(
+                          c.publication_number,
+                          c.organisation_number,
+                        )
+                      }
+                    >
+                      {c.title ?? c.publication_number}
+                    </button>
+                  ) : (
+                    <span>{c.title ?? c.publication_number}</span>
+                  )}
+                  <span className="ja-muted">
+                    {' · '}+{c.days_after_award}d
+                    {c.buyer ? ` · ${c.buyer}` : ''}
+                    {c.matched_skills.length > 0
+                      ? ` · ${c.matched_skills.join(', ')}`
+                      : ''}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          </section>
+        )}
+
         {similar.length > 0 && (
           <section aria-labelledby="ja-similar">
             <h3 id="ja-similar">{l('Similar ads', 'Liknande annonser')}</h3>

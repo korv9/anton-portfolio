@@ -198,6 +198,19 @@ export type Intelligence = {
         pct_of_resolved: number | null
       }[]
     }
+    brick_availability?: {
+      open_jobs: number
+      with_org_number: number
+      with_employer_brick: number
+      coverage_pct: number | null
+      by_source: {
+        source: string
+        open_jobs: number
+        with_org_number: number
+        with_employer_brick: number
+        coverage_pct: number | null
+      }[]
+    }
   }
   ats_health: {
     categories: Record<string, number>
@@ -513,6 +526,80 @@ export type Intelligence = {
       priority_reasons: string[]
       next_step: string
       last_checked_at: string | null
+    }[]
+  }
+  contract_intelligence?: {
+    inventory: {
+      resolved_awards: number
+      distinct_notices: number
+      distinct_suppliers: number
+      eforms_pct: number | null
+      with_decision_date_pct: number | null
+      with_signed_date_pct: number | null
+      with_value_count: number
+      framework_pct: number | null
+      single_winner_direct_count: number
+    }
+    match_distribution: {
+      total_matches: number
+      tiers: Record<string, number>
+      strong_with_skills_pct: number | null
+      avg_competing_contracts: number | null
+    }
+    event_study: {
+      status: string
+      anchor_date?: string
+      sources_used?: string[]
+      window_start?: string
+      window_end?: string
+      complete_60d_days?: number
+      funnel?: { stage: string; label: string; count: number }[]
+      post_award_rates?: {
+        eligible_60d: number
+        rate_7d_pct: number | null
+        rate_14d_pct: number | null
+        rate_30d_pct: number | null
+        rate_60d_pct: number | null
+        junior_60d_pct: number | null
+        eligible_90d: number
+        rate_90d_pct: number | null
+        junior_90d_pct: number | null
+      }
+      timeline?: {
+        window: string
+        events: number
+        with_ad: number
+        rate_pct: number | null
+      }[]
+      matched_controls?: {
+        cohort: string
+        events: number
+        employers: number
+        treated_60d_pct: number | null
+        control_60d_pct: number | null
+        diff_pp: number | null
+        ci95_low_pp: number | null
+        ci95_high_pp: number | null
+        p_value: number | null
+        placebo_diff_pp: number | null
+      }[]
+      ml_readiness?: {
+        verdict: string
+        eligible_60d_events: number
+        positive_60d_events: number
+        positive_employers: number
+        complete_60d_days: number
+        summary: string
+      }
+    }
+    top_suppliers: {
+      org_number: string
+      name: string | null
+      awards: number
+      active_it_jobs: number
+      historical_it_jobs: number
+      strong_matches: number
+      has_financials: boolean
     }[]
   }
   source_health?: Record<
