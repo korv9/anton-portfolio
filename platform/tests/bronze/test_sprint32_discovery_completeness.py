@@ -229,23 +229,31 @@ def test_job_growth_exact_set_reconciliation_zero_unexplained(tmp_path: Path):
         create table gold.fact_job_lifecycle_event (canonical_job_id varchar, event_type varchar, event_date date)
     """)
 
+    from datetime import datetime, timedelta, timezone
+
+    today = datetime.now(timezone.utc).date()
+    yesterday_s = (today - timedelta(days=1)).isoformat()
+    today_s = today.isoformat()
+    future_s = (today + timedelta(days=20)).isoformat()
+    earlier_s = (today - timedelta(days=10)).isoformat()
+
     # Snapshot 1 (opening: 4 open jobs: j1 stays, j2 closes, j3 merges into j1, j4 board fails)
-    con.execute("""
+    con.execute(f"""
         insert into gold.dim_job values
-        ('j1', 'platsbanken', 'open', true, '2026-12-10', '2027-01-10', null),
-        ('j2', 'platsbanken', 'open', true, '2026-12-10', '2027-01-10', null),
-        ('j3', 'ats', 'open', true, '2026-12-10', '2027-01-10', null),
-        ('j4', 'ats', 'open', true, '2026-12-10', '2027-01-10', null)
+        ('j1', 'platsbanken', 'open', true, '{earlier_s}', '{future_s}', null),
+        ('j2', 'platsbanken', 'open', true, '{earlier_s}', '{future_s}', null),
+        ('j3', 'ats', 'open', true, '{earlier_s}', '{future_s}', null),
+        ('j4', 'ats', 'open', true, '{earlier_s}', '{future_s}', null)
     """)
     con.execute("""
         insert into gold.fact_job_ad values
         ('j3', 'ats', 'teamtailor/old', true, true, false),
         ('j4', 'ats', 'teamtailor/flaky', true, true, false)
     """)
-    con.execute("""
+    con.execute(f"""
         insert into gold.fact_career_board_daily values
-        ('2026-12-19', 'teamtailor/old', 'ok'),
-        ('2026-12-19', 'teamtailor/flaky', 'ok')
+        ('{yesterday_s}', 'teamtailor/old', 'ok'),
+        ('{yesterday_s}', 'teamtailor/flaky', 'ok')
     """)
 
     g1 = intelligence._job_growth(con, "ds-1", tmp_path)
@@ -254,25 +262,25 @@ def test_job_growth_exact_set_reconciliation_zero_unexplained(tmp_path: Path):
 
     # Snapshot 2 (closing: j1 stays + absorbs j3, j2 closed, j4 board failed, j5 added existing, j6 added new board, j7 reopened)
     con.execute("delete from gold.dim_job")
-    con.execute("""
+    con.execute(f"""
         insert into gold.dim_job values
-        ('j1', 'platsbanken', 'open', true, '2026-12-10', '2027-01-10', '["j3"]'),
-        ('j2', 'platsbanken', 'closed', true, '2026-12-10', '2027-01-10', null),
-        ('j4', 'ats', 'closed', true, '2026-12-10', '2027-01-10', null),
-        ('j5', 'platsbanken', 'open', true, '2026-12-20', '2027-01-20', null),
-        ('j6', 'ats', 'open', true, '2026-12-20', '2027-01-20', null),
-        ('j7', 'platsbanken', 'open', true, '2026-12-01', '2027-01-20', null)
+        ('j1', 'platsbanken', 'open', true, '{earlier_s}', '{future_s}', '["j3"]'),
+        ('j2', 'platsbanken', 'closed', true, '{earlier_s}', '{future_s}', null),
+        ('j4', 'ats', 'closed', true, '{earlier_s}', '{future_s}', null),
+        ('j5', 'platsbanken', 'open', true, '{today_s}', '{future_s}', null),
+        ('j6', 'ats', 'open', true, '{today_s}', '{future_s}', null),
+        ('j7', 'platsbanken', 'open', true, '{earlier_s}', '{future_s}', null)
     """)
     con.execute("delete from gold.fact_job_ad")
     con.execute("insert into gold.fact_job_ad values ('j6', 'ats', 'teamtailor/brandnew', true, true, false)")
     con.execute("delete from gold.fact_career_board_daily")
-    con.execute("""
+    con.execute(f"""
         insert into gold.fact_career_board_daily values
-        ('2026-12-20', 'teamtailor/old', 'ok'),
-        ('2026-12-20', 'teamtailor/flaky', 'failed'),
-        ('2026-12-20', 'teamtailor/brandnew', 'ok')
+        ('{today_s}', 'teamtailor/old', 'ok'),
+        ('{today_s}', 'teamtailor/flaky', 'failed'),
+        ('{today_s}', 'teamtailor/brandnew', 'ok')
     """)
-    con.execute("insert into gold.fact_job_lifecycle_event values ('j7', 'reopened', '2026-12-20')")
+    con.execute(f"insert into gold.fact_job_lifecycle_event values ('j7', 'reopened', '{today_s}')")
 
     g2 = intelligence._job_growth(con, "ds-2", tmp_path)
     assert g2["availability"] == "available"

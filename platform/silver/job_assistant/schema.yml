@@ -161,3 +161,21 @@ models:
           - not_null
           - accepted_values:
               arguments: {values: [succeeded, partial_success, degraded, failed, skipped_cached, skipped_disabled]}
+  - name: int_job_ad_classifications
+    description: >-
+      Versioned deterministic + confidence-gated ML fallback role, seniority, graduate, internship,
+      and 5-state workplace classifications for non-duplicate Data/IT advertisements.
+    columns:
+      - name: job_ad_sk
+        data_tests: [unique, not_null]
+      - name: work_mode
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments: {values: [remote, hybrid, onsite, remote_possible, unknown]}
+      - name: role_source
+        data_tests:
+          - accepted_values:
+              arguments: {values: [rule, ml_fallback, ai_cache]}
+      - name: classifier_version
+        data_tests: [not_null]

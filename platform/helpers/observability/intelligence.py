@@ -1884,6 +1884,132 @@ def _historical_coverage(db) -> dict:
     }
 
 
+def _classification_quality(db) -> dict:
+    """Sprint 3.7: Aggregate NLP classification coverage by source, work mode breakdown, and employer-disjoint benchmark."""
+    from helpers.job_content import SKILLS
+    from helpers.job_roles import CLASSIFIER_VERSION
+    from helpers.role_ml import OCCUPATION_PROXY_MAP, evaluate_employer_disjoint
+
+    overview = {
+        "role_classified_pct": 0.0,
+        "role_rule_pct": 0.0,
+        "role_ml_fallback_pct": 0.0,
+        "seniority_classified_pct": 0.0,
+        "work_mode_classified_pct": 0.0,
+        "junior_eligible_pct": 0.0,
+    }
+    by_source: list[dict] = []
+    work_mode_breakdown: dict[str, int] = {}
+    active_ads = 0
+    classifier_version = CLASSIFIER_VERSION
+
+    try:
+        rows = db.execute("""
+            select
+                c.source,
+                count(*)::bigint as n,
+                count(*) filter (where length(coalesce(a.description, '')) >= 120)::bigint as full_text_n,
+                count(*) filter (where c.role_family is not null)::bigint as role_n,
+                count(*) filter (where c.role_source = 'rule')::bigint as role_rule_n,
+                count(*) filter (where c.role_source = 'ml_fallback')::bigint as role_ml_n,
+                count(*) filter (where c.experience_level is not null)::bigint as sen_n,
+                count(*) filter (where c.work_mode is not null and c.work_mode <> 'unknown')::bigint as wm_n,
+                count(*) filter (where c.is_junior_role)::bigint as jun_n,
+                max(c.classifier_version)::varchar as ver
+            from silver.int_job_ad_classifications as c
+            left join silver.int_job_ad as a using (job_ad_sk)
+            where c.is_open
+            group by 1
+            order by 2 desc, 1 asc
+        """).fetchall()
+        tot_n = tot_role = tot_rule = tot_ml = tot_sen = tot_wm = tot_jun = 0
+        for src, n, ft_n, r_n, rr_n, rm_n, s_n, wm_n, j_n, ver in rows:
+            n_i = int(n or 0)
+            if not n_i:
+                continue
+            if ver:
+                classifier_version = str(ver)
+            tot_n += n_i
+            tot_role += int(r_n or 0)
+            tot_rule += int(rr_n or 0)
+            tot_ml += int(rm_n or 0)
+            tot_sen += int(s_n or 0)
+            tot_wm += int(wm_n or 0)
+            tot_jun += int(j_n or 0)
+            by_source.append({
+                "source": str(src),
+                "active_ads": n_i,
+                "full_text_pct": round(100.0 * int(ft_n or 0) / n_i, 1),
+                "role_pct": round(100.0 * int(r_n or 0) / n_i, 1),
+                "ml_fallback_pct": round(100.0 * int(rm_n or 0) / n_i, 1),
+                "seniority_pct": round(100.0 * int(s_n or 0) / n_i, 1),
+                "work_mode_pct": round(100.0 * int(wm_n or 0) / n_i, 1),
+                "junior_pct": round(100.0 * int(j_n or 0) / n_i, 1),
+            })
+        active_ads = tot_n
+        if tot_n > 0:
+            overview = {
+                "role_classified_pct": round(100.0 * tot_role / tot_n, 1),
+                "role_rule_pct": round(100.0 * tot_rule / tot_n, 1),
+                "role_ml_fallback_pct": round(100.0 * tot_ml / tot_n, 1),
+                "seniority_classified_pct": round(100.0 * tot_sen / tot_n, 1),
+                "work_mode_classified_pct": round(100.0 * tot_wm / tot_n, 1),
+                "junior_eligible_pct": round(100.0 * tot_jun / tot_n, 1),
+            }
+        wm_rows = db.execute("""
+            select coalesce(work_mode, 'unknown')::varchar, count(*)::bigint
+            from silver.int_job_ad_classifications
+            where is_open
+            group by 1
+        """).fetchall()
+        work_mode_breakdown = {str(k): int(v) for k, v in wm_rows}
+    except duckdb.Error:
+        pass
+
+    benchmark: dict | None = None
+    try:
+        occ_placeholders = ", ".join(["?"] * len(OCCUPATION_PROXY_MAP))
+        proxy_rows = db.execute(
+            f"""
+            select title, coalesce(description, brief, '') as body, organisation_number, occupation
+            from silver.int_job_ad
+            where source = 'platsbanken'
+              and is_data_it
+              and not is_duplicate
+              and organisation_number is not null
+              and occupation in ({occ_placeholders})
+            order by job_ad_sk
+            limit 8000
+            """,
+            list(OCCUPATION_PROXY_MAP.keys()),
+        ).fetchall()
+        eval_input = [
+            {
+                "title": str(t or ""),
+                "body": str(b or ""),
+                "organisation_number": str(org),
+                "proxy_label": OCCUPATION_PROXY_MAP[str(occ)],
+            }
+            for t, b, org, occ in proxy_rows
+        ]
+        if len(eval_input) >= 100:
+            res = evaluate_employer_disjoint(eval_input)
+            if res.get("status") == "ok":
+                benchmark = res
+    except Exception:
+        benchmark = None
+
+    return {
+        "classifier_version": classifier_version,
+        "taxonomy_skill_count": len(SKILLS),
+        "active_ads": active_ads,
+        "overview": overview,
+        "work_mode_breakdown": work_mode_breakdown,
+        "by_source": by_source,
+        "benchmark": benchmark,
+    }
+
+
 def build(db, dataset: str, *, raw_root: Path = RAW) -> dict:
     """Build the complete public intelligence payload for one dbt invocation."""
     from helpers.observability import quality_monitor
@@ -1895,12 +2021,14 @@ def build(db, dataset: str, *, raw_root: Path = RAW) -> dict:
     ar_doc = _annual_reports(db, raw_root)
     qual_diag = _quality_diagnostics(db)
     geo_qual = _geographic_quality(db)
+    cls_qual = _classification_quality(db)
     current_metrics = quality_monitor.extract_current_metrics(
         reconciliation=reconciliation,
         employer_coverage=employer_cov,
         ats_health=ats_health_doc,
         geographic_quality=geo_qual,
         quality_diagnostics=qual_diag,
+        classification_quality=cls_qual,
     )
     stat_monitors = quality_monitor.evaluate_and_record(
         raw_root,
@@ -1919,6 +2047,7 @@ def build(db, dataset: str, *, raw_root: Path = RAW) -> dict:
         "annual_reports": ar_doc,
         "quality_diagnostics": qual_diag,
         "geographic_quality": geo_qual,
+        "classification_quality": cls_qual,
         "statistical_monitors": stat_monitors,
         "historical_coverage": _historical_coverage(db),
         "discovery": _discovery_intelligence(raw_root, db=db),
