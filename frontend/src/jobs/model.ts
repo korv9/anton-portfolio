@@ -433,8 +433,13 @@ export function orgOpenCount(
 
 const WORKPLACE_MODE: Record<string, WorkMode> = {
   distansarbete: 'remote',
+  remote: 'remote',
   hybridarbete: 'hybrid',
+  hybrid: 'hybrid',
   'arbete på plats': 'onsite',
+  onsite: 'onsite',
+  'on-site': 'onsite',
+  'on site': 'onsite',
 }
 const VALID_WORK_MODES = new Set<string>(['remote', 'hybrid', 'onsite'])
 

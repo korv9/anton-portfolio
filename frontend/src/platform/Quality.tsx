@@ -29,6 +29,7 @@ export function Quality({
 }) {
   const [monStatus, setMonStatus] = useState('')
   const [openMonId, setOpenMonId] = useState<string | null>(null)
+  const [openBenchModel, setOpenBenchModel] = useState<string | null>(null)
   const intel = useFile<Intelligence>(
     !table && intelligenceUrl ? intelligenceUrl : '',
     (d) => d.schema === 1 && !!d.reconciliation && !!d.employer_coverage,
@@ -182,15 +183,160 @@ export function Quality({
                   />
                 </Inspect>
               )}
-              <h2>
-                {l(
-                  'dbt contract & schema tests',
-                  'dbt-kontrakt & schematester',
-                )}
-              </h2>
             </>
           )
         })()}
+      {!table &&
+        intel?.classification_quality &&
+        (() => {
+          const cq = intel.classification_quality
+          const bench = cq.benchmark
+          const benchEntries = bench ? Object.entries(bench.models) : []
+          const activeBench =
+            openBenchModel && bench?.models[openBenchModel]
+              ? bench.models[openBenchModel]
+              : null
+          return (
+            <>
+              <h2>{l('Classification quality', 'Klassificeringskvalitet')}</h2>
+              <Facts
+                items={{
+                  [l('Classifier version', 'Klassificeringsversion')]:
+                    cq.classifier_version,
+                  [l('Taxonomy skills', 'Tekniktaxonomi')]:
+                    cq.taxonomy_skill_count,
+                  [l('Role classified', 'Roll klassificerad')]:
+                    `${cq.overview.role_classified_pct}%`,
+                  [l('ML fallback share', 'ML-fallback-andel')]:
+                    `${cq.overview.role_ml_fallback_pct}%`,
+                  [l('Seniority classified', 'Senioritet klassificerad')]:
+                    `${cq.overview.seniority_classified_pct}%`,
+                  [l('Work mode classified', 'Arbetsform klassificerad')]:
+                    `${cq.overview.work_mode_classified_pct}%`,
+                }}
+              />
+              {cq.by_source.length > 0 && (
+                <div className="dp-scroll">
+                  <table>
+                    <thead>
+                      <tr>
+                        <th>{l('Source', 'Källa')}</th>
+                        <th>{l('Active ads', 'Aktiva annonser')}</th>
+                        <th>{l('Full text', 'Fulltext')}</th>
+                        <th>{l('Role', 'Roll')}</th>
+                        <th>{l('ML fallback', 'ML-fallback')}</th>
+                        <th>{l('Seniority', 'Senioritet')}</th>
+                        <th>{l('Work mode', 'Arbetsform')}</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {cq.by_source.map((s) => (
+                        <tr key={s.source}>
+                          <td>
+                            <code>{s.source}</code>
+                          </td>
+                          <td>{fmt(s.active_ads)}</td>
+                          <td>{s.full_text_pct}%</td>
+                          <td>{s.role_pct}%</td>
+                          <td>{s.ml_fallback_pct}%</td>
+                          <td>{s.seniority_pct}%</td>
+                          <td>{s.work_mode_pct}%</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+              {bench && benchEntries.length > 0 && (
+                <>
+                  <h3>
+                    {l(
+                      'Offline role benchmark (employer-disjoint SSYK proxy)',
+                      'Offline-benchmark för roller (arbetsgivarseparerad SSYK-proxy)',
+                    )}
+                  </h3>
+                  <p>
+                    {l(
+                      `GroupShuffleSplit by organisation_number: ${fmt(bench.train_rows)} train (${fmt(bench.train_orgs)} orgs) vs ${fmt(bench.test_rows)} test (${fmt(bench.test_orgs)} orgs, overlap ${bench.employer_overlap}). Proxy-label agreement is distinct from human-verified ground truth.`,
+                      `GroupShuffleSplit per organisation_number: ${fmt(bench.train_rows)} träning (${fmt(bench.train_orgs)} org) mot ${fmt(bench.test_rows)} test (${fmt(bench.test_orgs)} org, överlapp ${bench.employer_overlap}). Proxy-etikettöverensstämmelse skiljer sig från manuellt verifierad sanning.`,
+                    )}
+                  </p>
+                  <div className="dp-scroll">
+                    <table>
+                      <thead>
+                        <tr>
+                          <th>{l('Model', 'Modell')}</th>
+                          <th>{l('Coverage', 'Täckning')}</th>
+                          <th>{l('Accuracy', 'Träffsäkerhet')}</th>
+                          <th>{l('Macro F1', 'Makro-F1')}</th>
+                          <th>
+                            {l('Fallback accuracy', 'Fallback-träffsäkerhet')}
+                          </th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {benchEntries.map(([name, m]) => (
+                          <tr
+                            key={name}
+                            onClick={() => setOpenBenchModel(name)}
+                          >
+                            <td>
+                              <button type="button">
+                                <code>{name}</code>
+                              </button>
+                            </td>
+                            <td>{m.coverage_pct}%</td>
+                            <td>{m.accuracy_pct}%</td>
+                            <td>{m.f1_macro_pct}%</td>
+                            <td>
+                              {m.fallback_accuracy_pct != null
+                                ? `${m.fallback_accuracy_pct}% (n=${fmt(m.fallback_count ?? 0)})`
+                                : '—'}
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                  {openBenchModel && activeBench && (
+                    <Inspect
+                      title={openBenchModel}
+                      close={() => setOpenBenchModel(null)}
+                    >
+                      <Badge value="ok" />
+                      <Facts
+                        items={{
+                          [l('Split', 'Uppdelning')]: bench.split,
+                          [l('Label type', 'Etikettyp')]: bench.label_type,
+                          [l('Confidence threshold', 'Konfidenströskel')]:
+                            bench.threshold,
+                          [l('Employer overlap', 'Arbetsgivaröverlapp')]:
+                            bench.employer_overlap,
+                          [l('Coverage', 'Täckning')]:
+                            `${activeBench.coverage_pct}%`,
+                          [l('Accuracy', 'Träffsäkerhet')]:
+                            `${activeBench.accuracy_pct}%`,
+                          [l('Macro precision', 'Makro-precision')]:
+                            `${activeBench.precision_macro_pct}%`,
+                          [l('Macro recall', 'Makro-recall')]:
+                            `${activeBench.recall_macro_pct}%`,
+                          [l('Macro F1', 'Makro-F1')]:
+                            `${activeBench.f1_macro_pct}%`,
+                        }}
+                      />
+                    </Inspect>
+                  )}
+                </>
+              )}
+            </>
+          )
+        })()}
+      {!table &&
+        (intel?.statistical_monitors || intel?.classification_quality) && (
+          <h2>
+            {l('dbt contract & schema tests', 'dbt-kontrakt & schematester')}
+          </h2>
+        )}
       <div className="dp-tools">
         {!table && (
           <>

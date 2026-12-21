@@ -14,7 +14,7 @@ import { day, expLabel, expTone, left } from './labels'
 import type { Employers, Organisations } from './model'
 import { daysBetween } from './query'
 import { stackFit } from './stack'
-import { evaluateTechnicalFit } from './techMatch'
+import { canonicalSkill, evaluateTechnicalFit } from './techMatch'
 import { useAdText } from './useJobData'
 
 type Props = {
@@ -106,8 +106,10 @@ export default function AdDetail({
   const days = daysBetween(today, ad.application_deadline)
   const skills = row.features ?? []
   const reqSkills = row.required ?? row.facts?.required ?? []
-  const prefSkills = row.preferred ?? row.facts?.preferred ?? []
   const reqSet = new Set(reqSkills)
+  const prefSkills = (row.preferred ?? row.facts?.preferred ?? []).filter(
+    (s) => !reqSet.has(s),
+  )
   const prefSet = new Set(prefSkills)
   const otherSkills = skills.filter((s) => !reqSet.has(s) && !prefSet.has(s))
   const hasStrengths = reqSkills.length > 0 || prefSkills.length > 0
@@ -116,7 +118,12 @@ export default function AdDetail({
   const languages = row.languages ?? row.facts?.languages ?? []
   const clearance = Boolean(row.clearance ?? row.facts?.clearance)
   const own = stackFit(row, stack)
-  const inStack = new Set(stack)
+  const inStack = new Set(
+    stack.map((s) => canonicalSkill(s).toLowerCase()).filter(Boolean),
+  )
+  const hasInStack = (skill: string) =>
+    inStack.has(canonicalSkill(skill).toLowerCase())
+  const fitClass = techEval?.fitClass ?? own?.class
   const platforms = skills.filter((s) => {
     const kind = featureKinds?.get(s)
     return kind === 'cloud' || kind === 'platform'
@@ -127,7 +134,7 @@ export default function AdDetail({
   ) => (
     <ul className="ja-tags" data-strength={strength}>
       {list.map((skill) => (
-        <li key={skill} data-have={(own && inStack.has(skill)) || undefined}>
+        <li key={skill} data-have={(own && hasInStack(skill)) || undefined}>
           <button type="button" onClick={() => onSkill(skill)}>
             {skill}
           </button>
@@ -555,7 +562,7 @@ export default function AdDetail({
                   {skills.map((skill) => (
                     <li
                       key={skill}
-                      data-have={(own && inStack.has(skill)) || undefined}
+                      data-have={(own && hasInStack(skill)) || undefined}
                     >
                       <button type="button" onClick={() => onSkill(skill)}>
                         {skill}
@@ -566,13 +573,13 @@ export default function AdDetail({
               </dd>
             </div>
           )}
-          {own && (
+          {own && fitClass && (
             <div>
               <dt className="ja-label">{l('Fit', 'Passform')}</dt>
               <dd>
                 {l(
-                  `${FIT_WORD[own.class][0]}: ${own.have.length} of ${own.have.length + own.missing.length} technologies in your stack`,
-                  `${FIT_WORD[own.class][1]}: ${own.have.length} av ${own.have.length + own.missing.length} tekniker i din stack`,
+                  `${FIT_WORD[fitClass][0]}: ${own.have.length} of ${own.have.length + own.missing.length} technologies in your stack`,
+                  `${FIT_WORD[fitClass][1]}: ${own.have.length} av ${own.have.length + own.missing.length} tekniker i din stack`,
                 )}
               </dd>
             </div>

@@ -34,6 +34,9 @@ MONITOR_SPECS: tuple[dict[str, Any], ...] = (
     {"id": "unresolved_employer_open", "metric": "Open IT ads without verified org.nr", "domain": "employers", "kind": "volume", "unit": "ads"},
     {"id": "orphaned_canonical_refs", "metric": "Orphaned canonical job references", "domain": "integrity", "kind": "zero_integrity", "unit": "rows"},
     {"id": "malformed_org_number", "metric": "Malformed organisation numbers in Gold", "domain": "integrity", "kind": "zero_integrity", "unit": "rows"},
+    {"id": "role_classified_pct", "metric": "Active IT ads with classified role family", "domain": "classification", "kind": "rate", "unit": "%"},
+    {"id": "seniority_classified_pct", "metric": "Active IT ads with classified seniority", "domain": "classification", "kind": "rate", "unit": "%"},
+    {"id": "work_mode_classified_pct", "metric": "Active IT ads with classified work mode", "domain": "classification", "kind": "rate", "unit": "%"},
 )
 
 
@@ -214,6 +217,7 @@ def extract_current_metrics(
     ats_health: dict[str, Any],
     geographic_quality: dict[str, Any],
     quality_diagnostics: list[dict[str, Any]],
+    classification_quality: dict[str, Any] | None = None,
 ) -> dict[str, float | int | None]:
     rec_sum = reconciliation.get("summary") or {}
     rec_by_src = {s.get("source"): s for s in (reconciliation.get("sources") or []) if isinstance(s, dict)}
@@ -222,6 +226,7 @@ def extract_current_metrics(
     ats_grain = ats_health.get("grain_summary") or {}
     geo_sum = geographic_quality.get("summary") or {}
     diag = {q.get("id"): q.get("count") for q in quality_diagnostics if isinstance(q, dict)}
+    cls_ov = (classification_quality or {}).get("overview") or {}
 
     total_reg = emp_sum.get("total_registered") or 0
     ver_org = emp_sum.get("verified_org_number") or 0
@@ -240,6 +245,9 @@ def extract_current_metrics(
         "unresolved_employer_open": diag.get("unresolved_employer_open"),
         "orphaned_canonical_refs": diag.get("orphaned_canonical_refs"),
         "malformed_org_number": id_qual.get("malformed_org_number"),
+        "role_classified_pct": cls_ov.get("role_classified_pct"),
+        "seniority_classified_pct": cls_ov.get("seniority_classified_pct"),
+        "work_mode_classified_pct": cls_ov.get("work_mode_classified_pct"),
     }
 
 

@@ -8,6 +8,8 @@ from __future__ import annotations
 
 import re
 
+CLASSIFIER_VERSION = "3.7.0"
+
 # Title first, in this order; the first that matches names the role.
 ROLE_PATTERNS = (
     ("analytics_engineering", r"analytics.?engineer"),
@@ -19,14 +21,14 @@ ROLE_PATTERNS = (
     ("data_analysis", r"data.?anal|\w*analytiker\b|\banalyst\b"),
     ("python_backend", r"python|back.?end"),
     ("fullstack", r"full.?stack"),
-    ("frontend", r"front.?end|react|ux.?utvecklare|webbutvecklare"),
-    ("security", r"cyber.?security|it[- ]?säkerhet|informationssäkerhet|security.?engineer|soc[- ]?analyst|pentest|appsec|devsecops"),
-    ("devops_cloud", r"\bdevops\b|\bsre\b|site reliability|cloud.?engineer|cloud.?specialist|platform.?engineer|infrastruktur|systemadministratör|sysadmin|nätverkstekniker|network.?engineer|drifttekniker"),
-    ("qa_test", r"\bqa\b|quality assurance|test.?engineer|testingenjör|testautomatiser|testledare|\btestare\b|kvalitetssäkr"),
+    ("frontend", r"front.?end|react|ux.?utvecklare|webbutvecklare|ux[- ]?designer|ui[- ]?designer|product\s+designer|\bui/ux\b"),
+    ("security", r"cyber.?security|cybersäkerhet\w*|it[- ]?säkerhet|informationssäkerhet|systemsäkerhet\w*|security.?engineer|security\s+architect|säkerhetsarkitekt|soc[- ]?analyst|iam[- ]?specialist|pentest|appsec|devsecops"),
+    ("devops_cloud", r"\bdevops\b|\bsre\b|site reliability|cloud.?engineer|cloud.?specialist|molnspecialist|molningenjör|platform.?engineer|infrastruktur|systemadministratör|sysadmin|nätverkstekniker|nätverksspecialist|network.?engineer|drifttekniker|data\s+center\s+technician|windowstekniker|linuxtekniker"),
+    ("qa_test", r"\bqa\b|quality assurance|test.?engineer|testingenjör|testautomatiser|test\s+automation|testledare|test\s+lead|\btestare\b|verification\s+engineer|verifieringsingenjör|kvalitetssäkr"),
     ("embedded", r"\bembedded\b|inbyggda system|firmware|\bfpga\b|\bplc\b"),
-    ("architecture", r"lösningsarkitekt|solution.?architect|enterprise.?architect|it[- ]?arkitekt|systemarkitekt|cloud.?architect"),
-    ("it_management", r"projektledare|project.?manager|product.?owner|produktägare|scrum.?master|agile.?coach|systemförvaltare|applikationsförvaltare|engineering.?manager|it[- ]?chef|kravanalytiker|verksamhetsutvecklare"),
-    ("it_support", r"supporttekniker|helpdesk|servicedesk|service.?desk|it[- ]?tekniker|datatekniker|it[- ]?support|teknisk support|systemspecialist|applikationsspecialist|it[- ]?specialist"),
+    ("architecture", r"lösningsarkitekt|solution.?architect|enterprise.?architect|enterprisearkitekt|informationsarkitekt|it[- ]?arkitekt|systemarkitekt|software\s+architect|(?:cloud|azure|aws|gcp).?architect"),
+    ("it_management", r"projektledare|project.?manager|product.?owner|produktägare|product\s+manager|produktchef|scrum.?master|agile.?coach|systemförvaltare|applikationsförvaltare|förvaltningsledare|engineering.?manager|it[- ]?chef|it[- ]?samordnare|it[- ]?koordinator|configuration\s+manager|digitaliseringsstrateg|kravanalytiker|verksamhetsutvecklare"),
+    ("it_support", r"supporttekniker|helpdesk|servicedesk|service.?desk|it[- ]?tekniker|onsite[- ]?tekniker|systemtekniker|klienttekniker|datatekniker|it[- ]?support|teknisk support|systemspecialist|applikationsspecialist|it[- ]?specialist"),
 )
 # The board's role profiles (the role filter, Upcoming roles and contracts use these keys) and the
 # role categories each covers. A generic developer title is a systems developer ("software").
@@ -52,11 +54,15 @@ CONTRACT_PATTERNS = (
 )
 # A generic developer title (including Swedish compounds like Javautvecklare, Applikationsutvecklare)
 # is Python backend when the ad names Python, else generic software developer.
-GENERIC_DEV = r"\w*utvecklare\b|software (?:engineer|developer)|\bdeveloper\b|\bprogrammerare\b"
+GENERIC_DEV = (
+    r"\w*utvecklare\b|software (?:engineer|developer)|back.?end[- ]?(?:engineer|developer)"
+    r"|systemingenjör\w*|system(?:s)?\s+engineer\w*|tech(?:nical)?\s+lead\b|\bdeveloper\b|\bprogrammerare\b"
+)
 # "arkitekt"/"architect" is a senior title; "Arkitektur"/"Architecture" in a title is not.
 # "erfaren"/"erfarna" is senior; "erfarenhet" ("ingen tidigare erfarenhet krävs") is NOT.
-SENIOR = r"\b(?:senior\w*|lead|principal|staff|sr|chef|head of|erfar(?:en|na)|\w*arkitekt(?!ur)\w*|\w*architect(?!ure)\w*)\b"
-JUNIOR = r"\b(?:junior\w*|graduate|trainee\w*|jr|nyexad\w*|nyexaminerad\w*|nyutexaminerad\w*|entry.level|blivande)\b"
+SENIOR = r"\b(?:senior\w*|lead|teamlead|techlead|principal|staff|director|vp|cto|cio|ciso|sr|chef|head of|erfar(?:en|na)|\w*arkitekt(?!ur)\w*|\w*architect(?!ure)\w*)\b"
+MID = r"\b(?:mid[- ]?level|medior|mellannivå)\b"
+JUNIOR = r"\b(?:junior\w*|graduate|trainee\w*|jr|nyexad\w*|nyexaminerad\w*|nyutexaminerad\w*|entry.level|blivande|associate\s+(?:software|data|engineer|developer|analyst|consultant))\b"
 # Negative context where "junior" or "blivande" in body text does NOT describe a junior vacancy.
 JUNIOR_FALSE_LEAD = r"(?:mentor\w*|coach\w*|handled\w*|stött\w*|guid\w*|leda|lead|supporting|helping)\s+(?:\w+\s+){0,3}$"
 JUNIOR_FALSE_TRAIL = r"^\s+(?:kolleg\w*|teammedlem\w*|utvecklare\s+i\s+teamet)"
@@ -110,6 +116,34 @@ FULL_REMOTE = (r"helt (?:på distans|hemifrån|remote)|100\s*%\s*(?:på\s+)?(?:d
                r"|distansanställning|\bis an? (?:\w+ )?remote (?:position|role|job)\b|work from anywhere")
 # Partial remote ("på distans en dag i veckan") or a negation ("Remote work is not available").
 NOT_FULL_REMOTE = r"delvis|hybrid|dagar? i veckan|days? (?:a|per) week|ibland|partly|partial|\b(?:not|inte|ej|ingen|no)\b"
+# Hybrid, remote-possible, and onsite wording for the 5-state workplace model.
+WORKPLACE_STRUCTURED = {
+    "distansarbete": "remote",
+    "remote": "remote",
+    "hybridarbete": "hybrid",
+    "hybrid": "hybrid",
+    "arbete på plats": "onsite",
+    "onsite": "onsite",
+    "on-site": "onsite",
+    "on site": "onsite",
+}
+HYBRID_WORK = (
+    r"\b(?:hybridarbete|hybrid-?modell|hybridarbetsplats|hybridupplägg|hybridkontor|hybrid\s+work)\b"
+    r"|\bhybrid\b(?!-?\s*(?:cloud|moln|it\b|infra\w*|miljö\w*|network\w*|nätverk\w*|architect\w*|arkitektur\w*|platform\w*|plattform\w*|system\w*|data\b))"
+    r"|(?:delvis|partly|partially)\s+(?:på\s+distans|hemifrån|remote)"
+    r"|(?:\d+(?:\s*[-–]\s*\d+)?|en|två|tre|fyra|one|two|three|four)\s+(?:dagar?\s+(?:i\s+veckan|per\s+vecka)|days?\s+(?:a|per)\s+week)\s+(?:på\s+(?:kontor\w*|plats|distans)|hemifrån|remote|on[- ]?site|in[- ]?office)"
+    r"|(?:distans(?:arbete)?|hemifrån|på\s+kontor\w*|remote)\s+(?:upp\s+till\s+)?(?:\d+(?:\s*[-–]\s*\d+)?|en|två|tre|fyra|one|two|three|four)\s+(?:dagar?\s+(?:i\s+veckan|per\s+vecka)|days?\s+(?:a|per)\s+week)"
+)
+REMOTE_POSSIBLE = (
+    r"\b(?:möjlighet\s+till\s+(?:visst\s+)?distansarbete|distansarbete\s+möjligt|100\s*%\s*distans\s+möjligt"
+    r"|flexibel\s+arbetsplats|remote\s+(?:possible|option|friendly|flexible)|flexible\s+working\s+arrangements?)\b"
+)
+ONSITE_WORK = (
+    r"\barbete\s+på\s+plats\b|\barbetet\s+(?:utförs|sker|görs)\s+(?:huvudsakligen\s+)?på\s+plats\b"
+    r"|\bpå\s+plats\s+(?:i\s+våra\s+lokaler|på\s+(?:vårt\s+)?kontor)\b"
+    r"|(?:endast|uteslutande|helt|100\s*%)\s+på\s+(?:plats|kontor\w*)|(?:100\s*%\s*|fully\s+|strictly\s+)on[- ]?site\b"
+    r"|(?:ingen|inte|ej)\s+(?:möjlighet\s+till\s+)?distans|no\s+remote\s+(?:work|option)|remote\s+work\s+is\s+not\b"
+)
 # A role read from "analytiker"/"analyst" or "backend" needs this in the ad as well.
 DATA_CONTEXT = (r"\bsql\b|power bi|\bbi\b|statisti|datamängd|\bdatasets?\b|dataanalys|analys av data"
                 r"|analys\w* (?:large |stora )?data|data.?driven|data science")
@@ -301,7 +335,14 @@ def is_graduate(headline: str, text: str, senior: bool, years_min: int | None) -
     return bool(re.search(GRADUATE_TITLE, headline or "", re.I) or re.search(GRADUATE_TEXT, text or "", re.I))
 
 
-def classify_experience(junior: bool, senior: bool, years_min: int | None, years_max: int | None) -> str | None:
+def classify_experience(
+    junior: bool,
+    senior: bool,
+    years_min: int | None,
+    years_max: int | None,
+    *,
+    mid: bool = False,
+) -> str | None:
     """Pre-classified seniority bucket: junior (0-2 yrs, max <= 3), mid (3-4 yrs or wide ranges like 1-5/2-5),
     or senior (5+ yrs, senior title, or wide senior-leaning ranges like 2-8 yrs)."""
     if senior or (years_min is not None and years_min >= 5):
@@ -314,30 +355,69 @@ def classify_experience(junior: bool, senior: bool, years_min: int | None, years
         return "junior"
     if junior:
         return "junior"
+    if mid:
+        return "mid"
     if years_max is not None:
         return "junior" if years_max <= 2 else ("senior" if years_max >= 5 else "mid")
     return None
 
 
 def remote_quote(text: str) -> str | None:
-    """The first sentence that states full remote work, without partial or negated wording."""
+    """The first sentence that states full remote work, without partial or negated wording in a ±120-char window."""
     for sentence in re.split(r"\n|(?<=[.!?])\s+", text or ""):
-        if re.search(FULL_REMOTE, sentence, re.I) and not re.search(NOT_FULL_REMOTE, sentence, re.I):
-            return sentence.strip()
+        for m in re.finditer(FULL_REMOTE, sentence, re.I):
+            window = sentence[max(0, m.start() - 120):min(len(sentence), m.end() + 120)]
+            if not re.search(NOT_FULL_REMOTE, window, re.I):
+                return sentence.strip()
     return None
 
 
+def classify_workplace(text: str, workplace: str | None = None) -> str:
+    """5-state workplace model: 'remote' | 'hybrid' | 'onsite' | 'remote_possible' | 'unknown'.
+
+    Normalizes both Swedish JobTech labels ('Distansarbete', 'Hybridarbete', 'Arbete på plats')
+    and English ATS labels ('remote', 'hybrid', 'onsite', 'on-site'). Structured labels take
+    precedence except when an 'onsite' ad explicitly mentions remote flexibility ('remote_possible').
+    """
+    structured = WORKPLACE_STRUCTURED.get((workplace or "").strip().casefold())
+    body = text or ""
+    has_full_remote = remote_quote(body) is not None
+    has_remote_possible = bool(re.search(REMOTE_POSSIBLE, body, re.I))
+    has_hybrid = bool(re.search(HYBRID_WORK, body, re.I))
+    has_onsite = bool(re.search(ONSITE_WORK, body, re.I))
+
+    if structured == "remote":
+        return "remote"
+    if structured == "hybrid":
+        return "hybrid"
+    if structured == "onsite":
+        if has_remote_possible and not has_onsite:
+            return "remote_possible"
+        return "onsite"
+    if has_hybrid:
+        return "hybrid"
+    if has_full_remote:
+        return "remote"
+    if has_onsite:
+        return "onsite"
+    if has_remote_possible:
+        return "remote_possible"
+    return "unknown"
+
+
 def facts(headline: str, text: str, workplace: str | None = None) -> dict:
-    """The board's facts of one ad. remote: JobTech's workplace model Distansarbete, or full-remote
+    """The board's facts of one ad. remote: JobTech/ATS remote workplace model, or full-remote
     wording in the text; Hybridarbete is not remote. The role is the title's only: the board's role
     profiles list an ad by what it is called, not by a role its body mentions. False and empty ones,
     and the role "other", are left out to keep features.json small."""
     y_min, y_max = years_range(text)
-    remote = workplace == "Distansarbete" or (workplace != "Arbete på plats" and remote_quote(text) is not None)
+    wm = classify_workplace(text, workplace)
+    remote = wm == "remote"
     name, from_title = role(headline, text)
     is_junior = has_junior_signal(headline, text)
     is_senior = bool(re.search(SENIOR, headline or "", re.I))
-    level = classify_experience(is_junior, is_senior, y_min, y_max)
+    is_mid = bool(re.search(MID, headline or "", re.I))
+    level = classify_experience(is_junior, is_senior, y_min, y_max, mid=is_mid)
     graduate = is_graduate(headline, text, is_senior, y_min)
     out = {
         "role": name if from_title else None,
