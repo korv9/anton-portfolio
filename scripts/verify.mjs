@@ -114,14 +114,29 @@ for (const step of plans[mode]) {
   })
   closeSync(descriptor)
   const seconds = ((Date.now() - started) / 1000).toFixed(1)
-  process.stdout.write(
-    `${step}: ${result.status === 0 ? 'PASS' : 'FAIL'} (${seconds}s) ${file}\n`,
-  )
+  const outcome =
+    result.status === 0
+      ? 'PASS'
+      : result.signal
+        ? `KILLED by ${result.signal}`
+        : `FAIL exit ${result.status}`
+  process.stdout.write(`${step}: ${outcome} (${seconds}s) ${file}\n`)
   if (result.error) throw result.error
   if (result.status !== 0) {
-    process.stderr.write(
-      readFileSync(file, 'utf8').split('\n').slice(-18).join('\n').slice(-4000),
+    // Start at the first named failure (node --test, tsc, pytest, Playwright): the last
+    // lines of a long run can be totals only.
+    const lines = readFileSync(file, 'utf8').split('\n')
+    const first = lines.findIndex((line) =>
+      /^\s*not ok \d+|error TS\d+:|^(FAILED|ERROR) \S+::|^\s*1\) \[/.test(line),
     )
+    const excerpt =
+      first < 0
+        ? lines.slice(-18).join('\n').slice(-4000)
+        : lines
+            .slice(first, first + 18)
+            .join('\n')
+            .slice(0, 4000)
+    process.stderr.write(excerpt + '\n')
     process.exit(result.status ?? 1)
   }
   if (step === 'python-tests') {
