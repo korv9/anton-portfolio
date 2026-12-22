@@ -37,6 +37,7 @@ import xml.etree.ElementTree as ET
 from datetime import datetime, timezone
 
 from bronze.job_assistant._store import write_atomic  # noqa: E402
+from helpers.employer_resolution import normalize_org_number  # noqa: E402
 from helpers.storage import ingest_run, rawstore  # noqa: E402
 
 SOURCE = "ted"
@@ -146,6 +147,48 @@ def parse(xml: bytes) -> dict:
             "framework_max_value": amount(result, "efbc:OverallMaximumFrameworkContractsAmount"),
             "organisations": organisations, "lots": lots, "tenders": tenders, "contracts": contracts,
             "parties": parties}
+
+
+def winners(notice: dict) -> tuple[set[str], int]:
+    """(organisation numbers of a stored notice's winning suppliers, winners it does not resolve).
+
+    The same path and number rule as silver's int_org_ted_awards: a lot with a chosen winner
+    (selec-w) -> its tenders -> each tender's party -> the party's organisations -> company_id.
+    A foreign or personal identifier is left out. A reference that leads nowhere, or a party
+    without organisations, is counted. A structure parse() does not write raises ValueError."""
+    lots, *tables = (notice.get(k) for k in ("lots", "tenders", "parties", "organisations"))
+    if not (isinstance(lots, list) and all(isinstance(lot, dict) for lot in lots)
+            and all(isinstance(table, dict) for table in tables)):
+        raise ValueError(f"TED results notice {notice.get('publication_number')}: unsupported structure")
+    tenders, parties, organisations = tables
+    numbers, unresolved = set(), 0
+    for ref in {t for lot in lots if lot.get("status") == "selec-w" for t in lot.get("tenders") or []}:
+        party = parties.get((tenders.get(ref) or {}).get("party_id"))
+        if not party:
+            unresolved += 1
+            continue
+        for member in party:
+            organisation = organisations.get(member["org_ref"])
+            if organisation is None:
+                unresolved += 1
+            elif number := normalize_org_number(organisation["company_id"]):
+                numbers.add(number)
+    return numbers, unresolved
+
+
+def suppliers() -> set[str]:
+    """Every winning supplier in the stored notices."""
+    numbers, unresolved, notices = set(), 0, 0
+    for path in sorted((rawstore.RAW / SOURCE / "results").glob("*.json")):
+        try:
+            found, missing = winners(json.loads(path.read_text(encoding="utf-8")))
+        except json.JSONDecodeError as error:
+            raise ValueError(f"TED results notice {path.stem}: unreadable JSON") from error
+        numbers |= found
+        unresolved += missing
+        notices += 1
+    print(f"TED suppliers: {len(numbers)} from {notices} notices, {unresolved} unresolved winners", flush=True)
+    return numbers
 
 
 def wanted() -> dict[str, str | None]:

@@ -39,6 +39,14 @@ One to three sentences stating what this sprint delivers and why it matters.
 |---|---:|---:|---|---|
 | Example | — | — | `local \| ci \| production` | — |
 
+**Production runs**
+
+| Changed path | Workflow run | GitHub conclusion | Ingestion / publication / freshness result |
+|---|---|---|---|
+| Example | `<run-id>` | `success` | — |
+
+**Independent review:** findings, how each was resolved, and who or what reviewed.
+
 ## Acceptance Criteria
 
 - [ ] Criterion 1

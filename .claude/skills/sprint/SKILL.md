@@ -12,6 +12,7 @@ Authoritative references (do not duplicate them here):
 - Sprint record template: `docs/sprints/TEMPLATE.md`
 - Chronological index: `docs/sprints/README.md`
 - Proposed priorities: `docs/sprints/ROADMAP.md`
+- Running checks, waiting for CI, evidence reuse, delegation: `.claude/skills/execution-efficiency/SKILL.md`
 
 ## Activation & Non-Activation Rules
 
@@ -40,10 +41,10 @@ Use natural language (English or Swedish) in any client, or `/sprint <op>` where
 | `status` | Report project, sprint, objective, completed vs remaining acceptance criteria, blockers, branch/commit, and next action. | **Read-only** (never edit files to display status). |
 | `review` | Independent engineering review (correctness, data quality, security, maintainability, tests, acceptance criteria) with file + line evidence. | **Read-only** (do not auto-fix unless asked). |
 | `verify` | Run applicable checks (`verify:quick`, `verify:full`, `verify:delivery`, dbt, browser) and distinguish `locally verified`, `CI verified`, `merged`, `deployed`, `production verified`, `blocked`, `unverified`. | Verification runs only. |
-| `close` | Reconcile acceptance criteria, record verified outcomes and unresolved limitations, update `docs/sprints/README.md` and `docs/agents/CONTINUITY.md`. Never auto-deploy or auto-merge. | Sprint doc, index, continuity updates. |
+| `close` | Reconcile acceptance criteria, record verified outcomes and unresolved limitations, update `docs/sprints/README.md` and `docs/agents/CONTINUITY.md`. Complete the full report and give the short chat summary (`METHODOLOGY.md` section 8). Never auto-deploy or auto-merge. | Sprint doc, index, continuity updates. |
 | `history` | Summarize past sprints from `docs/sprints/README.md` (filter by project/status/area); open individual files only when needed. | **Read-only**. |
 | `next` | Evaluate current code, `ROADMAP.md`, production evidence, and known limitations; return ranked recommendations with effort/value/risk. | **Read-only** (do not start implementation). |
-| `prompt` | Generate a self-contained engineering prompt (English unless requested otherwise) ready for a fresh agent session. | **Read-only** (output prompt text only). |
+| `prompt` | Generate an engineering prompt (English unless requested otherwise) for a fresh agent session: goal, specific requirements, acceptance criteria. Point to `AGENTS.md` for shared workflow rules instead of repeating them. | **Read-only** (output prompt text only). |
 
 ## Context Loading Strategy (Progressive Disclosure)
 
