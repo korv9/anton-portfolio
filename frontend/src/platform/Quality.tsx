@@ -332,6 +332,107 @@ export function Quality({
           )
         })()}
       {!table &&
+        (intel?.contract_coverage ||
+          intel?.schema_drift ||
+          intel?.quarantine_summary) && (
+          <>
+            <h2>
+              {l(
+                'Medallion contracts, schema drift & quarantine',
+                'Medallion-kontrakt, schemaavvikelse & karantän',
+              )}
+            </h2>
+            <Facts
+              items={{
+                [l('Schema drift', 'Schemaavvikelse')]: intel.schema_drift ? (
+                  <Badge value={intel.schema_drift.status} />
+                ) : (
+                  '—'
+                ),
+                [l('Breaking / additive changes', 'Brytande / additiva')]:
+                  intel.schema_drift
+                    ? `${intel.schema_drift.breaking_count} / ${intel.schema_drift.additive_count}`
+                    : '—',
+                [l('Quarantined (24h / total)', 'Karantän (24h / totalt)')]:
+                  intel.quarantine_summary
+                    ? `${fmt(intel.quarantine_summary.last_24h)} / ${fmt(intel.quarantine_summary.total_quarantined)}`
+                    : '—',
+                [l(
+                  'Tests pass / fail / not evaluated',
+                  'Tester ok / fel / ej körda',
+                )]: intel.contract_coverage?.tests
+                  ? `${fmt(intel.contract_coverage.tests.pass)} / ${fmt(intel.contract_coverage.tests.fail + intel.contract_coverage.tests.error)} / ${fmt(intel.contract_coverage.tests.not_evaluated)}`
+                  : '—',
+              }}
+            />
+            {intel.contract_coverage &&
+              intel.contract_coverage.by_layer.length > 0 && (
+                <div className="dp-scroll">
+                  <table>
+                    <thead>
+                      <tr>
+                        <th>{l('Layer', 'Lager')}</th>
+                        <th>{l('Models', 'Modeller')}</th>
+                        <th>{l('Enforced contracts', 'Tvingande kontrakt')}</th>
+                        <th>{l('Typed cols', 'Typade kolumner')}</th>
+                        <th>{l('Key tests', 'Nyckeltester')}</th>
+                        <th>{l('Rel tests', 'Relationstester')}</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {intel.contract_coverage.by_layer.map((row) => (
+                        <tr key={row.layer}>
+                          <td>
+                            <code>{row.layer}</code>
+                          </td>
+                          <td>{fmt(row.models)}</td>
+                          <td>
+                            {fmt(row.enforced_contracts)} / {fmt(row.models)}
+                          </td>
+                          <td>
+                            {fmt(row.columns_typed)} /{' '}
+                            {fmt(row.columns_physical)}
+                          </td>
+                          <td>{fmt(row.models_with_key_tests)}</td>
+                          <td>{fmt(row.models_with_relationship_tests)}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            {intel.layer_reconciliation &&
+              intel.layer_reconciliation.stages.length > 0 && (
+                <div className="dp-scroll">
+                  <table>
+                    <thead>
+                      <tr>
+                        <th>{l('Layer', 'Lager')}</th>
+                        <th>{l('Relation', 'Relation')}</th>
+                        <th>{l('Grain', 'Granularitet')}</th>
+                        <th>{l('Rows', 'Rader')}</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {intel.layer_reconciliation.stages.map((st) => (
+                        <tr key={`${st.layer}-${st.relation}`}>
+                          <td>
+                            <code>{st.layer}</code>
+                          </td>
+                          <td>
+                            <code>{st.relation}</code>
+                          </td>
+                          <td>{st.grain}</td>
+                          <td>{st.rows != null ? fmt(st.rows) : '—'}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+          </>
+        )}
+      {!table &&
         (intel?.statistical_monitors || intel?.classification_quality) && (
           <h2>
             {l('dbt contract & schema tests', 'dbt-kontrakt & schematester')}

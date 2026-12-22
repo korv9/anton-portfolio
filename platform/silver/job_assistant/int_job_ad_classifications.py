@@ -175,4 +175,15 @@ def model(dbt, session):
                     records[idx]["role_source"] = "ml_fallback"
                     records[idx]["role_confidence"] = pred.confidence
 
-    return pd.DataFrame(records, columns=COLUMNS)
+    if records:
+        expected_keys = set(COLUMNS)
+        actual_keys = set(records[0].keys())
+        if actual_keys != expected_keys:
+            raise ValueError(
+                f"int_job_ad_classifications contract violation: missing={sorted(expected_keys - actual_keys)}, "
+                f"extra={sorted(actual_keys - expected_keys)}"
+            )
+    frame = pd.DataFrame(records, columns=COLUMNS)
+    if not frame.empty and frame["job_ad_sk"].isna().any():
+        raise ValueError("int_job_ad_classifications contract violation: null job_ad_sk")
+    return frame

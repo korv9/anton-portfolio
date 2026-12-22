@@ -154,8 +154,25 @@ def store(source: str, relative: str, payload: bytes, *, url: str, method: str =
     reader of its path (raw_contract.py); a payload that reader rejects raises ValueError and the
     stored copy is kept. The line names the bronze tables that read the file (`contract`).
     """
-    tables = raw_contract.check(source, relative, payload)
     path = RAW / source / relative
+    prev_bytes = path.stat().st_size if path.exists() else None
+    try:
+        tables = raw_contract.check(source, relative, payload)
+    except ValueError as exc:
+        from helpers.validation import quarantine
+
+        quarantine.record(
+            source_id=source,
+            reason_code=raw_contract._reason_from_error(exc),
+            severity="error",
+            relative_path=f"{source}/{relative}",
+            payload_bytes=len(payload),
+            previous_bytes=prev_bytes,
+            payload_sample=payload[:4096],
+            kept_previous=prev_bytes is not None,
+            raw_root=RAW,
+        )
+        raise
     path.parent.mkdir(parents=True, exist_ok=True)
     digest = sha256(payload)
     try:
@@ -352,6 +369,27 @@ def fetch(http: requests.Session, source: str, relative: str, url: str, *, metho
         if validate:
             validate(response.content)
     except (ValueError, KeyError, TypeError) as error:
+        from helpers.validation import quarantine
+
+        msg = str(error).lower()
+        if "html page" in msg:
+            reason = "html_error_page"
+        elif "stored copy has" in msg:
+            reason = "shrink_guard"
+        else:
+            reason = raw_contract._reason_from_error(error)
+        quarantine.record(
+            source_id=source,
+            reason_code=reason,
+            severity="error",
+            relative_path=f"{source}/{relative}",
+            http_status=getattr(response, "status_code", None),
+            payload_bytes=len(response.content),
+            previous_bytes=(previous or {}).get("bytes"),
+            payload_sample=response.content[:4096],
+            kept_previous=previous is not None,
+            raw_root=RAW,
+        )
         raise ValueError(
             f"{source}/{relative}: rejected the answer "
             f"(HTTP {getattr(response, 'status_code', '?')}, "

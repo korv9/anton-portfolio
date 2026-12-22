@@ -308,7 +308,7 @@ def generate(db, target: Path, out: Path, release: str | None = None, seconds: f
     try:
         catalog["coverage"] = coverage(db)
         evidence.generate(db, out, catalog["dataset"])
-        intelligence.generate(db, out, catalog["dataset"])
+        intelligence.generate(db, out, catalog["dataset"], manifest=manifest, run_results=run)
         catalog["source_log"] = source_log(db)
         first_seen = db.execute("select max(first_seen_at) from gold.dim_job").fetchone()[0]
         catalog["last_ad_seen"] = first_seen.isoformat() if first_seen else None

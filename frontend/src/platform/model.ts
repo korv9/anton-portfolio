@@ -623,6 +623,76 @@ export type Intelligence = {
       has_financials: boolean
     }[]
   }
+  contract_coverage?: {
+    availability: string
+    invocation_id?: string | null
+    by_layer: {
+      layer: string
+      models: number
+      enforced_contracts: number
+      explicit_types_complete: number
+      columns_physical: number
+      columns_typed: number
+      models_with_key_tests: number
+      models_with_relationship_tests: number
+      models_with_reconciliation_tests: number
+    }[]
+    tests?: {
+      defined_total: number
+      executed: number
+      pass: number
+      warn: number
+      fail: number
+      error: number
+      skipped: number
+      not_evaluated: number
+    } | null
+    boundaries?: {
+      raw_contracts_total: number
+      raw_contracts_fixed: number
+      raw_contracts_inferred: number
+      raw_structural_contracts: number
+      delivery_files_total: number
+      delivery_schemas_total: number
+      delivery_checks_total: number
+    }
+  }
+  schema_drift?: {
+    status: string
+    baseline_dataset?: string | null
+    baseline_updated_at?: string | null
+    models_compared: number
+    breaking_count: number
+    additive_count: number
+    changes: {
+      model: string
+      column: string | null
+      change: string
+      severity: string
+      before: string | null
+      after: string | null
+    }[]
+  }
+  quarantine_summary?: {
+    availability: string
+    total_quarantined: number
+    last_24h: number
+    last_7d: number
+    latest_at: string | null
+    by_source: Record<string, number>
+    by_severity: Record<string, number>
+    by_category: Record<string, number>
+  }
+  layer_reconciliation?: {
+    stages: {
+      layer: string
+      relation: string
+      grain: string
+      rows: number | null
+      delta_vs_gold_open_it?: number | null
+      delta_reason?: string | null
+    }[]
+  }
   source_health?: Record<
     string,
     {

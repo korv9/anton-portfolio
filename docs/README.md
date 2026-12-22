@@ -18,6 +18,7 @@ The repository overview is in the [root README](../README.md). Folder guides:
 | Document | Covers |
 |---|---|
 | [pipeline.md](platform/pipeline.md) | `platform/orchestration/pipeline.py`, the subject registry, schedules, workflows, secrets |
+| [data-quality.md](platform/data-quality.md) | Medallion data contracts, write-time validation, quarantine, schema drift & reconciliation |
 | [storage-and-serving.md](platform/storage-and-serving.md) | Where data is stored and how the site resolves a data path |
 | [r2-delivery-contract.md](platform/r2-delivery-contract.md) | Versioned R2 releases: groups, specs, activation, rollback, retention |
 | [delivery-validation.md](platform/delivery-validation.md) | Content checks on the job deliveries before release |

@@ -34,9 +34,9 @@ from datetime import date, timedelta
 from pathlib import Path
 
 from bronze.job_assistant import history  # noqa: E402
-from bronze.job_assistant.ads import store_dir, write_atomic  # noqa: E402
+from bronze.job_assistant.ads import store_dir  # noqa: E402
 from helpers import workers_ai  # noqa: E402
-from helpers.storage import ingest_run, rawstore  # noqa: E402
+from helpers.storage import rawstore  # noqa: E402
 
 AGENT = "job-assistant"
 CAP = 1500  # neurons per UTC day for this project, of the 10,000 the account shares
@@ -206,7 +206,9 @@ def main() -> None:
     args = ap.parse_args()
     groups = history.employers(str(date.today() - timedelta(days=365)))
     path = store_dir() / "industry.json"
-    cached = ingest_run.read_status(path).get("employers") or {}
+    from helpers.validation.raw_contract import load_persistent_json_strict, write_validated_json
+
+    cached = (load_persistent_json_strict(path, source_id="industry", relative_path="job_assistant/industry.json").get("employers") or {})
     known = labels()
     http = session()
     if args.evaluate:
@@ -219,8 +221,16 @@ def main() -> None:
         print(f"industry: {len(found)} of {len(groups)} employers, {asked} asked")
     evaluation = score(cached, known)
     published = sorted(k for k, v in evaluation.items() if k != "all" and v[1] >= 20 and v[0] / v[1] >= GATE)
-    write_atomic(path, {"schema_version": 1, "labels_sha256": hashlib.sha256(LABELS.read_bytes()).hexdigest(),
-                        "gate": GATE, "evaluation": evaluation, "published": published, "employers": cached})
+    write_validated_json(
+        path,
+        {"schema_version": 1, "labels_sha256": hashlib.sha256(LABELS.read_bytes()).hexdigest(),
+         "gate": GATE, "evaluation": evaluation, "published": published, "employers": cached},
+        source_id="industry",
+        relative_path="job_assistant/industry.json",
+        expected_type=dict,
+        required_keys=("employers",),
+        min_shrink_ratio=0.5,
+    )
 
 
 if __name__ == "__main__":
