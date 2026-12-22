@@ -28,6 +28,11 @@ export function Badge({ value }: { value: string }) {
     time_budget_exceeded: 'Tiden slut',
     skipped_budget: 'Överhoppad (tidsbudget)',
     skipped_disabled: 'Inaktiverad',
+    clean: 'Ren',
+    additive_drift: 'Additiv ändring',
+    breaking_drift: 'Brytande ändring',
+    baseline_initialized: 'Baslinje initierad',
+    not_evaluated: 'Ej körd',
   }
   return (
     <span
@@ -38,9 +43,12 @@ export function Badge({ value }: { value: string }) {
           'partial',
           'likely_truncated',
           'likely_truncated_100',
+          'breaking_drift',
         ].includes(value)
           ? 'dp-bad'
-          : ['pass', 'ok', 'success', 'fresh', 'complete'].includes(value)
+          : ['pass', 'ok', 'success', 'fresh', 'complete', 'clean'].includes(
+                value,
+              )
             ? 'dp-good'
             : 'dp-muted'
       }

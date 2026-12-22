@@ -1,1537 +1,1909 @@
 version: 2
-
-# The job assistant's published tables (docs/products/jobs/job-assistant.md). platform/gold/job_assistant/export.py
-# writes job-assistant/*.json from them; nothing here is a chance of being hired.
-
 models:
-  - name: dim_location
-    description: >-
-      Location dimension of distinct (country, municipality, region) tuples observed across job
-      ads, plus an explicit 'unknown' row for ads without location attributes.
-    config:
-      contract: {enforced: true}
-    columns:
-      - name: location_sk
-        data_type: VARCHAR
-        description: 'PK: NULL-safe deterministic MD5 surrogate key of (country, municipality, region).'
-        data_tests: [unique, not_null]
-      - name: country
-        data_type: VARCHAR
-        description: 'NK: Country code or label as reported by the source; null on the unknown row.'
-      - name: municipality
-        data_type: VARCHAR
-        description: 'NK: Municipality name; null when unknown.'
-      - name: region
-        data_type: VARCHAR
-        description: 'NK: County / region name; null when unknown.'
-      - name: municipality_code
-        data_type: VARCHAR
-        description: 'Attribute: SCB municipality code (null until job search sources provide it).'
-      - name: is_unknown
-        data_type: BOOLEAN
-        description: 'Attribute: true only on the explicit unknown location row.'
-        data_tests: [not_null]
-      - name: ingested_at
-        data_type: TIMESTAMP WITH TIME ZONE
-        description: 'Lineage: latest fetch timestamp among ads referencing this location.'
-        data_tests: [not_in_future]
-      - name: built_at
-        data_type: TIMESTAMP WITH TIME ZONE
-        description: 'Lineage: dbt run_started_at timestamp. Never exported to JSON.'
-        data_tests: [not_null]
-
-  - name: fact_job_ad
-    description: >-
-      Unified job advertisement fact across Platsbanken (store + archive), JobAd Links, employer
-      ATS career boards, and JSearch (one row per ad per source). Replaces fct_org_job_ads,
-      fct_org_link_ads, fct_org_career_positions, bridge_job_source_references,
-      mart_job_assistant_ads, mart_job_assistant_texts, and mart_job_links_only.
-      DUPLICATE RULE: Platsbanken store duplicates (duplicate_of is not null) are retained with
-      is_duplicate = true for ads.json parity; every count or aggregation MUST filter
-      `WHERE NOT is_duplicate`.
-    config:
-      contract: {enforced: true}
-    columns:
-      - name: job_ad_sk
-        data_type: VARCHAR
-        description: 'PK: NULL-safe deterministic MD5 surrogate key of (source, external_job_id).'
-        data_tests: [unique, not_null]
-      - name: source
-        data_type: VARCHAR
-        description: 'NK: Source system (platsbanken, job_links, ats, jsearch).'
-        data_tests:
-          - not_null
-          - accepted_values: {arguments: {values: [platsbanken, job_links, ats, jsearch]}}
-      - name: source_origin
-        data_type: VARCHAR
-        description: 'Attribute: store (live ingest) or archive (historical archive).'
-        data_tests:
-          - not_null
-          - accepted_values: {arguments: {values: [store, archive]}}
-      - name: external_job_id
-        data_type: VARCHAR
-        description: 'NK: Safe source-scoped listing identifier (same safe_external_id rule across all models).'
-        data_tests: [not_null]
-      - name: raw_external_id
-        data_type: VARCHAR
-        description: 'Attribute: Raw source identifier (ad_id, link_id, ATS URL, or jsearch_id).'
-        data_tests: [not_null]
-      - name: canonical_job_id
-        data_type: VARCHAR
-        description: 'FK: Canonical deduplicated job ID in dim_job; null for ads outside the canonical window.'
-        data_tests:
-          - relationships: {arguments: {to: ref('dim_job'), field: canonical_job_id}}
-      - name: match_rule
-        data_type: VARCHAR
-        description: 'Attribute: Cross-source deduplication rule that linked this ad to canonical_job_id.'
-        data_tests:
-          - accepted_values:
-              arguments:
-                values: [canonical, platsbanken_id, ats_requisition_id, application_url, employer_title_location]
-      - name: match_confidence
-        data_type: DOUBLE
-        description: 'Attribute: Cross-source match confidence in (0, 1].'
-      - name: organisation_sk
-        data_type: VARCHAR
-        description: 'FK: Deterministic MD5 surrogate key to dim_organisation.organisation_sk (org:<number>, name:<key>, or unknown).'
-        data_tests:
-          - not_null
-          - relationships: {arguments: {to: ref('dim_organisation'), field: organisation_sk}}
-      - name: organisation_number
-        data_type: VARCHAR
-        description: 'NK / FK: Legal 10-digit Swedish organisation number when resolved.'
-      - name: organisation_source
-        data_type: VARCHAR
-        description: 'Attribute: How organisation_number was resolved (ad, store_ad, name, career_board).'
-        data_tests:
-          - accepted_values: {arguments: {values: [ad, store_ad, name, career_board]}}
-      - name: board_organisation_numbers
-        data_type: VARCHAR[]
-        description: 'Attribute: For ATS ads, all legal organisation numbers listing this URL on the latest crawl day.'
-      - name: location_sk
-        data_type: VARCHAR
-        description: 'FK: Surrogate key to dim_location.location_sk.'
-        data_tests:
-          - not_null
-          - relationships: {arguments: {to: ref('dim_location'), field: location_sk}}
-      - name: employer_as_written
-        data_type: VARCHAR
-        description: 'Attribute: Employer name (or ATS board slug) as reported by the source.'
-      - name: board
-        data_type: VARCHAR
-        description: 'Attribute: ATS career board identifier when source = ats.'
-      - name: title
-        data_type: VARCHAR
-        description: 'Attribute: Advertisement headline / job title.'
-      - name: description
-        data_type: VARCHAR
-        description: 'Attribute: Full PII-redacted ad text when available (Platsbanken store, ATS).'
-      - name: brief
-        data_type: VARCHAR
-        description: 'Attribute: Short summary text when available (JobAd Links, JSearch).'
-      - name: text_origin
-        data_type: VARCHAR
-        description: 'Attribute: Origin of description text (e.g. description.text or plain-text conversion).'
-      - name: contact_redactions
-        data_type: INTEGER
-        description: 'Measure: Number of contact details redacted from description.'
-      - name: competencies
-        data_type: VARCHAR[]
-        description: 'Attribute: JobTech enrichment competencies list for JobAd Links ads.'
-      - name: experience
-        data_type: VARCHAR
-        description: 'Attribute: Experience text from JobAd Links when present.'
-      - name: occupation
-        data_type: VARCHAR
-        description: 'Attribute: JobTech occupation label (retained as text until Phase 5).'
-      - name: employment_type
-        data_type: VARCHAR
-        description: 'Attribute: Employment type label.'
-      - name: working_hours
-        data_type: VARCHAR
-        description: 'Attribute: Working hours label.'
-      - name: workplace_model
-        data_type: VARCHAR
-        description: 'Attribute: Workplace model label (remote/hybrid/onsite).'
-      - name: country
-        data_type: VARCHAR
-        description: 'Attribute: Workplace country code or name.'
-      - name: municipality
-        data_type: VARCHAR
-        description: 'Attribute: Workplace municipality.'
-      - name: region
-        data_type: VARCHAR
-        description: 'Attribute: Workplace county / region.'
-      - name: location_raw
-        data_type: VARCHAR
-        description: 'Attribute: Unparsed location string (ATS / JSearch).'
-      - name: source_url
-        data_type: VARCHAR
-        description: 'Attribute: Public listing URL (https).'
-      - name: application_url
-        data_type: VARCHAR
-        description: 'Attribute: Direct application URL (https) when available.'
-      - name: links_json
-        data_type: VARCHAR
-        description: 'Attribute: JSON-encoded list of external board links for JobAd Links and JSearch.'
-      - name: duplicate_of
-        data_type: VARCHAR
-        description: 'Attribute: Lowest Platsbanken ad_id with identical employer, title and text; null for primary copy.'
-      - name: content_hash
-        data_type: VARCHAR
-        description: 'Attribute: SHA-256 hash of displayed ad fields.'
-      - name: published_date
-        data_type: DATE
-        description: 'FK: Publication date in dim_date.date_day.'
-        data_tests:
-          - relationships: {arguments: {to: ref('dim_date'), field: date_day}}
-      - name: published_at
-        data_type: TIMESTAMP
-        description: 'Attribute: Publication timestamp (Stockholm local time for Platsbanken).'
-      - name: first_seen_date
-        data_type: DATE
-        description: 'Attribute: First date the ad was observed.'
-      - name: first_seen_at
-        data_type: TIMESTAMP WITH TIME ZONE
-        description: 'Attribute: First observation timestamp (UTC) when recorded.'
-      - name: last_seen_date
-        data_type: DATE
-        description: 'Attribute: Latest date the ad was observed.'
-      - name: removed_date
-        data_type: DATE
-        description: 'Attribute: Date the ad was removed or closed; null while open.'
-      - name: removed_at
-        data_type: TIMESTAMP
-        description: 'Attribute: Removal timestamp (Stockholm local time for Platsbanken).'
-      - name: application_deadline_date
-        data_type: DATE
-        description: 'Attribute: Application deadline date; null when none given.'
-      - name: application_deadline_at
-        data_type: TIMESTAMP
-        description: 'Attribute: Application deadline timestamp (Stockholm local time for Platsbanken).'
-      - name: is_open
-        data_type: BOOLEAN
-        description: 'Attribute: True when the ad is currently open under its source rules.'
-        data_tests: [not_null]
-      - name: is_expired
-        data_type: BOOLEAN
-        description: 'Attribute: True when the application deadline has passed.'
-        data_tests: [not_null]
-      - name: is_duplicate
-        data_type: BOOLEAN
-        description: 'Attribute: True when duplicate_of is set. Filter WHERE NOT is_duplicate in all counts.'
-        data_tests: [not_null]
-      - name: is_data_it
-        data_type: BOOLEAN
-        description: 'Attribute: True when the ad belongs to Swedish Data/IT.'
-        data_tests: [not_null]
-      - name: is_on_platsbanken
-        data_type: BOOLEAN
-        description: 'Attribute: True for Platsbanken ads and JobAd Links ads that carry a platsbanken_id.'
-        data_tests: [not_null]
-      - name: is_links_only
-        data_type: BOOLEAN
-        description: 'Attribute: True for current JobAd Links ads not matched to Platsbanken.'
-        data_tests: [not_null]
-      - name: is_in_sweden_active
-        data_type: BOOLEAN
-        description: 'Attribute: True for active Swedish roles (used for broader ATS canonical coverage).'
-        data_tests: [not_null]
-      - name: source_updated_at
-        data_type: TIMESTAMP
-        description: 'Lineage: Source-reported last-changed timestamp (Platsbanken changed).'
-      - name: row_changed_at
-        data_type: TIMESTAMP WITH TIME ZONE
-        description: 'Lineage: Latest observed new/changed content event timestamp.'
-      - name: source_file
-        data_type: VARCHAR
-        description: 'Lineage: Raw file path under warehouse/raw/ when manifest-tracked.'
-      - name: ingested_at
-        data_type: TIMESTAMP WITH TIME ZONE
-        description: 'Lineage: Fetch timestamp when the source content was ingested.'
-        data_tests: [not_in_future]
-      - name: built_at
-        data_type: TIMESTAMP WITH TIME ZONE
-        description: 'Lineage: dbt run_started_at timestamp. Never exported to JSON.'
-        data_tests: [not_null]
-
-  - name: bridge_job_ad_skill
-    description: >-
-      Bridge table: one row per (job_ad_sk, skill) detected across Platsbanken (store + archive),
-      JobAd Links (current), and ATS career boards (open Data/IT), using the shared
-      technology_patterns seed vocabulary. Replaces silver.int_ad_skills.
-    config:
-      contract: {enforced: true}
+- name: dim_location
+  description: Location dimension of distinct (country, municipality, region) tuples observed across job ads, plus an explicit
+    'unknown' row for ads without location attributes.
+  config:
+    contract:
+      enforced: true
+  columns:
+  - name: location_sk
+    data_type: VARCHAR
+    description: 'PK: NULL-safe deterministic MD5 surrogate key of (country, municipality, region).'
     data_tests:
-      - unique_combination:
-          arguments:
-            columns: [job_ad_sk, skill]
-    columns:
-      - name: job_ad_sk
-        data_type: VARCHAR
-        description: 'PK / FK: Surrogate key to fact_job_ad.job_ad_sk.'
-        data_tests:
-          - not_null
-          - relationships: {arguments: {to: ref('fact_job_ad'), field: job_ad_sk}}
-      - name: source
-        data_type: VARCHAR
-        description: 'Attribute: Source system (platsbanken, job_links, ats).'
-        data_tests:
-          - not_null
-          - accepted_values: {arguments: {values: [platsbanken, job_links, ats]}}
-      - name: external_job_id
-        data_type: VARCHAR
-        description: 'Attribute: Source-scoped listing identifier.'
-        data_tests: [not_null]
-      - name: raw_external_id
-        data_type: VARCHAR
-        description: 'Attribute: Raw source identifier.'
-        data_tests: [not_null]
-      - name: organisation_number
-        data_type: VARCHAR
-        description: 'Attribute: Legal organisation number of the ad when resolved.'
-      - name: published_date
-        data_type: DATE
-        description: 'Attribute: Publication (or observation) date of the ad.'
-      - name: is_open
-        data_type: BOOLEAN
-        description: 'Attribute: True when the ad is currently open.'
-        data_tests: [not_null]
-      - name: skill
-        data_type: VARCHAR
-        description: 'PK: Canonical technology skill name from technology_patterns.'
-        data_tests: [not_null]
-      - name: match_method
-        data_type: VARCHAR
-        description: 'Attribute: How the technology mention was matched (regex_text, archive_tag, regex_text_and_competencies).'
-        data_tests:
-          - not_null
-          - accepted_values: {arguments: {values: [regex_text, archive_tag, regex_text_and_competencies]}}
-      - name: ingested_at
-        data_type: TIMESTAMP WITH TIME ZONE
-        description: 'Lineage: Fetch timestamp from the underlying ad.'
-        data_tests: [not_in_future]
-      - name: built_at
-        data_type: TIMESTAMP WITH TIME ZONE
-        description: 'Lineage: dbt run_started_at timestamp. Never exported to JSON.'
-        data_tests: [not_null]
-
-  - name: mart_job_ad_time_to_close
-    description: Days from publication to removal of the removed Data/IT Platsbanken store ads (removed in the last 30 days, first copies only), per occupation and outcome (before_deadline, to_deadline, no_deadline, all), with all for every occupation. The median is null under 20 ads.
-    config:
-      contract: {enforced: true}
+    - unique
+    - not_null
+  - name: country
+    data_type: VARCHAR
+    description: 'NK: Country code or label as reported by the source; null on the unknown row.'
+  - name: municipality
+    data_type: VARCHAR
+    description: 'NK: Municipality name; null when unknown.'
+  - name: region
+    data_type: VARCHAR
+    description: 'NK: County / region name; null when unknown.'
+  - name: municipality_code
+    data_type: VARCHAR
+    description: 'Attribute: SCB municipality code (null until job search sources provide it).'
+  - name: is_unknown
+    data_type: BOOLEAN
+    description: 'Attribute: true only on the explicit unknown location row.'
     data_tests:
-      - unique_combination:
-          arguments:
-            columns: [occupation, outcome]
-    columns:
-      - name: occupation
-        data_type: VARCHAR
-        description: 'PK: JobTech occupation label, or all for every occupation.'
-      - name: outcome
-        data_type: VARCHAR
-        description: 'PK: before_deadline, to_deadline, no_deadline or all.'
-        data_tests:
-          - accepted_values:
-              arguments: {values: [before_deadline, to_deadline, no_deadline, all]}
-      - name: ad_count
-        data_type: BIGINT
-        description: 'Measure, additive over occupations and outcomes: removed ads counted.'
-        data_tests: [not_null]
-      - name: median_days_open
-        data_type: DOUBLE
-        description: 'Measure, non-additive: median days from publication day to removal day; null under 20 ads.'
-      - name: built_at
-        data_type: TIMESTAMP WITH TIME ZONE
-        description: 'Lineage: dbt run_started_at timestamp. Never exported to JSON.'
-        data_tests: [not_null]
-
-  - name: fact_source_run
-    description: Unified append-only source run log across all Bronze sources. Replaces mart_job_assistant_runs_daily and int_job_assistant_runs.
-    config:
-      contract: {enforced: true}
-    columns:
-      - name: run_id
-        data_type: VARCHAR
-        description: 'PK: Source run UUID or deterministic MD5 for migrated legacy runs.'
-        data_tests: [unique, not_null]
-      - name: github_run_id
-        data_type: VARCHAR
-        description: 'Attribute: GitHub Actions run ID linking to stg_raw_file.run_id when run in CI.'
-      - name: source
-        data_type: VARCHAR
-        description: 'Attribute: Source system identifier (e.g. jobtech_jobstream, jobtech_links, ats_boards, jsearch, ted).'
-        data_tests: [not_null]
-      - name: partition_key
-        data_type: VARCHAR
-        description: 'Attribute: Partition key for the run.'
-        data_tests: [not_null]
-      - name: date_day
-        data_type: DATE
-        description: 'FK: UTC date the run started.'
-        data_tests: [not_null]
-      - name: started_at
-        data_type: TIMESTAMP WITH TIME ZONE
-        description: 'Attribute: UTC timestamp when the run started.'
-        data_tests: [not_null]
-      - name: finished_at
-        data_type: TIMESTAMP WITH TIME ZONE
-        description: 'Attribute: UTC timestamp when the run finished.'
-      - name: outcome
-        data_type: VARCHAR
-        description: 'Attribute: Run outcome.'
-        data_tests:
-          - not_null
-          - accepted_values:
-              arguments: {values: [succeeded, partial_success, degraded, failed, skipped_cached, skipped_disabled]}
-      - name: records_fetched
-        data_type: INTEGER
-        description: 'Measure: Total records fetched in the run.'
-      - name: records_new
-        data_type: INTEGER
-        description: 'Measure: New records observed.'
-      - name: records_updated
-        data_type: INTEGER
-        description: 'Measure: Existing records updated.'
-      - name: records_closed
-        data_type: INTEGER
-        description: 'Measure: Records closed or removed.'
-      - name: records_unchanged
-        data_type: INTEGER
-        description: 'Measure: Records unchanged.'
-      - name: cursor_before
-        data_type: VARCHAR
-        description: 'Attribute: Cursor value before the run.'
-      - name: cursor_after
-        data_type: VARCHAR
-        description: 'Attribute: Cursor value after the run.'
-      - name: http_status
-        data_type: INTEGER
-        description: 'Attribute: HTTP status code if recorded.'
-      - name: error_code
-        data_type: VARCHAR
-        description: 'Attribute: Short error code on failure.'
-      - name: error_message
-        data_type: VARCHAR
-        description: 'Attribute: Error detail on failure.'
-      - name: ingested_at
-        data_type: TIMESTAMP WITH TIME ZONE
-        description: 'Lineage: Ingestion timestamp of the run record.'
-        data_tests: [not_in_future]
-      - name: built_at
-        data_type: TIMESTAMP WITH TIME ZONE
-        description: 'Lineage: dbt run_started_at timestamp. Never exported to JSON.'
-        data_tests: [not_null]
-
-  # The employer star: dim_organisation keyed by organisation_sk, dim_date by date_day,
-  # dim_location by location_sk, dim_job by canonical_job_id, and one unified ad fact (fact_job_ad).
-  - name: dim_organisation
-    description: >-
-      Descriptive employer dimension: one row per legal entity (md5('org:' || organisation_number)),
-      name-only employer without an organisation number (md5('name:' || job_match_key(name))),
-      plus an explicit unknown row (md5('unknown')). Counts live in mart_organisation_current.
-    config:
-      contract: {enforced: true}
-    columns:
-      - name: organisation_sk
-        data_type: VARCHAR
-        description: 'PK: Deterministic NULL-safe MD5 surrogate key.'
-        data_tests: [unique, not_null]
-      - name: organisation_number
-        data_type: VARCHAR
-        description: 'NK: 10-digit Swedish legal entity number; null for name-only and unknown rows.'
-        data_tests:
-          - unique: {config: {where: "organisation_number is not null"}}
-      - name: name
-        data_type: VARCHAR
-        description: 'Attribute: Preferred display name by source precedence (ads, career_board, ted, register).'
-      - name: name_source
-        data_type: VARCHAR
-        description: 'Attribute: Source providing name (ads, career_board, ted, register).'
-      - name: legal_name
-        data_type: VARCHAR
-        description: 'Attribute: Registered legal name from SCB.'
-      - name: trade_name
-        data_type: VARCHAR
-        description: 'Attribute: Trade name from SCB when distinct from legal_name.'
-      - name: domain
-        data_type: VARCHAR
-        description: 'Attribute: Primary web domain when known.'
-      - name: aliases
-        data_type: VARCHAR[]
-        description: 'Attribute: All distinct names observed across sources.'
-        data_tests: [not_null]
-      - name: sector
-        data_type: VARCHAR
-        description: 'Attribute: Institutional sector derived from organisation_number prefix, or unknown.'
-        data_tests:
-          - not_null
-          - accepted_values:
-              arguments: {values: [public, company, cooperative, nonprofit, partnership, foreign, other, unknown]}
-      - name: legal_form
-        data_type: VARCHAR
-        description: 'Attribute: Legal form from SCB.'
-      - name: is_active
-        data_type: BOOLEAN
-        description: 'Attribute: Active status in SCB register.'
-      - name: registered_date
-        data_type: DATE
-        description: 'Attribute: Registration date in SCB register.'
-      - name: has_insolvency_warning
-        data_type: BOOLEAN
-        description: 'Attribute: True when register signals bankruptcy/insolvency.'
-      - name: business_description
-        data_type: VARCHAR
-        description: 'Attribute: Registered business activity description.'
-      - name: hq_city
-        data_type: VARCHAR
-        description: 'Attribute: Registered headquarters municipality/city.'
-      - name: sni_code
-        data_type: VARCHAR
-        description: 'Attribute: Primary SNI industry code.'
-      - name: sni_text
-        data_type: VARCHAR
-        description: 'Attribute: Primary SNI industry label.'
-      - name: section_code
-        data_type: VARCHAR
-        description: 'Attribute: SNI top-level section letter.'
-      - name: section_text
-        data_type: VARCHAR
-        description: 'Attribute: SNI top-level section label.'
-      - name: report_year_end
-        data_type: DATE
-        description: 'Attribute: Latest digital annual report fiscal year end.'
-      - name: revenue
-        data_type: DOUBLE
-        description: 'Attribute: Latest reported annual net revenue (SEK).'
-      - name: profit
-        data_type: DOUBLE
-        description: 'Attribute: Latest reported annual profit (SEK).'
-      - name: employees
-        data_type: DOUBLE
-        description: 'Attribute: Latest reported average employee count.'
-      - name: kind
-        data_type: VARCHAR
-        description: 'Attribute: Published employer kind classification.'
-      - name: is_intermediary
-        data_type: BOOLEAN
-        description: 'Attribute: True for staffing/consultancy intermediaries.'
-        data_tests: [not_null]
-      - name: is_unknown
-        data_type: BOOLEAN
-        description: 'Attribute: True only on the explicit unknown row.'
-        data_tests: [not_null]
-      - name: ingested_at
-        data_type: TIMESTAMP WITH TIME ZONE
-        description: 'Lineage: Latest fetch timestamp among ads referencing this organisation.'
-        data_tests: [not_in_future]
-      - name: built_at
-        data_type: TIMESTAMP WITH TIME ZONE
-        description: 'Lineage: dbt run_started_at timestamp. Never exported to JSON.'
-        data_tests: [not_null]
-
-  - name: dim_date
-    description: Calendar day dimension from the earliest observed fact to at least 60 days ahead. Replaces dim_calendar_day.
-    config:
-      contract: {enforced: true}
-    columns:
-      - name: date_day
-        data_type: DATE
-        description: 'PK: Calendar date.'
-        data_tests: [unique, not_null]
-      - name: year
-        data_type: INTEGER
-        description: 'Attribute: Calendar year.'
-        data_tests: [not_null]
-      - name: month
-        data_type: INTEGER
-        description: 'Attribute: Calendar month (1-12).'
-        data_tests: [not_null]
-      - name: month_start_date
-        data_type: DATE
-        description: 'Attribute: First day of the calendar month.'
-        data_tests: [not_null]
-      - name: year_month
-        data_type: VARCHAR
-        description: 'Attribute: YYYY-MM formatted year and month.'
-        data_tests: [not_null]
-      - name: iso_weekday
-        data_type: INTEGER
-        description: 'Attribute: ISO weekday (1 = Monday .. 7 = Sunday).'
-        data_tests: [not_null]
-      - name: iso_week
-        data_type: VARCHAR
-        description: 'Attribute: ISO week string (YYYY-Www).'
-        data_tests: [not_null]
-      - name: built_at
-        data_type: TIMESTAMP WITH TIME ZONE
-        description: 'Lineage: dbt run_started_at timestamp. Never exported to JSON.'
-        data_tests: [not_null]
-  - name: fact_organisation_ads_yearly
-    description: Archived Data/IT ad counts per legal entity and publication year (from 2021). Replaces fct_org_year_ads.
-    config:
-      contract: {enforced: true}
+    - not_null
+  - name: ingested_at
+    data_type: TIMESTAMP WITH TIME ZONE
+    description: 'Lineage: latest fetch timestamp among ads referencing this location.'
     data_tests:
-      - unique_combination:
-          arguments:
-            columns: [organisation_number, year]
-    columns:
-      - name: organisation_sk
-        data_type: VARCHAR
-        description: 'FK: Deterministic surrogate key.'
-        data_tests: [not_null]
-      - name: organisation_number
-        data_type: VARCHAR
-        description: 'PK: 10-digit legal entity number.'
-        data_tests: [not_null]
-      - name: year
-        data_type: INTEGER
-        description: 'PK: Publication year.'
-        data_tests: [not_null]
-      - name: ad_count
-        data_type: BIGINT
-        description: 'Measure: Data/IT ads published in this year.'
-        data_tests: [not_null]
-      - name: built_at
-        data_type: TIMESTAMP WITH TIME ZONE
-        description: 'Lineage: dbt run_started_at timestamp. Never exported to JSON.'
-        data_tests: [not_null]
-
-  - name: fact_ted_award
-    description: >-
-      One row per TED public IT award notice and winning Swedish legal entity. Replaces
-      fct_org_ted_awards. eForms results preferred over search metadata (result_source).
-    config:
-      contract: {enforced: true}
+    - not_in_future
+  - name: built_at
+    data_type: TIMESTAMP WITH TIME ZONE
+    description: 'Lineage: dbt run_started_at timestamp. Never exported to JSON.'
     data_tests:
-      - unique_combination:
-          arguments:
-            columns: [publication_number, organisation_number]
-    columns:
-      - name: publication_number
-        data_type: VARCHAR
-        description: 'PK: TED notice publication number.'
-        data_tests: [not_null]
-      - name: organisation_sk
-        data_type: VARCHAR
-        description: 'FK: Surrogate key to dim_organisation.organisation_sk.'
-        data_tests:
-          - not_null
-          - relationships: {arguments: {to: ref('dim_organisation'), field: organisation_sk}}
-      - name: organisation_number
-        data_type: VARCHAR
-        description: 'PK / FK: Winning legal entity number.'
-        data_tests:
-          - not_null
-          - relationships: {arguments: {to: ref('dim_organisation'), field: organisation_number}}
-      - name: published_date
-        data_type: DATE
-        description: 'FK: TED notice publication date in dim_date.'
-        data_tests:
-          - not_null
-          - relationships: {arguments: {to: ref('dim_date'), field: date_day}}
-      - name: winner_decision_date
-        data_type: DATE
-        description: 'Attribute: Winner decision date when stated.'
-      - name: contract_signed_date
-        data_type: DATE
-        description: 'Attribute: Contract signing date when stated.'
-      - name: lot_count
-        data_type: BIGINT
-        description: 'Measure: Number of lots won by this organisation on the notice.'
-      - name: is_framework_agreement
-        data_type: BOOLEAN
-        description: 'Attribute: True when the award is a framework agreement.'
-      - name: awarded_value
-        data_type: DOUBLE
-        description: 'Measure: Awarded value stated on the organisation''s own tenders.'
-      - name: awarded_value_currency
-        data_type: VARCHAR
-        description: 'Attribute: Currency code for awarded_value.'
-      - name: winner_name
-        data_type: VARCHAR
-        description: 'Attribute: Winner name as written in TED.'
-      - name: buyer_organisation_number
-        data_type: VARCHAR
-        description: 'Attribute: Contracting authority legal number when known.'
-      - name: buyer_name
-        data_type: VARCHAR
-        description: 'Attribute: Contracting authority name.'
-      - name: notice_value
-        data_type: DOUBLE
-        description: 'Attribute: Total notice value (repeats across winners; never sum).'
-      - name: notice_currency
-        data_type: VARCHAR
-        description: 'Attribute: Currency code for notice_value.'
-      - name: first_observed_at
-        data_type: TIMESTAMP
-        description: 'Attribute: First observation timestamp for the notice.'
-      - name: lots_json
-        data_type: VARCHAR
-        description: 'Attribute: JSON-encoded list of won lot objects.'
-      - name: places_json
-        data_type: VARCHAR
-        description: 'Attribute: JSON-encoded list of performance place objects.'
-      - name: winners_on_notice
-        data_type: BIGINT
-        description: 'Measure: Total winning organisations on this notice.'
-      - name: cpv_codes
-        data_type: VARCHAR[]
-        description: 'Attribute: CPV procurement classification codes.'
-      - name: ojs_number
-        data_type: VARCHAR
-        description: 'Attribute: Official Journal S issue number.'
-      - name: notice_title
-        data_type: VARCHAR
-        description: 'Attribute: Notice title.'
-      - name: notice_text
-        data_type: VARCHAR
-        description: 'Attribute: Notice description text.'
-      - name: notice_skills_json
-        data_type: VARCHAR
-        description: 'Attribute: JSON-encoded list of matched technology skills.'
-      - name: result_source
-        data_type: VARCHAR
-        description: 'Attribute: eforms or search.'
-        data_tests:
-          - accepted_values: {arguments: {values: [eforms, search]}}
-      - name: built_at
-        data_type: TIMESTAMP WITH TIME ZONE
-        description: 'Lineage: dbt run_started_at timestamp. Never exported to JSON.'
-        data_tests: [not_null]
-
-  - name: fact_career_board_daily
-    description: Daily crawl status per watched ATS career board. Replaces fct_org_career_board_days.
-    config:
-      contract: {enforced: true}
+    - not_null
+- name: fact_job_ad
+  description: 'Unified job advertisement fact across Platsbanken (store + archive), JobAd Links, employer ATS career boards,
+    and JSearch (one row per ad per source). Replaces fct_org_job_ads, fct_org_link_ads, fct_org_career_positions, bridge_job_source_references,
+    mart_job_assistant_ads, mart_job_assistant_texts, and mart_job_links_only. DUPLICATE RULE: Platsbanken store duplicates
+    (duplicate_of is not null) are retained with is_duplicate = true for ads.json parity; every count or aggregation MUST
+    filter `WHERE NOT is_duplicate`.'
+  config:
+    contract:
+      enforced: true
+  columns:
+  - name: job_ad_sk
+    data_type: VARCHAR
+    description: 'PK: NULL-safe deterministic MD5 surrogate key of (source, external_job_id).'
     data_tests:
-      - unique_combination:
-          arguments:
-            columns: [date_day, board]
-    columns:
-      - name: date_day
-        data_type: DATE
-        description: 'PK / FK: Crawl date in dim_date.'
-        data_tests:
-          - not_null
-          - relationships: {arguments: {to: ref('dim_date'), field: date_day}}
-      - name: board
-        data_type: VARCHAR
-        description: 'PK: Career board slug.'
-        data_tests: [not_null]
-      - name: system
-        data_type: VARCHAR
-        description: 'Attribute: ATS platform name.'
-      - name: organisation_sk
-        data_type: VARCHAR
-        description: 'FK: Surrogate key to dim_organisation.'
-        data_tests: [not_null]
-      - name: organisation_number
-        data_type: VARCHAR
-        description: 'FK: Legal entity number when resolved.'
-        data_tests:
-          - relationships: {arguments: {to: ref('dim_organisation'), field: organisation_number}}
-      - name: employer_as_written
-        data_type: VARCHAR
-        description: 'Attribute: Employer name as recorded for the board.'
-      - name: sources
-        data_type: VARCHAR[]
-        description: 'Attribute: Discovery sources for this board.'
-      - name: status
-        data_type: VARCHAR
-        description: 'Attribute: Crawl status (ok or failed).'
-        data_tests:
-          - accepted_values: {arguments: {values: [ok, failed]}}
-      - name: position_count
-        data_type: INTEGER
-        description: 'Measure: Positions returned on this crawl.'
-      - name: is_truncated
-        data_type: BOOLEAN
-        description: 'Attribute: True if the crawl hit a pagination cap.'
-      - name: built_at
-        data_type: TIMESTAMP WITH TIME ZONE
-        description: 'Lineage: dbt run_started_at timestamp. Never exported to JSON.'
-        data_tests: [not_null]
-  - name: mart_organisation_current
-    description: >-
-      One row per legal entity in dim_organisation (organisation_number is not null) with current
-      and historical counts per watched source and observation dates. Contains only keys, counts,
-      and dates; join dim_organisation for descriptive attributes.
-    config:
-      contract: {enforced: true}
-    columns:
-      - name: organisation_sk
-        data_type: VARCHAR
-        description: 'PK / FK: Surrogate key to dim_organisation.organisation_sk.'
-        data_tests:
-          - unique
-          - not_null
-          - relationships: {arguments: {to: ref('dim_organisation'), field: organisation_sk}}
-      - name: organisation_number
-        data_type: VARCHAR
-        description: 'NK: 10-digit legal entity number.'
-        data_tests: [unique, not_null]
-      - name: ad_count
-        data_type: BIGINT
-        description: 'Measure: Total non-duplicate Platsbanken Data/IT ads (store + archive).'
-        data_tests: [not_null]
-      - name: open_ad_count
-        data_type: BIGINT
-        description: 'Measure: Currently open non-duplicate Platsbanken Data/IT ads.'
-        data_tests: [not_null]
-      - name: first_ad_date
-        data_type: DATE
-        description: 'Attribute: Earliest Platsbanken ad publication date.'
-      - name: last_ad_date
-        data_type: DATE
-        description: 'Attribute: Latest Platsbanken ad publication date.'
-      - name: link_ad_count
-        data_type: BIGINT
-        description: 'Measure: Total JobAd Links ads tied to this legal entity.'
-        data_tests: [not_null]
-      - name: open_elsewhere_count
-        data_type: BIGINT
-        description: 'Measure: Currently open JobAd Links ads not on Platsbanken.'
-        data_tests: [not_null]
-      - name: links_day
-        data_type: DATE
-        description: 'Attribute: Latest JobAd Links snapshot date.'
-      - name: career_board_count
-        data_type: BIGINT
-        description: 'Measure: Distinct watched ATS career boards tied to this legal entity.'
-        data_tests: [not_null]
-      - name: career_board_open_count
-        data_type: BIGINT
-        description: 'Measure: Open Swedish Data/IT positions on career_board_day; null if no board answered.'
-      - name: career_board_day
-        data_type: DATE
-        description: 'Attribute: Latest ATS crawl date.'
-      - name: ted_award_count
-        data_type: BIGINT
-        description: 'Measure: Total TED public IT award notices won.'
-        data_tests: [not_null]
-      - name: last_award_published_date
-        data_type: DATE
-        description: 'Attribute: Latest TED award publication date.'
-      - name: built_at
-        data_type: TIMESTAMP WITH TIME ZONE
-        description: 'Lineage: dbt run_started_at timestamp. Never exported to JSON.'
-        data_tests: [not_null]
-  - name: mart_organisation_skill
-    description: >-
-      One row per legal entity and technology skill observed across Platsbanken, JobAd Links,
-      and career-board postings. Replaces mart_org_skills.
+    - unique
+    - not_null
+  - name: source
+    data_type: VARCHAR
+    description: 'NK: Source system (platsbanken, job_links, ats, jsearch).'
     data_tests:
-      - unique_combination:
-          arguments:
-            columns: [organisation_number, skill]
-    columns:
-      - name: organisation_number
-        data_tests:
-          - not_null
-          - relationships:
-              arguments: {to: ref('dim_organisation'), field: organisation_number}
-      - name: skill
-        data_tests: [not_null]
-  - name: dim_job
-    description: >-
-      Canonical deduplicated job dimension across Platsbanken, JobAd Links, ATS boards and JSearch.
-      Replaces mart_canonical_jobs with proper date/timestamp types and lineage columns.
-    config:
-      contract: {enforced: true}
-    columns:
-      - name: canonical_job_id
-        data_type: VARCHAR
-        description: 'PK: Stable canonical job identifier (safe for D1 and URLs).'
-        data_tests: [unique, not_null]
-      - name: organisation_sk
-        data_type: VARCHAR
-        description: 'FK: Deterministic surrogate key to dim_organisation.organisation_sk.'
-        data_tests:
-          - not_null
-          - relationships: {arguments: {to: ref('dim_organisation'), field: organisation_sk}}
-      - name: organisation_number
-        data_type: VARCHAR
-        description: 'Attribute: 10-digit Luhn-validated Swedish legal entity number when known.'
-      - name: employer_name
-        data_type: VARCHAR
-        description: 'Attribute: Employer name from canonical source.'
-      - name: title
-        data_type: VARCHAR
-        description: 'Attribute: Vacancy title / headline.'
-      - name: normalized_title
-        data_type: VARCHAR
-        description: 'Attribute: Whitespace-collapsed lowercased title.'
-      - name: municipality
-        data_type: VARCHAR
-        description: 'Attribute: Workplace municipality when known.'
-      - name: region
-        data_type: VARCHAR
-        description: 'Attribute: Workplace county when known.'
-      - name: published_date
-        data_type: DATE
-        description: 'Attribute: Earliest reliable publication date across merged sources.'
-      - name: first_seen_date
-        data_type: DATE
-        description: 'Attribute: Earliest observation date across merged sources.'
-      - name: first_seen_at
-        data_type: TIMESTAMP WITH TIME ZONE
-        description: 'Attribute: Earliest observation timestamp (UTC) when sub-day precision exists.'
-      - name: last_seen_date
-        data_type: DATE
-        description: 'Attribute: Latest observation date across merged sources.'
-      - name: last_seen_at
-        data_type: TIMESTAMP
-        description: 'Attribute: Latest observation timestamp when sub-day precision exists.'
-      - name: application_deadline_date
-        data_type: DATE
-        description: 'Attribute: Application deadline date when known.'
-      - name: application_deadline_at
-        data_type: TIMESTAMP
-        description: 'Attribute: Application deadline timestamp when sub-day precision exists.'
-      - name: closed_date
-        data_type: DATE
-        description: 'Attribute: Removal or close date when closed.'
-      - name: closed_at
-        data_type: TIMESTAMP
-        description: 'Attribute: Removal or close timestamp when sub-day precision exists.'
-      - name: current_status
-        data_type: VARCHAR
-        description: 'Attribute: open, expired or closed.'
-        data_tests:
-          - not_null
-          - accepted_values: {arguments: {values: [open, expired, closed]}}
-      - name: canonical_source
-        data_type: VARCHAR
-        description: 'Attribute: Primary source owning this canonical job.'
-        data_tests:
-          - not_null
-          - accepted_values: {arguments: {values: [platsbanken, job_links, ats, jsearch]}}
-      - name: source_url
-        data_type: VARCHAR
-        description: 'Attribute: Primary public listing URL.'
-      - name: application_url
-        data_type: VARCHAR
-        description: 'Attribute: Preferred direct employer ATS or application URL.'
-      - name: source_count
-        data_type: BIGINT
-        description: 'Measure: Number of distinct source listings merged into this canonical job.'
-        data_tests: [not_null]
-      - name: merged_ids_json
-        data_type: VARCHAR
-        description: 'Attribute: JSON array of all merged source IDs.'
-        data_tests: [not_null]
-      - name: data_quality_score
-        data_type: DOUBLE
-        description: 'Measure: Structured completeness score in [0.0, 1.0].'
-        data_tests: [not_null]
-      - name: is_data_it
-        data_type: BOOLEAN
-        description: 'Attribute: True when the vacancy belongs to Data/IT (allows broader non-IT warehouse coverage).'
-        data_tests: [not_null]
-      - name: row_changed_at
-        data_type: TIMESTAMP WITH TIME ZONE
-        description: 'Lineage: Latest observed content-change timestamp across member ads.'
-      - name: ingested_at
-        data_type: TIMESTAMP WITH TIME ZONE
-        description: 'Lineage: Latest fetch timestamp across member ads.'
-        data_tests: [not_in_future]
-      - name: built_at
-        data_type: TIMESTAMP WITH TIME ZONE
-        description: 'Lineage: dbt run_started_at timestamp. Never exported to JSON.'
-        data_tests: [not_null]
-  - name: fact_job_lifecycle_event
-    description: >-
-      Append-only lifecycle events (discovered, updated, missing_in_feed, closed, reopened,
-      merged) across Platsbanken, JobAd Links, ATS career boards and JSearch. Stored once in gold;
-      replaces stg_job_assistant_ad_events, int_job_lifecycle_events, and fct_job_lifecycle_events.
-    config:
-      contract: {enforced: true}
-    columns:
-      - name: event_sk
-        data_type: VARCHAR
-        description: 'PK: Deterministic NULL-safe MD5 surrogate key.'
-        data_tests: [unique, not_null]
-      - name: canonical_job_id
-        data_type: VARCHAR
-        description: 'Attribute: Canonical job identifier.'
-        data_tests: [not_null]
-      - name: source
-        data_type: VARCHAR
-        description: 'Attribute: Source name (platsbanken, job_links, ats, jsearch).'
-        data_tests:
-          - not_null
-          - accepted_values: {arguments: {values: [platsbanken, job_links, ats, jsearch]}}
-      - name: external_job_id
-        data_type: VARCHAR
-        description: 'Attribute: Source-scoped listing identifier.'
-        data_tests: [not_null]
-      - name: run_id
-        data_type: VARCHAR
-        description: 'FK: Source run ID when known.'
-      - name: event_type
-        data_type: VARCHAR
-        description: 'Attribute: Lifecycle transition type.'
-        data_tests:
-          - not_null
-          - accepted_values:
-              arguments: {values: [discovered, updated, missing_in_feed, closed, reopened, merged]}
-      - name: event_date
-        data_type: DATE
-        description: 'Attribute: UTC date when the event was observed.'
-        data_tests: [not_null]
-      - name: event_at
-        data_type: TIMESTAMP WITH TIME ZONE
-        description: 'Attribute: Sub-day UTC timestamp when available (Platsbanken, closed JSearch).'
-      - name: source_published_date
-        data_type: DATE
-        description: 'Attribute: Source publication date when known.'
-      - name: content_hash
-        data_type: VARCHAR
-        description: 'Attribute: Content hash associated with the event when available.'
-      - name: details_json
-        data_type: VARCHAR
-        description: 'Attribute: JSON metadata (missed_runs, match_rule, merged_from_id, raw_event).'
-      - name: ingested_at
-        data_type: TIMESTAMP WITH TIME ZONE
-        description: 'Lineage: Ingestion timestamp of the underlying record.'
-        data_tests: [not_in_future]
-      - name: built_at
-        data_type: TIMESTAMP WITH TIME ZONE
-        description: 'Lineage: dbt run_started_at timestamp. Never exported to JSON.'
-        data_tests: [not_null]
-
-  - name: mart_source_performance
-    description: >-
-      Per-source coverage, exclusivity, discovery latency, pairwise overlap, data quality, run
-      reliability and estimated cost per exclusive job across 7d, 30d and all-time windows.
-      Replaces mart_source_intelligence.
-    config:
-      contract: {enforced: true}
+    - not_null
+    - accepted_values:
+        arguments:
+          values:
+          - platsbanken
+          - job_links
+          - ats
+          - jsearch
+  - name: source_origin
+    data_type: VARCHAR
+    description: 'Attribute: store (live ingest) or archive (historical archive).'
     data_tests:
-      - unique_combination:
-          arguments:
-            columns: [window_label, source]
-    columns:
-      - name: window_label
-        data_type: VARCHAR
-        data_tests:
-          - not_null
-          - accepted_values: {arguments: {values: ['7d', '30d', 'all']}}
-      - name: source
-        data_type: VARCHAR
-        data_tests:
-          - not_null
-          - accepted_values: {arguments: {values: [platsbanken, job_links, ats, jsearch, web_discovery]}}
-      - name: total_listings
-        data_type: BIGINT
-        data_tests: [not_null]
-      - name: unique_canonical_jobs
-        data_type: BIGINT
-        data_tests: [not_null]
-      - name: exclusive_jobs
-        data_type: BIGINT
-        data_tests: [not_null]
-      - name: first_finder_count
-        data_type: BIGINT
-        data_tests: [not_null]
-      - name: first_finder_share
-        data_type: DOUBLE
-        data_tests: [not_null]
-      - name: median_discovery_latency_hours
-        data_type: DOUBLE
-      - name: overlap_matrix_json
-        data_type: VARCHAR
-        data_tests: [not_null]
-      - name: data_quality_avg
-        data_type: DOUBLE
-        data_tests: [not_null]
-      - name: run_success_rate
-        data_type: DOUBLE
-      - name: error_rate
-        data_type: DOUBLE
-      - name: estimated_cost_per_exclusive_job
-        data_type: DOUBLE
-
-  - name: mart_source_coverage_gap
-    description: >-
-      Measured canonical job coverage vs official Platsbanken reference per region, SNI section
-      and occupation, ranked by coverage gap. Replaces mart_market_coverage_gaps.
-    config:
-      contract: {enforced: true}
+    - not_null
+    - accepted_values:
+        arguments:
+          values:
+          - store
+          - archive
+  - name: external_job_id
+    data_type: VARCHAR
+    description: 'NK: Safe source-scoped listing identifier (same safe_external_id rule across all models).'
     data_tests:
-      - unique_combination:
-          arguments:
-            columns: [dimension_type, dimension_key]
-    columns:
-      - name: dimension_type
-        data_type: VARCHAR
-        data_tests:
-          - not_null
-          - accepted_values: {arguments: {values: [region, sni_section, occupation]}}
-      - name: dimension_key
-        data_type: VARCHAR
-        data_tests: [not_null]
-      - name: measured_canonical_jobs
-        data_type: BIGINT
-        data_tests: [not_null]
-      - name: non_platsbanken_jobs
-        data_type: BIGINT
-        data_tests: [not_null]
-      - name: official_reference_ads
-        data_type: BIGINT
-        data_tests: [not_null]
-      - name: coverage_ratio
-        data_type: DOUBLE
-      - name: gap_rank
-        data_type: INTEGER
-        data_tests: [not_null]
-
-  - name: fact_contract_job_match
-    description: >-
-      Explainable contract-to-job matches between TED awards and canonical jobs with sub-scores
-      and explicit non-causal evidence tiering. Stored once in gold; replaces
-      int_contract_job_matches and fct_contract_job_matches.
-    config:
-      contract: {enforced: true}
+    - not_null
+  - name: raw_external_id
+    data_type: VARCHAR
+    description: 'Attribute: Raw source identifier (ad_id, link_id, ATS URL, or jsearch_id).'
     data_tests:
-      - unique_combination:
-          arguments:
-            columns: [publication_number, canonical_job_id]
-    columns:
-      - name: match_sk
-        data_type: VARCHAR
-        description: 'PK: Deterministic NULL-safe MD5 surrogate key of (publication_number, canonical_job_id).'
-        data_tests: [unique, not_null]
-      - name: publication_number
-        data_type: VARCHAR
-        description: 'NK: TED award publication number.'
-        data_tests: [not_null]
-      - name: canonical_job_id
-        data_type: VARCHAR
-        description: 'FK: Canonical job ID in dim_job.'
-        data_tests:
-          - not_null
-          - relationships: {arguments: {to: ref('dim_job'), field: canonical_job_id}}
-      - name: organisation_sk
-        data_type: VARCHAR
-        description: 'FK: Surrogate key to dim_organisation.'
-        data_tests:
-          - not_null
-          - relationships: {arguments: {to: ref('dim_organisation'), field: organisation_sk}}
-      - name: organisation_number
-        data_type: VARCHAR
-        description: 'NK: 10-digit legal entity number.'
-        data_tests: [not_null]
-      - name: award_ref_date
-        data_type: DATE
-        description: 'Attribute: Reference date of the TED award.'
-        data_tests: [not_null]
-      - name: job_published_date
-        data_type: DATE
-        description: 'Attribute: Publication date of the matched job.'
-        data_tests: [not_null]
-      - name: days_after_award
-        data_type: INTEGER
-        description: 'Measure: Days between TED published_date (award_ref_date) and job_published_date (in [-30, 90]).'
-        data_tests: [not_null]
-      - name: is_pre_award
-        data_type: BOOLEAN
-        description: 'Attribute: True when job_published_date precedes TED published_date (excluded from strong_inferred).'
-        data_tests: [not_null]
-      - name: is_framework_agreement
-        data_type: BOOLEAN
-        description: 'Attribute: True when the TED notice is a framework agreement.'
-        data_tests: [not_null]
-      - name: winners_on_notice
-        data_type: INTEGER
-        description: 'Measure: Total winning organisations on the TED notice.'
-        data_tests: [not_null]
-      - name: competing_contracts_count
-        data_type: INTEGER
-        description: 'Measure: Number of distinct TED awards matched to the same canonical_job_id in the window.'
-        data_tests:
-          - not_null
-          - between: {arguments: {min: 1, max: 500}}
-      - name: is_org_exact_match
-        data_type: BOOLEAN
-        description: 'Attribute: True when matched on exact legal organisation number.'
-        data_tests: [not_null]
-      - name: temporal_proximity_score
-        data_type: DOUBLE
-        description: 'Measure: Sub-score for temporal proximity (0.0 for pre-award).'
-        data_tests: [not_null]
-      - name: skill_overlap_score
-        data_type: DOUBLE
-        description: 'Measure: Sub-score for skill overlap.'
-        data_tests: [not_null]
-      - name: matched_skills_json
-        data_type: VARCHAR
-        description: 'Attribute: JSON list of overlapping skills.'
-        data_tests: [not_null]
-      - name: role_cpv_alignment_score
-        data_type: DOUBLE
-        description: 'Measure: Sub-score for CPV-to-role alignment.'
-        data_tests: [not_null]
-      - name: geography_match_score
-        data_type: DOUBLE
-        description: 'Measure: Sub-score for geographic alignment.'
-        data_tests: [not_null]
-      - name: match_score
-        data_type: DOUBLE
-        description: 'Measure: Combined explainable score in [0, 1].'
-        data_tests:
-          - not_null
-          - between: {arguments: {min: 0, max: 1}}
-      - name: evidence_tier
-        data_type: VARCHAR
-        description: 'Attribute: verified_reference, strong_inferred, weak_inferred, or pre_award.'
-        data_tests:
-          - not_null
-          - accepted_values: {arguments: {values: [verified_reference, strong_inferred, weak_inferred, pre_award]}}
-      - name: explanation
-        data_type: VARCHAR
-        description: 'Attribute: Human-readable non-causal explanation.'
-        data_tests: [not_null]
-      - name: ingested_at
-        data_type: TIMESTAMP WITH TIME ZONE
-        description: 'Lineage: Ingestion timestamp of the matched ad.'
-        data_tests: [not_in_future]
-      - name: built_at
-        data_type: TIMESTAMP WITH TIME ZONE
-        description: 'Lineage: dbt run_started_at timestamp. Never exported to JSON.'
-        data_tests: [not_null]
-
-
-  - name: mart_employer_financial_yearly
-    description: 'Gold mart: multi-year financial and workforce history per verified Swedish legal entity with strict YoY comparability guards (350-380 day reporting gap, positive baselines, SEK).'
-    config:
-      contract: {enforced: true}
+    - not_null
+  - name: canonical_job_id
+    data_type: VARCHAR
+    description: 'FK: Canonical deduplicated job ID in dim_job; null for ads outside the canonical window.'
     data_tests:
-      - unique_combination:
-          arguments:
-            columns: [organisation_number, year_end]
-    columns:
-      - name: organisation_sk
-        data_type: VARCHAR
-        description: 'FK to dim_organisation.organisation_sk.'
-        data_tests:
-          - not_null
-          - relationships: {arguments: {to: ref('dim_organisation'), field: organisation_sk}}
-      - name: organisation_number
-        data_type: VARCHAR
-        description: 'NK: 10-digit Luhn-valid Swedish organisation number.'
-        data_tests: [not_null]
-      - name: year_end
-        data_type: DATE
-        description: 'PK part 2: Financial reporting period end date.'
-        data_tests: [not_null]
-      - name: start_date
-        data_type: DATE
-        description: 'Attribute: Verified iXBRL financial reporting period start date when extracted.'
-      - name: fiscal_year
-        data_type: INTEGER
-        description: 'Attribute: Calendar year of year_end.'
-        data_tests: [not_null]
-      - name: period_days
-        data_type: INTEGER
-        description: 'Attribute: Verified reporting period duration in days (year_end - start_date + 1) when start_date is present.'
-      - name: currency
-        data_type: VARCHAR
-        description: 'Attribute: 3-letter ISO 4217 currency code extracted from iXBRL unitRef when present.'
-      - name: revenue
-        data_type: DOUBLE
-        description: 'Measure: Net revenue (Nettoomsättning) in filing currency.'
-      - name: operating_profit
-        data_type: DOUBLE
-        description: 'Measure: Operating profit / EBIT (Rörelseresultat) in filing currency when extracted.'
-      - name: profit
-        data_type: DOUBLE
-        description: 'Measure: Net income (Årets resultat) in filing currency.'
-      - name: equity
-        data_type: DOUBLE
-        description: 'Measure: Total equity (Eget kapital, instant balance-sheet fact) when extracted.'
-      - name: total_assets
-        data_type: DOUBLE
-        description: 'Measure: Total assets (Tillgångar, instant balance-sheet fact) when extracted.'
-      - name: personnel_costs
-        data_type: DOUBLE
-        description: 'Measure: Personnel costs (Personalkostnader) when extracted.'
-      - name: employees
-        data_type: DOUBLE
-        description: 'Measure: Average number of employees (Medelantalet anställda).'
-      - name: profit_margin
-        data_type: DOUBLE
-        description: 'Measure: Net profit margin (profit / revenue) when revenue >= 100,000.'
-      - name: operating_margin
-        data_type: DOUBLE
-        description: 'Measure: Operating margin (operating_profit / revenue) when revenue >= 100,000.'
-      - name: equity_ratio
-        data_type: DOUBLE
-        description: 'Measure: Equity ratio (equity / total_assets) when total_assets >= 100,000.'
-      - name: revenue_per_employee
-        data_type: DOUBLE
-        description: 'Measure: revenue / employees when revenue >= 100,000 and employees > 0.'
-      - name: prev_year_end
-        data_type: DATE
-        description: 'Attribute: Prior reporting period end date for this organisation.'
-      - name: period_gap_days
-        data_type: INTEGER
-        description: 'Attribute: Days elapsed between prev_year_end and year_end.'
-      - name: comparability_status
-        data_type: VARCHAR
-        description: 'Classification: comparable_annual_exact, comparable_annual_approx, non_comparable_period, currency_mismatch, or insufficient_history.'
-        data_tests:
-          - not_null
-          - accepted_values: {arguments: {values: [comparable_annual_exact, comparable_annual_approx, non_comparable_period, currency_mismatch, insufficient_history]}}
-      - name: is_comparable_yoy
-        data_type: BOOLEAN
-        description: 'Flag: True when comparability_status is comparable_annual_exact or comparable_annual_approx.'
-        data_tests: [not_null]
-      - name: revenue_yoy_pct
-        data_type: DOUBLE
-        description: 'Measure: YoY revenue growth ratio when is_comparable_yoy and both years >= 100,000 SEK.'
-      - name: employees_yoy_delta
-        data_type: DOUBLE
-        description: 'Measure: YoY employee headcount change when is_comparable_yoy.'
-      - name: employees_yoy_pct
-        data_type: DOUBLE
-        description: 'Measure: YoY employee growth ratio when is_comparable_yoy and prev_employees > 0.'
-      - name: ingested_at
-        data_type: TIMESTAMP WITH TIME ZONE
-        description: 'Lineage: Ingestion timestamp of the annual report record.'
-      - name: built_at
-        data_type: TIMESTAMP WITH TIME ZONE
-        description: 'Lineage: dbt run_started_at timestamp.'
-        data_tests: [not_null]
-
-  - name: mart_employer_intelligence
-    description: 'Gold mart: one row per verified Swedish legal entity combining historical recruitment windows, junior/graduate evidence, comparable financial & workforce development, multi-dimensional classification, and double-count-safe TED contract summaries.'
-    config:
-      contract: {enforced: true}
-    columns:
-      - name: organisation_sk
-        data_type: VARCHAR
-        description: 'PK / FK to dim_organisation.organisation_sk.'
-        data_tests:
-          - unique
-          - not_null
-          - relationships: {arguments: {to: ref('dim_organisation'), field: organisation_sk}}
-      - name: organisation_number
-        data_type: VARCHAR
-        description: 'NK: 10-digit Luhn-valid Swedish organisation number.'
-        data_tests: [unique, not_null]
-      - name: name
-        data_type: VARCHAR
-        description: 'Attribute: Display employer name.'
-      - name: legal_name
-        data_type: VARCHAR
-        description: 'Attribute: Registered SCB/Bolagsverket legal name.'
-      - name: domain
-        data_type: VARCHAR
-        description: 'Attribute: Verified company domain.'
-      - name: sector
-        data_type: VARCHAR
-        description: 'Classification: private, public, or unknown.'
-        data_tests: [not_null]
-      - name: legal_form
-        data_type: VARCHAR
-        description: 'Classification: Swedish legal form.'
-      - name: business_model
-        data_type: VARCHAR
-        description: 'Classification: consulting, staffing_recruitment, public_sector, product_or_direct, or unknown (SNI 2025).'
-        data_tests:
-          - not_null
-          - accepted_values: {arguments: {values: [consulting, staffing_recruitment, public_sector, product_or_direct, unknown]}}
-      - name: business_model_source
-        data_type: VARCHAR
-        description: 'Provenance: scb_sector, scb_sni_2025, industry_model, name_rule, or unknown.'
-        data_tests:
-          - not_null
-          - accepted_values: {arguments: {values: [scb_sector, scb_sni_2025, industry_model, name_rule, unknown]}}
-      - name: industry_group
-        data_type: VARCHAR
-        description: 'Classification: Human-readable industry group derived from SCB SNI/section.'
-        data_tests: [not_null]
-      - name: sni_code
-        data_type: VARCHAR
-        description: 'Classification: 5-digit SCB SNI code.'
-      - name: sni_text
-        data_type: VARCHAR
-        description: 'Classification: SCB SNI description.'
-      - name: primary_municipality
-        data_type: VARCHAR
-        description: 'Attribute: Most frequently advertised Swedish municipality (or HQ city).'
-      - name: primary_region
-        data_type: VARCHAR
-        description: 'Attribute: Swedish county corresponding to primary_municipality.'
-      - name: municipality_count
-        data_type: INTEGER
-        description: 'Measure: Distinct Swedish municipalities observed in Data/IT ads.'
-        data_tests: [not_null]
-      - name: open_total
-        data_type: BIGINT
-        description: 'Measure: Currently open Data/IT ads across Platsbanken, ATS, and JobLinks.'
-        data_tests: [not_null]
-      - name: open_platsbanken
-        data_type: BIGINT
-        description: 'Measure: Currently open Platsbanken ads.'
-        data_tests: [not_null]
-      - name: open_career_board
-        data_type: BIGINT
-        description: 'Measure: Currently open direct ATS positions.'
-        data_tests: [not_null]
-      - name: open_elsewhere
-        data_type: BIGINT
-        description: 'Measure: Currently open external JobLinks ads.'
-        data_tests: [not_null]
-      - name: ads_7d
-        data_type: BIGINT
-        description: 'Measure: Non-duplicate Data/IT ads published in the last 7 days.'
-        data_tests: [not_null]
-      - name: ads_30d
-        data_type: BIGINT
-        description: 'Measure: Non-duplicate Data/IT ads published in the last 30 days.'
-        data_tests: [not_null]
-      - name: ads_90d
-        data_type: BIGINT
-        description: 'Measure: Non-duplicate Data/IT ads published in the last 90 days.'
-        data_tests: [not_null]
-      - name: ads_12m
-        data_type: BIGINT
-        description: 'Measure: Non-duplicate Data/IT ads published in the last 365 days.'
-        data_tests: [not_null]
-      - name: ads_historical_total
-        data_type: BIGINT
-        description: 'Measure: Total non-duplicate Data/IT ads across available history.'
-        data_tests: [not_null]
-      - name: active_months_12m
-        data_type: INTEGER
-        description: 'Measure: Distinct calendar months with ads in the last 12 months.'
-        data_tests: [not_null]
-      - name: first_ad_date
-        data_type: DATE
-        description: 'Attribute: Earliest observed ad publication date.'
-      - name: last_ad_date
-        data_type: DATE
-        description: 'Attribute: Most recent observed ad publication date.'
-      - name: hiring_status
-        data_type: VARCHAR
-        description: 'Classification: hiring_now, historically_active, contracts_only, or inactive.'
-        data_tests:
-          - not_null
-          - accepted_values: {arguments: {values: [hiring_now, historically_active, contracts_only, inactive]}}
-      - name: open_junior_count
-        data_type: BIGINT
-        description: 'Measure: Currently open permanent junior/graduate Data/IT ads.'
-        data_tests: [not_null]
-      - name: junior_ads_12m
-        data_type: BIGINT
-        description: 'Measure: Permanent junior/graduate Data/IT ads in the last 12 months.'
-        data_tests: [not_null]
-      - name: junior_ads_total
-        data_type: BIGINT
-        description: 'Measure: Historical permanent junior/graduate Data/IT ads.'
-        data_tests: [not_null]
-      - name: graduate_ads_12m
-        data_type: BIGINT
-        description: 'Measure: Explicit graduate/trainee Data/IT ads in the last 12 months.'
-        data_tests: [not_null]
-      - name: internship_ads_12m
-        data_type: BIGINT
-        description: 'Measure: Explicit internship/LIA/thesis ads in the last 12 months (kept separate from permanent junior).'
-        data_tests: [not_null]
-      - name: last_junior_ad_date
-        data_type: DATE
-        description: 'Attribute: Most recent junior/graduate ad publication date.'
-      - name: junior_share_12m
-        data_type: DOUBLE
-        description: 'Measure: junior_ads_12m / ads_12m when ads_12m >= 3.'
-      - name: top_roles_json
-        data_type: VARCHAR
-        description: 'Attribute: JSON list of top 5 advertised role families and counts.'
-      - name: top_junior_roles_json
-        data_type: VARCHAR
-        description: 'Attribute: JSON list of top 3 junior role families and counts.'
-      - name: observed_capabilities_json
-        data_type: VARCHAR
-        description: 'Signal: JSON list of observed hiring capability areas (>=2 distinct Data/IT ads) with ad counts.'
-      - name: latest_report_year
-        data_type: INTEGER
-        description: 'Attribute: Latest financial reporting fiscal year.'
-      - name: financial_years_count
-        data_type: INTEGER
-        description: 'Measure: Number of distinct annual report years available.'
-        data_tests: [not_null]
-      - name: latest_revenue
-        data_type: DOUBLE
-        description: 'Measure: Latest net revenue (SEK).'
-      - name: latest_profit
-        data_type: DOUBLE
-        description: 'Measure: Latest net profit (SEK).'
-      - name: latest_employees
-        data_type: DOUBLE
-        description: 'Measure: Latest average employee count.'
-      - name: profit_margin
-        data_type: DOUBLE
-        description: 'Measure: Latest profit margin when revenue >= 100,000 SEK.'
-      - name: revenue_per_employee
-        data_type: DOUBLE
-        description: 'Measure: Latest revenue per employee (SEK).'
-      - name: is_comparable_yoy
-        data_type: BOOLEAN
-        description: 'Flag: True when latest two financial years span 350-380 days.'
-        data_tests: [not_null]
-      - name: revenue_yoy_pct
-        data_type: DOUBLE
-        description: 'Measure: Comparable YoY revenue growth ratio.'
-      - name: employees_yoy_delta
-        data_type: DOUBLE
-        description: 'Measure: Comparable YoY employee headcount change.'
-      - name: employees_yoy_pct
-        data_type: DOUBLE
-        description: 'Measure: Comparable YoY employee growth ratio.'
-      - name: workforce_size_band
-        data_type: VARCHAR
-        description: 'Classification: micro_1_9, small_10_49, medium_50_249, large_250_plus, or unknown.'
-        data_tests:
-          - not_null
-          - accepted_values: {arguments: {values: [micro_1_9, small_10_49, medium_50_249, large_250_plus, unknown]}}
-      - name: is_workforce_growing
-        data_type: BOOLEAN
-        description: 'Flag: Comparable YoY employee growth >= +3 employees and >= +5%.'
-        data_tests: [not_null]
-      - name: is_revenue_growing
-        data_type: BOOLEAN
-        description: 'Flag: Comparable YoY revenue growth >= +10%.'
-        data_tests: [not_null]
-      - name: ted_award_count
-        data_type: BIGINT
-        description: 'Measure: Total TED procurement award notices won.'
-        data_tests: [not_null]
-      - name: ted_awards_12m
-        data_type: BIGINT
-        description: 'Measure: TED procurement award notices published in the last 12 months.'
-        data_tests: [not_null]
-      - name: ted_direct_single_winner_count
-        data_type: BIGINT
-        description: 'Measure: Single-winner non-framework TED awards.'
-        data_tests: [not_null]
-      - name: ted_framework_or_multi_winner_count
-        data_type: BIGINT
-        description: 'Measure: Multi-winner or framework TED awards (never summed as single-supplier value).'
-        data_tests: [not_null]
-      - name: ted_distinct_buyers
-        data_type: INTEGER
-        description: 'Measure: Distinct public-sector buyers awarding contracts to this supplier.'
-        data_tests: [not_null]
-      - name: ted_single_winner_sek_total
-        data_type: DOUBLE
-        description: 'Measure: Sum of SEK awarded_value ONLY for single-winner non-framework awards.'
-      - name: last_award_date
-        data_type: DATE
-        description: 'Attribute: Most recent TED award publication date.'
-      - name: built_at
-        data_type: TIMESTAMP WITH TIME ZONE
-        description: 'Lineage: dbt run_started_at timestamp.'
-        data_tests: [not_null]
+    - relationships:
+        arguments:
+          to: ref('dim_job')
+          field: canonical_job_id
+  - name: match_rule
+    data_type: VARCHAR
+    description: 'Attribute: Cross-source deduplication rule that linked this ad to canonical_job_id.'
+    data_tests:
+    - accepted_values:
+        arguments:
+          values:
+          - canonical
+          - platsbanken_id
+          - ats_requisition_id
+          - application_url
+          - employer_title_location
+  - name: match_confidence
+    data_type: DOUBLE
+    description: 'Attribute: Cross-source match confidence in (0, 1].'
+  - name: organisation_sk
+    data_type: VARCHAR
+    description: 'FK: Deterministic MD5 surrogate key to dim_organisation.organisation_sk (org:<number>, name:<key>, or unknown).'
+    data_tests:
+    - not_null
+    - relationships:
+        arguments:
+          to: ref('dim_organisation')
+          field: organisation_sk
+  - name: organisation_number
+    data_type: VARCHAR
+    description: 'NK / FK: Legal 10-digit Swedish organisation number when resolved.'
+  - name: organisation_source
+    data_type: VARCHAR
+    description: 'Attribute: How organisation_number was resolved (ad, store_ad, name, career_board).'
+    data_tests:
+    - accepted_values:
+        arguments:
+          values:
+          - ad
+          - store_ad
+          - name
+          - career_board
+  - name: board_organisation_numbers
+    data_type: VARCHAR[]
+    description: 'Attribute: For ATS ads, all legal organisation numbers listing this URL on the latest crawl day.'
+  - name: location_sk
+    data_type: VARCHAR
+    description: 'FK: Surrogate key to dim_location.location_sk.'
+    data_tests:
+    - not_null
+    - relationships:
+        arguments:
+          to: ref('dim_location')
+          field: location_sk
+  - name: employer_as_written
+    data_type: VARCHAR
+    description: 'Attribute: Employer name (or ATS board slug) as reported by the source.'
+  - name: board
+    data_type: VARCHAR
+    description: 'Attribute: ATS career board identifier when source = ats.'
+  - name: title
+    data_type: VARCHAR
+    description: 'Attribute: Advertisement headline / job title.'
+  - name: description
+    data_type: VARCHAR
+    description: 'Attribute: Full PII-redacted ad text when available (Platsbanken store, ATS).'
+  - name: brief
+    data_type: VARCHAR
+    description: 'Attribute: Short summary text when available (JobAd Links, JSearch).'
+  - name: text_origin
+    data_type: VARCHAR
+    description: 'Attribute: Origin of description text (e.g. description.text or plain-text conversion).'
+  - name: contact_redactions
+    data_type: INTEGER
+    description: 'Measure: Number of contact details redacted from description.'
+  - name: competencies
+    data_type: VARCHAR[]
+    description: 'Attribute: JobTech enrichment competencies list for JobAd Links ads.'
+  - name: experience
+    data_type: VARCHAR
+    description: 'Attribute: Experience text from JobAd Links when present.'
+  - name: occupation
+    data_type: VARCHAR
+    description: 'Attribute: JobTech occupation label (retained as text until Phase 5).'
+  - name: employment_type
+    data_type: VARCHAR
+    description: 'Attribute: Employment type label.'
+  - name: working_hours
+    data_type: VARCHAR
+    description: 'Attribute: Working hours label.'
+  - name: workplace_model
+    data_type: VARCHAR
+    description: 'Attribute: Workplace model label (remote/hybrid/onsite).'
+  - name: country
+    data_type: VARCHAR
+    description: 'Attribute: Workplace country code or name.'
+  - name: municipality
+    data_type: VARCHAR
+    description: 'Attribute: Workplace municipality.'
+  - name: region
+    data_type: VARCHAR
+    description: 'Attribute: Workplace county / region.'
+  - name: location_raw
+    data_type: VARCHAR
+    description: 'Attribute: Unparsed location string (ATS / JSearch).'
+  - name: source_url
+    data_type: VARCHAR
+    description: 'Attribute: Public listing URL (https).'
+  - name: application_url
+    data_type: VARCHAR
+    description: 'Attribute: Direct application URL (https) when available.'
+  - name: links_json
+    data_type: VARCHAR
+    description: 'Attribute: JSON-encoded list of external board links for JobAd Links and JSearch.'
+  - name: duplicate_of
+    data_type: VARCHAR
+    description: 'Attribute: Lowest Platsbanken ad_id with identical employer, title and text; null for primary copy.'
+  - name: content_hash
+    data_type: VARCHAR
+    description: 'Attribute: SHA-256 hash of displayed ad fields.'
+  - name: published_date
+    data_type: DATE
+    description: 'FK: Publication date in dim_date.date_day.'
+    data_tests:
+    - relationships:
+        arguments:
+          to: ref('dim_date')
+          field: date_day
+  - name: published_at
+    data_type: TIMESTAMP
+    description: 'Attribute: Publication timestamp (Stockholm local time for Platsbanken).'
+  - name: first_seen_date
+    data_type: DATE
+    description: 'Attribute: First date the ad was observed.'
+  - name: first_seen_at
+    data_type: TIMESTAMP WITH TIME ZONE
+    description: 'Attribute: First observation timestamp (UTC) when recorded.'
+  - name: last_seen_date
+    data_type: DATE
+    description: 'Attribute: Latest date the ad was observed.'
+  - name: removed_date
+    data_type: DATE
+    description: 'Attribute: Date the ad was removed or closed; null while open.'
+  - name: removed_at
+    data_type: TIMESTAMP
+    description: 'Attribute: Removal timestamp (Stockholm local time for Platsbanken).'
+  - name: application_deadline_date
+    data_type: DATE
+    description: 'Attribute: Application deadline date; null when none given.'
+  - name: application_deadline_at
+    data_type: TIMESTAMP
+    description: 'Attribute: Application deadline timestamp (Stockholm local time for Platsbanken).'
+  - name: is_open
+    data_type: BOOLEAN
+    description: 'Attribute: True when the ad is currently open under its source rules.'
+    data_tests:
+    - not_null
+  - name: is_expired
+    data_type: BOOLEAN
+    description: 'Attribute: True when the application deadline has passed.'
+    data_tests:
+    - not_null
+  - name: is_duplicate
+    data_type: BOOLEAN
+    description: 'Attribute: True when duplicate_of is set. Filter WHERE NOT is_duplicate in all counts.'
+    data_tests:
+    - not_null
+  - name: is_data_it
+    data_type: BOOLEAN
+    description: 'Attribute: True when the ad belongs to Swedish Data/IT.'
+    data_tests:
+    - not_null
+  - name: is_on_platsbanken
+    data_type: BOOLEAN
+    description: 'Attribute: True for Platsbanken ads and JobAd Links ads that carry a platsbanken_id.'
+    data_tests:
+    - not_null
+  - name: is_links_only
+    data_type: BOOLEAN
+    description: 'Attribute: True for current JobAd Links ads not matched to Platsbanken.'
+    data_tests:
+    - not_null
+  - name: is_in_sweden_active
+    data_type: BOOLEAN
+    description: 'Attribute: True for active Swedish roles (used for broader ATS canonical coverage).'
+    data_tests:
+    - not_null
+  - name: source_updated_at
+    data_type: TIMESTAMP
+    description: 'Lineage: Source-reported last-changed timestamp (Platsbanken changed).'
+  - name: row_changed_at
+    data_type: TIMESTAMP WITH TIME ZONE
+    description: 'Lineage: Latest observed new/changed content event timestamp.'
+  - name: source_file
+    data_type: VARCHAR
+    description: 'Lineage: Raw file path under warehouse/raw/ when manifest-tracked.'
+  - name: ingested_at
+    data_type: TIMESTAMP WITH TIME ZONE
+    description: 'Lineage: Fetch timestamp when the source content was ingested.'
+    data_tests:
+    - not_in_future
+  - name: built_at
+    data_type: TIMESTAMP WITH TIME ZONE
+    description: 'Lineage: dbt run_started_at timestamp. Never exported to JSON.'
+    data_tests:
+    - not_null
+- name: bridge_job_ad_skill
+  description: 'Bridge table: one row per (job_ad_sk, skill) detected across Platsbanken (store + archive), JobAd Links (current),
+    and ATS career boards (open Data/IT), using the shared technology_patterns seed vocabulary. Replaces silver.int_ad_skills.'
+  config:
+    contract:
+      enforced: true
+  data_tests:
+  - unique_combination:
+      arguments:
+        columns:
+        - job_ad_sk
+        - skill
+  columns:
+  - name: job_ad_sk
+    data_type: VARCHAR
+    description: 'PK / FK: Surrogate key to fact_job_ad.job_ad_sk.'
+    data_tests:
+    - not_null
+    - relationships:
+        arguments:
+          to: ref('fact_job_ad')
+          field: job_ad_sk
+  - name: source
+    data_type: VARCHAR
+    description: 'Attribute: Source system (platsbanken, job_links, ats).'
+    data_tests:
+    - not_null
+    - accepted_values:
+        arguments:
+          values:
+          - platsbanken
+          - job_links
+          - ats
+  - name: external_job_id
+    data_type: VARCHAR
+    description: 'Attribute: Source-scoped listing identifier.'
+    data_tests:
+    - not_null
+  - name: raw_external_id
+    data_type: VARCHAR
+    description: 'Attribute: Raw source identifier.'
+    data_tests:
+    - not_null
+  - name: organisation_number
+    data_type: VARCHAR
+    description: 'Attribute: Legal organisation number of the ad when resolved.'
+  - name: published_date
+    data_type: DATE
+    description: 'Attribute: Publication (or observation) date of the ad.'
+  - name: is_open
+    data_type: BOOLEAN
+    description: 'Attribute: True when the ad is currently open.'
+    data_tests:
+    - not_null
+  - name: skill
+    data_type: VARCHAR
+    description: 'PK: Canonical technology skill name from technology_patterns.'
+    data_tests:
+    - not_null
+  - name: match_method
+    data_type: VARCHAR
+    description: 'Attribute: How the technology mention was matched (regex_text, archive_tag, regex_text_and_competencies).'
+    data_tests:
+    - not_null
+    - accepted_values:
+        arguments:
+          values:
+          - regex_text
+          - archive_tag
+          - regex_text_and_competencies
+  - name: ingested_at
+    data_type: TIMESTAMP WITH TIME ZONE
+    description: 'Lineage: Fetch timestamp from the underlying ad.'
+    data_tests:
+    - not_in_future
+  - name: built_at
+    data_type: TIMESTAMP WITH TIME ZONE
+    description: 'Lineage: dbt run_started_at timestamp. Never exported to JSON.'
+    data_tests:
+    - not_null
+- name: mart_job_ad_time_to_close
+  description: Days from publication to removal of the removed Data/IT Platsbanken store ads (removed in the last 30 days,
+    first copies only), per occupation and outcome (before_deadline, to_deadline, no_deadline, all), with all for every occupation.
+    The median is null under 20 ads.
+  config:
+    contract:
+      enforced: true
+  data_tests:
+  - unique_combination:
+      arguments:
+        columns:
+        - occupation
+        - outcome
+  columns:
+  - name: occupation
+    data_type: VARCHAR
+    description: 'PK: JobTech occupation label, or all for every occupation.'
+  - name: outcome
+    data_type: VARCHAR
+    description: 'PK: before_deadline, to_deadline, no_deadline or all.'
+    data_tests:
+    - accepted_values:
+        arguments:
+          values:
+          - before_deadline
+          - to_deadline
+          - no_deadline
+          - all
+  - name: ad_count
+    data_type: BIGINT
+    description: 'Measure, additive over occupations and outcomes: removed ads counted.'
+    data_tests:
+    - not_null
+  - name: median_days_open
+    data_type: DOUBLE
+    description: 'Measure, non-additive: median days from publication day to removal day; null under 20 ads.'
+  - name: built_at
+    data_type: TIMESTAMP WITH TIME ZONE
+    description: 'Lineage: dbt run_started_at timestamp. Never exported to JSON.'
+    data_tests:
+    - not_null
+- name: fact_source_run
+  description: Unified append-only source run log across all Bronze sources. Replaces mart_job_assistant_runs_daily and int_job_assistant_runs.
+  config:
+    contract:
+      enforced: true
+  columns:
+  - name: run_id
+    data_type: VARCHAR
+    description: 'PK: Source run UUID or deterministic MD5 for migrated legacy runs.'
+    data_tests:
+    - unique
+    - not_null
+  - name: github_run_id
+    data_type: VARCHAR
+    description: 'Attribute: GitHub Actions run ID linking to stg_raw_file.run_id when run in CI.'
+  - name: source
+    data_type: VARCHAR
+    description: 'Attribute: Source system identifier (e.g. jobtech_jobstream, jobtech_links, ats_boards, jsearch, ted).'
+    data_tests:
+    - not_null
+  - name: partition_key
+    data_type: VARCHAR
+    description: 'Attribute: Partition key for the run.'
+    data_tests:
+    - not_null
+  - name: date_day
+    data_type: DATE
+    description: 'FK: UTC date the run started.'
+    data_tests:
+    - not_null
+  - name: started_at
+    data_type: TIMESTAMP WITH TIME ZONE
+    description: 'Attribute: UTC timestamp when the run started.'
+    data_tests:
+    - not_null
+  - name: finished_at
+    data_type: TIMESTAMP WITH TIME ZONE
+    description: 'Attribute: UTC timestamp when the run finished.'
+  - name: outcome
+    data_type: VARCHAR
+    description: 'Attribute: Run outcome.'
+    data_tests:
+    - not_null
+    - accepted_values:
+        arguments:
+          values:
+          - succeeded
+          - partial_success
+          - degraded
+          - failed
+          - skipped_cached
+          - skipped_disabled
+  - name: records_fetched
+    data_type: INTEGER
+    description: 'Measure: Total records fetched in the run.'
+  - name: records_new
+    data_type: INTEGER
+    description: 'Measure: New records observed.'
+  - name: records_updated
+    data_type: INTEGER
+    description: 'Measure: Existing records updated.'
+  - name: records_closed
+    data_type: INTEGER
+    description: 'Measure: Records closed or removed.'
+  - name: records_unchanged
+    data_type: INTEGER
+    description: 'Measure: Records unchanged.'
+  - name: cursor_before
+    data_type: VARCHAR
+    description: 'Attribute: Cursor value before the run.'
+  - name: cursor_after
+    data_type: VARCHAR
+    description: 'Attribute: Cursor value after the run.'
+  - name: http_status
+    data_type: INTEGER
+    description: 'Attribute: HTTP status code if recorded.'
+  - name: error_code
+    data_type: VARCHAR
+    description: 'Attribute: Short error code on failure.'
+  - name: error_message
+    data_type: VARCHAR
+    description: 'Attribute: Error detail on failure.'
+  - name: ingested_at
+    data_type: TIMESTAMP WITH TIME ZONE
+    description: 'Lineage: Ingestion timestamp of the run record.'
+    data_tests:
+    - not_in_future
+  - name: built_at
+    data_type: TIMESTAMP WITH TIME ZONE
+    description: 'Lineage: dbt run_started_at timestamp. Never exported to JSON.'
+    data_tests:
+    - not_null
+- name: dim_organisation
+  description: 'Descriptive employer dimension: one row per legal entity (md5(''org:'' || organisation_number)), name-only
+    employer without an organisation number (md5(''name:'' || job_match_key(name))), plus an explicit unknown row (md5(''unknown'')).
+    Counts live in mart_organisation_current.'
+  config:
+    contract:
+      enforced: true
+  columns:
+  - name: organisation_sk
+    data_type: VARCHAR
+    description: 'PK: Deterministic NULL-safe MD5 surrogate key.'
+    data_tests:
+    - unique
+    - not_null
+  - name: organisation_number
+    data_type: VARCHAR
+    description: 'NK: 10-digit Swedish legal entity number; null for name-only and unknown rows.'
+    data_tests:
+    - unique:
+        config:
+          where: organisation_number is not null
+  - name: name
+    data_type: VARCHAR
+    description: 'Attribute: Preferred display name by source precedence (ads, career_board, ted, register).'
+  - name: name_source
+    data_type: VARCHAR
+    description: 'Attribute: Source providing name (ads, career_board, ted, register).'
+  - name: legal_name
+    data_type: VARCHAR
+    description: 'Attribute: Registered legal name from SCB.'
+  - name: trade_name
+    data_type: VARCHAR
+    description: 'Attribute: Trade name from SCB when distinct from legal_name.'
+  - name: domain
+    data_type: VARCHAR
+    description: 'Attribute: Primary web domain when known.'
+  - name: aliases
+    data_type: VARCHAR[]
+    description: 'Attribute: All distinct names observed across sources.'
+    data_tests:
+    - not_null
+  - name: sector
+    data_type: VARCHAR
+    description: 'Attribute: Institutional sector derived from organisation_number prefix, or unknown.'
+    data_tests:
+    - not_null
+    - accepted_values:
+        arguments:
+          values:
+          - public
+          - company
+          - cooperative
+          - nonprofit
+          - partnership
+          - foreign
+          - other
+          - unknown
+  - name: legal_form
+    data_type: VARCHAR
+    description: 'Attribute: Legal form from SCB.'
+  - name: is_active
+    data_type: BOOLEAN
+    description: 'Attribute: Active status in SCB register.'
+  - name: registered_date
+    data_type: DATE
+    description: 'Attribute: Registration date in SCB register.'
+  - name: has_insolvency_warning
+    data_type: BOOLEAN
+    description: 'Attribute: True when register signals bankruptcy/insolvency.'
+  - name: business_description
+    data_type: VARCHAR
+    description: 'Attribute: Registered business activity description.'
+  - name: hq_city
+    data_type: VARCHAR
+    description: 'Attribute: Registered headquarters municipality/city.'
+  - name: sni_code
+    data_type: VARCHAR
+    description: 'Attribute: Primary SNI industry code.'
+  - name: sni_text
+    data_type: VARCHAR
+    description: 'Attribute: Primary SNI industry label.'
+  - name: section_code
+    data_type: VARCHAR
+    description: 'Attribute: SNI top-level section letter.'
+  - name: section_text
+    data_type: VARCHAR
+    description: 'Attribute: SNI top-level section label.'
+  - name: report_year_end
+    data_type: DATE
+    description: 'Attribute: Latest digital annual report fiscal year end.'
+  - name: revenue
+    data_type: DOUBLE
+    description: 'Attribute: Latest reported annual net revenue (SEK).'
+  - name: profit
+    data_type: DOUBLE
+    description: 'Attribute: Latest reported annual profit (SEK).'
+  - name: employees
+    data_type: DOUBLE
+    description: 'Attribute: Latest reported average employee count.'
+  - name: kind
+    data_type: VARCHAR
+    description: 'Attribute: Published employer kind classification.'
+  - name: is_intermediary
+    data_type: BOOLEAN
+    description: 'Attribute: True for staffing/consultancy intermediaries.'
+    data_tests:
+    - not_null
+  - name: is_unknown
+    data_type: BOOLEAN
+    description: 'Attribute: True only on the explicit unknown row.'
+    data_tests:
+    - not_null
+  - name: ingested_at
+    data_type: TIMESTAMP WITH TIME ZONE
+    description: 'Lineage: Latest fetch timestamp among ads referencing this organisation.'
+    data_tests:
+    - not_in_future
+  - name: built_at
+    data_type: TIMESTAMP WITH TIME ZONE
+    description: 'Lineage: dbt run_started_at timestamp. Never exported to JSON.'
+    data_tests:
+    - not_null
+- name: dim_date
+  description: Calendar day dimension from the earliest observed fact to at least 60 days ahead. Replaces dim_calendar_day.
+  config:
+    contract:
+      enforced: true
+  columns:
+  - name: date_day
+    data_type: DATE
+    description: 'PK: Calendar date.'
+    data_tests:
+    - unique
+    - not_null
+  - name: year
+    data_type: INTEGER
+    description: 'Attribute: Calendar year.'
+    data_tests:
+    - not_null
+  - name: month
+    data_type: INTEGER
+    description: 'Attribute: Calendar month (1-12).'
+    data_tests:
+    - not_null
+  - name: month_start_date
+    data_type: DATE
+    description: 'Attribute: First day of the calendar month.'
+    data_tests:
+    - not_null
+  - name: year_month
+    data_type: VARCHAR
+    description: 'Attribute: YYYY-MM formatted year and month.'
+    data_tests:
+    - not_null
+  - name: iso_weekday
+    data_type: INTEGER
+    description: 'Attribute: ISO weekday (1 = Monday .. 7 = Sunday).'
+    data_tests:
+    - not_null
+  - name: iso_week
+    data_type: VARCHAR
+    description: 'Attribute: ISO week string (YYYY-Www).'
+    data_tests:
+    - not_null
+  - name: built_at
+    data_type: TIMESTAMP WITH TIME ZONE
+    description: 'Lineage: dbt run_started_at timestamp. Never exported to JSON.'
+    data_tests:
+    - not_null
+- name: fact_organisation_ads_yearly
+  description: Archived Data/IT ad counts per legal entity and publication year (from 2021). Replaces fct_org_year_ads.
+  config:
+    contract:
+      enforced: true
+  data_tests:
+  - unique_combination:
+      arguments:
+        columns:
+        - organisation_number
+        - year
+  columns:
+  - name: organisation_sk
+    data_type: VARCHAR
+    description: 'FK: Deterministic surrogate key.'
+    data_tests:
+    - not_null
+  - name: organisation_number
+    data_type: VARCHAR
+    description: 'PK: 10-digit legal entity number.'
+    data_tests:
+    - not_null
+  - name: year
+    data_type: INTEGER
+    description: 'PK: Publication year.'
+    data_tests:
+    - not_null
+  - name: ad_count
+    data_type: BIGINT
+    description: 'Measure: Data/IT ads published in this year.'
+    data_tests:
+    - not_null
+  - name: built_at
+    data_type: TIMESTAMP WITH TIME ZONE
+    description: 'Lineage: dbt run_started_at timestamp. Never exported to JSON.'
+    data_tests:
+    - not_null
+- name: fact_ted_award
+  description: One row per TED public IT award notice and winning Swedish legal entity. Replaces fct_org_ted_awards. eForms
+    results preferred over search metadata (result_source).
+  config:
+    contract:
+      enforced: true
+  data_tests:
+  - unique_combination:
+      arguments:
+        columns:
+        - publication_number
+        - organisation_number
+  columns:
+  - name: publication_number
+    data_type: VARCHAR
+    description: 'PK: TED notice publication number.'
+    data_tests:
+    - not_null
+  - name: organisation_sk
+    data_type: VARCHAR
+    description: 'FK: Surrogate key to dim_organisation.organisation_sk.'
+    data_tests:
+    - not_null
+    - relationships:
+        arguments:
+          to: ref('dim_organisation')
+          field: organisation_sk
+  - name: organisation_number
+    data_type: VARCHAR
+    description: 'PK / FK: Winning legal entity number.'
+    data_tests:
+    - not_null
+    - relationships:
+        arguments:
+          to: ref('dim_organisation')
+          field: organisation_number
+  - name: published_date
+    data_type: DATE
+    description: 'FK: TED notice publication date in dim_date.'
+    data_tests:
+    - not_null
+    - relationships:
+        arguments:
+          to: ref('dim_date')
+          field: date_day
+  - name: winner_decision_date
+    data_type: DATE
+    description: 'Attribute: Winner decision date when stated.'
+  - name: contract_signed_date
+    data_type: DATE
+    description: 'Attribute: Contract signing date when stated.'
+  - name: lot_count
+    data_type: BIGINT
+    description: 'Measure: Number of lots won by this organisation on the notice.'
+  - name: is_framework_agreement
+    data_type: BOOLEAN
+    description: 'Attribute: True when the award is a framework agreement.'
+  - name: awarded_value
+    data_type: DOUBLE
+    description: 'Measure: Awarded value stated on the organisation''s own tenders.'
+  - name: awarded_value_currency
+    data_type: VARCHAR
+    description: 'Attribute: Currency code for awarded_value.'
+  - name: winner_name
+    data_type: VARCHAR
+    description: 'Attribute: Winner name as written in TED.'
+  - name: buyer_organisation_number
+    data_type: VARCHAR
+    description: 'Attribute: Contracting authority legal number when known.'
+  - name: buyer_name
+    data_type: VARCHAR
+    description: 'Attribute: Contracting authority name.'
+  - name: notice_value
+    data_type: DOUBLE
+    description: 'Attribute: Total notice value (repeats across winners; never sum).'
+  - name: notice_currency
+    data_type: VARCHAR
+    description: 'Attribute: Currency code for notice_value.'
+  - name: first_observed_at
+    data_type: TIMESTAMP
+    description: 'Attribute: First observation timestamp for the notice.'
+  - name: lots_json
+    data_type: VARCHAR
+    description: 'Attribute: JSON-encoded list of won lot objects.'
+  - name: places_json
+    data_type: VARCHAR
+    description: 'Attribute: JSON-encoded list of performance place objects.'
+  - name: winners_on_notice
+    data_type: BIGINT
+    description: 'Measure: Total winning organisations on this notice.'
+  - name: cpv_codes
+    data_type: VARCHAR[]
+    description: 'Attribute: CPV procurement classification codes.'
+  - name: ojs_number
+    data_type: VARCHAR
+    description: 'Attribute: Official Journal S issue number.'
+  - name: notice_title
+    data_type: VARCHAR
+    description: 'Attribute: Notice title.'
+  - name: notice_text
+    data_type: VARCHAR
+    description: 'Attribute: Notice description text.'
+  - name: notice_skills_json
+    data_type: VARCHAR
+    description: 'Attribute: JSON-encoded list of matched technology skills.'
+  - name: result_source
+    data_type: VARCHAR
+    description: 'Attribute: eforms or search.'
+    data_tests:
+    - accepted_values:
+        arguments:
+          values:
+          - eforms
+          - search
+  - name: built_at
+    data_type: TIMESTAMP WITH TIME ZONE
+    description: 'Lineage: dbt run_started_at timestamp. Never exported to JSON.'
+    data_tests:
+    - not_null
+- name: fact_career_board_daily
+  description: Daily crawl status per watched ATS career board. Replaces fct_org_career_board_days.
+  config:
+    contract:
+      enforced: true
+  data_tests:
+  - unique_combination:
+      arguments:
+        columns:
+        - date_day
+        - board
+  columns:
+  - name: date_day
+    data_type: DATE
+    description: 'PK / FK: Crawl date in dim_date.'
+    data_tests:
+    - not_null
+    - relationships:
+        arguments:
+          to: ref('dim_date')
+          field: date_day
+  - name: board
+    data_type: VARCHAR
+    description: 'PK: Career board slug.'
+    data_tests:
+    - not_null
+  - name: system
+    data_type: VARCHAR
+    description: 'Attribute: ATS platform name.'
+  - name: organisation_sk
+    data_type: VARCHAR
+    description: 'FK: Surrogate key to dim_organisation.'
+    data_tests:
+    - not_null
+  - name: organisation_number
+    data_type: VARCHAR
+    description: 'FK: Legal entity number when resolved.'
+    data_tests:
+    - relationships:
+        arguments:
+          to: ref('dim_organisation')
+          field: organisation_number
+  - name: employer_as_written
+    data_type: VARCHAR
+    description: 'Attribute: Employer name as recorded for the board.'
+  - name: sources
+    data_type: VARCHAR[]
+    description: 'Attribute: Discovery sources for this board.'
+  - name: status
+    data_type: VARCHAR
+    description: 'Attribute: Crawl status (ok or failed).'
+    data_tests:
+    - accepted_values:
+        arguments:
+          values:
+          - ok
+          - failed
+  - name: position_count
+    data_type: INTEGER
+    description: 'Measure: Positions returned on this crawl.'
+  - name: is_truncated
+    data_type: BOOLEAN
+    description: 'Attribute: True if the crawl hit a pagination cap.'
+  - name: built_at
+    data_type: TIMESTAMP WITH TIME ZONE
+    description: 'Lineage: dbt run_started_at timestamp. Never exported to JSON.'
+    data_tests:
+    - not_null
+- name: mart_organisation_current
+  description: One row per legal entity in dim_organisation (organisation_number is not null) with current and historical
+    counts per watched source and observation dates. Contains only keys, counts, and dates; join dim_organisation for descriptive
+    attributes.
+  config:
+    contract:
+      enforced: true
+  columns:
+  - name: organisation_sk
+    data_type: VARCHAR
+    description: 'PK / FK: Surrogate key to dim_organisation.organisation_sk.'
+    data_tests:
+    - unique
+    - not_null
+    - relationships:
+        arguments:
+          to: ref('dim_organisation')
+          field: organisation_sk
+  - name: organisation_number
+    data_type: VARCHAR
+    description: 'NK: 10-digit legal entity number.'
+    data_tests:
+    - unique
+    - not_null
+  - name: ad_count
+    data_type: BIGINT
+    description: 'Measure: Total non-duplicate Platsbanken Data/IT ads (store + archive).'
+    data_tests:
+    - not_null
+  - name: open_ad_count
+    data_type: BIGINT
+    description: 'Measure: Currently open non-duplicate Platsbanken Data/IT ads.'
+    data_tests:
+    - not_null
+  - name: first_ad_date
+    data_type: DATE
+    description: 'Attribute: Earliest Platsbanken ad publication date.'
+  - name: last_ad_date
+    data_type: DATE
+    description: 'Attribute: Latest Platsbanken ad publication date.'
+  - name: link_ad_count
+    data_type: BIGINT
+    description: 'Measure: Total JobAd Links ads tied to this legal entity.'
+    data_tests:
+    - not_null
+  - name: open_elsewhere_count
+    data_type: BIGINT
+    description: 'Measure: Currently open JobAd Links ads not on Platsbanken.'
+    data_tests:
+    - not_null
+  - name: links_day
+    data_type: DATE
+    description: 'Attribute: Latest JobAd Links snapshot date.'
+  - name: career_board_count
+    data_type: BIGINT
+    description: 'Measure: Distinct watched ATS career boards tied to this legal entity.'
+    data_tests:
+    - not_null
+  - name: career_board_open_count
+    data_type: BIGINT
+    description: 'Measure: Open Swedish Data/IT positions on career_board_day; null if no board answered.'
+  - name: career_board_day
+    data_type: DATE
+    description: 'Attribute: Latest ATS crawl date.'
+  - name: ted_award_count
+    data_type: BIGINT
+    description: 'Measure: Total TED public IT award notices won.'
+    data_tests:
+    - not_null
+  - name: last_award_published_date
+    data_type: DATE
+    description: 'Attribute: Latest TED award publication date.'
+  - name: built_at
+    data_type: TIMESTAMP WITH TIME ZONE
+    description: 'Lineage: dbt run_started_at timestamp. Never exported to JSON.'
+    data_tests:
+    - not_null
+- name: mart_organisation_skill
+  description: One row per legal entity and technology skill observed across Platsbanken, JobAd Links, and career-board postings.
+    Replaces mart_org_skills.
+  data_tests:
+  - unique_combination:
+      arguments:
+        columns:
+        - organisation_number
+        - skill
+  columns:
+  - name: organisation_number
+    data_tests:
+    - not_null
+    - relationships:
+        arguments:
+          to: ref('dim_organisation')
+          field: organisation_number
+    data_type: VARCHAR
+  - name: skill
+    data_tests:
+    - not_null
+    data_type: VARCHAR
+  - name: asked
+    data_type: BIGINT
+  - name: last_asked
+    data_type: DATE
+  - name: open_platsbanken
+    data_type: BIGINT
+  - name: open_elsewhere
+    data_type: BIGINT
+  - name: open_career_board
+    data_type: BIGINT
+  config:
+    contract:
+      enforced: true
+- name: dim_job
+  description: Canonical deduplicated job dimension across Platsbanken, JobAd Links, ATS boards and JSearch. Replaces mart_canonical_jobs
+    with proper date/timestamp types and lineage columns.
+  config:
+    contract:
+      enforced: true
+  columns:
+  - name: canonical_job_id
+    data_type: VARCHAR
+    description: 'PK: Stable canonical job identifier (safe for D1 and URLs).'
+    data_tests:
+    - unique
+    - not_null
+  - name: organisation_sk
+    data_type: VARCHAR
+    description: 'FK: Deterministic surrogate key to dim_organisation.organisation_sk.'
+    data_tests:
+    - not_null
+    - relationships:
+        arguments:
+          to: ref('dim_organisation')
+          field: organisation_sk
+  - name: organisation_number
+    data_type: VARCHAR
+    description: 'Attribute: 10-digit Luhn-validated Swedish legal entity number when known.'
+  - name: employer_name
+    data_type: VARCHAR
+    description: 'Attribute: Employer name from canonical source.'
+  - name: title
+    data_type: VARCHAR
+    description: 'Attribute: Vacancy title / headline.'
+  - name: normalized_title
+    data_type: VARCHAR
+    description: 'Attribute: Whitespace-collapsed lowercased title.'
+  - name: municipality
+    data_type: VARCHAR
+    description: 'Attribute: Workplace municipality when known.'
+  - name: region
+    data_type: VARCHAR
+    description: 'Attribute: Workplace county when known.'
+  - name: published_date
+    data_type: DATE
+    description: 'Attribute: Earliest reliable publication date across merged sources.'
+  - name: first_seen_date
+    data_type: DATE
+    description: 'Attribute: Earliest observation date across merged sources.'
+  - name: first_seen_at
+    data_type: TIMESTAMP WITH TIME ZONE
+    description: 'Attribute: Earliest observation timestamp (UTC) when sub-day precision exists.'
+  - name: last_seen_date
+    data_type: DATE
+    description: 'Attribute: Latest observation date across merged sources.'
+  - name: last_seen_at
+    data_type: TIMESTAMP
+    description: 'Attribute: Latest observation timestamp when sub-day precision exists.'
+  - name: application_deadline_date
+    data_type: DATE
+    description: 'Attribute: Application deadline date when known.'
+  - name: application_deadline_at
+    data_type: TIMESTAMP
+    description: 'Attribute: Application deadline timestamp when sub-day precision exists.'
+  - name: closed_date
+    data_type: DATE
+    description: 'Attribute: Removal or close date when closed.'
+  - name: closed_at
+    data_type: TIMESTAMP
+    description: 'Attribute: Removal or close timestamp when sub-day precision exists.'
+  - name: current_status
+    data_type: VARCHAR
+    description: 'Attribute: open, expired or closed.'
+    data_tests:
+    - not_null
+    - accepted_values:
+        arguments:
+          values:
+          - open
+          - expired
+          - closed
+  - name: canonical_source
+    data_type: VARCHAR
+    description: 'Attribute: Primary source owning this canonical job.'
+    data_tests:
+    - not_null
+    - accepted_values:
+        arguments:
+          values:
+          - platsbanken
+          - job_links
+          - ats
+          - jsearch
+  - name: source_url
+    data_type: VARCHAR
+    description: 'Attribute: Primary public listing URL.'
+  - name: application_url
+    data_type: VARCHAR
+    description: 'Attribute: Preferred direct employer ATS or application URL.'
+  - name: source_count
+    data_type: BIGINT
+    description: 'Measure: Number of distinct source listings merged into this canonical job.'
+    data_tests:
+    - not_null
+  - name: merged_ids_json
+    data_type: VARCHAR
+    description: 'Attribute: JSON array of all merged source IDs.'
+    data_tests:
+    - not_null
+  - name: data_quality_score
+    data_type: DOUBLE
+    description: 'Measure: Structured completeness score in [0.0, 1.0].'
+    data_tests:
+    - not_null
+  - name: is_data_it
+    data_type: BOOLEAN
+    description: 'Attribute: True when the vacancy belongs to Data/IT (allows broader non-IT warehouse coverage).'
+    data_tests:
+    - not_null
+  - name: row_changed_at
+    data_type: TIMESTAMP WITH TIME ZONE
+    description: 'Lineage: Latest observed content-change timestamp across member ads.'
+  - name: ingested_at
+    data_type: TIMESTAMP WITH TIME ZONE
+    description: 'Lineage: Latest fetch timestamp across member ads.'
+    data_tests:
+    - not_in_future
+  - name: built_at
+    data_type: TIMESTAMP WITH TIME ZONE
+    description: 'Lineage: dbt run_started_at timestamp. Never exported to JSON.'
+    data_tests:
+    - not_null
+- name: fact_job_lifecycle_event
+  description: Append-only lifecycle events (discovered, updated, missing_in_feed, closed, reopened, merged) across Platsbanken,
+    JobAd Links, ATS career boards and JSearch. Stored once in gold; replaces stg_job_assistant_ad_events, int_job_lifecycle_events,
+    and fct_job_lifecycle_events.
+  config:
+    contract:
+      enforced: true
+  columns:
+  - name: event_sk
+    data_type: VARCHAR
+    description: 'PK: Deterministic NULL-safe MD5 surrogate key.'
+    data_tests:
+    - unique
+    - not_null
+  - name: canonical_job_id
+    data_type: VARCHAR
+    description: 'Attribute: Canonical job identifier.'
+    data_tests:
+    - not_null
+  - name: source
+    data_type: VARCHAR
+    description: 'Attribute: Source name (platsbanken, job_links, ats, jsearch).'
+    data_tests:
+    - not_null
+    - accepted_values:
+        arguments:
+          values:
+          - platsbanken
+          - job_links
+          - ats
+          - jsearch
+  - name: external_job_id
+    data_type: VARCHAR
+    description: 'Attribute: Source-scoped listing identifier.'
+    data_tests:
+    - not_null
+  - name: run_id
+    data_type: VARCHAR
+    description: 'FK: Source run ID when known.'
+  - name: event_type
+    data_type: VARCHAR
+    description: 'Attribute: Lifecycle transition type.'
+    data_tests:
+    - not_null
+    - accepted_values:
+        arguments:
+          values:
+          - discovered
+          - updated
+          - missing_in_feed
+          - closed
+          - reopened
+          - merged
+  - name: event_date
+    data_type: DATE
+    description: 'Attribute: UTC date when the event was observed.'
+    data_tests:
+    - not_null
+  - name: event_at
+    data_type: TIMESTAMP WITH TIME ZONE
+    description: 'Attribute: Sub-day UTC timestamp when available (Platsbanken, closed JSearch).'
+  - name: source_published_date
+    data_type: DATE
+    description: 'Attribute: Source publication date when known.'
+  - name: content_hash
+    data_type: VARCHAR
+    description: 'Attribute: Content hash associated with the event when available.'
+  - name: details_json
+    data_type: VARCHAR
+    description: 'Attribute: JSON metadata (missed_runs, match_rule, merged_from_id, raw_event).'
+  - name: ingested_at
+    data_type: TIMESTAMP WITH TIME ZONE
+    description: 'Lineage: Ingestion timestamp of the underlying record.'
+    data_tests:
+    - not_in_future
+  - name: built_at
+    data_type: TIMESTAMP WITH TIME ZONE
+    description: 'Lineage: dbt run_started_at timestamp. Never exported to JSON.'
+    data_tests:
+    - not_null
+- name: mart_source_performance
+  description: Per-source coverage, exclusivity, discovery latency, pairwise overlap, data quality, run reliability and estimated
+    cost per exclusive job across 7d, 30d and all-time windows. Replaces mart_source_intelligence.
+  config:
+    contract:
+      enforced: true
+  data_tests:
+  - unique_combination:
+      arguments:
+        columns:
+        - window_label
+        - source
+  columns:
+  - name: window_label
+    data_type: VARCHAR
+    data_tests:
+    - not_null
+    - accepted_values:
+        arguments:
+          values:
+          - 7d
+          - 30d
+          - all
+  - name: source
+    data_type: VARCHAR
+    data_tests:
+    - not_null
+    - accepted_values:
+        arguments:
+          values:
+          - platsbanken
+          - job_links
+          - ats
+          - jsearch
+          - web_discovery
+  - name: total_listings
+    data_type: BIGINT
+    data_tests:
+    - not_null
+  - name: unique_canonical_jobs
+    data_type: BIGINT
+    data_tests:
+    - not_null
+  - name: exclusive_jobs
+    data_type: BIGINT
+    data_tests:
+    - not_null
+  - name: first_finder_count
+    data_type: BIGINT
+    data_tests:
+    - not_null
+  - name: first_finder_share
+    data_type: DOUBLE
+    data_tests:
+    - not_null
+  - name: median_discovery_latency_hours
+    data_type: DOUBLE
+  - name: overlap_matrix_json
+    data_type: VARCHAR
+    data_tests:
+    - not_null
+  - name: data_quality_avg
+    data_type: DOUBLE
+    data_tests:
+    - not_null
+  - name: run_success_rate
+    data_type: DOUBLE
+  - name: error_rate
+    data_type: DOUBLE
+  - name: estimated_cost_per_exclusive_job
+    data_type: DOUBLE
+- name: mart_source_coverage_gap
+  description: Measured canonical job coverage vs official Platsbanken reference per region, SNI section and occupation, ranked
+    by coverage gap. Replaces mart_market_coverage_gaps.
+  config:
+    contract:
+      enforced: true
+  data_tests:
+  - unique_combination:
+      arguments:
+        columns:
+        - dimension_type
+        - dimension_key
+  columns:
+  - name: dimension_type
+    data_type: VARCHAR
+    data_tests:
+    - not_null
+    - accepted_values:
+        arguments:
+          values:
+          - region
+          - sni_section
+          - occupation
+  - name: dimension_key
+    data_type: VARCHAR
+    data_tests:
+    - not_null
+  - name: measured_canonical_jobs
+    data_type: BIGINT
+    data_tests:
+    - not_null
+  - name: non_platsbanken_jobs
+    data_type: BIGINT
+    data_tests:
+    - not_null
+  - name: official_reference_ads
+    data_type: BIGINT
+    data_tests:
+    - not_null
+  - name: coverage_ratio
+    data_type: DOUBLE
+  - name: gap_rank
+    data_type: INTEGER
+    data_tests:
+    - not_null
+- name: fact_contract_job_match
+  description: Explainable contract-to-job matches between TED awards and canonical jobs with sub-scores and explicit non-causal
+    evidence tiering. Stored once in gold; replaces int_contract_job_matches and fct_contract_job_matches.
+  config:
+    contract:
+      enforced: true
+  data_tests:
+  - unique_combination:
+      arguments:
+        columns:
+        - publication_number
+        - canonical_job_id
+  columns:
+  - name: match_sk
+    data_type: VARCHAR
+    description: 'PK: Deterministic NULL-safe MD5 surrogate key of (publication_number, canonical_job_id).'
+    data_tests:
+    - unique
+    - not_null
+  - name: publication_number
+    data_type: VARCHAR
+    description: 'NK: TED award publication number.'
+    data_tests:
+    - not_null
+  - name: canonical_job_id
+    data_type: VARCHAR
+    description: 'FK: Canonical job ID in dim_job.'
+    data_tests:
+    - not_null
+    - relationships:
+        arguments:
+          to: ref('dim_job')
+          field: canonical_job_id
+  - name: organisation_sk
+    data_type: VARCHAR
+    description: 'FK: Surrogate key to dim_organisation.'
+    data_tests:
+    - not_null
+    - relationships:
+        arguments:
+          to: ref('dim_organisation')
+          field: organisation_sk
+  - name: organisation_number
+    data_type: VARCHAR
+    description: 'NK: 10-digit legal entity number.'
+    data_tests:
+    - not_null
+  - name: award_ref_date
+    data_type: DATE
+    description: 'Attribute: Reference date of the TED award.'
+    data_tests:
+    - not_null
+  - name: job_published_date
+    data_type: DATE
+    description: 'Attribute: Publication date of the matched job.'
+    data_tests:
+    - not_null
+  - name: days_after_award
+    data_type: INTEGER
+    description: 'Measure: Days between TED published_date (award_ref_date) and job_published_date (in [-30, 90]).'
+    data_tests:
+    - not_null
+  - name: is_pre_award
+    data_type: BOOLEAN
+    description: 'Attribute: True when job_published_date precedes TED published_date (excluded from strong_inferred).'
+    data_tests:
+    - not_null
+  - name: is_framework_agreement
+    data_type: BOOLEAN
+    description: 'Attribute: True when the TED notice is a framework agreement.'
+    data_tests:
+    - not_null
+  - name: winners_on_notice
+    data_type: INTEGER
+    description: 'Measure: Total winning organisations on the TED notice.'
+    data_tests:
+    - not_null
+  - name: competing_contracts_count
+    data_type: INTEGER
+    description: 'Measure: Number of distinct TED awards matched to the same canonical_job_id in the window.'
+    data_tests:
+    - not_null
+    - between:
+        arguments:
+          min: 1
+          max: 500
+  - name: is_org_exact_match
+    data_type: BOOLEAN
+    description: 'Attribute: True when matched on exact legal organisation number.'
+    data_tests:
+    - not_null
+  - name: temporal_proximity_score
+    data_type: DOUBLE
+    description: 'Measure: Sub-score for temporal proximity (0.0 for pre-award).'
+    data_tests:
+    - not_null
+  - name: skill_overlap_score
+    data_type: DOUBLE
+    description: 'Measure: Sub-score for skill overlap.'
+    data_tests:
+    - not_null
+  - name: matched_skills_json
+    data_type: VARCHAR
+    description: 'Attribute: JSON list of overlapping skills.'
+    data_tests:
+    - not_null
+  - name: role_cpv_alignment_score
+    data_type: DOUBLE
+    description: 'Measure: Sub-score for CPV-to-role alignment.'
+    data_tests:
+    - not_null
+  - name: geography_match_score
+    data_type: DOUBLE
+    description: 'Measure: Sub-score for geographic alignment.'
+    data_tests:
+    - not_null
+  - name: match_score
+    data_type: DOUBLE
+    description: 'Measure: Combined explainable score in [0, 1].'
+    data_tests:
+    - not_null
+    - between:
+        arguments:
+          min: 0
+          max: 1
+  - name: evidence_tier
+    data_type: VARCHAR
+    description: 'Attribute: verified_reference, strong_inferred, weak_inferred, or pre_award.'
+    data_tests:
+    - not_null
+    - accepted_values:
+        arguments:
+          values:
+          - verified_reference
+          - strong_inferred
+          - weak_inferred
+          - pre_award
+  - name: explanation
+    data_type: VARCHAR
+    description: 'Attribute: Human-readable non-causal explanation.'
+    data_tests:
+    - not_null
+  - name: ingested_at
+    data_type: TIMESTAMP WITH TIME ZONE
+    description: 'Lineage: Ingestion timestamp of the matched ad.'
+    data_tests:
+    - not_in_future
+  - name: built_at
+    data_type: TIMESTAMP WITH TIME ZONE
+    description: 'Lineage: dbt run_started_at timestamp. Never exported to JSON.'
+    data_tests:
+    - not_null
+- name: mart_employer_financial_yearly
+  description: 'Gold mart: multi-year financial and workforce history per verified Swedish legal entity with strict YoY comparability
+    guards (350-380 day reporting gap, positive baselines, SEK).'
+  config:
+    contract:
+      enforced: true
+  data_tests:
+  - unique_combination:
+      arguments:
+        columns:
+        - organisation_number
+        - year_end
+  columns:
+  - name: organisation_sk
+    data_type: VARCHAR
+    description: FK to dim_organisation.organisation_sk.
+    data_tests:
+    - not_null
+    - relationships:
+        arguments:
+          to: ref('dim_organisation')
+          field: organisation_sk
+  - name: organisation_number
+    data_type: VARCHAR
+    description: 'NK: 10-digit Luhn-valid Swedish organisation number.'
+    data_tests:
+    - not_null
+  - name: year_end
+    data_type: DATE
+    description: 'PK part 2: Financial reporting period end date.'
+    data_tests:
+    - not_null
+  - name: start_date
+    data_type: DATE
+    description: 'Attribute: Verified iXBRL financial reporting period start date when extracted.'
+  - name: fiscal_year
+    data_type: INTEGER
+    description: 'Attribute: Calendar year of year_end.'
+    data_tests:
+    - not_null
+  - name: period_days
+    data_type: INTEGER
+    description: 'Attribute: Verified reporting period duration in days (year_end - start_date + 1) when start_date is present.'
+  - name: currency
+    data_type: VARCHAR
+    description: 'Attribute: 3-letter ISO 4217 currency code extracted from iXBRL unitRef when present.'
+  - name: revenue
+    data_type: DOUBLE
+    description: 'Measure: Net revenue (Nettoomsättning) in filing currency.'
+  - name: operating_profit
+    data_type: DOUBLE
+    description: 'Measure: Operating profit / EBIT (Rörelseresultat) in filing currency when extracted.'
+  - name: profit
+    data_type: DOUBLE
+    description: 'Measure: Net income (Årets resultat) in filing currency.'
+  - name: equity
+    data_type: DOUBLE
+    description: 'Measure: Total equity (Eget kapital, instant balance-sheet fact) when extracted.'
+  - name: total_assets
+    data_type: DOUBLE
+    description: 'Measure: Total assets (Tillgångar, instant balance-sheet fact) when extracted.'
+  - name: personnel_costs
+    data_type: DOUBLE
+    description: 'Measure: Personnel costs (Personalkostnader) when extracted.'
+  - name: employees
+    data_type: DOUBLE
+    description: 'Measure: Average number of employees (Medelantalet anställda).'
+  - name: profit_margin
+    data_type: DOUBLE
+    description: 'Measure: Net profit margin (profit / revenue) when revenue >= 100,000.'
+  - name: operating_margin
+    data_type: DOUBLE
+    description: 'Measure: Operating margin (operating_profit / revenue) when revenue >= 100,000.'
+  - name: equity_ratio
+    data_type: DOUBLE
+    description: 'Measure: Equity ratio (equity / total_assets) when total_assets >= 100,000.'
+  - name: revenue_per_employee
+    data_type: DOUBLE
+    description: 'Measure: revenue / employees when revenue >= 100,000 and employees > 0.'
+  - name: prev_year_end
+    data_type: DATE
+    description: 'Attribute: Prior reporting period end date for this organisation.'
+  - name: period_gap_days
+    data_type: INTEGER
+    description: 'Attribute: Days elapsed between prev_year_end and year_end.'
+  - name: comparability_status
+    data_type: VARCHAR
+    description: 'Classification: comparable_annual_exact, comparable_annual_approx, non_comparable_period, currency_mismatch,
+      or insufficient_history.'
+    data_tests:
+    - not_null
+    - accepted_values:
+        arguments:
+          values:
+          - comparable_annual_exact
+          - comparable_annual_approx
+          - non_comparable_period
+          - currency_mismatch
+          - insufficient_history
+  - name: is_comparable_yoy
+    data_type: BOOLEAN
+    description: 'Flag: True when comparability_status is comparable_annual_exact or comparable_annual_approx.'
+    data_tests:
+    - not_null
+  - name: revenue_yoy_pct
+    data_type: DOUBLE
+    description: 'Measure: YoY revenue growth ratio when is_comparable_yoy and both years >= 100,000 SEK.'
+  - name: employees_yoy_delta
+    data_type: DOUBLE
+    description: 'Measure: YoY employee headcount change when is_comparable_yoy.'
+  - name: employees_yoy_pct
+    data_type: DOUBLE
+    description: 'Measure: YoY employee growth ratio when is_comparable_yoy and prev_employees > 0.'
+  - name: ingested_at
+    data_type: TIMESTAMP WITH TIME ZONE
+    description: 'Lineage: Ingestion timestamp of the annual report record.'
+  - name: built_at
+    data_type: TIMESTAMP WITH TIME ZONE
+    description: 'Lineage: dbt run_started_at timestamp.'
+    data_tests:
+    - not_null
+- name: mart_employer_intelligence
+  description: 'Gold mart: one row per verified Swedish legal entity combining historical recruitment windows, junior/graduate
+    evidence, comparable financial & workforce development, multi-dimensional classification, and double-count-safe TED contract
+    summaries.'
+  config:
+    contract:
+      enforced: true
+  columns:
+  - name: organisation_sk
+    data_type: VARCHAR
+    description: PK / FK to dim_organisation.organisation_sk.
+    data_tests:
+    - unique
+    - not_null
+    - relationships:
+        arguments:
+          to: ref('dim_organisation')
+          field: organisation_sk
+  - name: organisation_number
+    data_type: VARCHAR
+    description: 'NK: 10-digit Luhn-valid Swedish organisation number.'
+    data_tests:
+    - unique
+    - not_null
+  - name: name
+    data_type: VARCHAR
+    description: 'Attribute: Display employer name.'
+  - name: legal_name
+    data_type: VARCHAR
+    description: 'Attribute: Registered SCB/Bolagsverket legal name.'
+  - name: domain
+    data_type: VARCHAR
+    description: 'Attribute: Verified company domain.'
+  - name: sector
+    data_type: VARCHAR
+    description: 'Classification: private, public, or unknown.'
+    data_tests:
+    - not_null
+  - name: legal_form
+    data_type: VARCHAR
+    description: 'Classification: Swedish legal form.'
+  - name: business_model
+    data_type: VARCHAR
+    description: 'Classification: consulting, staffing_recruitment, public_sector, product_or_direct, or unknown (SNI 2025).'
+    data_tests:
+    - not_null
+    - accepted_values:
+        arguments:
+          values:
+          - consulting
+          - staffing_recruitment
+          - public_sector
+          - product_or_direct
+          - unknown
+  - name: business_model_source
+    data_type: VARCHAR
+    description: 'Provenance: scb_sector, scb_sni_2025, industry_model, name_rule, or unknown.'
+    data_tests:
+    - not_null
+    - accepted_values:
+        arguments:
+          values:
+          - scb_sector
+          - scb_sni_2025
+          - industry_model
+          - name_rule
+          - unknown
+  - name: industry_group
+    data_type: VARCHAR
+    description: 'Classification: Human-readable industry group derived from SCB SNI/section.'
+    data_tests:
+    - not_null
+  - name: sni_code
+    data_type: VARCHAR
+    description: 'Classification: 5-digit SCB SNI code.'
+  - name: sni_text
+    data_type: VARCHAR
+    description: 'Classification: SCB SNI description.'
+  - name: primary_municipality
+    data_type: VARCHAR
+    description: 'Attribute: Most frequently advertised Swedish municipality (or HQ city).'
+  - name: primary_region
+    data_type: VARCHAR
+    description: 'Attribute: Swedish county corresponding to primary_municipality.'
+  - name: municipality_count
+    data_type: INTEGER
+    description: 'Measure: Distinct Swedish municipalities observed in Data/IT ads.'
+    data_tests:
+    - not_null
+  - name: open_total
+    data_type: BIGINT
+    description: 'Measure: Currently open Data/IT ads across Platsbanken, ATS, and JobLinks.'
+    data_tests:
+    - not_null
+  - name: open_platsbanken
+    data_type: BIGINT
+    description: 'Measure: Currently open Platsbanken ads.'
+    data_tests:
+    - not_null
+  - name: open_career_board
+    data_type: BIGINT
+    description: 'Measure: Currently open direct ATS positions.'
+    data_tests:
+    - not_null
+  - name: open_elsewhere
+    data_type: BIGINT
+    description: 'Measure: Currently open external JobLinks ads.'
+    data_tests:
+    - not_null
+  - name: ads_7d
+    data_type: BIGINT
+    description: 'Measure: Non-duplicate Data/IT ads published in the last 7 days.'
+    data_tests:
+    - not_null
+  - name: ads_30d
+    data_type: BIGINT
+    description: 'Measure: Non-duplicate Data/IT ads published in the last 30 days.'
+    data_tests:
+    - not_null
+  - name: ads_90d
+    data_type: BIGINT
+    description: 'Measure: Non-duplicate Data/IT ads published in the last 90 days.'
+    data_tests:
+    - not_null
+  - name: ads_12m
+    data_type: BIGINT
+    description: 'Measure: Non-duplicate Data/IT ads published in the last 365 days.'
+    data_tests:
+    - not_null
+  - name: ads_historical_total
+    data_type: BIGINT
+    description: 'Measure: Total non-duplicate Data/IT ads across available history.'
+    data_tests:
+    - not_null
+  - name: active_months_12m
+    data_type: INTEGER
+    description: 'Measure: Distinct calendar months with ads in the last 12 months.'
+    data_tests:
+    - not_null
+  - name: first_ad_date
+    data_type: DATE
+    description: 'Attribute: Earliest observed ad publication date.'
+  - name: last_ad_date
+    data_type: DATE
+    description: 'Attribute: Most recent observed ad publication date.'
+  - name: hiring_status
+    data_type: VARCHAR
+    description: 'Classification: hiring_now, historically_active, contracts_only, or inactive.'
+    data_tests:
+    - not_null
+    - accepted_values:
+        arguments:
+          values:
+          - hiring_now
+          - historically_active
+          - contracts_only
+          - inactive
+  - name: open_junior_count
+    data_type: BIGINT
+    description: 'Measure: Currently open permanent junior/graduate Data/IT ads.'
+    data_tests:
+    - not_null
+  - name: junior_ads_12m
+    data_type: BIGINT
+    description: 'Measure: Permanent junior/graduate Data/IT ads in the last 12 months.'
+    data_tests:
+    - not_null
+  - name: junior_ads_total
+    data_type: BIGINT
+    description: 'Measure: Historical permanent junior/graduate Data/IT ads.'
+    data_tests:
+    - not_null
+  - name: graduate_ads_12m
+    data_type: BIGINT
+    description: 'Measure: Explicit graduate/trainee Data/IT ads in the last 12 months.'
+    data_tests:
+    - not_null
+  - name: internship_ads_12m
+    data_type: BIGINT
+    description: 'Measure: Explicit internship/LIA/thesis ads in the last 12 months (kept separate from permanent junior).'
+    data_tests:
+    - not_null
+  - name: last_junior_ad_date
+    data_type: DATE
+    description: 'Attribute: Most recent junior/graduate ad publication date.'
+  - name: junior_share_12m
+    data_type: DOUBLE
+    description: 'Measure: junior_ads_12m / ads_12m when ads_12m >= 3.'
+  - name: top_roles_json
+    data_type: VARCHAR
+    description: 'Attribute: JSON list of top 5 advertised role families and counts.'
+  - name: top_junior_roles_json
+    data_type: VARCHAR
+    description: 'Attribute: JSON list of top 3 junior role families and counts.'
+  - name: observed_capabilities_json
+    data_type: VARCHAR
+    description: 'Signal: JSON list of observed hiring capability areas (>=2 distinct Data/IT ads) with ad counts.'
+  - name: latest_report_year
+    data_type: INTEGER
+    description: 'Attribute: Latest financial reporting fiscal year.'
+  - name: financial_years_count
+    data_type: INTEGER
+    description: 'Measure: Number of distinct annual report years available.'
+    data_tests:
+    - not_null
+  - name: latest_revenue
+    data_type: DOUBLE
+    description: 'Measure: Latest net revenue (SEK).'
+  - name: latest_profit
+    data_type: DOUBLE
+    description: 'Measure: Latest net profit (SEK).'
+  - name: latest_employees
+    data_type: DOUBLE
+    description: 'Measure: Latest average employee count.'
+  - name: profit_margin
+    data_type: DOUBLE
+    description: 'Measure: Latest profit margin when revenue >= 100,000 SEK.'
+  - name: revenue_per_employee
+    data_type: DOUBLE
+    description: 'Measure: Latest revenue per employee (SEK).'
+  - name: is_comparable_yoy
+    data_type: BOOLEAN
+    description: 'Flag: True when latest two financial years span 350-380 days.'
+    data_tests:
+    - not_null
+  - name: revenue_yoy_pct
+    data_type: DOUBLE
+    description: 'Measure: Comparable YoY revenue growth ratio.'
+  - name: employees_yoy_delta
+    data_type: DOUBLE
+    description: 'Measure: Comparable YoY employee headcount change.'
+  - name: employees_yoy_pct
+    data_type: DOUBLE
+    description: 'Measure: Comparable YoY employee growth ratio.'
+  - name: workforce_size_band
+    data_type: VARCHAR
+    description: 'Classification: micro_1_9, small_10_49, medium_50_249, large_250_plus, or unknown.'
+    data_tests:
+    - not_null
+    - accepted_values:
+        arguments:
+          values:
+          - micro_1_9
+          - small_10_49
+          - medium_50_249
+          - large_250_plus
+          - unknown
+  - name: is_workforce_growing
+    data_type: BOOLEAN
+    description: 'Flag: Comparable YoY employee growth >= +3 employees and >= +5%.'
+    data_tests:
+    - not_null
+  - name: is_revenue_growing
+    data_type: BOOLEAN
+    description: 'Flag: Comparable YoY revenue growth >= +10%.'
+    data_tests:
+    - not_null
+  - name: ted_award_count
+    data_type: BIGINT
+    description: 'Measure: Total TED procurement award notices won.'
+    data_tests:
+    - not_null
+  - name: ted_awards_12m
+    data_type: BIGINT
+    description: 'Measure: TED procurement award notices published in the last 12 months.'
+    data_tests:
+    - not_null
+  - name: ted_direct_single_winner_count
+    data_type: BIGINT
+    description: 'Measure: Single-winner non-framework TED awards.'
+    data_tests:
+    - not_null
+  - name: ted_framework_or_multi_winner_count
+    data_type: BIGINT
+    description: 'Measure: Multi-winner or framework TED awards (never summed as single-supplier value).'
+    data_tests:
+    - not_null
+  - name: ted_distinct_buyers
+    data_type: INTEGER
+    description: 'Measure: Distinct public-sector buyers awarding contracts to this supplier.'
+    data_tests:
+    - not_null
+  - name: ted_single_winner_sek_total
+    data_type: DOUBLE
+    description: 'Measure: Sum of SEK awarded_value ONLY for single-winner non-framework awards.'
+  - name: last_award_date
+    data_type: DATE
+    description: 'Attribute: Most recent TED award publication date.'
+  - name: built_at
+    data_type: TIMESTAMP WITH TIME ZONE
+    description: 'Lineage: dbt run_started_at timestamp.'
+    data_tests:
+    - not_null

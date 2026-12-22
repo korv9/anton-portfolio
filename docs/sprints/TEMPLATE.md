@@ -43,6 +43,7 @@ One to three sentences stating what this sprint delivers and why it matters.
 
 - [ ] Criterion 1
 - [ ] Criterion 2
+- [ ] Data contracts, negative fixtures, and quarantine/privacy boundaries verified *(when touching ingestion, models, or exports)*
 
 ## Known Limitations & Next Steps
 

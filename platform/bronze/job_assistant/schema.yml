@@ -1,132 +1,392 @@
 version: 2
-
 models:
-  - name: stg_job_assistant_ads
-    description: One row per JobTech ad id in the job assistant's store, current or removed.
-    columns:
-      - name: ad_id
-        data_tests: [unique, not_null]
-      - name: content_hash
-        data_tests: [not_null]
-      - name: source_url
-        data_tests: [not_null]
-      - name: ingested_at
-        description: UTC timestamp of the latest observed history event for this ad.
-        data_tests: [not_in_future]
-  - name: stg_job_links_snapshots
-    description: One row per JobAd Links ad and snapshot day, typed from the day's Data/IT extract.
+- name: stg_job_assistant_ads
+  description: One row per JobTech ad id in the job assistant's store, current or removed.
+  columns:
+  - name: ad_id
     data_tests:
-      - unique_combination:
-          arguments:
-            columns: [snapshot_date, link_id]
-    columns:
-      - name: snapshot_date
-        data_tests: [not_null]
-      - name: link_id
-        data_tests: [not_null]
-      - name: source_file
-        description: Foreign key to stg_raw_file.source_file.
-        data_tests:
-          - relationships:
-              arguments:
-                to: ref('stg_raw_file')
-                field: source_file
-      - name: ingested_at
-        data_tests: [not_in_future]
-  - name: stg_jsearch_ads
-    description: One row per JSearch job and daily snapshot (jsearch.py).
+    - unique
+    - not_null
+  - name: content_hash
     data_tests:
-      - unique_combination:
-          arguments:
-            columns: [snapshot_date, jsearch_id]
-    columns:
-      - name: snapshot_date
-        data_tests: [not_null]
-      - name: jsearch_id
-        data_tests: [not_null]
-      - name: ingested_at
-        data_tests: [not_in_future]
-  - name: stg_source_runs
-    description: Append-only structured run log across all job_assistant Bronze sources.
-    columns:
-      - name: run_id
-        data_tests: [unique, not_null]
-      - name: github_run_id
-        description: GitHub Actions run id (GITHUB_RUN_ID) linking source_runs.jsonl to raw fetch manifests; null for older rows.
-      - name: source_id
-        data_tests: [not_null]
-      - name: outcome
-        data_tests:
-          - not_null
-          - accepted_values:
-              arguments: {values: [succeeded, partial_success, degraded, failed, skipped_cached, skipped_disabled]}
-      - name: ingested_at
-        data_tests: [not_in_future]
-  - name: stg_ted_awards
-    description: One row per TED contract award notice and named winner from the search answer.
-    columns:
-      - name: source_file
-        description: Foreign key to stg_raw_file.source_file.
-        data_tests:
-          - relationships:
-              arguments:
-                to: ref('stg_raw_file')
-                field: source_file
-      - name: ingested_at
-        data_tests: [not_in_future]
-  - name: stg_ted_results
-    description: One row per TED contract award notice, lot result, winning tender and organisation in the tendering party.
-    columns:
-      - name: source_file
-        description: Foreign key to stg_raw_file.source_file when logged in ted/_manifest.jsonl; null for older unlogged files.
-        data_tests:
-          - relationships:
-              arguments:
-                to: ref('stg_raw_file')
-                field: source_file
-      - name: ingested_at
-        data_tests: [not_in_future]
-  - name: stg_job_assistant_archived_ads
-    description: One row per Data/IT ad from JobTech yearly/quarterly archives.
-    columns:
-      - name: source_file
-        description: Foreign key to stg_raw_file.source_file.
-        data_tests:
-          - relationships:
-              arguments:
-                to: ref('stg_raw_file')
-                field: source_file
-      - name: ingested_at
-        data_tests: [not_in_future]
-  - name: stg_job_assistant_employer_years
-    description: Data/IT ads per organisation number and publication year, per archive.
-    columns:
-      - name: source_file
-        description: Foreign key to stg_raw_file.source_file.
-        data_tests:
-          - relationships:
-              arguments:
-                to: ref('stg_raw_file')
-                field: source_file
-      - name: ingested_at
-        data_tests: [not_in_future]
-  - name: stg_company_annual_reports
-    description: One row per employer and financial year from Bolagsverket digital annual reports.
-    columns:
-      - name: ingested_at
-        data_tests: [not_in_future]
-  - name: stg_company_api
-    description: Bolagsverket API company records, one row per fetched legal entity.
-    columns:
-      - name: ingested_at
-        data_tests: [not_in_future]
-  - name: stg_company_industry
-    description: Employer industry classification records from industry.py.
-    columns:
-      - name: ingested_at
-        data_tests: [not_in_future]
-  - name: stg_company_register
-    description: Employer register records from SCB company register bulk file.
-    columns:
-      - name: ingested_at
-        data_tests: [not_in_future]
+    - not_null
+  - name: source_url
+    data_tests:
+    - not_null
+  - name: ingested_at
+    description: UTC timestamp of the latest observed history event for this ad.
+    data_tests:
+    - not_in_future
+- name: stg_job_links_snapshots
+  description: One row per JobAd Links ad and snapshot day, typed from the day's Data/IT extract.
+  data_tests:
+  - unique_combination:
+      arguments:
+        columns:
+        - snapshot_date
+        - link_id
+  columns:
+  - name: snapshot_date
+    data_tests:
+    - not_null
+  - name: link_id
+    data_tests:
+    - not_null
+  - name: source_file
+    description: Foreign key to stg_raw_file.source_file.
+    data_tests:
+    - relationships:
+        arguments:
+          to: ref('stg_raw_file')
+          field: source_file
+  - name: ingested_at
+    data_tests:
+    - not_in_future
+- name: stg_jsearch_ads
+  description: One row per JSearch job and daily snapshot (jsearch.py).
+  data_tests:
+  - unique_combination:
+      arguments:
+        columns:
+        - snapshot_date
+        - jsearch_id
+  columns:
+  - name: snapshot_date
+    data_tests:
+    - not_null
+  - name: jsearch_id
+    data_tests:
+    - not_null
+  - name: ingested_at
+    data_tests:
+    - not_in_future
+- name: stg_source_runs
+  description: Append-only structured run log across all job_assistant Bronze sources.
+  columns:
+  - name: run_id
+    data_tests:
+    - unique
+    - not_null
+    data_type: VARCHAR
+  - name: github_run_id
+    description: GitHub Actions run id (GITHUB_RUN_ID) linking source_runs.jsonl to raw fetch manifests; null for older rows.
+    data_type: VARCHAR
+  - name: source_id
+    data_tests:
+    - not_null
+    data_type: VARCHAR
+  - name: partition_key
+    data_type: VARCHAR
+  - name: started_at
+    data_type: TIMESTAMP WITH TIME ZONE
+  - name: finished_at
+    data_type: TIMESTAMP WITH TIME ZONE
+  - name: outcome
+    data_tests:
+    - not_null
+    - accepted_values:
+        arguments:
+          values:
+          - succeeded
+          - partial_success
+          - degraded
+          - failed
+          - skipped_cached
+          - skipped_disabled
+    data_type: VARCHAR
+  - name: records_fetched
+    data_type: INTEGER
+  - name: records_new
+    data_type: INTEGER
+  - name: records_updated
+    data_type: INTEGER
+  - name: records_closed
+    data_type: INTEGER
+  - name: records_unchanged
+    data_type: INTEGER
+  - name: cursor_before
+    data_type: VARCHAR
+  - name: cursor_after
+    data_type: VARCHAR
+  - name: http_status
+    data_type: INTEGER
+  - name: error_code
+    data_type: VARCHAR
+  - name: error_message
+    data_type: VARCHAR
+  - name: source_file
+    data_type: VARCHAR
+  - name: ingested_at
+    data_tests:
+    - not_in_future
+    data_type: TIMESTAMP WITH TIME ZONE
+  config:
+    contract:
+      enforced: true
+- name: stg_ted_awards
+  description: One row per TED contract award notice and named winner from the search answer.
+  columns:
+  - name: source_file
+    description: Foreign key to stg_raw_file.source_file.
+    data_tests:
+    - relationships:
+        arguments:
+          to: ref('stg_raw_file')
+          field: source_file
+  - name: ingested_at
+    data_tests:
+    - not_in_future
+- name: stg_ted_results
+  description: One row per TED contract award notice, lot result, winning tender and organisation in the tendering party.
+  columns:
+  - name: source_file
+    description: Foreign key to stg_raw_file.source_file when logged in ted/_manifest.jsonl; null for older unlogged files.
+    data_tests:
+    - relationships:
+        arguments:
+          to: ref('stg_raw_file')
+          field: source_file
+  - name: ingested_at
+    data_tests:
+    - not_in_future
+- name: stg_job_assistant_archived_ads
+  description: One row per Data/IT ad from JobTech yearly/quarterly archives.
+  columns:
+  - name: source_file
+    description: Foreign key to stg_raw_file.source_file.
+    data_tests:
+    - relationships:
+        arguments:
+          to: ref('stg_raw_file')
+          field: source_file
+  - name: ingested_at
+    data_tests:
+    - not_in_future
+- name: stg_job_assistant_employer_years
+  description: Data/IT ads per organisation number and publication year, per archive.
+  columns:
+  - name: archive
+    data_type: VARCHAR
+  - name: organisation_number_raw
+    data_type: VARCHAR
+  - name: year
+    data_type: VARCHAR
+  - name: ads
+    data_type: INTEGER
+  - name: source_file
+    description: Foreign key to stg_raw_file.source_file.
+    data_tests:
+    - relationships:
+        arguments:
+          to: ref('stg_raw_file')
+          field: source_file
+    data_type: VARCHAR
+  - name: ingested_at
+    data_tests:
+    - not_in_future
+    data_type: TIMESTAMP WITH TIME ZONE
+  config:
+    contract:
+      enforced: true
+- name: stg_company_annual_reports
+  description: One row per employer and financial year from Bolagsverket digital annual reports.
+  columns:
+  - name: organisation_number_raw
+    data_type: VARCHAR
+  - name: year_end
+    data_type: DATE
+  - name: start_date
+    data_type: DATE
+  - name: revenue
+    data_type: DOUBLE
+  - name: operating_profit
+    data_type: DOUBLE
+  - name: profit
+    data_type: DOUBLE
+  - name: equity
+    data_type: DOUBLE
+  - name: total_assets
+    data_type: DOUBLE
+  - name: personnel_costs
+    data_type: DOUBLE
+  - name: employees
+    data_type: DOUBLE
+  - name: currency
+    data_type: VARCHAR
+  - name: source_file
+    data_type: VARCHAR
+  - name: ingested_at
+    data_tests:
+    - not_in_future
+    data_type: TIMESTAMP WITH TIME ZONE
+  config:
+    contract:
+      enforced: true
+- name: stg_company_api
+  description: Bolagsverket API company records, one row per fetched legal entity.
+  columns:
+  - name: organisation_number_raw
+    data_type: VARCHAR
+  - name: legal_name
+    data_type: VARCHAR
+  - name: registered_date
+    data_type: DATE
+  - name: legal_form
+    data_type: VARCHAR
+  - name: active
+    data_type: BOOLEAN
+  - name: insolvency_warning
+    data_type: BOOLEAN
+  - name: deregistered_reason
+    data_type: VARCHAR
+  - name: business_description
+    data_type: VARCHAR
+  - name: hq_city
+    data_type: VARCHAR
+  - name: sni_code
+    data_type: VARCHAR
+  - name: sni_text
+    data_type: VARCHAR
+  - name: source_file
+    data_type: VARCHAR
+  - name: ingested_at
+    data_tests:
+    - not_in_future
+    data_type: TIMESTAMP WITH TIME ZONE
+  config:
+    contract:
+      enforced: true
+- name: stg_company_industry
+  description: Employer industry classification records from industry.py.
+  columns:
+  - name: organisation_number_raw
+    data_type: VARCHAR
+  - name: kind
+    data_type: VARCHAR
+  - name: kind_published
+    data_type: BOOLEAN
+  - name: source_file
+    data_type: VARCHAR
+  - name: ingested_at
+    data_tests:
+    - not_in_future
+    data_type: TIMESTAMP WITH TIME ZONE
+  config:
+    contract:
+      enforced: true
+- name: stg_company_register
+  description: Employer register records from SCB company register bulk file.
+  columns:
+  - name: organisation_number_raw
+    data_type: VARCHAR
+  - name: legal_name
+    data_type: VARCHAR
+  - name: trade_name
+    data_type: VARCHAR
+  - name: legal_form
+    data_type: VARCHAR
+  - name: active
+    data_type: BOOLEAN
+  - name: sni_code
+    data_type: VARCHAR
+  - name: sni_text
+    data_type: VARCHAR
+  - name: section_code
+    data_type: VARCHAR
+  - name: section_text
+    data_type: VARCHAR
+  - name: source_file
+    data_type: VARCHAR
+  - name: ingested_at
+    data_tests:
+    - not_in_future
+    data_type: TIMESTAMP WITH TIME ZONE
+  config:
+    contract:
+      enforced: true
+- name: stg_ats_boards
+  description: 'Bronze view: daily ATS career board snapshot rows from warehouse/raw/job_ats/boards/*.jsonl.gz.'
+  data_tests:
+  - unique_combination:
+      arguments:
+        columns:
+        - day
+        - board
+  config:
+    contract:
+      enforced: true
+  columns:
+  - name: day
+    data_type: DATE
+  - name: board
+    data_type: VARCHAR
+  - name: system
+    data_type: VARCHAR
+  - name: organisation_number_raw
+    data_type: VARCHAR
+  - name: employer
+    data_type: VARCHAR
+  - name: sources
+    data_type: VARCHAR[]
+  - name: status
+    data_type: VARCHAR
+  - name: positions
+    data_type: INTEGER
+  - name: truncated
+    data_type: BOOLEAN
+  - name: source_file
+    data_type: VARCHAR
+  - name: ingested_at
+    data_type: TIMESTAMP WITH TIME ZONE
+- name: stg_ats_positions
+  description: 'Bronze view: daily ATS career board open position rows from warehouse/raw/job_ats/positions/*.jsonl.gz.'
+  config:
+    contract:
+      enforced: true
+  columns:
+  - name: day
+    data_type: DATE
+  - name: board
+    data_type: VARCHAR
+  - name: organisation_number_raw
+    data_type: VARCHAR
+  - name: title
+    data_type: VARCHAR
+  - name: location
+    data_type: VARCHAR
+  - name: country
+    data_type: VARCHAR
+  - name: remote
+    data_type: BOOLEAN
+  - name: published
+    data_type: DATE
+  - name: url
+    data_type: VARCHAR
+  - name: in_sweden
+    data_type: BOOLEAN
+  - name: data_it
+    data_type: BOOLEAN
+  - name: requisition_id
+    data_type: VARCHAR
+  - name: description
+    data_type: VARCHAR
+  - name: text_origin
+    data_type: VARCHAR
+  - name: contact_redactions
+    data_type: INTEGER
+  - name: department
+    data_type: VARCHAR
+  - name: employment_type
+    data_type: VARCHAR
+  - name: workplace_model
+    data_type: VARCHAR
+  - name: application_deadline
+    data_type: DATE
+  - name: compensation
+    data_type: VARCHAR
+  - name: carried_forward
+    data_type: BOOLEAN
+  - name: source_file
+    data_type: VARCHAR
+  - name: ingested_at
+    data_type: TIMESTAMP WITH TIME ZONE

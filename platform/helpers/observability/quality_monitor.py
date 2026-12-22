@@ -40,6 +40,8 @@ MONITOR_SPECS: tuple[dict[str, Any], ...] = (
     {"id": "employer_brick_coverage_pct", "metric": "Open IT ads with Employer Brick", "domain": "employers", "kind": "rate", "unit": "%"},
     {"id": "employer_biz_model_classified_pct", "metric": "Employers with classified business model", "domain": "employers", "kind": "rate", "unit": "%"},
     {"id": "employer_industry_classified_pct", "metric": "Employers with classified SNI 2025 industry", "domain": "employers", "kind": "rate", "unit": "%"},
+    {"id": "schema_breaking_changes", "metric": "Breaking warehouse schema changes", "domain": "integrity", "kind": "zero_integrity", "unit": "changes"},
+    {"id": "quarantined_records_24h", "metric": "Quarantined raw payloads (24h)", "domain": "integrity", "kind": "volume", "unit": "events"},
 )
 
 
@@ -221,6 +223,8 @@ def extract_current_metrics(
     geographic_quality: dict[str, Any],
     quality_diagnostics: list[dict[str, Any]],
     classification_quality: dict[str, Any] | None = None,
+    schema_drift: dict[str, Any] | None = None,
+    quarantine_summary: dict[str, Any] | None = None,
 ) -> dict[str, float | int | None]:
     rec_sum = reconciliation.get("summary") or {}
     rec_by_src = {s.get("source"): s for s in (reconciliation.get("sources") or []) if isinstance(s, dict)}
@@ -256,6 +260,8 @@ def extract_current_metrics(
         "employer_brick_coverage_pct": brick_av.get("coverage_pct"),
         "employer_biz_model_classified_pct": emp_cls.get("business_model_pct"),
         "employer_industry_classified_pct": emp_cls.get("industry_pct"),
+        "schema_breaking_changes": (schema_drift or {}).get("breaking_count"),
+        "quarantined_records_24h": (quarantine_summary or {}).get("last_24h"),
     }
 
 

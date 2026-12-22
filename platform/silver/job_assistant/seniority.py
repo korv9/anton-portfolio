@@ -22,7 +22,7 @@ import os
 import re
 from pathlib import Path
 
-from bronze.job_assistant.ads import load_ads, store_dir, write_atomic  # noqa: E402
+from bronze.job_assistant.ads import load_ads, store_dir  # noqa: E402
 from helpers import workers_ai  # noqa: E402
 from helpers.job_roles import ROLE_PATTERNS, facts  # noqa: E402
 from helpers.storage import ingest_run, rawstore  # noqa: E402
@@ -233,10 +233,12 @@ def main() -> None:
     args = ap.parse_args()
     store = load_ads(store_dir() / "ads.json")
     path = store_dir() / "seniority.json"
-    cached = load_cached(path)
+    from helpers.validation.raw_contract import load_persistent_json_strict, write_validated_json
+
+    cached = load_persistent_json_strict(path, source_id="seniority", relative_path="job_assistant/seniority.json").get("ads") or {}
     http = session()
     found, asked = run(store, cached, http, limit=args.limit, cap=args.cap)
-    write_atomic(
+    write_validated_json(
         path,
         {
             "schema_version": 1,
@@ -244,6 +246,11 @@ def main() -> None:
             "cap": args.cap,
             "ads": found,
         },
+        source_id="seniority",
+        relative_path="job_assistant/seniority.json",
+        expected_type=dict,
+        required_keys=("ads",),
+        min_shrink_ratio=0.5,
     )
     resolved = sum(1 for v in found.values() if v.get("level") not in (None, "unclear"))
     print(f"seniority: {len(found)} cached ({resolved} classified), {asked} asked")

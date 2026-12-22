@@ -330,4 +330,14 @@ def model(dbt, session):
         return pd.DataFrame({c: pd.Series(dtype="object") for c in COLUMNS}).astype(
             {"source_count": "int64", "data_quality_score": "float64", "data_it": "bool"}
         )
-    return pd.DataFrame(out, columns=COLUMNS)
+    expected_keys = set(COLUMNS)
+    actual_keys = set(out[0].keys())
+    if actual_keys != expected_keys:
+        raise ValueError(
+            f"int_canonical_jobs contract violation: missing={sorted(expected_keys - actual_keys)}, "
+            f"extra={sorted(actual_keys - expected_keys)}"
+        )
+    frame = pd.DataFrame(out, columns=COLUMNS)
+    if frame["canonical_job_id"].isna().any():
+        raise ValueError("int_canonical_jobs contract violation: null canonical_job_id")
+    return frame

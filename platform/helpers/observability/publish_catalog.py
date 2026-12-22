@@ -102,7 +102,12 @@ def main():
         publish(s3, bucket, Path(folder), pointer, previous, etag, invocation)
     # Persist prospective job_growth & statistical quality snapshots written during intelligence generation to R2 raw/_state/.
     from helpers.core.config import RAW
-    for state_name in ("job_growth_snapshots.jsonl", "quality_observations.jsonl"):
+    for state_name in (
+        "job_growth_snapshots.jsonl",
+        "quality_observations.jsonl",
+        "schema_baseline.json",
+        "quarantine.jsonl",
+    ):
         snap = RAW / "_state" / state_name
         if snap.is_file():
             subprocess.run(

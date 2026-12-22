@@ -18,6 +18,7 @@ Explicit user instructions always override automatic mode selection. Do not trea
 - Write source and docs as UTF-8 with LF line endings (including on Windows). Write docs, READMEs, and code comments in English.
 - Python imports run with `PYTHONPATH=platform`.
 - Data is real or absent. Never publish placeholder rows, raw external URLs, PII, or private profiles in public artifacts.
+- **Data contracts & quarantine:** Every new or materially changed source, Bronze/Silver/Gold model, or delivery export must define explicit schema/grain contracts and tests, preserve last-known-good snapshots on validation failure (quarantining invalid payloads via `quarantine.py` rather than silently wiping/dropping), and obey the public diagnostics boundary (`docs/platform/data-quality.md`, `docs/adr/0004-medallion-data-contracts-and-quarantine.md`).
 - Keep secrets in GitHub/Cloudflare secrets (an ignored local `.env` is allowed for one-off runs; never commit or print credential values).
 - Never modify `docs/agents/PROJECTS.md` unless the owner explicitly asks; if code disagrees with it, report the difference and leave the file unchanged.
 - Do not commit, push, merge, deploy, or trigger production workflows without explicit user authorization. Preserve unrelated uncommitted work.
@@ -44,4 +45,4 @@ All portable repository-local skills live in `.claude/skills/<name>/SKILL.md` (c
 
 - Repository overview & docs index: `README.md`, `docs/README.md`
 - Active handover & project inventory: `docs/agents/CONTINUITY.md`, `docs/agents/PROJECTS.md`
-- Pipeline & architecture decisions: `docs/platform/pipeline.md`, `docs/adr/README.md`
+- Pipeline & architecture decisions: `docs/platform/pipeline.md`, `docs/platform/data-quality.md`, `docs/adr/README.md`

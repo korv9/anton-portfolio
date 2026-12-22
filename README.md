@@ -52,6 +52,16 @@ Cloudflare Worker + D1 (OAuth PKCE, reviews, CVs) <-> React / Vite UI
 
 ---
 
+## Engineering History
+
+jobBricks is built in documented, evidence-backed engineering sprints (Sprints 1.6–3.9.2), each recording production baselines, root causes, verification gates, and post-deploy results:
+
+- **Sprint Index:** [docs/sprints/README.md](docs/sprints/README.md) — chronological log of reliability, autonomous ATS discovery, employer MDM, financial analytics, applied NLP/ML, contract-to-job intelligence, and Medallion data contracts.
+- **Architecture & Decisions:** [Pipeline Architecture](docs/platform/pipeline.md) · [Data Quality & Contracts](docs/platform/data-quality.md) · [Architecture Decision Records (ADRs)](docs/adr/README.md).
+- **Live Data Platform:** [Overview](https://antonernstsson.com/#platform) · [Catalog](https://antonernstsson.com/#platform?view=catalog) · [Coverage](https://antonernstsson.com/#platform?view=coverage) · [Data Quality](https://antonernstsson.com/#platform?view=quality) · [Pipeline Runs](https://antonernstsson.com/#platform?view=runs) · [Lineage](https://antonernstsson.com/#platform?view=lineage).
+
+---
+
 ## Repository Structure
 
 ```text
