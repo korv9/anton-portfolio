@@ -49,3 +49,10 @@ Each sprint records both an **Execution status** and an agreed **Delivery target
 - Update the active sprint document only at meaningful milestones (start, baseline, major decision, root cause, verification, deploy, production check, handover, close).
 - Do not duplicate current system architecture inside historical sprint files — update authoritative docs (e.g. `docs/platform/pipeline.md`) and link to them.
 - Never commit, push, merge, deploy, or trigger production workflows without explicit authorization.
+
+## 7. Data Contract & Quality Gate
+
+Any sprint adding or materially changing an ingestion source, dbt model, or delivery export must:
+- Declare explicit schema, grain, keys, and validation tests (native dbt `contract: {enforced: true}` where supported; explicit schema checks on Python models; JSON Schema on delivery exports).
+- Include negative fixtures proving invalid payloads are quarantined without overwriting last-known-good snapshots or advancing checkpoints.
+- Emit only allowlisted aggregates and tokens in public observability artifacts ([data-quality.md](../platform/data-quality.md)).

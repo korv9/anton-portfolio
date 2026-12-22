@@ -1,181 +1,542 @@
 version: 2
-
 models:
-  - name: int_job_assistant_ads
-    description: >-
-      Every JobTech Data/IT ad the job assistant has seen, with canonical Stockholm-time expiry
-      and open status. Materialised once for downstream Gold marts.
-    columns:
-      - name: ad_id
-        data_tests: [unique, not_null]
-      - name: expired
-        data_tests: [not_null]
-      - name: is_open
-        data_tests: [not_null]
-  - name: int_job_links_ads
-    description: >-
-      One row per JobAd Links ad over every stored snapshot day, with its latest content, the days
-      it was first and last seen and the day it was removed (null while current).
-    columns:
-      - name: link_id
-        data_tests: [unique, not_null]
-      - name: snapshots_missed
-        data_tests:
-          - between: {arguments: {min: 0, max: 100000}}
-  - name: int_job_links_dedup
-    description: Each JobAd Links ad with the JobStream ad it duplicates, and how the tie was made.
-    columns:
-      - name: link_id
-        data_tests:
-          - unique
-          - not_null
-          - relationships: {arguments: {to: ref('int_job_links_ads'), field: link_id}}
-      - name: match
-        data_tests:
-          - accepted_values: {arguments: {values: [platsbanken, platsbanken_not_in_store, probable, links_only]}}
-  - name: int_job_ad
-    description: >-
-      Unified job advertisement table across Platsbanken (store + archive), JobAd Links, ATS career
-      boards (one row per unique URL), and JSearch, with NULL-safe surrogate keys and canonical job
-      linkage unpacked from int_canonical_jobs.
-    columns:
-      - name: job_ad_sk
-        data_tests: [unique, not_null]
-      - name: source
-        data_tests:
-          - not_null
-          - accepted_values: {arguments: {values: [platsbanken, job_links, ats, jsearch]}}
-      - name: source_origin
-        data_tests:
-          - not_null
-          - accepted_values: {arguments: {values: [store, archive]}}
-      - name: external_job_id
-        data_tests: [not_null]
-      - name: is_open
-        data_tests: [not_null]
-      - name: is_duplicate
-        data_tests: [not_null]
-  - name: int_org_companies
-    description: >-
-      One row per legal organisation number joining SCB register facts, latest Bolagsverket
-      digital annual report, and published employer kind from industry.py.
-    columns:
-      - name: organisation_number
-        data_tests: [unique, not_null]
-  - name: int_org_year_ads
-    description: Archived Data/IT ad counts per legal organisation number and publication year.
+- name: int_job_assistant_ads
+  description: Every JobTech Data/IT ad the job assistant has seen, with canonical Stockholm-time expiry and open status.
+    Materialised once for downstream Gold marts.
+  columns:
+  - name: ad_id
     data_tests:
-      - unique_combination:
-          arguments:
-            columns: [organisation_number, year]
-    columns:
-      - name: organisation_number
-        data_tests: [not_null]
-      - name: year
-        data_tests: [not_null]
-  - name: int_org_career_board_days
-    description: Daily crawl status per watched ATS career board, keyed to legal organisation number.
+    - unique
+    - not_null
+  - name: expired
     data_tests:
-      - unique_combination:
-          arguments:
-            columns: [day, board]
-    columns:
-      - name: status
-        data_tests:
-          - accepted_values: {arguments: {values: [ok, failed]}}
-  - name: int_org_career_positions
-    description: Open positions scraped from watched ATS career boards per day and legal organisation.
-    columns:
-      - name: day
-        data_tests: [not_null]
-      - name: url
-        data_tests: [not_null]
-  - name: int_org_ted_awards
-    description: >-
-      One row per TED public IT award notice and winning Swedish legal entity, preferring eForms
-      results over search metadata.
+    - not_null
+  - name: is_open
     data_tests:
-      - unique_combination:
-          arguments:
-            columns: [publication_number, organisation_number]
-    columns:
-      - name: result_source
-        data_tests:
-          - accepted_values: {arguments: {values: [eforms, search]}}
-  - name: int_ted_award_lines
-    description: One row per TED notice, lot result, winning tender, and tendering organisation from eForms XML.
-    columns:
-      - name: publication_number
-        data_tests: [not_null]
-  - name: int_ted_notice_skills
-    description: Technology skills extracted from TED procurement notice titles and lot titles.
-    columns:
-      - name: publication_number
-        data_tests: [not_null]
-      - name: skill
-        data_tests: [not_null]
-  - name: int_jsearch_ads
-    description: >-
-      One row per Swedish JSearch job across stored daily snapshots, with first/last seen dates,
-      active status and unambiguous legal organisation number when resolvable.
-    columns:
-      - name: jsearch_id
-        data_tests: [unique, not_null]
-      - name: is_current
-        data_tests: [not_null]
-  - name: int_canonical_jobs
-    description: >-
-      Canonical Data/IT jobs deduplicated across Platsbanken, JobAd Links, ATS career boards and
-      JSearch using platform/helpers/vacancy_dedup.py.
-    columns:
-      - name: canonical_job_id
-        data_tests: [unique, not_null]
-      - name: canonical_source
-        data_tests:
-          - not_null
-          - accepted_values: {arguments: {values: [platsbanken, job_links, ats, jsearch]}}
-      - name: current_status
-        data_tests:
-          - not_null
-          - accepted_values: {arguments: {values: [open, expired, closed]}}
-      - name: source_count
-        data_tests:
-          - not_null
-          - between: {arguments: {min: 1, max: 100}}
-      - name: data_quality_score
-        data_tests:
-          - not_null
-          - between: {arguments: {min: 0, max: 1}}
-  - name: int_source_runs
-    description: >-
-      Unified append-only source run log across all job_assistant Bronze ingests (stg_source_runs).
-    columns:
-      - name: run_id
-        data_tests: [unique, not_null]
-      - name: source_id
-        data_tests: [not_null]
-      - name: run_day
-        data_tests: [not_null]
-      - name: outcome
-        data_tests:
-          - not_null
-          - accepted_values:
-              arguments: {values: [succeeded, partial_success, degraded, failed, skipped_cached, skipped_disabled]}
-  - name: int_job_ad_classifications
-    description: >-
-      Versioned deterministic + confidence-gated ML fallback role, seniority, graduate, internship,
-      and 5-state workplace classifications for non-duplicate Data/IT advertisements.
-    columns:
-      - name: job_ad_sk
-        data_tests: [unique, not_null]
-      - name: work_mode
-        data_tests:
-          - not_null
-          - accepted_values:
-              arguments: {values: [remote, hybrid, onsite, remote_possible, unknown]}
-      - name: role_source
-        data_tests:
-          - accepted_values:
-              arguments: {values: [rule, ml_fallback, ai_cache]}
-      - name: classifier_version
-        data_tests: [not_null]
+    - not_null
+- name: int_job_links_ads
+  description: One row per JobAd Links ad over every stored snapshot day, with its latest content, the days it was first and
+    last seen and the day it was removed (null while current).
+  columns:
+  - name: link_id
+    data_tests:
+    - unique
+    - not_null
+  - name: snapshots_missed
+    data_tests:
+    - between:
+        arguments:
+          min: 0
+          max: 100000
+- name: int_job_links_dedup
+  description: Each JobAd Links ad with the JobStream ad it duplicates, and how the tie was made.
+  columns:
+  - name: link_id
+    data_tests:
+    - unique
+    - not_null
+    - relationships:
+        arguments:
+          to: ref('int_job_links_ads')
+          field: link_id
+    data_type: VARCHAR
+  - name: platsbanken_id
+    data_type: VARCHAR
+  - name: jobstream_ad_id
+    data_type: VARCHAR
+  - name: match
+    data_tests:
+    - accepted_values:
+        arguments:
+          values:
+          - platsbanken
+          - platsbanken_not_in_store
+          - probable
+          - links_only
+    data_type: VARCHAR
+  config:
+    contract:
+      enforced: true
+- name: int_job_ad
+  description: Unified job advertisement table across Platsbanken (store + archive), JobAd Links, ATS career boards (one row
+    per unique URL), and JSearch, with NULL-safe surrogate keys and canonical job linkage unpacked from int_canonical_jobs.
+  columns:
+  - name: job_ad_sk
+    data_tests:
+    - unique
+    - not_null
+    data_type: VARCHAR
+  - name: source
+    data_tests:
+    - not_null
+    - accepted_values:
+        arguments:
+          values:
+          - platsbanken
+          - job_links
+          - ats
+          - jsearch
+    data_type: VARCHAR
+  - name: source_origin
+    data_tests:
+    - not_null
+    - accepted_values:
+        arguments:
+          values:
+          - store
+          - archive
+    data_type: VARCHAR
+  - name: external_job_id
+    data_tests:
+    - not_null
+    data_type: VARCHAR
+  - name: raw_external_id
+    data_type: VARCHAR
+  - name: canonical_job_id
+    data_type: VARCHAR
+  - name: match_rule
+    data_type: VARCHAR
+  - name: match_confidence
+    data_type: DOUBLE
+  - name: organisation_sk
+    data_type: VARCHAR
+  - name: organisation_number
+    data_type: VARCHAR
+  - name: organisation_source
+    data_type: VARCHAR
+  - name: board_organisation_numbers
+    data_type: VARCHAR[]
+  - name: location_sk
+    data_type: VARCHAR
+  - name: employer_as_written
+    data_type: VARCHAR
+  - name: board
+    data_type: VARCHAR
+  - name: title
+    data_type: VARCHAR
+  - name: description
+    data_type: VARCHAR
+  - name: brief
+    data_type: VARCHAR
+  - name: text_origin
+    data_type: VARCHAR
+  - name: contact_redactions
+    data_type: INTEGER
+  - name: competencies
+    data_type: VARCHAR[]
+  - name: archive_features
+    data_type: VARCHAR[]
+  - name: experience
+    data_type: VARCHAR
+  - name: occupation
+    data_type: VARCHAR
+  - name: employment_type
+    data_type: VARCHAR
+  - name: working_hours
+    data_type: VARCHAR
+  - name: workplace_model
+    data_type: VARCHAR
+  - name: country
+    data_type: VARCHAR
+  - name: municipality
+    data_type: VARCHAR
+  - name: region
+    data_type: VARCHAR
+  - name: location_raw
+    data_type: VARCHAR
+  - name: source_url
+    data_type: VARCHAR
+  - name: application_url
+    data_type: VARCHAR
+  - name: links_json
+    data_type: VARCHAR
+  - name: duplicate_of
+    data_type: VARCHAR
+  - name: content_hash
+    data_type: VARCHAR
+  - name: published_date
+    data_type: DATE
+  - name: published_at
+    data_type: TIMESTAMP
+  - name: first_seen_date
+    data_type: DATE
+  - name: first_seen_at
+    data_type: TIMESTAMP WITH TIME ZONE
+  - name: last_seen_date
+    data_type: DATE
+  - name: removed_date
+    data_type: DATE
+  - name: removed_at
+    data_type: TIMESTAMP
+  - name: application_deadline_date
+    data_type: DATE
+  - name: application_deadline_at
+    data_type: TIMESTAMP
+  - name: is_open
+    data_tests:
+    - not_null
+    data_type: BOOLEAN
+  - name: is_expired
+    data_type: BOOLEAN
+  - name: is_duplicate
+    data_tests:
+    - not_null
+    data_type: BOOLEAN
+  - name: is_data_it
+    data_type: BOOLEAN
+  - name: is_on_platsbanken
+    data_type: BOOLEAN
+  - name: is_links_only
+    data_type: BOOLEAN
+  - name: is_in_sweden_active
+    data_type: BOOLEAN
+  - name: source_updated_at
+    data_type: TIMESTAMP
+  - name: row_changed_at
+    data_type: TIMESTAMP WITH TIME ZONE
+  - name: source_file
+    data_type: VARCHAR
+  - name: ingested_at
+    data_type: TIMESTAMP WITH TIME ZONE
+  config:
+    contract:
+      enforced: true
+- name: int_org_companies
+  description: One row per legal organisation number joining SCB register facts, latest Bolagsverket digital annual report,
+    and published employer kind from industry.py.
+  columns:
+  - name: organisation_number
+    data_tests:
+    - unique
+    - not_null
+    data_type: VARCHAR
+  - name: legal_name
+    data_type: VARCHAR
+  - name: trade_name
+    data_type: VARCHAR
+  - name: domain
+    data_type: VARCHAR
+  - name: legal_form
+    data_type: VARCHAR
+  - name: active
+    data_type: BOOLEAN
+  - name: registered_date
+    data_type: DATE
+  - name: insolvency_warning
+    data_type: BOOLEAN
+  - name: deregistered_reason
+    data_type: VARCHAR
+  - name: business_description
+    data_type: VARCHAR
+  - name: hq_city
+    data_type: VARCHAR
+  - name: sni_code
+    data_type: VARCHAR
+  - name: sni_text
+    data_type: VARCHAR
+  - name: section_code
+    data_type: VARCHAR
+  - name: section_text
+    data_type: VARCHAR
+  - name: report_year_end
+    data_type: DATE
+  - name: revenue
+    data_type: DOUBLE
+  - name: profit
+    data_type: DOUBLE
+  - name: employees
+    data_type: DOUBLE
+  - name: kind
+    data_type: VARCHAR
+  - name: intermediary
+    data_type: BOOLEAN
+  config:
+    contract:
+      enforced: true
+- name: int_org_year_ads
+  description: Archived Data/IT ad counts per legal organisation number and publication year.
+  data_tests:
+  - unique_combination:
+      arguments:
+        columns:
+        - organisation_number
+        - year
+  columns:
+  - name: organisation_number
+    data_tests:
+    - not_null
+    data_type: VARCHAR
+  - name: year
+    data_tests:
+    - not_null
+    data_type: INTEGER
+  - name: ads
+    data_type: HUGEINT
+  config:
+    contract:
+      enforced: true
+- name: int_org_career_board_days
+  description: Daily crawl status per watched ATS career board, keyed to legal organisation number.
+  data_tests:
+  - unique_combination:
+      arguments:
+        columns:
+        - day
+        - board
+  columns:
+  - name: day
+    data_type: DATE
+  - name: board
+    data_type: VARCHAR
+  - name: system
+    data_type: VARCHAR
+  - name: organisation_number
+    data_type: VARCHAR
+  - name: employer_as_written
+    data_type: VARCHAR
+  - name: sources
+    data_type: VARCHAR[]
+  - name: status
+    data_tests:
+    - accepted_values:
+        arguments:
+          values:
+          - ok
+          - failed
+    data_type: VARCHAR
+  - name: positions
+    data_type: INTEGER
+  - name: truncated
+    data_type: BOOLEAN
+  config:
+    contract:
+      enforced: true
+- name: int_org_career_positions
+  description: Open positions scraped from watched ATS career boards per day and legal organisation.
+  columns:
+  - name: day
+    data_tests:
+    - not_null
+  - name: url
+    data_tests:
+    - not_null
+- name: int_org_ted_awards
+  description: One row per TED public IT award notice and winning Swedish legal entity, preferring eForms results over search
+    metadata.
+  data_tests:
+  - unique_combination:
+      arguments:
+        columns:
+        - publication_number
+        - organisation_number
+  columns:
+  - name: result_source
+    data_tests:
+    - accepted_values:
+        arguments:
+          values:
+          - eforms
+          - search
+- name: int_ted_award_lines
+  description: One row per TED notice, lot result, winning tender, and tendering organisation from eForms XML.
+  columns:
+  - name: publication_number
+    data_tests:
+    - not_null
+- name: int_ted_notice_skills
+  description: Technology skills extracted from TED procurement notice titles and lot titles.
+  columns:
+  - name: publication_number
+    data_tests:
+    - not_null
+    data_type: VARCHAR
+  - name: skill
+    data_tests:
+    - not_null
+    data_type: VARCHAR
+  - name: matched
+    data_type: VARCHAR
+  config:
+    contract:
+      enforced: true
+- name: int_jsearch_ads
+  description: One row per Swedish JSearch job across stored daily snapshots, with first/last seen dates, active status and
+    unambiguous legal organisation number when resolvable.
+  columns:
+  - name: jsearch_id
+    data_tests:
+    - unique
+    - not_null
+  - name: is_current
+    data_tests:
+    - not_null
+- name: int_canonical_jobs
+  description: Canonical Data/IT jobs deduplicated across Platsbanken, JobAd Links, ATS career boards and JSearch using platform/helpers/vacancy_dedup.py.
+  columns:
+  - name: canonical_job_id
+    data_tests:
+    - unique
+    - not_null
+  - name: canonical_source
+    data_tests:
+    - not_null
+    - accepted_values:
+        arguments:
+          values:
+          - platsbanken
+          - job_links
+          - ats
+          - jsearch
+  - name: current_status
+    data_tests:
+    - not_null
+    - accepted_values:
+        arguments:
+          values:
+          - open
+          - expired
+          - closed
+  - name: source_count
+    data_tests:
+    - not_null
+    - between:
+        arguments:
+          min: 1
+          max: 100
+  - name: data_quality_score
+    data_tests:
+    - not_null
+    - between:
+        arguments:
+          min: 0
+          max: 1
+- name: int_source_runs
+  description: Unified append-only source run log across all job_assistant Bronze ingests (stg_source_runs).
+  columns:
+  - name: run_id
+    data_tests:
+    - unique
+    - not_null
+    data_type: VARCHAR
+  - name: github_run_id
+    data_type: VARCHAR
+  - name: source_id
+    data_tests:
+    - not_null
+    data_type: VARCHAR
+  - name: partition_key
+    data_type: VARCHAR
+  - name: run_day
+    data_tests:
+    - not_null
+    data_type: DATE
+  - name: started_at
+    data_type: TIMESTAMP WITH TIME ZONE
+  - name: finished_at
+    data_type: TIMESTAMP WITH TIME ZONE
+  - name: outcome
+    data_tests:
+    - not_null
+    - accepted_values:
+        arguments:
+          values:
+          - succeeded
+          - partial_success
+          - degraded
+          - failed
+          - skipped_cached
+          - skipped_disabled
+    data_type: VARCHAR
+  - name: records_fetched
+    data_type: INTEGER
+  - name: records_new
+    data_type: INTEGER
+  - name: records_updated
+    data_type: INTEGER
+  - name: records_closed
+    data_type: INTEGER
+  - name: records_unchanged
+    data_type: INTEGER
+  - name: cursor_before
+    data_type: VARCHAR
+  - name: cursor_after
+    data_type: VARCHAR
+  - name: http_status
+    data_type: INTEGER
+  - name: error_code
+    data_type: VARCHAR
+  - name: error_message
+    data_type: VARCHAR
+  - name: ingested_at
+    data_type: TIMESTAMP WITH TIME ZONE
+  config:
+    contract:
+      enforced: true
+- name: int_job_ad_classifications
+  description: Versioned deterministic + confidence-gated ML fallback role, seniority, graduate, internship, and 5-state workplace
+    classifications for non-duplicate Data/IT advertisements.
+  columns:
+  - name: job_ad_sk
+    data_tests:
+    - unique
+    - not_null
+  - name: work_mode
+    data_tests:
+    - not_null
+    - accepted_values:
+        arguments:
+          values:
+          - remote
+          - hybrid
+          - onsite
+          - remote_possible
+          - unknown
+  - name: role_source
+    data_tests:
+    - accepted_values:
+        arguments:
+          values:
+          - rule
+          - ml_fallback
+          - ai_cache
+  - name: classifier_version
+    data_tests:
+    - not_null
+- name: int_org_annual_reports
+  description: 'Silver view: normalized Bolagsverket digital annual report rows keyed by (organisation_number, year_end).'
+  data_tests:
+  - unique_combination:
+      arguments:
+        columns:
+        - organisation_number
+        - year_end
+  config:
+    contract:
+      enforced: true
+  columns:
+  - name: organisation_number
+    data_type: VARCHAR
+  - name: year_end
+    data_type: DATE
+  - name: start_date
+    data_type: DATE
+  - name: revenue
+    data_type: DOUBLE
+  - name: operating_profit
+    data_type: DOUBLE
+  - name: profit
+    data_type: DOUBLE
+  - name: equity
+    data_type: DOUBLE
+  - name: total_assets
+    data_type: DOUBLE
+  - name: personnel_costs
+    data_type: DOUBLE
+  - name: employees
+    data_type: DOUBLE
+  - name: currency
+    data_type: VARCHAR
+  - name: source_file
+    data_type: VARCHAR
+  - name: ingested_at
+    data_type: TIMESTAMP WITH TIME ZONE

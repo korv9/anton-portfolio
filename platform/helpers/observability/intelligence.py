@@ -2297,9 +2297,306 @@ def _classification_quality(db) -> dict:
     }
 
 
-def build(db, dataset: str, *, raw_root: Path = RAW) -> dict:
+def _contract_coverage(
+    db,
+    manifest: dict | None,
+    run_results: dict | None,
+) -> dict:
+    """Sprint 3.9.2: Allowlisted Medallion contract & test execution inventory (never conflates skipped/unexecuted with pass)."""
+    from helpers.core.config import ROOT
+    from helpers.validation import raw_contract
+
+    raw_list = raw_contract.contracts()
+    raw_fixed = sum(1 for c in raw_list if c.fixed)
+    delivery_spec = _read_json(ROOT / "platform" / "configs" / "delivery" / "job-assistant.json")
+    boundaries = {
+        "raw_contracts_total": len(raw_list),
+        "raw_contracts_fixed": raw_fixed,
+        "raw_contracts_inferred": len(raw_list) - raw_fixed,
+        "raw_structural_contracts": len(raw_contract.STRUCTURAL_CONTRACTS),
+        "delivery_files_total": len(delivery_spec.get("files") or []) + len(delivery_spec.get("optional_files") or []),
+        "delivery_schemas_total": len(delivery_spec.get("schemas") or {}),
+        "delivery_checks_total": len(delivery_spec.get("checks") or []),
+    }
+    if not isinstance(manifest, dict) or not isinstance(manifest.get("nodes"), dict):
+        return {"availability": "artifact_missing", "by_layer": [], "tests": None, "boundaries": boundaries}
+
+    nodes = manifest.get("nodes") or {}
+    phys_cols: dict[tuple[str, str], int] = {}
+    try:
+        for sch, tbl, cnt in db.execute("""
+            select table_schema, table_name, count(*)::bigint
+            from information_schema.columns
+            where table_schema in ('bronze', 'silver', 'gold')
+            group by 1, 2
+        """).fetchall():
+            phys_cols[(str(sch), str(tbl))] = int(cnt or 0)
+    except duckdb.Error:
+        pass
+
+    ja_models: dict[str, dict] = {}
+    for uid, node in nodes.items():
+        if not isinstance(node, dict) or node.get("resource_type") != "model":
+            continue
+        sch = str(node.get("schema") or "")
+        tags = set(node.get("tags") or [])
+        if sch in ("bronze", "silver", "gold") and "job_assistant" in tags:
+            ja_models[uid] = node
+
+    # Map tests attached to or depending on job_assistant models
+    results_map: dict[str, str] = {}
+    m_inv = (manifest.get("metadata") or {}).get("invocation_id")
+    r_inv = (run_results.get("metadata") or {}).get("invocation_id") if isinstance(run_results, dict) else None
+    same_inv = bool(m_inv and r_inv and m_inv == r_inv)
+    if isinstance(run_results, dict) and (same_inv or not m_inv):
+        for res in run_results.get("results") or []:
+            if isinstance(res, dict) and res.get("unique_id"):
+                results_map[str(res["unique_id"])] = str(res.get("status") or "unknown").lower()
+
+    model_key_tests: set[str] = set()
+    model_rel_tests: set[str] = set()
+    model_rec_tests: set[str] = set()
+    test_counts = Counter()
+    by_kind: dict[str, Counter] = {
+        "key_and_null": Counter(),
+        "relationship": Counter(),
+        "domain_constraint": Counter(),
+        "singular_reconciliation": Counter(),
+        "other": Counter(),
+    }
+
+    for uid, node in nodes.items():
+        if not isinstance(node, dict) or node.get("resource_type") != "test":
+            continue
+        attached = node.get("attached_node")
+        deps = set((node.get("depends_on") or {}).get("nodes") or [])
+        relevant = (attached in ja_models) or bool(deps & set(ja_models))
+        if not relevant:
+            continue
+        meta_name = str((node.get("test_metadata") or {}).get("name") or "")
+        if not meta_name:
+            kind = "singular_reconciliation"
+            for dep in deps & set(ja_models):
+                model_rec_tests.add(dep)
+        elif meta_name in ("unique", "not_null", "unique_combination"):
+            kind = "key_and_null"
+            if attached in ja_models:
+                model_key_tests.add(attached)
+        elif meta_name == "relationships":
+            kind = "relationship"
+            if attached in ja_models:
+                model_rel_tests.add(attached)
+        elif meta_name in ("accepted_values", "between", "not_in_future"):
+            kind = "domain_constraint"
+        else:
+            kind = "other"
+
+        raw_st = results_map.get(uid)
+        if raw_st in ("pass", "success"):
+            st = "pass"
+        elif raw_st == "warn":
+            st = "warn"
+        elif raw_st == "fail":
+            st = "fail"
+        elif raw_st == "error":
+            st = "error"
+        elif raw_st == "skipped":
+            st = "skipped"
+        else:
+            st = "not_evaluated"
+
+        test_counts["defined_total"] += 1
+        test_counts[st] += 1
+        if st not in ("not_evaluated", "skipped"):
+            test_counts["executed"] += 1
+        by_kind[kind]["defined"] += 1
+        by_kind[kind][st] += 1
+
+    by_layer = []
+    for layer in ("bronze", "silver", "gold"):
+        l_nodes = {uid: n for uid, n in ja_models.items() if n.get("schema") == layer}
+        enforced = 0
+        typed_complete = 0
+        cols_phys = 0
+        cols_typed = 0
+        for uid, n in l_nodes.items():
+            cfg = n.get("config") or {}
+            contract = cfg.get("contract") or {}
+            if contract.get("enforced") is True:
+                enforced += 1
+            tname = str(n.get("alias") or n.get("name") or "")
+            p_cnt = phys_cols.get((layer, tname), 0)
+            cols_phys += p_cnt
+            c_dict = n.get("columns") or {}
+            t_cnt = sum(1 for c in c_dict.values() if isinstance(c, dict) and c.get("data_type"))
+            cols_typed += t_cnt
+            if p_cnt > 0 and t_cnt >= p_cnt:
+                typed_complete += 1
+        by_layer.append({
+            "layer": layer,
+            "models": len(l_nodes),
+            "enforced_contracts": enforced,
+            "explicit_types_complete": typed_complete,
+            "columns_physical": cols_phys,
+            "columns_typed": cols_typed,
+            "models_with_key_tests": len(model_key_tests & set(l_nodes)),
+            "models_with_relationship_tests": len(model_rel_tests & set(l_nodes)),
+            "models_with_reconciliation_tests": len(model_rec_tests & set(l_nodes)),
+        })
+
+    return {
+        "availability": "available",
+        "invocation_id": _safe_str(m_inv, 64),
+        "by_layer": by_layer,
+        "tests": {
+            "defined_total": int(test_counts["defined_total"]),
+            "executed": int(test_counts["executed"]),
+            "pass": int(test_counts["pass"]),
+            "warn": int(test_counts["warn"]),
+            "fail": int(test_counts["fail"]),
+            "error": int(test_counts["error"]),
+            "skipped": int(test_counts["skipped"]),
+            "not_evaluated": int(test_counts["not_evaluated"]),
+            "by_kind": {k: dict(v) for k, v in by_kind.items()},
+        },
+        "boundaries": boundaries,
+    }
+
+
+def _schema_drift(db, dataset: str, raw_root: Path, *, persist: bool = True) -> dict:
+    """Sprint 3.9.2: Compare current DuckDB bronze/silver/gold schemas against persisted `_state/schema_baseline.json`.
+
+    Never auto-advances the baseline when breaking changes (removed models/columns or type changes) are detected.
+    """
+    current_models: dict[str, dict] = {}
+    try:
+        rows = db.execute("""
+            select table_schema, table_name, column_name, data_type, is_nullable
+            from information_schema.columns
+            where table_schema in ('bronze', 'silver', 'gold')
+            order by table_schema, table_name, ordinal_position
+        """).fetchall()
+        for sch, tbl, col, dtype, is_null in rows:
+            mkey = f"{sch}.{tbl}"
+            current_models.setdefault(mkey, {"layer": str(sch), "columns": []})["columns"].append({
+                "name": str(col),
+                "type": str(dtype),
+                "nullable": str(is_null).upper() == "YES",
+            })
+    except duckdb.Error:
+        return {"status": "unavailable", "models_compared": 0, "breaking_count": 0, "additive_count": 0, "changes": []}
+
+    baseline_path = raw_root / "_state" / "schema_baseline.json"
+    baseline = _read_json(baseline_path)
+    now_iso = datetime.now(timezone.utc).isoformat(timespec="seconds")
+
+    if not baseline or not isinstance(baseline.get("models"), dict):
+        if persist and current_models:
+            try:
+                from helpers.core.io import write_json
+
+                write_json(
+                    baseline_path,
+                    {"version": 1, "dataset": dataset, "updated_at": now_iso, "models": current_models},
+                    atomic=True,
+                )
+            except OSError:
+                pass
+        return {
+            "status": "baseline_initialized",
+            "baseline_dataset": dataset,
+            "baseline_updated_at": now_iso,
+            "models_compared": len(current_models),
+            "breaking_count": 0,
+            "additive_count": 0,
+            "changes": [],
+        }
+
+    prev_models: dict[str, dict] = baseline.get("models") or {}
+    changes: list[dict] = []
+    for mkey in sorted(set(prev_models) - set(current_models)):
+        changes.append({"model": mkey, "column": None, "change": "model_removed", "severity": "breaking", "before": mkey, "after": None})
+    for mkey in sorted(set(current_models) - set(prev_models)):
+        changes.append({"model": mkey, "column": None, "change": "model_added", "severity": "additive", "before": None, "after": mkey})
+    for mkey in sorted(set(prev_models) & set(current_models)):
+        p_cols = {c["name"]: c for c in (prev_models[mkey].get("columns") or []) if isinstance(c, dict) and c.get("name")}
+        c_cols = {c["name"]: c for c in (current_models[mkey].get("columns") or []) if isinstance(c, dict) and c.get("name")}
+        for col in sorted(set(p_cols) - set(c_cols)):
+            changes.append({"model": mkey, "column": col, "change": "column_removed", "severity": "breaking", "before": p_cols[col].get("type"), "after": None})
+        for col in sorted(set(c_cols) - set(p_cols)):
+            changes.append({"model": mkey, "column": col, "change": "column_added", "severity": "additive", "before": None, "after": c_cols[col].get("type")})
+        for col in sorted(set(p_cols) & set(c_cols)):
+            pt, ct = p_cols[col].get("type"), c_cols[col].get("type")
+            if pt != ct:
+                changes.append({"model": mkey, "column": col, "change": "type_changed", "severity": "breaking", "before": pt, "after": ct})
+
+    breaking = sum(1 for c in changes if c["severity"] == "breaking")
+    additive = sum(1 for c in changes if c["severity"] == "additive")
+    status = "breaking_drift" if breaking > 0 else ("additive_drift" if additive > 0 else "clean")
+
+    # Auto-advance baseline ONLY on clean/additive changes; never overwrite baseline on breaking drift.
+    if persist and breaking == 0 and additive > 0 and current_models:
+        try:
+            from helpers.core.io import write_json
+
+            write_json(
+                baseline_path,
+                {"version": 1, "dataset": dataset, "updated_at": now_iso, "models": current_models},
+                atomic=True,
+            )
+        except OSError:
+            pass
+
+    return {
+        "status": status,
+        "baseline_dataset": _safe_str(baseline.get("dataset"), 64),
+        "baseline_updated_at": _safe_str(baseline.get("updated_at"), 40),
+        "models_compared": len(current_models),
+        "breaking_count": breaking,
+        "additive_count": additive,
+        "changes": changes[:100],
+    }
+
+
+def _layer_reconciliation(db, reconciliation: dict) -> dict:
+    """Sprint 3.9.2: Cross-layer row reconciliation from Raw -> Bronze -> Silver -> Gold -> Published with explicit grains."""
+    def _cnt(sql: str) -> int | None:
+        try:
+            r = db.execute(sql).fetchone()
+            return int(r[0]) if r and r[0] is not None else None
+        except duckdb.Error:
+            return None
+
+    rec_sum = reconciliation.get("summary") or {}
+    stages = [
+        {"layer": "raw", "relation": "bronze.stg_raw_file", "grain": "raw_artifact_file", "rows": _cnt("select count(*) from bronze.stg_raw_file")},
+        {"layer": "silver", "relation": "silver.int_job_ad", "grain": "source_scoped_ad", "rows": _cnt("select count(*) from silver.int_job_ad")},
+        {"layer": "silver", "relation": "silver.int_canonical_jobs", "grain": "canonical_job_entity", "rows": _cnt("select count(*) from silver.int_canonical_jobs")},
+        {"layer": "gold", "relation": "gold.fact_job_ad", "grain": "source_scoped_ad_fact", "rows": _cnt("select count(*) from gold.fact_job_ad")},
+        {"layer": "gold", "relation": "gold.dim_job (open Data/IT)", "grain": "canonical_open_it_job", "rows": rec_sum.get("dim_job_open_it")},
+        {
+            "layer": "published",
+            "relation": "ads.json + links.json (expected)",
+            "grain": "published_feed_item",
+            "rows": rec_sum.get("expected_published_total"),
+            "delta_vs_gold_open_it": rec_sum.get("platsbanken_same_source_canonical_merges"),
+            "delta_reason": "platsbanken_same_source_canonical_merges",
+        },
+    ]
+    return {"stages": stages}
+
+
+def build(
+    db,
+    dataset: str,
+    *,
+    raw_root: Path = RAW,
+    manifest: dict | None = None,
+    run_results: dict | None = None,
+) -> dict:
     """Build the complete public intelligence payload for one dbt invocation."""
     from helpers.observability import quality_monitor
+    from helpers.validation import quarantine
 
     reconciliation = _reconciliation(db)
     source_intel = _source_intelligence(db, raw_root)
@@ -2309,6 +2606,10 @@ def build(db, dataset: str, *, raw_root: Path = RAW) -> dict:
     qual_diag = _quality_diagnostics(db)
     geo_qual = _geographic_quality(db)
     cls_qual = _classification_quality(db)
+    contract_cov = _contract_coverage(db, manifest, run_results)
+    schema_drift = _schema_drift(db, dataset, raw_root, persist=True)
+    quarantine_sum = quarantine.summarize(raw_root)
+    layer_rec = _layer_reconciliation(db, reconciliation)
     current_metrics = quality_monitor.extract_current_metrics(
         reconciliation=reconciliation,
         employer_coverage=employer_cov,
@@ -2316,6 +2617,8 @@ def build(db, dataset: str, *, raw_root: Path = RAW) -> dict:
         geographic_quality=geo_qual,
         quality_diagnostics=qual_diag,
         classification_quality=cls_qual,
+        schema_drift=schema_drift,
+        quarantine_summary=quarantine_sum,
     )
     stat_monitors = quality_monitor.evaluate_and_record(
         raw_root,
@@ -2327,6 +2630,10 @@ def build(db, dataset: str, *, raw_root: Path = RAW) -> dict:
         "schema": 1,
         "dataset": dataset,
         "reconciliation": reconciliation,
+        "layer_reconciliation": layer_rec,
+        "contract_coverage": contract_cov,
+        "schema_drift": schema_drift,
+        "quarantine_summary": quarantine_sum,
         "job_growth": _job_growth(db, dataset, raw_root),
         "source_intelligence": source_intel,
         "employer_coverage": employer_cov,
@@ -2349,8 +2656,16 @@ def build(db, dataset: str, *, raw_root: Path = RAW) -> dict:
     }
 
 
-def generate(db, out: Path, dataset: str, *, raw_root: Path = RAW) -> dict:
-    payload = build(db, dataset, raw_root=raw_root)
+def generate(
+    db,
+    out: Path,
+    dataset: str,
+    *,
+    raw_root: Path = RAW,
+    manifest: dict | None = None,
+    run_results: dict | None = None,
+) -> dict:
+    payload = build(db, dataset, raw_root=raw_root, manifest=manifest, run_results=run_results)
     (out / "intelligence.json").write_text(
         json.dumps(payload, allow_nan=False, separators=(",", ":")),
         encoding="utf-8",

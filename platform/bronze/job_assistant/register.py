@@ -17,10 +17,11 @@ import json
 import zipfile
 from datetime import datetime, timezone
 
-from bronze.job_assistant._store import load_ads, store_dir, write_atomic  # noqa: E402
+from bronze.job_assistant._store import load_ads, store_dir  # noqa: E402
 from bronze.job_assistant import history  # noqa: E402
 from helpers.core.config import RAW  # noqa: E402
 from helpers.storage import ingest_run, rawstore  # noqa: E402
+from helpers.validation.raw_contract import write_validated_json  # noqa: E402
 
 BULK = "https://vardefulla-datamangder.bolagsverket.se/scb/scb_bulkfil.zip"
 NAMES = "https://www.scb.se/globalassets/sni-2025.xlsx"
@@ -118,9 +119,17 @@ def main() -> None:
         main_code = entry["sni"][0]["code"] if entry["sni"] else ""
         section = divisions.get(main_code[:2])
         entry["section"] = {"code": section[0], "text": section[1]} if section else None
-    write_atomic(path, {"schema_version": 2, "fetched_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
-                        "sources": [BULK, NAMES], "etags": etags, "companies": found,
-                        "missing": sorted(wanted - set(found))})
+    write_validated_json(
+        path,
+        {"schema_version": 2, "fetched_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+         "sources": [BULK, NAMES], "etags": etags, "companies": found,
+         "missing": sorted(wanted - set(found))},
+        source_id="register",
+        relative_path="job_assistant/register.json",
+        expected_type=dict,
+        required_keys=("companies",),
+        min_shrink_ratio=0.5,
+    )
     print(f"register: {len(found)} of {len(wanted)} followed employers found")
 
 
