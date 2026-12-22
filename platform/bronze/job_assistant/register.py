@@ -8,7 +8,7 @@ number for a legal person), Namn (the registered name), Foretagsnamn (a trade na
 JurForm, FtgStat (1 active), Ng1..Ng5 (SNI 2025 codes, Ng1 the main one). Addresses are not kept.
 The names of the codes come from SCB's SNI 2025 list (sni-2025.xlsx). Only the employers followed
 here are kept: every organisation number with a Data/IT ad since 2020 (history.employer_years) or in
-the store. A file is read again only when its ETag changes.
+the store, and every winning supplier in the stored TED notices (ted_results.suppliers). A file is read again only when its ETag changes.
 """
 from __future__ import annotations
 
@@ -18,7 +18,7 @@ import zipfile
 from datetime import datetime, timezone
 
 from bronze.job_assistant._store import load_ads, store_dir  # noqa: E402
-from bronze.job_assistant import history  # noqa: E402
+from bronze.job_assistant import history, ted_results  # noqa: E402
 from helpers.core.config import RAW  # noqa: E402
 from helpers.storage import ingest_run, rawstore  # noqa: E402
 from helpers.validation.raw_contract import write_validated_json  # noqa: E402
@@ -31,17 +31,7 @@ def followed() -> set[str]:
     numbers = set(history.employer_years())
     numbers |= {n for r in load_ads(store_dir() / "ads.json").values() if (n := history.legal(r.get("organisation_number")))}
     # Sprint 3.9: include TED award winners and ATS career-board orgs (zero extra HTTP cost)
-    ted_dir = RAW / "ted" / "results"
-    if ted_dir.is_dir():
-        for p in ted_dir.glob("*.json"):
-            try:
-                doc = json.loads(p.read_text(encoding="utf-8"))
-                for t in doc.get("tenders") or []:
-                    for w in t.get("winners") or []:
-                        if n := history.legal(w.get("org_id") or w.get("organisation_number")):
-                            numbers.add(n)
-            except (OSError, ValueError):
-                continue
+    numbers |= ted_results.suppliers()
     ats_dir = RAW / "job_ats" / "boards"
     if ats_dir.is_dir():
         for p in sorted(ats_dir.glob("*.json"))[-3:]:
@@ -93,6 +83,13 @@ def _read_rows(lines, wanted: set[str]) -> dict[str, dict]:
     return out
 
 
+def reach(companies: dict, wanted: set[str]) -> str:
+    """How many followed employers, and how many TED suppliers among them, the register holds."""
+    suppliers = ted_results.suppliers()
+    return (f"{len(wanted & companies.keys())} of {len(wanted)} followed employers found; "
+            f"TED suppliers: {len(suppliers & companies.keys())} of {len(suppliers)}")
+
+
 def main() -> None:
     path = store_dir() / "register.json"
     old = ingest_run.read_status(path)
@@ -106,7 +103,7 @@ def main() -> None:
     # A file written before names were kept (schema 1) is read again.
     if (old.get("schema_version") == 2 and old.get("companies") and all(etags.values()) and old.get("etags") == etags
             and set(old.get("companies", {})) | set(old.get("missing", [])) >= wanted):
-        print("register: unchanged")
+        print(f"register: unchanged, {reach(old['companies'], wanted)}")
         return
     bulk, names = (http.get(u, timeout=(15, 120)) for u in (BULK, NAMES))
     bulk.raise_for_status(), names.raise_for_status()
@@ -130,7 +127,7 @@ def main() -> None:
         required_keys=("companies",),
         min_shrink_ratio=0.5,
     )
-    print(f"register: {len(found)} of {len(wanted)} followed employers found")
+    print(f"register: {reach(found, wanted)}")
 
 
 if __name__ == "__main__":
