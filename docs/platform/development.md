@@ -33,7 +33,7 @@ checkout's dev server; set `PLAYWRIGHT_PORT` to a free port so the tests start t
 Use `node scripts/verify.mjs full --plan` to inspect commands without running them.
 Checks stop at the first failure. Logs and each Python run's isolated temporary
 directory live under ignored `tmp/checks/`. The console shows status, elapsed time
-and a short failure excerpt. A local Full run reuses its build for security tests.
+and an excerpt from the first named failure. A local Full run reuses its build for security tests.
 Successful Python fixtures are removed from that run's own directory; failed
 fixtures and all logs remain available for investigation.
 
@@ -43,9 +43,10 @@ starting thresholds, not storage quotas. Local Playwright uses one worker; CI us
 two. Set `PLAYWRIGHT_WORKERS` explicitly when resources permit. An existing browser
 can be selected with `PLAYWRIGHT_CHROMIUM_PATH`.
 
-Run expensive checks once per relevant change. Save detailed output in the logs;
-do not paste successful test lists or large generated data into agent context.
-Poll remote CI no more than once per minute and report only changed outcomes.
+[execution-efficiency](../../.claude/skills/execution-efficiency/SKILL.md) holds the rules for
+waiting on long commands and CI, reusing evidence and reading logs.
+`python scripts/run_summary.py <run-id>` summarises a finished GitHub Actions run and names
+pipeline stages that failed inside a run GitHub reports as successful.
 
 ## Workspaces
 

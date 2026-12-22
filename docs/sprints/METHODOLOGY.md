@@ -56,3 +56,11 @@ Any sprint adding or materially changing an ingestion source, dbt model, or deli
 - Declare explicit schema, grain, keys, and validation tests (native dbt `contract: {enforced: true}` where supported; explicit schema checks on Python models; JSON Schema on delivery exports).
 - Include negative fixtures proving invalid payloads are quarantined without overwriting last-known-good snapshots or advancing checkpoints.
 - Emit only allowlisted aggregates and tokens in public observability artifacts ([data-quality.md](../platform/data-quality.md)).
+
+## 8. Sprint Report & Chat Summary
+
+- **One full report:** the sprint file in `docs/sprints/<project>/` is the only complete engineering report. Before closing, it holds what applies of: objective, baseline, root causes, decisions, measured results, verification evidence, independent review findings, production run references, limitations and next steps.
+- **Production evidence:** name the workflow run that exercised each changed path. Report GitHub's conclusion and the ingestion, publication or freshness result separately ([execution-efficiency](../../.claude/skills/execution-efficiency/SKILL.md)).
+- **Chat summary:** normally 150–300 words, readable on a phone: outcome, most important measured change, what was verified, remaining risk and a link to the report. Diagrams, file inventories and detailed tables stay in the report. Urgent failures and owner decisions get the space they need.
+- **Continuity:** `docs/agents/CONTINUITY.md` gets the current state, open risks and next action, not a second report.
+- **Engineering review:** after roughly five related sprints, or at a meaningful product milestone, assess whether a recruiter-facing review would add something the individual reports do not. Build it from existing sprint evidence and link back to the reports.

@@ -59,6 +59,12 @@ def main() -> int:
     skill_files = sorted(skills_dir.glob("*/SKILL.md"))
     if not skill_files:
         errors.append("No SKILL.md files found under .claude/skills/")
+    catalog = skills_dir / "README.md"
+    for index in (agents_md, catalog):
+        listed = index.read_text(encoding="utf-8") if index.is_file() else ""
+        for sf in skill_files:
+            if sf.relative_to(ROOT).as_posix() not in listed:
+                errors.append(f"{index.relative_to(ROOT)} does not list {sf.relative_to(ROOT).as_posix()}")
     for sf in skill_files:
         raw = sf.read_bytes()
         if b"\r\n" in raw:

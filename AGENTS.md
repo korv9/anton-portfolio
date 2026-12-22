@@ -29,12 +29,13 @@ Explicit user instructions always override automatic mode selection. Do not trea
 - For integration, shared frontend, or workflow changes: run `npm run verify:full`.
 - For data publication or delivery changes: also run `npm run verify:delivery`.
 - For docs/skills/sprint changes: run `python scripts/check_docs_workflow.py`.
-- Save full verification logs in gitignored `tmp/`; poll remote CI at most once per minute. Full guide: `docs/platform/development.md`.
+- Full guide to the levels: `docs/platform/development.md`. How to run, wait for and report them: `.claude/skills/execution-efficiency/SKILL.md`.
 
 ## Conditional Skills (Load Only When Relevant)
 
 All portable repository-local skills live in `.claude/skills/<name>/SKILL.md` (catalog: `.claude/skills/README.md`):
 
+- **Long commands, CI runs, logs and delegation (`TASK` and `SPRINT`):** `.claude/skills/execution-efficiency/SKILL.md`. Read it before a verification level or a GitHub Actions run; it adds no sprint report to a routine task.
 - **Sprint work (`SPRINT` mode):** `.claude/skills/sprint/SKILL.md` (references `docs/sprints/METHODOLOGY.md`, `TEMPLATE.md`, `README.md`, `ROADMAP.md`).
 - **Session handover / continuity updates:** `.claude/skills/project-memory/SKILL.md` (`docs/agents/CONTINUITY.md`).
 - **Large code/architecture navigation (only if `graphify-out/graph.json` exists):** `.claude/skills/graph-first/SKILL.md`. Do not rebuild the graph unless requested.
