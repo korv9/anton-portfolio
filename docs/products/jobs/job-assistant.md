@@ -306,7 +306,9 @@ edited automatically).
 
 ### Register, annual reports and industry notices
 
-All free, without an account:
+All free, without an account. `register.py` and `annual_reports.py` are paused during an
+[open incident](../../platform/pipeline.md#open-incident-bolagsverket-bulk-files); the files already
+stored stay in use:
 
 - `register.py`: SNI 2025 industry codes, legal form and activity per employer from SCB's company
   register (Bolagsverket's weekly `scb_bulkfil.zip`), named from SCB's `sni-2025.xlsx`.

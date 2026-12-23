@@ -33,7 +33,7 @@ import yaml
 
 from orchestration import ingest_status  # noqa: E402
 from helpers.core.config import DATABASE  # noqa: E402
-from helpers.storage import rawstore  # noqa: E402
+from helpers.storage import ingest_run, rawstore  # noqa: E402
 
 from orchestration import pipeline_lanes  # noqa: E402
 from orchestration import pipeline_quality  # noqa: E402
@@ -175,6 +175,22 @@ class Runner:
             pipeline_quality.report_step(argv, outcome, elapsed, timeout_seconds=timeout)
 
 
+def record_pausable(run: Runner, name: str, step: dict, outcome: str, started: str) -> None:
+    """Log every outcome of a step that can be paused, so a pause ends as visibly as it began."""
+    pause = step.get("pause")
+    if not pause or run.dry_run:
+        return
+    logged = {"success": pause["exit_0"], "degraded": "degraded", "skipped_disabled": "skipped_disabled"}.get(outcome, "failed")
+    skipped = outcome == "skipped_disabled"
+    ingest_run.record_source_run(source_id=pause["source_id"], outcome=logged, started_at=started,
+                                 error_code=outcome if logged == "failed" else None,
+                                 cache_reason=pause["reason"] if skipped else None)
+    if skipped:
+        pipeline_quality.report_step(expand(step["ingest"]), outcome, 0.0, reason=pause["reason"])
+        run.step_outcomes.setdefault(name, []).append(
+            {"step": step["ingest"], "status": outcome, "optional": bool(step.get("optional"))})
+
+
 def run_subject(name: str, subject: dict, phases: set[str], run: Runner) -> None:
     target = subject.get("target", name)
     dbt_steps = sum("dbt" in step for step in subject["steps"])
@@ -197,6 +213,7 @@ def run_subject(name: str, subject: dict, phases: set[str], run: Runner) -> None
             continue
         if step.get("when_env") and not os.environ.get(step["when_env"]) and not run.dry_run:
             print(f"  skipped ({step['when_env']} is not set): {step[phase]}")
+            record_pausable(run, name, step, "skipped_disabled", ingest_run.utc_now())
             continue
         if phase == "dbt":
             if step["dbt"].get("freshness"):
@@ -223,8 +240,10 @@ def run_subject(name: str, subject: dict, phases: set[str], run: Runner) -> None
                 timeout = min(timeout or remaining, remaining)
                 if step.get("optional") and remaining < 30:
                     timeout = 0  # leave enough time to close files and record the outcome
+            step_started = ingest_run.utc_now()
             try:
                 run(expand(step[phase]), hide=hide, timeout=timeout)
+                record_pausable(run, name, step, "success", step_started)
                 if phase == "ingest" and hasattr(run, "step_outcomes"):
                     run.step_outcomes.setdefault(name, []).append({
                         "step": step[phase],
@@ -232,6 +251,7 @@ def run_subject(name: str, subject: dict, phases: set[str], run: Runner) -> None
                         "optional": bool(step.get("optional")),
                     })
             except RuntimeError as error:
+                record_pausable(run, name, step, getattr(run, "last_outcome", "failed"), step_started)
                 if phase == "ingest" and hasattr(run, "step_outcomes"):
                     run.step_outcomes.setdefault(name, []).append({
                         "step": step[phase],

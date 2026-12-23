@@ -96,7 +96,8 @@ def _format_stage_details(stage: dict) -> str:
         val = metrics.get(key)
         if isinstance(val, int):
             parts.append(f"{key}={val}")
-    if reason := stage.get("failure_reason"):
+    if reason := stage.get("failure_reason") or (
+            stage.get("cache_reason") if stage.get("status") == "skipped_disabled" else None):
         parts.append(f"reason={_md_escape(reason)}")
     return ", ".join(parts) if parts else "—"
 
@@ -135,7 +136,8 @@ def format_run_summary(
     return "\n".join(lines)
 
 
-def report_step(argv: list[str], status: str, duration: float, *, timeout_seconds: float | None = None) -> None:
+def report_step(argv: list[str], status: str, duration: float, *, timeout_seconds: float | None = None,
+                reason: str | None = None) -> None:
     """Keep arguments and environment values out of the metrics and job summary."""
     step = step_name(argv)
     completed = datetime.now(timezone.utc)
@@ -146,6 +148,8 @@ def report_step(argv: list[str], status: str, duration: float, *, timeout_second
     if timeout_seconds is not None and timeout_seconds > 0:
         event["timeout_seconds"] = round(float(timeout_seconds), 1)
         event["remaining_budget_seconds"] = round(max(0.0, float(timeout_seconds) - duration), 1)
+    if reason:
+        event["reason"] = reason
     line = json.dumps(event)
     print("pipeline_step " + line, flush=True)
     if path := os.environ.get("PLATFORM_STEPS"):

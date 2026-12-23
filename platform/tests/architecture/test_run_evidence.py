@@ -101,3 +101,10 @@ def test_an_interrupted_download_leaves_no_log_behind(monkeypatch, tmp_path):
     monkeypatch.setattr(run_summary.subprocess, "run", cut)
     assert run_summary.download("1", 1) is None
     assert list(tmp_path.iterdir()) == []
+
+
+def test_a_disabled_stage_is_named_and_neither_a_pass_nor_a_failure():
+    event = {"subject": "job_enrichment", "step": "register.py", "status": "skipped_disabled",
+             "duration_seconds": 0.0, "reason": "upstream_incident"}
+    total, bad, off = run_summary.failed_stages([("job", "pipeline_step " + json.dumps(event))])
+    assert (total, bad, off) == (0, [], ["register.py (upstream_incident)"])
