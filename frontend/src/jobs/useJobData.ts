@@ -175,9 +175,12 @@ export function useJobData(signedIn: boolean) {
   /** Updates visitor preferences locally and syncs to /api/jobs/preferences when signed in. */
   const updatePrefs = useCallback((next: UserPreferences) => {
     const clean = normalizePreferences(next)
+    const synced = (p: UserPreferences) => JSON.stringify({ ...p, setup: '' })
+    const changed = synced(clean) !== synced(readLocalPreferences())
     writeLocalPreferences(clean)
     setPrefs(clean)
-    if (ownerRef.current) {
+    // `setup` is this device's own, and folding it must not replace choices still on their way here.
+    if (ownerRef.current && changed) {
       void savePreferences(clean).catch(() => setUnsynced(true))
     }
   }, [])
