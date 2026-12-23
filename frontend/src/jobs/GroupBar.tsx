@@ -29,14 +29,15 @@ import { ALL_SWEDEN } from './scope'
 import { stackOf } from './stack'
 
 export const LEVEL_SHORT: Record<string, [string, string]> = {
-  graduate: ['New grad', 'New grad'],
+  graduate: ['New graduates', 'Nyexade'],
   junior_0_1: ['Junior (0–1)', 'Junior (0–1 år)'],
   early_career: ['Junior (0–2)', 'Junior (0–2 år)'],
   up_to_3: ['0–3 yrs', '0–3 år'],
   junior: ['Says junior', 'Nämner junior'],
   not_senior: ['Not senior', 'Inte senior'],
-  mid: ['Mid (3–4)', 'Medel (3–4 år)'],
+  mid: ['Mid (2–4)', 'Medel (2–4 år)'],
   senior: ['Senior (5+)', 'Senior (5+ år)'],
+  student: ['Student', 'Student'],
   unspecified: ['Not specified', 'Ej angivet'],
 }
 

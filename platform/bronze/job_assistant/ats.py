@@ -48,6 +48,7 @@ from bronze.job_assistant.ats_discover import (
     discover,
     load_discover_state,
     last_sweep_stats,
+    robots_allowed,
     safe_get,
     sweep_organisations,
 )
@@ -1019,6 +1020,64 @@ def _priority_orgs(today_date: date) -> tuple[set[str], set[str]]:
     return signal_orgs, ted_orgs
 
 
+DETAIL_REQUESTS = 300  # ad pages read per day, over all boards; the backlog of 640 took three days
+DETAIL_SECONDS = 420
+TEXT_FIELDS = ("description", "text_origin", "contact_redactions")
+
+
+class DetailReader:
+    """Fills in the text of Data/IT ads whose provider lists titles only (ats_adapters.DETAIL_ELEMENTS).
+
+    A text already read is kept while the ad's title and date are the same, so an ad is asked for once.
+    robots.txt is obeyed per host, and a provider that refuses is left alone for the rest of the run.
+    A page that fails leaves the ad as it was: listed, without a text."""
+
+    def __init__(self, http, *, limit: int = DETAIL_REQUESTS, seconds: float = DETAIL_SECONDS, resolve_dns: bool = True):
+        self.http, self.limit, self.resolve_dns = http, limit, resolve_dns
+        self.deadline = time.monotonic() + seconds
+        self.manager = ats_adapters.ProviderRequestManager()
+        self.robots: dict = {}
+        self.refused: set[str] = set()
+        self.stats = dict.fromkeys(("requests", "kept", "recovered", "failed", "no_text", "robots", "left"), 0)
+
+    def fill(self, system: str, positions: list[dict], previous: list[dict]) -> None:
+        if system not in ats_adapters.DETAIL_ELEMENTS:
+            return
+        before = {p.get("url"): p for p in previous if p.get("description")}
+        for row in positions:
+            if row.get("description") or not row.get("data_it") or row.get("sweden") is False:
+                continue
+            old = before.get(row["url"])
+            if old and (old.get("title"), old.get("published")) == (row["title"], row.get("published")):
+                row.update({k: old[k] for k in TEXT_FIELDS if k in old})
+                self.stats["kept"] += 1
+            elif system in self.refused or self.stats["requests"] >= self.limit or time.monotonic() > self.deadline:
+                self.stats["left"] += 1
+            else:
+                self.stats[self._read(system, row)] += 1
+
+    def _read(self, system: str, row: dict) -> str:
+        url = row["url"]
+        try:
+            if not robots_allowed(self.http, url, self.robots, resolve_dns=self.resolve_dns):
+                return "robots"
+            self.manager.wait_slot(system, self.manager.bucket_for(system))
+            self.stats["requests"] += 1
+            response = safe_get(self.http, url, timeout=10, resolve_dns=self.resolve_dns)
+            if response.status_code in (401, 403, 429):
+                self.refused.add(system)
+            if response.status_code != 200:
+                return "failed"
+            text, redactions = ats_adapters.detail_description(system, response.content)
+        except Exception as error:  # one ad's failure leaves the others
+            print(f"career boards: ad text not read ({type(error).__name__})", file=sys.stderr, flush=True)
+            return "failed"
+        if not text:
+            return "no_text"
+        row.update(description=text, text_origin="ats_board", contact_redactions=redactions)
+        return "recovered"
+
+
 def write_rows(path: Path, rows: list[dict]) -> None:
     from helpers.core.io import write_jsonl_gz
     write_jsonl_gz(path, rows, sort_keys=True, ensure_ascii=False, allow_nan=False, atomic=True)
@@ -1202,6 +1261,7 @@ def run(
     step_env = os.environ.get("PORTFOLIO_STEP_TIMEOUT_SECONDS")
     poll_budget = max(120, int(step_env.strip()) - 90) if (step_env and step_env.strip().isdigit()) else 2400
     saved = started
+    details = DetailReader(http)
     for system, slug in selected:
         now = time.monotonic()
         if now - saved >= 90 or now - started >= poll_budget:
@@ -1233,6 +1293,7 @@ def run(
                 raise ValueError("Truncated ATS feed")
             if not _valid_positions(found_positions):
                 raise ValueError("Invalid ATS positions")
+            details.fill(system, found_positions, prev_state.get("positions") or [])
             # Guard against transient empty 200 OK responses wiping active boards (>=5 jobs)
             # and sudden >=75% partial drops on larger boards (>=10 jobs).
             prev_pos_count = len(prev_state.get("positions") or [])
@@ -1386,6 +1447,8 @@ def run(
         result["new_boards_polled"] = len(boards)
     if merged_carried:
         result["carried_forward"] = merged_carried
+    if details.stats["requests"] or details.stats["kept"]:
+        result["ad_texts"] = details.stats
     return result
 
 

@@ -605,6 +605,9 @@
 .jm-strip-seg[data-exp='senior'] {
   background: var(--data-rose);
 }
+.jm-strip-seg[data-exp='student'] {
+  background: #91a7d0;
+}
 .jm-strip-seg[data-exp='none'] {
   background: #cbd5e1;
 }
@@ -686,6 +689,11 @@
 .jm-tile[data-exp='senior'] {
   background: #ffe4e6;
   border-color: #fb7185;
+}
+
+.jm-tile[data-exp='student'] {
+  background: #e3eafa;
+  border-color: #91a7d0;
 }
 
 .jm-tile:hover,
@@ -888,6 +896,9 @@
 .jm-lightbox[data-exp='senior'] .jm-lightbox-bar {
   background: var(--data-rose);
 }
+.jm-lightbox[data-exp='student'] .jm-lightbox-bar {
+  background: #91a7d0;
+}
 
 .jm-lightbox-head {
   display: flex;
@@ -1035,6 +1046,9 @@
 }
 .jm-card[data-exp='senior'] {
   border-top-color: var(--data-rose);
+}
+.jm-card[data-exp='student'] {
+  border-top-color: #91a7d0;
 }
 
 .jm-card:hover,
@@ -1319,6 +1333,10 @@
   color: #be123c;
 }
 
+.jm-expanded-seniority[data-exp='student'] {
+  color: #33558f;
+}
+
 [data-js-theme='dark'] .jm-expanded-seniority {
   color: #9e948a;
 }
@@ -1333,6 +1351,10 @@
 
 [data-js-theme='dark'] .jm-expanded-seniority[data-exp='senior'] {
   color: #f28b82;
+}
+
+[data-js-theme='dark'] .jm-expanded-seniority[data-exp='student'] {
+  color: #a9bde4;
 }
 
 .jm-expanded-close {

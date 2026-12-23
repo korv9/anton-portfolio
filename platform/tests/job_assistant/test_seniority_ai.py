@@ -34,23 +34,13 @@ class _FakeHttp:
         })
 
 
-def test_needs_classification_targets_unspecified_open_ads_only():
-    assert seniority.needs_classification({
-        "id": "1",
-        "headline": "Data Engineer",
-        "description": "Vi bygger dataplattform i molnet.",
-    }) is True
-    assert seniority.needs_classification({
-        "id": "2",
-        "headline": "Senior Data Engineer",
-        "description": "Minst 5 års erfarenhet.",
-    }) is False
-    assert seniority.needs_classification({
-        "id": "3",
-        "headline": "Data Engineer",
-        "description": "Ingen erfarenhet nämnd.",
-        "removed_at": "2026-12-01T00:00:00Z",
-    }) is False
+def test_missing_asks_only_for_what_the_rules_leave_open():
+    ad = {"id": "1", "headline": "Data Engineer", "description": "Vi bygger dataplattform i molnet."}
+    assert seniority.missing(ad) == "level"
+    assert seniority.missing({**ad, "headline": "Senior Data Engineer"}) is None
+    assert seniority.missing({**ad, "headline": "Examensarbete Data Engineer"}) is None
+    assert seniority.missing({**ad, "description": ""}) is None
+    assert seniority.missing({**ad, "removed_at": "2026-12-01T00:00:00Z"}) is None
 
 
 def test_ask_verifies_verbatim_quote_and_rejects_hallucination(tmp_path, monkeypatch):
@@ -119,7 +109,7 @@ def test_ad_facts_applies_ai_fallback_without_overriding_rules():
         set(),
         ai_entry={"level": "graduate", "role": "data_engineering", "quote": "egen mentor"},
     )
-    assert got["experience_level"] == "junior"
+    assert "experience_level" not in got  # new graduates are welcome, which is not a level
     assert got["graduate"] is True
     assert got["role"] == "data_engineering"
 

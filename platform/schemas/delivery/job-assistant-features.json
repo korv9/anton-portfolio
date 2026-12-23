@@ -45,6 +45,8 @@
           "years_min": {"type": "integer", "minimum": 0},
           "years_max": {"type": "integer", "minimum": 0},
           "experience_level": {"enum": ["junior", "mid", "senior"]},
+          "level_reason": {"enum": ["title", "programme", "years", "wording", "context", "ai", "open_levels"]},
+          "opportunity": {"enum": ["internship", "lia", "thesis", "student_job", "graduate_program", "trainee"]},
           "senior": {"type": "boolean"},
           "junior": {"type": "boolean"},
           "graduate": {"type": "boolean"},

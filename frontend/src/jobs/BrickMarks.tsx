@@ -9,6 +9,7 @@ export const TONES: [ExpTone, [string, string]][] = [
   ['junior', ['Junior', 'Junior']],
   ['mid', ['Mid', 'Medel']],
   ['senior', ['Senior', 'Senior']],
+  ['student', ['Student', 'Student']],
   ['none', ['Not stated', 'Ej angivet']],
 ]
 export const toneName = (tone: ExpTone) =>

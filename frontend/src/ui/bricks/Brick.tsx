@@ -5,7 +5,7 @@
  */
 import type { MouseEvent } from 'react'
 
-export type BrickTone = 'junior' | 'mid' | 'senior' | 'none'
+export type BrickTone = 'junior' | 'mid' | 'senior' | 'student' | 'none'
 
 export type BrickProps = {
   tone: BrickTone

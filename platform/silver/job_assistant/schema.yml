@@ -499,6 +499,23 @@ models:
           - rule
           - ml_fallback
           - ai_cache
+  - name: experience_level
+    data_tests:
+    - accepted_values:
+        arguments:
+          values: [junior, mid, senior]
+  - name: level_reason
+    description: The evidence behind experience_level, or open_levels when the ad hires at several levels and has none.
+    data_tests:
+    - accepted_values:
+        arguments:
+          values: [title, programme, years, wording, context, ai, open_levels]
+  - name: opportunity_type
+    data_tests:
+    - not_null
+    - accepted_values:
+        arguments:
+          values: [employment, internship, lia, thesis, student_job, graduate_program, trainee]
   - name: classifier_version
     data_tests:
     - not_null

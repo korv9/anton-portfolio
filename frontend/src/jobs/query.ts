@@ -33,6 +33,7 @@ export const LEVELS = [
   'not_senior',
   'mid',
   'senior',
+  'student',
   'unspecified',
 ] as const
 export const HIRES = ['direct', 'intermediary'] as const
@@ -340,12 +341,14 @@ function passes(r: Row, f: Facet, q: Query): boolean {
 }
 
 function passesLevel(r: Row, v: string): boolean {
-  // graduate is the platform's true-junior fact (helpers/job_roles.py is_graduate) with a
+  // graduate is the platform's open-to-new-graduates fact (helpers/job_roles.py is_graduate) with a
   // title fallback when features.json predates facts.graduate; junior_0_1 covers 0–1 yrs + graduate;
   // early_career covers 0–2 yrs; up_to_3 allows non-senior ads marked junior or with lower bound <= 3.
   const s = r.facts
   const tone = expTone(s)
   if (v === 'unspecified') return tone === 'none'
+  // A student opportunity is only found as one, never as junior employment.
+  if (v === 'student' || tone === 'student') return v === tone
   if (!s) return false
   if (v === 'mid' || v === 'senior') return tone === v
   const minY = s.years_min ?? s.years

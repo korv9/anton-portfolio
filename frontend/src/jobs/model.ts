@@ -128,7 +128,7 @@ export type Facts = {
   role?: string
   remote?: boolean
   junior?: boolean
-  /** True junior for a new graduate: junior title or graduate wording, no years asked beyond 0. */
+  /** Open to new graduates: a junior title or graduate wording, and no years asked beyond 0. */
   graduate?: boolean
   /** A senior or lead title. */
   senior?: boolean
@@ -138,8 +138,25 @@ export type Facts = {
   years_min?: number
   /** Upper bound when the ad states an explicit range like "1-3 years". */
   years_max?: number
-  /** Pre-classified seniority bucket from Silver: junior (0-2 yrs), mid (3-4 yrs), senior (5+ yrs). */
+  /** The level the ad asks for: junior (0-2 yrs), mid (2-4 yrs) or senior (5+ yrs). */
   experience_level?: 'junior' | 'mid' | 'senior'
+  /** The evidence behind the level, or open_levels when the ad hires at several and has none. */
+  level_reason?:
+    | 'title'
+    | 'programme'
+    | 'years'
+    | 'wording'
+    | 'context'
+    | 'ai'
+    | 'open_levels'
+  /** What the ad offers when it is not ordinary employment. */
+  opportunity?:
+    | 'internship'
+    | 'lia'
+    | 'thesis'
+    | 'student_job'
+    | 'graduate_program'
+    | 'trainee'
   /** Canonical skills found in required/must-have context. */
   required?: string[]
   /** Canonical skills found in meriterande/nice-to-have context. */
@@ -268,6 +285,8 @@ export type Position = {
   /** Where its location names a municipality the ads name; else null. */
   municipality: string | null
   county: string | null
+  /** Its level and opportunity, read from its text. */
+  facts?: Facts
 }
 /** organisations.json (platform/gold/job_assistant/organisations.py): one entry per legal entity. */
 export type Organisation = {
@@ -534,6 +553,8 @@ export function parseFacts(
     ...(raw?.experience_level
       ? { experience_level: raw.experience_level }
       : {}),
+    ...(raw?.level_reason ? { level_reason: raw.level_reason } : {}),
+    ...(raw?.opportunity ? { opportunity: raw.opportunity } : {}),
     ...(raw?.team_signal ? { team_signal: raw.team_signal } : {}),
     ...(required ? { required } : {}),
     ...(preferred ? { preferred } : {}),
@@ -753,7 +774,7 @@ export function rows(
             expired: false,
           },
           mine: mine[id],
-          facts: pos.role ? { role: pos.role } : undefined,
+          facts: parseFacts({ ...pos.facts, role: pos.role }),
           features: feats.length ? feats : undefined,
           external: [{ site, url: pos.url }],
           intermediary: Boolean(org.intermediary || middle.has(orgNum)),
@@ -771,23 +792,17 @@ export function rows(
   )
 }
 
-export type ExpTone = 'junior' | 'mid' | 'senior' | 'none'
+export type ExpTone = 'junior' | 'mid' | 'senior' | 'student' | 'none'
 
-/** Seniority color tone: junior (0-2 yrs, max <= 3) green, mid (3-4 yrs / wide ranges) amber, senior (5+ yrs) rose-red. */
+/** Opportunities only students can take. Trainee and graduate programmes are first jobs. */
+const STUDENT_ONLY = new Set(['internship', 'lia', 'thesis', 'student_job'])
+
+/** The brick colour of an ad. The level is the platform's (helpers/job_roles.py), never worked out
+ * again here, and a student opportunity is its own colour so it cannot pass for junior employment. */
 export function expTone(facts?: Facts): ExpTone {
-  if (!facts) return 'none'
-  const minY = facts.years_min ?? facts.years
-  const maxY = facts.years_max ?? facts.years
-  if (facts.senior || (minY != null && minY >= 5)) return 'senior'
-  if (minY != null) {
-    if (minY >= 3) return 'mid'
-    if (maxY != null && maxY >= 4)
-      return minY >= 2 && maxY >= 7 ? 'senior' : 'mid'
-    return 'junior'
-  }
-  if (facts.experience_level) return facts.experience_level
-  if (facts.junior || facts.graduate) return 'junior'
-  return 'none'
+  if (facts?.opportunity && STUDENT_ONLY.has(facts.opportunity))
+    return 'student'
+  return facts?.experience_level ?? 'none'
 }
 
 export const ROLE_NAMES: Record<string, [string, string]> = {

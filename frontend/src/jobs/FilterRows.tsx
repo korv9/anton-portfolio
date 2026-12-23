@@ -58,6 +58,7 @@ export const TONE_LEVEL: Record<ExpTone, string> = {
   junior: 'early_career',
   mid: 'mid',
   senior: 'senior',
+  student: 'student',
   none: 'unspecified',
 }
 const levelName = (level: string) => {

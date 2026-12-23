@@ -20,6 +20,7 @@ import hashlib
 import json
 import os
 import re
+from itertools import zip_longest
 from pathlib import Path
 
 from bronze.job_assistant.ads import load_ads, store_dir  # noqa: E402
@@ -170,24 +171,40 @@ def ask(text: str, http, cap: float = CAP) -> dict | None:
     }
 
 
-def needs_classification(row: dict) -> bool:
-    """True for open ads where deterministic rules leave experience_level or role unspecified."""
-    if row.get("removed_at") or row.get("duplicate_of"):
-        return False
+def missing(row: dict) -> str | None:
+    """'level' or 'role': what the rules leave open for this ad and the model may answer; else None.
+
+    An ad for several levels or for students gets no level from the model (job_roles.with_ai), so it is
+    not asked for one. Without a description there is nothing to read."""
+    if row.get("removed_at") or row.get("duplicate_of") or not (row.get("description") or "").strip():
+        return None
     f = facts(row.get("headline") or "", row.get("description") or "", row.get("workplace_model"))
-    return "experience_level" not in f or "role" not in f
+    if "level_reason" not in f and "opportunity" not in f:
+        return "level"
+    return None if "role" in f else "role"
+
+
+def queue(store: dict[str, dict]) -> list[dict]:
+    """The ads to ask about: a missing level before a missing role, and within each the newest and the
+    oldest in turn, so fresh ads are read at once and none waits forever."""
+    waiting: dict[str, list[dict]] = {"level": [], "role": []}
+    for row in store.values():
+        if need := missing(row):
+            waiting[need].append(row)
+    out = []
+    for rows in waiting.values():
+        rows.sort(key=lambda r: (r.get("published") or r.get("first_seen") or "", r["id"]), reverse=True)
+        half = (len(rows) + 1) // 2
+        pairs = zip_longest(rows[:half], reversed(rows[half:]))
+        out += [r for pair in pairs for r in pair if r is not None]
+    return out
 
 
 def run(store: dict[str, dict], cached: dict[str, dict], http, limit: int = PER_RUN, cap: float = CAP) -> tuple[dict[str, dict], int]:
     """Classify unspecified open ads; cached by text_hash so each ad is asked at most once."""
     out: dict[str, dict] = {}
-    asked = 0
-    # Newest open ads first so fresh listings get classified immediately.
-    candidates = [
-        row for row in store.values()
-        if needs_classification(row)
-    ]
-    candidates.sort(key=lambda r: (r.get("published") or r.get("first_seen") or "", r["id"]), reverse=True)
+    asked = waiting = 0
+    candidates = queue(store)
 
     for row in candidates:
         ad_id = row["id"]
@@ -199,6 +216,7 @@ def run(store: dict[str, dict], cached: dict[str, dict], http, limit: int = PER_
         if old.get("text_hash") == key:
             out[ad_id] = old
             continue
+        waiting += 1
         if asked >= limit:
             continue
         try:
@@ -217,6 +235,7 @@ def run(store: dict[str, dict], cached: dict[str, dict], http, limit: int = PER_
     for ad_id, entry in cached.items():
         if ad_id in open_ids and ad_id not in out:
             out[ad_id] = entry
+    print(f"seniority: {len(candidates)} ads need an answer, {waiting} had none before this run", flush=True)
     return out, asked
 
 

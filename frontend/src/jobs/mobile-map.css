@@ -66,6 +66,9 @@
 [data-tone='senior'] {
   --mm-tone: #cc817a;
 }
+[data-tone='student'] {
+  --mm-tone: #91a7d0;
+}
 [data-tone='none'] {
   --mm-tone: #b8afa3;
 }
@@ -78,6 +81,9 @@
 }
 [data-js-theme='light'] [data-tone='senior'] {
   --mm-tone: #b55f58;
+}
+[data-js-theme='light'] [data-tone='student'] {
+  --mm-tone: #5b75a8;
 }
 [data-js-theme='light'] [data-tone='none'] {
   --mm-tone: #857c71;

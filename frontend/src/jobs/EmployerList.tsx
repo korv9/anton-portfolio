@@ -52,7 +52,10 @@ export default function EmployerList({
       if (!at)
         out.set(
           org,
-          (at = { rows: [], tones: { junior: 0, mid: 0, senior: 0, none: 0 } }),
+          (at = {
+            rows: [],
+            tones: { junior: 0, mid: 0, senior: 0, student: 0, none: 0 },
+          }),
         )
       at.rows.push(row)
       at.tones[expTone(row.facts)]++

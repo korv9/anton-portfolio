@@ -389,7 +389,7 @@ def detect_ats_from_html(
     return None
 
 
-def _robots_allowed(http, url: str, robots_cache: dict[str, RobotFileParser | None], *, resolve_dns: bool = True) -> bool:
+def robots_allowed(http, url: str, robots_cache: dict[str, RobotFileParser | None], *, resolve_dns: bool = True) -> bool:
     parsed = urlparse(url)
     if not parsed.hostname:
         return False
@@ -810,7 +810,7 @@ def detect_org_board_detailed(
         career_links: list[str] = []
         effective_base = base_url
         try:
-            if not _robots_allowed(http, base_url, rcache, resolve_dns=resolve_dns):
+            if not robots_allowed(http, base_url, rcache, resolve_dns=resolve_dns):
                 failure_category = "robots_disallowed"
             else:
                 resp = safe_get(http, base_url, timeout=timeout, resolve_dns=resolve_dns)
@@ -830,7 +830,7 @@ def detect_org_board_detailed(
                     if career_links:
                         career_page_found = True
                     for link in career_links:
-                        if not _robots_allowed(http, link, rcache, resolve_dns=resolve_dns):
+                        if not robots_allowed(http, link, rcache, resolve_dns=resolve_dns):
                             continue
                         try:
                             c_resp = safe_get(http, link, timeout=timeout, resolve_dns=resolve_dns)
@@ -857,7 +857,7 @@ def detect_org_board_detailed(
                 origin = f"{parsed_base.scheme}://{parsed_base.hostname}"
                 for path in FALLBACK_CAREER_PATHS:
                     fb_url = f"{origin}{path}"
-                    if not _robots_allowed(http, fb_url, rcache, resolve_dns=resolve_dns):
+                    if not robots_allowed(http, fb_url, rcache, resolve_dns=resolve_dns):
                         continue
                     try:
                         fb_resp = safe_get(http, fb_url, timeout=timeout, resolve_dns=resolve_dns)
@@ -877,7 +877,7 @@ def detect_org_board_detailed(
         # Step 2c: Bounded XML sitemap discovery if still nothing found
         if allow_sitemap and failure_category not in _stop_failures:
             for sm_link in discover_sitemap_career_urls(http, effective_base, rcache, resolve_dns=resolve_dns):
-                if sm_link in career_links or not _robots_allowed(http, sm_link, rcache, resolve_dns=resolve_dns):
+                if sm_link in career_links or not robots_allowed(http, sm_link, rcache, resolve_dns=resolve_dns):
                     continue
                 try:
                     sm_resp = safe_get(http, sm_link, timeout=timeout, resolve_dns=resolve_dns)

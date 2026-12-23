@@ -4,13 +4,12 @@ internship, and 5-state workplace classifications for all non-duplicate Data/IT 
 Reuses platform/helpers/job_roles.py (deterministic rules) and platform/helpers/role_ml.py
 (confidence-gated TF-IDF + LogisticRegression fallback at p >= 0.60) so SQL Gold marts and
 frontend exports share one versioned classification layer without duplicating regex logic in SQL.
-Never treats missing experience requirements as junior; keeps internships/LIA distinct from
-permanent junior/graduate roles.
+Never treats missing experience requirements as junior. opportunity_type keeps placements, theses and
+student jobs apart from junior employment; level_reason says which evidence gave the level.
 """
 from __future__ import annotations
 
 import json
-import re
 import sys
 from pathlib import Path
 
@@ -26,6 +25,8 @@ COLUMNS = [
     "role_source",
     "role_confidence",
     "experience_level",
+    "level_reason",
+    "opportunity_type",
     "is_graduate",
     "is_internship",
     "is_junior_role",
@@ -33,13 +34,6 @@ COLUMNS = [
     "work_mode",
     "classifier_version",
 ]
-
-# Avoid bare Swedish adjective "intern" ("internal", e.g. "Intern IT-support"); require English intern context or explicit Swedish internship terms.
-INTERNSHIP_RE = re.compile(
-    r"\b(?:internship|praktik(?:ant|plats)?|lia\b|exjobb|examensarbete|sommarjobb|sommarpraktik|(?:summer|student|graduate|data|software|ml|ai|analytics|engineering|developer|it)\s+intern\b)",
-    re.IGNORECASE,
-)
-
 
 def _clean_str(val) -> str:
     if val is None or pd.isna(val):
@@ -80,7 +74,7 @@ def _empty_frame() -> pd.DataFrame:
 def model(dbt, session):
     dbt.config(materialized="table")
     sys.path.insert(0, str(Path.cwd()))
-    from helpers.job_roles import CLASSIFIER_VERSION, classify_workplace, facts
+    from helpers.job_roles import CLASSIFIER_VERSION, STUDENT, classify_workplace, facts, with_ai
     from helpers.role_ml import RoleMLClassifier
 
     df = dbt.ref("int_job_ad").df()
@@ -110,7 +104,9 @@ def model(dbt, session):
         body_s = _clean_str(desc) or _clean_str(brief)
         wp_s = _clean_str(wp)
 
-        f = facts(title_s, body_s, wp_s or None)
+        ai = ai_cache.get(str(raw_ext_id)) if src == "platsbanken" and raw_ext_id else None
+        ai = ai if isinstance(ai, dict) else None
+        f = with_ai(facts(title_s, body_s, wp_s or None), ai)
         wm = classify_workplace(body_s, wp_s or None)
         role_family = f.get("role")
         role_source = "rule" if role_family else None
@@ -119,22 +115,15 @@ def model(dbt, session):
         is_grad = bool(f.get("graduate"))
         is_rem = wm == "remote"
 
-        ai_role_s = ""
-        ai_level_s = ""
-        if src == "platsbanken" and raw_ext_id:
-            ai = ai_cache.get(str(raw_ext_id))
-            if isinstance(ai, dict):
-                ai_level_s = str(ai.get("level") or "")
-                ai_role_s = str(ai.get("role") or "")
-                if not exp_level and ai_level_s in ("junior", "mid", "senior"):
-                    exp_level = ai_level_s
-                if not role_family and ai_role_s and ai_role_s != "other":
-                    role_family = ai_role_s
-                    role_source = "ai_cache"
-                    role_confidence = 0.85
+        ai_role_s = str((ai or {}).get("role") or "")
+        if not role_family and ai_role_s and ai_role_s != "other":
+            role_family = ai_role_s
+            role_source = "ai_cache"
+            role_confidence = 0.85
 
-        is_intern = bool(INTERNSHIP_RE.search(title_s))
-        is_junior_role = (exp_level == "junior" or is_grad) and not is_intern
+        opportunity = f.get("opportunity")
+        is_student = opportunity in STUDENT
+        is_junior_role = (exp_level == "junior" or is_grad) and not is_student
 
         idx = len(records)
         if role_source == "rule" and role_family:
@@ -156,8 +145,10 @@ def model(dbt, session):
             "role_source": role_source,
             "role_confidence": role_confidence,
             "experience_level": exp_level,
-            "is_graduate": is_grad and not is_intern,
-            "is_internship": is_intern,
+            "level_reason": f.get("level_reason"),
+            "opportunity_type": opportunity or "employment",
+            "is_graduate": is_grad and not is_student,
+            "is_internship": is_student and opportunity != "student_job",
             "is_junior_role": is_junior_role,
             "is_remote": is_rem,
             "work_mode": wm,

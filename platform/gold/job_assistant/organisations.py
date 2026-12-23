@@ -24,7 +24,7 @@ ad, the employer panel, Upcoming roles and a contract award show the same name f
                         counties; never the buyer's address), roles (the role profiles its title and
                         descriptions read as, with the words found: a reading, not a vacancy)
     positions           open Data/IT positions on its own career boards on the latest day read, with
-                        the role the title reads as and the municipality its location names, if any
+                        the role the title reads as, its level (facts) and the municipality its location names, if any
     skills              asked: the technologies its own Platsbanken ads named most, with how many ads;
                         open: per technology its open ads that name it now, [Platsbanken, other job
                         boards, its career board] (gold.mart_organisation_skill, the job search's vocabulary)
@@ -52,7 +52,7 @@ from gold.job_assistant.export_texts import iso, rows  # noqa: E402
 from gold.job_assistant.places import matcher, performed  # noqa: E402
 from helpers.contract_event_study import compute_employer_award_baselines  # noqa: E402
 from helpers.core import db as warehouse_db  # noqa: E402
-from helpers.job_roles import contract_roles, role  # noqa: E402
+from helpers.job_roles import contract_roles, facts, role  # noqa: E402
 from silver.job_assistant.ted_nlp import load_ted_nlp  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[3]
@@ -60,6 +60,8 @@ OUT = ROOT / "frontend/public/data/job-assistant"
 DATABASE = Path(os.environ.get("PORTFOLIO_DB", ROOT / "warehouse/portfolio.duckdb"))
 AWARDS = 5
 SKILLS = 12  # the technologies its ads named most, at most
+# What a position says about its level: the page shows a career-board ad like any other.
+LEVEL_FACTS = ("experience_level", "level_reason", "opportunity", "graduate", "junior", "senior", "years", "years_min", "years_max")
 POSITIONS = 20  # open career-board positions per organisation, at most
 NOTICE = "https://ted.europa.eu/en/notice/-/detail/{}"
 NUMBER = re.compile(r"[2-9][0-9][2-9][0-9]{7}")
@@ -74,16 +76,19 @@ def career_positions(db) -> dict[str, list]:
         "where municipality is not null and region is not null group by 1").fetchall()))
     out: dict[str, list] = {}
     for r in rows(db, """
-            select u.organisation_number, p.title, p.location_raw as location, p.source_url as url, p.first_seen_date as first_seen
+            select u.organisation_number, p.title, p.location_raw as location, p.source_url as url, p.first_seen_date as first_seen, p.description
             from gold.fact_job_ad as p,
                  unnest(coalesce(p.board_organisation_numbers, [])) as u(organisation_number)
             where p.source = 'ats' and p.is_open and p.is_data_it and p.source_url like 'https://%'
             order by u.organisation_number, p.first_seen_date desc, p.title"""):
         place = where(r["location"])
+        said = facts(r["title"] or "", r["description"] or "")
+        level = {k: said[k] for k in LEVEL_FACTS if k in said}
         out.setdefault(r["organisation_number"], []).append({
             "title": r["title"], "url": r["url"], "first_seen": iso(r["first_seen"]),
             "role": role(r["title"] or "", "")[0], "location": r["location"],
-            "municipality": place[0] if place else None, "county": place[1] if place else None})
+            "municipality": place[0] if place else None, "county": place[1] if place else None,
+            **({"facts": level} if level else {})})
     return out
 
 

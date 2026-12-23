@@ -1,7 +1,7 @@
 /** Display names for the job assistant's marks, numbers and dates. */
 import { currentLocale, l } from '../i18n'
 import { type Facts, type Mine } from './data'
-import { ROLE_NAMES } from './model'
+import { expTone, ROLE_NAMES } from './model'
 import { parseTimestamp } from './query'
 
 const MARK: Record<Mine, [string, string]> = {
@@ -42,7 +42,7 @@ export function clock(iso: string, today: string) {
     minute: '2-digit',
   })
 }
-export { expTone } from './model'
+export { expTone }
 
 /** Human-readable localized role label from a role code. */
 export function prettyRole(code: string): string {
@@ -51,8 +51,74 @@ export function prettyRole(code: string): string {
     : code.replace(/_/g, ' ').replace(/\b\w/g, (m) => m.toUpperCase())
 }
 
+const OPPORTUNITY_NAMES: Record<
+  NonNullable<Facts['opportunity']>,
+  [string, string]
+> = {
+  internship: ['Internship', 'Praktik'],
+  lia: ['LIA placement', 'LIA-praktik'],
+  thesis: ['Thesis project', 'Examensarbete'],
+  student_job: ['Student job', 'Studentjobb'],
+  graduate_program: ['Graduate programme', 'Graduateprogram'],
+  trainee: ['Trainee', 'Trainee'],
+}
+const LEVEL_WHY: Record<
+  NonNullable<Facts['level_reason']>,
+  [string, string]
+> = {
+  title: ['Stated in the job title.', 'Det står i jobbtiteln.'],
+  programme: [
+    'A trainee or graduate programme is a first job.',
+    'Ett trainee- eller graduateprogram är ett första jobb.',
+  ],
+  years: [
+    'Based on the years of experience the ad asks for.',
+    'Bygger på hur många års erfarenhet annonsen kräver.',
+  ],
+  wording: [
+    'The ad says it is looking for a junior.',
+    'Annonsen skriver att den söker en junior.',
+  ],
+  context: [
+    'Based on what the ad asks of you, such as a few years of experience or technical leadership.',
+    'Bygger på vad annonsen kräver, till exempel några års erfarenhet eller tekniskt ledarskap.',
+  ],
+  ai: [
+    'Estimated by a language model from the ad text, so it can be wrong.',
+    'Uppskattad av en språkmodell utifrån annonstexten, så den kan vara fel.',
+  ],
+  open_levels: [
+    'The ad is open to more than one level.',
+    'Annonsen är öppen för fler än en nivå.',
+  ],
+}
+
+/** Why the ad has its level, in a sentence or two; null for a release that does not say. */
+export function levelWhy(facts?: Facts): string | null {
+  const tone = expTone(facts)
+  const why =
+    tone === 'student'
+      ? l(
+          'The job title says it is for students.',
+          'Jobbtiteln säger att den är för studenter.',
+        )
+      : facts?.level_reason
+        ? l(...LEVEL_WHY[facts.level_reason])
+        : tone === 'none'
+          ? l(
+              'The ad does not say enough about the level.',
+              'Annonsen säger inte tillräckligt om nivån.',
+            )
+          : null
+  return why && facts?.graduate && tone !== 'junior' && tone !== 'student'
+    ? `${why} ${l('New graduates are welcome.', 'Nyexaminerade är välkomna.')}`
+    : why
+}
+
 /** Short experience summary from extracted ad facts, e.g. "1–3 yrs", "2+ yrs", "Junior (0–2 yrs)", "Senior". */
 export function expLabel(facts?: Facts): string {
+  if (facts && expTone(facts) === 'student')
+    return l(...OPPORTUNITY_NAMES[facts.opportunity!])
   if (
     facts?.years_min != null &&
     facts?.years_max != null &&
@@ -64,9 +130,10 @@ export function expLabel(facts?: Facts): string {
     )
   if (facts?.years != null && facts.years > 0)
     return l(`${facts.years}+ yrs`, `${facts.years}+ år`)
-  if (facts?.experience_level === 'junior' || facts?.junior)
+  if (facts?.experience_level === 'junior')
     return l('Junior (0–2 yrs)', 'Junior (0–2 år)')
-  if (facts?.experience_level === 'senior' || facts?.senior) return 'Senior'
+  if (facts?.experience_level === 'mid') return l('Mid-level', 'Mellannivå')
+  if (facts?.experience_level === 'senior') return 'Senior'
   return l('Experience not mentioned', 'Erfarenhet ej nämnd')
 }
 

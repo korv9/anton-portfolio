@@ -159,7 +159,7 @@ export function newJobs(
       last = {
         day: d.day,
         rows: [],
-        tones: { junior: 0, mid: 0, senior: 0, none: 0 },
+        tones: { junior: 0, mid: 0, senior: 0, student: 0, none: 0 },
       }
       days.push(last)
     }

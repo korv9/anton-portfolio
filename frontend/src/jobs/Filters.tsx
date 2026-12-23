@@ -62,12 +62,16 @@ const NAMES: Record<
     label: ['Experience', 'Erfarenhetskrav'],
     any: ['Any level', 'Alla nivåer'],
     options: {
-      graduate: ['New grad (0 yrs)', 'New grad (0 år)'],
+      graduate: ['Open to new graduates', 'Öppen för nyexade'],
       junior_0_1: ['Junior (0–1 yrs)', 'Junior (0–1 år)'],
       early_career: ['Junior (0–2 yrs)', 'Junior (0–2 år)'],
       up_to_3: ['0–3 years', '0–3 år'],
       junior: ['Says junior', 'Nämner junior'],
       not_senior: ['Not senior', 'Inte senior'],
+      mid: ['Mid (2–4 yrs)', 'Medel (2–4 år)'],
+      senior: ['Senior (5+ yrs)', 'Senior (5+ år)'],
+      student: ['Student (placement, thesis)', 'Student (praktik, exjobb)'],
+      unspecified: ['Not specified', 'Ej angivet'],
     },
   },
 }
