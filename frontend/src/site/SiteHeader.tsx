@@ -5,6 +5,7 @@ import { setHashParams, type Route } from '../router'
 import Signature from '../home/Signature'
 import { CvButton } from './CvViewer'
 import LanguageToggle from './LanguageToggle'
+import Dropdown from '../ui/Dropdown'
 import { useJsTheme } from '../jobs/theme'
 import './header.css'
 
@@ -80,7 +81,7 @@ function BricksIcon() {
 
 /**
  * Brand on the left, view tabs and site links on wide screens. Below 960 px, where the brick map also
- * becomes touch cards, one row: brand, About me and a Menu dialog that holds every destination.
+ * becomes touch cards, one row: brand, About me and a small menu that holds every destination.
  */
 export default function SiteHeader({ route }: { route: Route }) {
   const header = useRef<HTMLElement>(null)
@@ -102,22 +103,12 @@ export default function SiteHeader({ route }: { route: Route }) {
   }, [])
 
   const [jsTheme, setJsTheme] = useJsTheme()
-  const menu = useRef<HTMLDialogElement>(null)
   const product =
     route.page === 'jobbricks'
       ? 'jobBricks'
       : route.page === 'platform'
         ? 'Data Platform'
         : l('Projects', 'Projekt')
-
-  // The browser traps focus, handles Escape and returns focus to the Menu button on close.
-  const closeMenu = () => menu.current?.close()
-  useEffect(closeMenu, [route.hash])
-  useEffect(() => {
-    const wide = matchMedia('(min-width: 960px)')
-    wide.addEventListener('change', closeMenu)
-    return () => wide.removeEventListener('change', closeMenu)
-  }, [])
 
   const currentTab =
     route.page === 'jobbricks' ? activeJobsTab(route.params) : null
@@ -228,57 +219,51 @@ export default function SiteHeader({ route }: { route: Route }) {
 
       <div className="site-compact">
         <a href="#om-mig">{l('About me', 'Om mig')}</a>
-        <button
-          type="button"
+        <Dropdown
+          closeOn={route.hash}
+          fixed
+          align="end"
           className="site-menu-toggle"
-          aria-haspopup="dialog"
-          onClick={(e) => {
-            // Safari does not focus a tapped button, and the dialog returns focus to what had it.
-            e.currentTarget.focus()
-            menu.current?.showModal()
-          }}
+          panelClassName="site-menu"
+          name={l('Menu', 'Meny')}
+          label={
+            <svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true">
+              <path d="M3 6h18M3 12h18M3 18h18" />
+              <path d="M5 5l14 14M19 5L5 19" />
+            </svg>
+          }
         >
-          {l('Menu', 'Meny')}
-        </button>
+          {(close) => (
+            <>
+              <nav aria-label={l('Destinations', 'Sidor')}>
+                {JOBS_VIEWS.map(([t, label]) => (
+                  <a
+                    key={t}
+                    href={
+                      t === 'architecture'
+                        ? '#platform'
+                        : `#jobbricks?tab=${t === 'map' ? 'ads' : t}`
+                    }
+                    aria-current={current === t ? 'page' : undefined}
+                    onClick={(e) => {
+                      close()
+                      if (route.page !== 'jobbricks') return
+                      e.preventDefault()
+                      goJobsTab(t)
+                    }}
+                  >
+                    {l(...label)}
+                  </a>
+                ))}
+              </nav>
+              <div className="site-menu-settings">
+                {themeToggle}
+                <LanguageToggle />
+              </div>
+            </>
+          )}
+        </Dropdown>
       </div>
-      <dialog
-        ref={menu}
-        className="site-menu"
-        aria-label={l('Menu', 'Meny')}
-        // The panel fills the dialog box, so a click on the dialog itself is on its backdrop.
-        onClick={(e) => e.target === e.currentTarget && closeMenu()}
-      >
-        <div className="site-menu-panel">
-          <button type="button" className="site-menu-close" onClick={closeMenu}>
-            {l('Close', 'Stäng')}
-          </button>
-          <nav aria-label={l('Destinations', 'Sidor')}>
-            {JOBS_VIEWS.map(([t, label]) => (
-              <a
-                key={t}
-                href={
-                  t === 'architecture'
-                    ? '#platform'
-                    : `#jobbricks?tab=${t === 'map' ? 'ads' : t}`
-                }
-                aria-current={current === t ? 'page' : undefined}
-                onClick={(e) => {
-                  closeMenu()
-                  if (route.page !== 'jobbricks') return
-                  e.preventDefault()
-                  goJobsTab(t)
-                }}
-              >
-                {l(...label)}
-              </a>
-            ))}
-          </nav>
-          <div className="site-menu-settings">
-            {themeToggle}
-            <LanguageToggle />
-          </div>
-        </div>
-      </dialog>
 
       <nav
         className="site-navigation"

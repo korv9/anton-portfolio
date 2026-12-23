@@ -6,14 +6,16 @@
  */
 import { l } from '../i18n.ts'
 import {
+  CLASSES,
   expTone,
-  ROLE_NAMES,
   type Employers,
   type ExpTone,
   type Organisations,
   type Row,
 } from './model.ts'
-import { PROFILES, profileOf } from './scope.ts'
+import { NO_ROLE, roleKeyOf, roleName } from './roles.ts'
+import { profileOf } from './scope.ts'
+import { stackFit } from './stack.ts'
 
 export const GROUP_DIMS = [
   'industry',
@@ -22,13 +24,15 @@ export const GROUP_DIMS = [
   'contract',
   'employer_type',
   'employer',
+  'place',
+  'match',
 ] as const
 export type GroupDim = (typeof GROUP_DIMS)[number]
 
 export const GROUP_SORTS = ['size', 'name'] as const
 export type GroupSort = (typeof GROUP_SORTS)[number]
 
-export const MISSING_GROUP = '__none__'
+export const MISSING_GROUP = NO_ROLE
 
 export const DEFAULT_GROUP: GroupDim = 'industry'
 export const DEFAULT_SUBGROUP: GroupDim | 'none' = 'seniority'
@@ -40,6 +44,16 @@ export const GROUP_DIM_LABELS: Record<GroupDim, [string, string]> = {
   contract: ['Public contract', 'Offentligt kontrakt'],
   employer_type: ['Employer type', 'Arbetsgivartyp'],
   employer: ['Employer', 'Arbetsgivare'],
+  place: ['Location', 'Ort'],
+  match: ['Match level', 'Matchning'],
+}
+
+const MATCH_LABELS: Record<string, [string, string]> = {
+  strong: ['Strong match', 'Stark matchning'],
+  possible: ['Possible match', 'Möjlig matchning'],
+  stretch: ['Some overlap', 'Viss överlappning'],
+  outside: ['No overlap', 'Ingen överlappning'],
+  [MISSING_GROUP]: ['No technology named', 'Ingen teknik angiven'],
 }
 
 /** Standard SNI 2025 section labels in [English, Swedish]; falls back to SCB register text. */
@@ -126,107 +140,13 @@ export function selectedGroupsOf(value: string): string[] {
     .filter(Boolean)
 }
 
-const EXTRA_ROLE_LABELS: Record<string, [string, string]> = {
-  devops_cloud: ['Cloud & DevOps', 'Cloud & DevOps'],
-  security: ['Cybersecurity', 'IT-säkerhet'],
-  qa_test: ['QA & Testing', 'QA & Test'],
-  embedded: ['Embedded & Hardware', 'Inbyggda system'],
-  architecture: ['IT Architecture', 'IT-arkitektur'],
-  ux_design: ['UX & Design', 'UX & Design'],
-  it_management: ['IT Project & Product', 'IT-projekt & produkt'],
-  it_support: ['IT Support & Ops', 'IT-support & drift'],
-}
-
-const ROLE_FALLBACK_RULES: [string, RegExp][] = [
-  ['analytics_engineer', /analytics.?engineer/i],
-  [
-    'data_engineer',
-    /data.?engineer|dataingenjör|data.?platform|dataplattform|\betl\b|data.?warehouse|\bdwh\b/i,
-  ],
-  ['data_scientist', /data.?scien|datavetare/i],
-  [
-    'ml_engineer',
-    /machine.?learning|\bml.?(?:engineer|ops)|mlops|maskininlärning|deep.?learning|\bai\b|artificial intelligence|\bllm\b/i,
-  ],
-  ['bi_developer', /\bbi\b|business intelligence|power bi|rapportutvecklare/i],
-  [
-    'data_analyst',
-    /data.?anal|webbanalytiker|produktanalytiker|bi[- ]?analytiker/i,
-  ],
-  ['frontend_developer', /front.?end|react|ux.?utvecklare|webbutvecklare/i],
-  [
-    'ux_design',
-    /\bux\b|\bui\b|ux[- ]?designer|interaction.?designer|interaktionsdesigner|product.?designer|tjänstedesigner|service.?designer/i,
-  ],
-  [
-    'security',
-    /cyber.?security|it[- ]?säkerhet|informationssäkerhet|security.?engineer|soc[- ]?analyst|pentest|säkerhetsansvarig/i,
-  ],
-  [
-    'devops_cloud',
-    /\bdevops\b|\bsre\b|site reliability|cloud.?engineer|platform.?engineer|infrastruktur|systemadministratör|sysadmin|nätverkstekniker|network.?engineer|drifttekniker/i,
-  ],
-  [
-    'qa_test',
-    /\bqa\b|quality assurance|test.?engineer|testingenjör|testautomatiser|testledare|testare\b|verifiering|verification.?engineer/i,
-  ],
-  ['embedded', /\bembedded\b|inbyggda system|firmware|\bfpga\b|\bplc\b/i],
-  [
-    'architecture',
-    /lösningsarkitekt|solution.?architect|enterprise.?architect|it[- ]?arkitekt|systemarkitekt|cloud.?architect/i,
-  ],
-  [
-    'it_management',
-    /projektledare|project.?manager|product.?owner|produktägare|scrum.?master|agile.?coach|systemförvaltare|applikationsförvaltare|engineering.?manager|it[- ]?chef|kravanalytiker|kravledare|systemanalytiker|systemutredare|affärskonsult|applikationskonsult|systemansvarig|it[- ]?strateg|it[- ]?samordnare|digitaliseringsledare|configuration.?manager|leveranskoordinator|business.?analyst/i,
-  ],
-  [
-    'it_support',
-    /supporttekniker|helpdesk|servicedesk|service.?desk|it[- ]?tekniker|datatekniker|it[- ]?support|teknisk support/i,
-  ],
-  [
-    'systems_developer',
-    /full.?stack|back.?end|\w*utvecklare\b|software (?:engineer|developer)|\bdeveloper\b|\bprogrammerare\b|systemutveckling|systemingenjör|systemdesigner|systems.?engineer|systemspecialist|mjukvaruingenjör|integratör/i,
-  ],
-]
-
-/** Resolves a row's role family from facts.role, falling back to title rules and JobTech occupation. */
-function inferRoleFamily(row: Row): { key: string; label: string } {
-  const rawRole = row.facts?.role
-  if (rawRole && rawRole !== 'other') {
-    const prof = profileOf(rawRole)
-    if (prof)
-      return {
-        key: prof,
-        label: l(PROFILES[prof].names[0], PROFILES[prof].names[1]),
-      }
-    if (EXTRA_ROLE_LABELS[rawRole])
-      return { key: rawRole, label: l(...EXTRA_ROLE_LABELS[rawRole]) }
-    if (ROLE_NAMES[rawRole])
-      return { key: rawRole, label: l(...ROLE_NAMES[rawRole]) }
-  }
-  const sources = [row.ad.headline, row.ad.occupation ?? '']
-  for (const text of sources) {
-    if (!text) continue
-    for (const [key, pattern] of ROLE_FALLBACK_RULES) {
-      if (pattern.test(text)) {
-        if (key in PROFILES) {
-          const p = PROFILES[key as keyof typeof PROFILES]
-          return { key, label: l(p.names[0], p.names[1]) }
-        }
-        if (EXTRA_ROLE_LABELS[key])
-          return { key, label: l(...EXTRA_ROLE_LABELS[key]) }
-      }
-    }
-  }
-  return { key: MISSING_GROUP, label: notSpecifiedLabel() }
-}
-
 /** Classifies a single canonical ad row into { key, label } for the requested dimension. */
 export function classifyRow(
   row: Row,
   dim: GroupDim,
   employers?: Employers | null,
   orgs?: Organisations | null,
+  stack: string[] = [],
 ): { key: string; label: string } {
   const orgNum = row.ad.organisation_number ?? ''
   const emp = orgNum ? employers?.employers[orgNum] : undefined
@@ -249,7 +169,20 @@ export function classifyRow(
   }
 
   if (dim === 'role') {
-    return inferRoleFamily(row)
+    const key = roleKeyOf(row)
+    return { key, label: roleName(key) }
+  }
+
+  if (dim === 'place') {
+    const key = row.ad.municipality ?? row.ad.region
+    return key
+      ? { key, label: key }
+      : { key: MISSING_GROUP, label: notSpecifiedLabel() }
+  }
+
+  if (dim === 'match') {
+    const key = stackFit(row, stack)?.class ?? MISSING_GROUP
+    return { key, label: l(...MATCH_LABELS[key]) }
   }
 
   if (dim === 'contract') {
@@ -314,11 +247,12 @@ export function filterByGroups(
   selectedKeys: string[],
   employers?: Employers | null,
   orgs?: Organisations | null,
+  stack?: string[],
 ): Row[] {
   if (!selectedKeys.length) return rows
   const allowed = new Set(selectedKeys)
   return rows.filter((r) =>
-    allowed.has(classifyRow(r, dim, employers, orgs).key),
+    allowed.has(classifyRow(r, dim, employers, orgs, stack).key),
   )
 }
 
@@ -352,6 +286,10 @@ function compareBuckets(
 ): number {
   const aMiss = a.key === MISSING_GROUP ? 1 : 0
   const bMiss = b.key === MISSING_GROUP ? 1 : 0
+  if (dim === 'match') {
+    const at = (k: string) => (CLASSES as string[]).indexOf(k) + 1 || 9
+    return at(a.key) - at(b.key)
+  }
   if (sort === 'name') {
     if (aMiss !== bMiss) return aMiss - bMiss
     return a.label.localeCompare(b.label, 'sv')
@@ -375,10 +313,11 @@ export function listGroupOptions(
   sort: GroupSort,
   employers?: Employers | null,
   orgs?: Organisations | null,
+  stack?: string[],
 ): GroupOption[] {
   const map = new Map<string, GroupOption>()
   for (const r of rows) {
-    const { key, label } = classifyRow(r, dim, employers, orgs)
+    const { key, label } = classifyRow(r, dim, employers, orgs, stack)
     const hit = map.get(key)
     if (hit) hit.count += 1
     else map.set(key, { key, label, count: 1 })
@@ -394,12 +333,13 @@ export function buildGroups(
   sort: GroupSort,
   employers?: Employers | null,
   orgs?: Organisations | null,
+  stack?: string[],
 ): AdGroup[] {
   const effectiveSub = sub === dim ? 'none' : sub
   const map = new Map<string, AdGroup>()
 
   for (const r of rows) {
-    const { key, label } = classifyRow(r, dim, employers, orgs)
+    const { key, label } = classifyRow(r, dim, employers, orgs, stack)
     let group = map.get(key)
     if (!group) {
       group = {
@@ -444,4 +384,36 @@ export function buildGroups(
   }
 
   return out
+}
+
+const TONES: ExpTone[] = ['junior', 'mid', 'senior', 'none']
+
+/**
+ * The bricks of a group's miniature wall: one per ad up to `cap`, above that a proportional
+ * sample (largest remainder) in which every seniority the group has keeps at least one brick.
+ */
+export function miniBricks(tones: Record<ExpTone, number>, cap: number) {
+  const total = TONES.reduce((sum, t) => sum + tones[t], 0)
+  if (total <= cap) return { ...tones }
+  const exact = TONES.map((t) => (tones[t] / total) * cap)
+  const out = exact.map((n) => (n > 0 ? Math.max(1, Math.floor(n)) : 0))
+  let left = cap - out.reduce((sum, n) => sum + n, 0)
+  while (left !== 0) {
+    const step = Math.sign(left)
+    let best = -1
+    for (let i = 0; i < out.length; i++) {
+      if (!exact[i] || (step < 0 && out[i] < 2)) continue
+      if (
+        best < 0 ||
+        step * (exact[i] - out[i]) > step * (exact[best] - out[best])
+      )
+        best = i
+    }
+    out[best] += step
+    left -= step
+  }
+  return Object.fromEntries(TONES.map((t, i) => [t, out[i]])) as Record<
+    ExpTone,
+    number
+  >
 }

@@ -13,6 +13,7 @@
     "job-assistant/employers/index.json"
   ],
   "optional_files": [
+    "job-assistant/preview.json",
     "job-assistant/source-intelligence.json",
     "job-assistant/contract-matches.json"
   ],
@@ -21,6 +22,7 @@
   ],
   "schemas": {
     "job-assistant/ads.json": "platform/schemas/delivery/job-assistant-ads.json",
+    "job-assistant/preview.json": "platform/schemas/delivery/job-assistant-preview.json",
     "job-assistant/links.json": "platform/schemas/delivery/job-assistant-links.json",
     "job-assistant/status.json": "platform/schemas/delivery/job-assistant-status.json",
     "job-assistant/features.json": "platform/schemas/delivery/job-assistant-features.json",
