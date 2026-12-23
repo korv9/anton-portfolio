@@ -22,7 +22,7 @@ import sys
 ROOT = Path(__file__).resolve().parents[1]
 LOGS = ROOT / "tmp" / "checks"
 FIELDS = "attempt,conclusion,createdAt,event,headSha,jobs,status,updatedAt,url,workflowName"
-OK_STAGE = {"success", "cached", "skipped_disabled"}
+OK_STAGE = {"success", "cached"}
 OK_JOB = {"success", "skipped", "neutral"}
 ANSI = re.compile(r"(\x1b|\^\[)\[[0-9;]*m")  # gh may write the escape character as "^["
 STAMP = re.compile(r"^\ufeff?\d{4}-\d\d-\d\dT[\d:.]+Z ?")
@@ -75,13 +75,17 @@ def purpose(lines: list[str]) -> str:
     return re.split(r"(?<=\.) ", text)[0][:LIMIT]
 
 
-def failed_stages(rows: list[tuple[str, str]]) -> tuple[int, list[str]]:
-    """Every pipeline_step event (pipeline_quality.report_step) that did not succeed."""
-    total, bad, since = 0, [], 0
+def failed_stages(rows: list[tuple[str, str]]) -> tuple[int, list[str], list[str]]:
+    """Every pipeline_step event (pipeline_quality.report_step) that did not succeed, and every disabled one."""
+    total, bad, off, since = 0, [], [], 0
     for i, (_, message) in enumerate(rows):
         if not message.startswith("pipeline_step {"):
             continue
         event = json.loads(message.removeprefix("pipeline_step "))
+        if event["status"] == "skipped_disabled":
+            off.append(f"{event['step']} ({event.get('reason') or 'no reason given'})")
+            since = i + 1
+            continue
         total += 1
         if event["status"] not in OK_STAGE:
             name = f"{event['subject']}/{event['step']}" if event.get("subject") else event["step"]
@@ -90,7 +94,7 @@ def failed_stages(rows: list[tuple[str, str]]) -> tuple[int, list[str]]:
             if about := purpose(lines):
                 bad[-1] += f"\n    affects: {about}"
         since = i + 1
-    return total, bad
+    return total, bad, off
 
 
 def summarise(meta: dict, log: Path | None) -> tuple[int, str]:
@@ -108,12 +112,14 @@ def summarise(meta: dict, log: Path | None) -> tuple[int, str]:
             out.append(f"Job {job['name']}: {job['conclusion']}; {', '.join(steps) or 'no failed step recorded'}")
             if log:
                 out.append(f"  first error: {first_error(lines)}")
-    total, stages = failed_stages(rows)
+    total, stages, off = failed_stages(rows)
     hidden = [f"{job['name']}: {message}" for job in meta["jobs"] if job["conclusion"] == "success"
               for name, message in rows if name == job["name"] and message.startswith("##[error]")]
     if total:
         out.append(f"Pipeline stages: {total - len(stages)} succeeded, {len(stages)} did not")
         out += [f"  {stage}" for stage in stages]
+    if off:
+        out.append(f"Disabled stages, not run: {', '.join(off)}")
     if hidden:
         out.append(f"Errors inside successful jobs: {len(hidden)}")
         out += [f"  {line[:LIMIT]}" for line in hidden[:5]]

@@ -181,6 +181,40 @@ Heartbeat gaps can hide stale products. Compare actual starts with cron slots.
    with a retained approved ID. Check the pointer, restore the group into an empty directory
    and run the heartbeat. Rollback may recover valid but stale data. Resume ingestion afterwards.
 
+### Open incident: Bolagsverket bulk files
+
+**Unresolved. Paused since 2026-12-23 as a temporary mitigation.** `register.py` and
+`annual_reports.py` read public files, without a key, from `vardefulla-datamangder.bolagsverket.se`.
+GitHub Actions received something other than those files in two runs in a row:
+
+| Run | `register.py` | `annual_reports.py` |
+|---|---|---|
+| [50841652398](https://github.com/korv9/anton-portfolio/actions/runs/50841652398), 2026-12-21 | Last success | Last success, 12 archives read, 341 remaining |
+| [51095007267](https://github.com/korv9/anton-portfolio/actions/runs/51095007267), 2026-12-22 | `BadZipFile` | `ParseError`, 246 bytes received |
+| [51198115397](https://github.com/korv9/anton-portfolio/actions/runs/51198115397), 2026-12-22 | `BadZipFile` | `ParseError`, 246 bytes received |
+
+Both URLs returned valid files to a workstation on 2026-12-22. The cause is unconfirmed: the scripts
+do not log the body they reject, so a block of the runners' addresses is only a hypothesis. The two
+runs read the TED suppliers correctly, so this is separate from the TED lookup bug fixed in `c4234516`.
+
+**Impact.** Stored files are untouched and stay in use, and they age. Industry, legal form and
+annual figures are not updated, and 1,777 newly followed employers get none from these sources.
+
+**While paused.** Each run reports both stages as `skipped_disabled` with reason
+`upstream_incident`. Sources shows them as disabled, with the last real collection time and its
+freshness. The heartbeat does not alarm on the pause, so issue #424 can close while this incident is
+still open. Failures in every other stage still alarm.
+
+**Reactivate.**
+
+1. Set the variable `BOLAGSVERKET_BULK_ENABLED` to `true` in the `anton-portfolio` environment.
+2. Wait for the next enrichment run, or start one, then run `python scripts/run_summary.py <run-id>`.
+3. Require a `register: X of Y followed employers found` line and `files_read` above 0.
+4. If the host refuses again, delete the variable. Record the rejected body before asking
+   Bolagsverket about access from GitHub Actions.
+5. After a success, remove `when_env` and `pause` from both steps, the variable from
+   `data-subject.yml`, and this section.
+
 ## Data Platform
 
 Open `#platform` for the jobBricks catalog. Use `#platform?view=catalog&table=int_canonical_jobs&tab=schema` to inspect a model. Select a column to see its profile, documented tests and any explicit SQL assignment of NULL. Follow upstream references in Lineage. The old ER link opens this view.
@@ -262,7 +296,7 @@ Discovery runs in four bounded, cost-aware stages without adding external servic
 
 ### Source Health, Cache Reasons & ATS Completeness (Sprint 3.0.1)
 - **Separated health semantics:** `#platform?view=sources` and `intelligence.json` (`source_health`) independently report **Health** (`healthy | attention_required | degraded | failed | disabled | unknown`), **Execution outcome** (`success | partial_success | cached | skipped_disabled | degraded | failed`), **Data freshness** (`fresh | delayed | stale | not_applicable | unknown`), and **Last data retrieval** (`last_collection_at`, preserved across partial/cached runs alongside strict `last_full_success_at`).
-- **Explicit cache reasons:** `source_runs.jsonl` records allowlisted `cache_reason` tokens (`already_reconciled_today`, `already_fetched_today`, `already_polled_today`, `daily_pacing_limit`, `monthly_budget_exhausted`, `queries_in_cooldown`, `disabled_or_missing_key`, `backlog_in_progress`), rendered as concise bilingual explanations in the Sources inspector drawer.
+- **Explicit cache reasons:** `source_runs.jsonl` records allowlisted `cache_reason` tokens (`already_reconciled_today`, `already_fetched_today`, `already_polled_today`, `daily_pacing_limit`, `monthly_budget_exhausted`, `queries_in_cooldown`, `disabled_or_missing_key`, `backlog_in_progress`, `upstream_incident`), rendered as concise bilingual explanations in the Sources inspector drawer.
 - **ATS recovery & completeness:** Teamtailor custom-domain widget hints require live `/jobs.rss` XML corroboration before registration; `NOT_A_SLUG` filters infrastructure/placeholder subdomains (`tt`, `cdn`, `static`, `assets`, etc.); JSON-LD discovery distinguishes multi-job listing pages from single-job detail pages; Varbi 200 OK empty portals with Varbi markers are classified as `valid_empty`; Workday pagination supports up to 25 pages (500 jobs); Teamtailor RSS boards at `>= 100` items are flagged `likely_truncated_100`; and ReachMee remains explicitly `detected` + `unsupported` because its public endpoints require per-tenant validator tokens/auth.
 
 ## Secrets and variables
@@ -273,7 +307,7 @@ All in the `anton-portfolio` environment. The callers of `data-subject.yml` pass
 | Workflow | Secrets | Variables |
 |---|---|---|
 | every data workflow | `R2_ACCOUNT_ID`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `R2_BUCKET` | `R2_PUBLIC_BASE`, `RETENTION_APPLY` (optional) |
-| `refresh-job-enrichment.yml` | the four above, `CLOUDFLARE_AI_TOKEN` (optional, preferred over `CLOUDFLARE_API_TOKEN`) or `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` (industry/seniority/TED NLP), `BOLAGSVERKET_CLIENT_ID` and `BOLAGSVERKET_CLIENT_SECRET` (optional, `companies.py`), `JSEARCH_API_KEY` (optional, `jsearch.py`), `WEB_DISCOVERY_API_KEY` (optional, `web_discovery.py`) | `CLOUDFLARE_ACCOUNT_ID` (optional fallback), `WEB_DISCOVERY_PROVIDER` (`tavily` \| `brave` \| `serper` \| `exa`), `BOLAGSVERKET_ENABLED` (`true` to enable `companies.py`; defaults to `false`, emitting `skipped_disabled` while keeping SCB and public annual-report bulk ingestion active) |
+| `refresh-job-enrichment.yml` | the four above, `CLOUDFLARE_AI_TOKEN` (optional, preferred over `CLOUDFLARE_API_TOKEN`) or `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` (industry/seniority/TED NLP), `BOLAGSVERKET_CLIENT_ID` and `BOLAGSVERKET_CLIENT_SECRET` (optional, `companies.py`), `JSEARCH_API_KEY` (optional, `jsearch.py`), `WEB_DISCOVERY_API_KEY` (optional, `web_discovery.py`) | `CLOUDFLARE_ACCOUNT_ID` (optional fallback), `WEB_DISCOVERY_PROVIDER` (`tavily` \| `brave` \| `serper` \| `exa`), `BOLAGSVERKET_ENABLED` (`true` to enable `companies.py`; defaults to `false`, emitting `skipped_disabled`), `BOLAGSVERKET_BULK_ENABLED` (`true` to run `register.py` and `annual_reports.py`; paused by default during the [open incident](#open-incident-bolagsverket-bulk-files)) |
 
 `R2_PUBLIC_BASE` is `https://data.antonernstsson.com/`.
 

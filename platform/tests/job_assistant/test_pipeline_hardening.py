@@ -166,6 +166,9 @@ def test_pipeline_yml_job_assistant_steps_and_no_duplicate_checks():
     assert "group" not in secondary and secondary["lane"] == core["lane"]
     assert all(s["optional"] and s["timeout_seconds"] > 0 for s in secondary["steps"])
     assert any("annual_reports.py" in s["ingest"] for s in secondary["steps"])
+    # Bolagsverket's bulk host can be paused as one: exactly its two readers share the switch.
+    assert [s["ingest"].split("/")[-1].split()[0] for s in secondary["steps"]
+            if s.get("when_env") == "BOLAGSVERKET_BULK_ENABLED"] == ["register.py", "annual_reports.py"]
 
 
 def test_dq_gate_catches_row_drops_for_dict_keyed_job_assistant_files(monkeypatch):

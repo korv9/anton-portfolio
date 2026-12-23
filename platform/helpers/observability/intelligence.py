@@ -1854,9 +1854,9 @@ SOURCE_META = {
     "job_jsearch": ("ad_source", 24, "jsearch"),
     "web_discovery": ("discovery", 24, "web_discovery"),
     "ats_discovery": ("discovery", 24, "ats_discovery"),
-    "annual_reports": ("enrichment", 6, None),
+    "annual_reports": ("enrichment", 6, "bolagsverket_annual_reports"),
     "companies": ("enrichment", 24, "bolagsverket_companies"),
-    "register": ("enrichment", 168, None),
+    "register": ("enrichment", 168, "scb_register"),
     "ted": ("enrichment", 24, None),
     "ted_results": ("enrichment", 24, None),
     "varsel": ("enrichment", 168, None),
@@ -2034,6 +2034,10 @@ def _source_health(
                     reason = "disabled_or_missing_key"
                 elif exec_outcome == "cached":
                     reason = "daily_pacing_or_cooldown"
+        elif stream_id == "register":
+            fetched = _read_json(raw_root / "job_assistant" / "register.json").get("fetched_at")
+            last_col = max(filter(None, (last_col, fetched)), default=None)
+            last_full = max(filter(None, (last_full, fetched)), default=None)
         elif stream_id == "annual_reports":
             prog = annual_reports.get("progress") or {}
             proc = int(prog.get("processed_archives") or 0)
@@ -2054,7 +2058,9 @@ def _source_health(
                     "pct": round(100.0 * proc / tot, 1),
                     "status": "complete" if rem == 0 else "partial",
                 }
-            if ar_status == "partial_success":
+            if exec_outcome == "skipped_disabled":
+                pass  # Paused: the stored status describes the last attempt, not this one.
+            elif ar_status == "partial_success":
                 exec_outcome = "partial_success"
                 reason = "backlog_in_progress"
             elif ar_status == "succeeded":
@@ -2065,7 +2071,8 @@ def _source_health(
 
         # Derive freshness & operational health independently from execution outcome
         if exec_outcome == "skipped_disabled":
-            freshness = "not_applicable"
+            # A paused source still serves its stored data, so its age stays visible.
+            freshness = _freshness_state(last_col, cadence, now) if reason == "upstream_incident" else "not_applicable"
             health = "disabled"
         else:
             freshness = _freshness_state(last_col, cadence, now)
