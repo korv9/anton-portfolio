@@ -167,8 +167,11 @@ export default function BrickSurface({
             })
           : groups.map((g) => {
               if (remaining <= 0) return null
-              const allRows = g.subgroups.flatMap((sg) => sg.rows)
-              const slice = allRows.slice(0, remaining)
+              // Grouping by seniority has no subgroups; the group itself then holds the ads.
+              const rows = g.subgroups.length
+                ? g.subgroups.flatMap((sg) => sg.rows)
+                : g.rows
+              const slice = rows.slice(0, remaining)
               remaining -= slice.length
               if (slice.length === 0) return null
               return (
