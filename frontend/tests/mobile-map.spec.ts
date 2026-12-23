@@ -684,6 +684,10 @@ test.describe('New jobs', () => {
       )
     // A visit counts only when every source was read.
     const f = Object.assign(varied(), { links: { ads: [] } })
+    // What the fixture finds this morning is still ahead when the test runs at night.
+    const minuteAgo = new Date(Date.now() - 60_000).toISOString()
+    for (const a of f.ads.ads)
+      if (Date.parse(a.first_seen) > Date.now()) a.first_seen = minuteAgo
     await openBoard(page, `${FEED}&since=visit`, f)
     await expect(page.getByText('This is your first visit')).toBeVisible()
     await page.waitForFunction((k) => localStorage.getItem(k), VISIT)

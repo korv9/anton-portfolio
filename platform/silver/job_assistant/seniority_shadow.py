@@ -66,7 +66,7 @@ def run(store: dict[str, dict], cached: dict[str, dict], live: dict[str, dict], 
             print(f"seniority shadow: stopped asking ({workers_ai.safe(error)})", flush=True)
             stopped = True
             continue
-        if raw is None or direct is None:  # no credentials, or the day's budget is spent
+        if raw is None or direct is None:  # no credentials, or the day's budget or the time is used up
             stopped = True
             continue
         asked += 1
