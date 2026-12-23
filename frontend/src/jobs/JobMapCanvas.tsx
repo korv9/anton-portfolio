@@ -57,6 +57,7 @@ const CARD_FILL: Record<ExpTone, { bg: string; border: string }> = {
   junior: { bg: '#bbf7d0', border: '#22c55e' },
   mid: { bg: '#fde68a', border: '#f59e0b' },
   senior: { bg: '#fecdd3', border: '#f43f5e' },
+  student: { bg: '#cfdcf5', border: '#6f8fce' },
   none: { bg: '#e2e8f0', border: '#94a3b8' },
 }
 
@@ -64,6 +65,7 @@ const OVERVIEW_DARK_FILL: Record<ExpTone, { bg: string; border: string }> = {
   junior: { bg: '#23352c', border: '#355042' },
   mid: { bg: '#382c1f', border: '#544330' },
   senior: { bg: '#3a2425', border: '#573739' },
+  student: { bg: '#232b3a', border: '#3a4a68' },
   none: { bg: '#26211d', border: '#3a322c' },
 }
 
@@ -71,6 +73,7 @@ const BADGE_COLOR_DARK: Record<ExpTone, { num: string; unit: string }> = {
   junior: { num: '#8dd6b8', unit: '#679e88' },
   mid: { num: '#e0a96d', unit: '#a88052' },
   senior: { num: '#f28b82', unit: '#b86b65' },
+  student: { num: '#a9bde4', unit: '#8094bb' },
   none: { num: '#7a7169', unit: '#7a7169' },
 }
 
@@ -78,6 +81,7 @@ const BADGE_COLOR_LIGHT: Record<ExpTone, { num: string; unit: string }> = {
   junior: { num: '#15803d', unit: '#166534' },
   mid: { num: '#b45309', unit: '#92400e' },
   senior: { num: '#be123c', unit: '#9f1239' },
+  student: { num: '#33558f', unit: '#33558f' },
   none: { num: '#94a3b8', unit: '#94a3b8' },
 }
 

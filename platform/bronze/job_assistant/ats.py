@@ -36,6 +36,7 @@ import time
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from urllib.parse import unquote, urljoin
+from urllib.robotparser import RobotFileParser
 from xml.etree import ElementTree
 
 from bronze.job_assistant import ats_adapters, history
@@ -48,6 +49,7 @@ from bronze.job_assistant.ats_discover import (
     discover,
     load_discover_state,
     last_sweep_stats,
+    robots_allowed,
     safe_get,
     sweep_organisations,
 )
@@ -76,6 +78,9 @@ NON_CUSTOM_ATS_HOSTS = frozenset({
     "onecruiter.com", "soknytt.se", "jappa.jobs", "captohr.se",
 })
 UNSUPPORTED_POLL_PROVIDERS = frozenset({"reachmee"})
+# Providers whose robots.txt closes the job feed: SmartRecruiters for every robot but LinkedIn's, Pinpoint for some
+# employers (read 2026-12-23). Each host is asked before its feed, so a board comes back when its robots.txt opens.
+ROBOTS_CHECKED = frozenset({"smartrecruiters", "pinpoint", "personio"})
 GONE_RECHECK_DAYS = 30
 CARRY_FORWARD_DAYS = 3
 NOT_A_BOARD = {"app", "www", "career", "careers", "jobs", "api"}
@@ -597,6 +602,8 @@ def classify_board_error(error: Exception) -> str:
     low = msg.lower()
     if isinstance(error, ats_adapters.RateLimitCooldownError):
         return "rate_limited"
+    if isinstance(error, RobotsDisallowed):
+        return "access_restricted"
     resp = getattr(error, "response", None)
     code = getattr(resp, "status_code", None)
     if "suspected transient empty" in low:
@@ -715,6 +722,27 @@ def _valid_positions(rows) -> bool:
 
 
 _ACTIVE_REQ_MGR: ats_adapters.ProviderRequestManager | None = None
+_ROBOTS: dict = {}  # robots.txt per host, for one run
+
+
+class RobotsDisallowed(ValueError):
+    """The provider's robots.txt closes the feed to us, or could not be read."""
+
+
+def feed_open(http, url: str, *, resolve_dns: bool = True) -> bool:
+    """Whether robots.txt lets us read the feed. Unlike robots_allowed, a robots.txt that cannot be read closes
+    it: these hosts are known to have a rule. Only a missing file means no rule."""
+    origin = "/".join(url.split("/")[:3])
+    if origin not in _ROBOTS:
+        try:
+            answer = safe_get(http, f"{origin}/robots.txt", timeout=8, resolve_dns=resolve_dns)
+            rules = RobotFileParser()
+            rules.parse(answer.text.splitlines() if answer.status_code == 200 else [])
+            _ROBOTS[origin] = rules if answer.status_code in (200, 404, 410) else None
+        except Exception:
+            _ROBOTS[origin] = None
+    rules = _ROBOTS[origin]
+    return rules is not None and rules.can_fetch("*", url)
 
 
 def read_board_conditional(
@@ -799,6 +827,8 @@ def read_board_conditional(
     template, parse = FEEDS[system]
     url = template.format(slug=slug)
     try:
+        if system in ROBOTS_CHECKED and not feed_open(http, url, resolve_dns=resolve_dns):
+            raise RobotsDisallowed("robots.txt disallows this feed")
         response = _get_with_retry(
             http,
             url,
@@ -1019,6 +1049,64 @@ def _priority_orgs(today_date: date) -> tuple[set[str], set[str]]:
     return signal_orgs, ted_orgs
 
 
+DETAIL_REQUESTS = 300  # ad pages read per day, over all boards; the backlog of 640 took three days
+DETAIL_SECONDS = 420
+TEXT_FIELDS = ("description", "text_origin", "contact_redactions")
+
+
+class DetailReader:
+    """Fills in the text of Data/IT ads whose provider lists titles only (ats_adapters.DETAIL_ELEMENTS).
+
+    A text already read is kept while the ad's title and date are the same, so an ad is asked for once.
+    robots.txt is obeyed per host, and a provider that refuses is left alone for the rest of the run.
+    A page that fails leaves the ad as it was: listed, without a text."""
+
+    def __init__(self, http, *, limit: int = DETAIL_REQUESTS, seconds: float = DETAIL_SECONDS, resolve_dns: bool = True):
+        self.http, self.limit, self.resolve_dns = http, limit, resolve_dns
+        self.deadline = time.monotonic() + seconds
+        self.manager = ats_adapters.ProviderRequestManager()
+        self.robots: dict = {}
+        self.refused: set[str] = set()
+        self.stats = dict.fromkeys(("requests", "kept", "recovered", "failed", "no_text", "robots", "left"), 0)
+
+    def fill(self, system: str, positions: list[dict], previous: list[dict]) -> None:
+        if system not in ats_adapters.DETAIL_ELEMENTS:
+            return
+        before = {p.get("url"): p for p in previous if p.get("description")}
+        for row in positions:
+            if row.get("description") or not row.get("data_it") or row.get("sweden") is False:
+                continue
+            old = before.get(row["url"])
+            if old and (old.get("title"), old.get("published")) == (row["title"], row.get("published")):
+                row.update({k: old[k] for k in TEXT_FIELDS if k in old})
+                self.stats["kept"] += 1
+            elif system in self.refused or self.stats["requests"] >= self.limit or time.monotonic() > self.deadline:
+                self.stats["left"] += 1
+            else:
+                self.stats[self._read(system, row)] += 1
+
+    def _read(self, system: str, row: dict) -> str:
+        url = row["url"]
+        try:
+            if not robots_allowed(self.http, url, self.robots, resolve_dns=self.resolve_dns):
+                return "robots"
+            self.manager.wait_slot(system, self.manager.bucket_for(system))
+            self.stats["requests"] += 1
+            response = safe_get(self.http, url, timeout=10, resolve_dns=self.resolve_dns)
+            if response.status_code in (401, 403, 429):
+                self.refused.add(system)
+            if response.status_code != 200:
+                return "failed"
+            text, redactions = ats_adapters.detail_description(system, response.content)
+        except Exception as error:  # one ad's failure leaves the others
+            print(f"career boards: ad text not read ({type(error).__name__})", file=sys.stderr, flush=True)
+            return "failed"
+        if not text:
+            return "no_text"
+        row.update(description=text, text_origin="ats_board", contact_redactions=redactions)
+        return "recovered"
+
+
 def write_rows(path: Path, rows: list[dict]) -> None:
     from helpers.core.io import write_jsonl_gz
     write_jsonl_gz(path, rows, sort_keys=True, ensure_ascii=False, allow_nan=False, atomic=True)
@@ -1202,6 +1290,7 @@ def run(
     step_env = os.environ.get("PORTFOLIO_STEP_TIMEOUT_SECONDS")
     poll_budget = max(120, int(step_env.strip()) - 90) if (step_env and step_env.strip().isdigit()) else 2400
     saved = started
+    details = DetailReader(http)
     for system, slug in selected:
         now = time.monotonic()
         if now - saved >= 90 or now - started >= poll_budget:
@@ -1233,6 +1322,7 @@ def run(
                 raise ValueError("Truncated ATS feed")
             if not _valid_positions(found_positions):
                 raise ValueError("Invalid ATS positions")
+            details.fill(system, found_positions, prev_state.get("positions") or [])
             # Guard against transient empty 200 OK responses wiping active boards (>=5 jobs)
             # and sudden >=75% partial drops on larger boards (>=10 jobs).
             prev_pos_count = len(prev_state.get("positions") or [])
@@ -1316,7 +1406,7 @@ def run(
                 h_state = "gone"
             elif status_code == 429 or err_cat == "rate_limited":
                 h_state = "rate_limited"
-            elif status_code in (401, 403):
+            elif status_code in (401, 403) or err_cat == "access_restricted":
                 h_state = "access_restricted"
             else:
                 h_state = "failed"
@@ -1384,8 +1474,12 @@ def run(
     }
     if existing_boards:
         result["new_boards_polled"] = len(boards)
+    if closed := sum(b.get("error") == "RobotsDisallowed" for b in merged_boards):
+        result["robots_closed"] = closed
     if merged_carried:
         result["carried_forward"] = merged_carried
+    if details.stats["requests"] or details.stats["kept"]:
+        result["ad_texts"] = details.stats
     return result
 
 
@@ -1425,7 +1519,8 @@ def main() -> None:
         if "new_boards_polled" not in found:
             merged_status.pop("new_boards_polled", None)
         write_atomic(status_path, merged_status)
-        failed_cnt = int(found.get("failed") or 0)
+        # A board that robots.txt closes is left alone on purpose; it is no sign of a sick source.
+        failed_cnt = int(found.get("failed") or 0) - int(found.get("robots_closed") or 0)
         boards_cnt = int(found.get("boards") or 0)
         degraded_boards = failed_cnt > max(3, int(boards_cnt * 0.05))
         ingest_run.commit_checkpoint(

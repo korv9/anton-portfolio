@@ -37,6 +37,7 @@ flowchart LR
 | **Bronze** | `platform/bronze/job_assistant/schema.yml` | Native dbt `contract: {enforced: true}` on scalar/array views + `read_json_objects` (zero `read_json_auto`/`read_csv_auto`) | Fail dbt build before Silver executes |
 | **Silver** | `platform/silver/job_assistant/schema.yml` + Python model schema checks | Native dbt `contract: {enforced: true}` on core SQL models + explicit column-order assertions on Python models (`int_canonical_jobs`, `int_job_ad_classifications`) | Fail dbt build; singular reconciliation tests catch orphans and fanout |
 | **Gold** | `platform/gold/job_assistant/schema.yml` | 100% native dbt `contract: {enforced: true}` across all `dim_*`, `fact_*`, `mart_*` tables + uniqueness, FK, domain, and reconciliation tests | Fail dbt build; blocks export and release publication |
+| **Shadow answers** | `silver/job_assistant/seniority_shadow.py` | One row per Platsbanken ad in `seniority_shadow.json`: level, score, reason codes, versions and text hash; no ad text or quote. Shrink guard and strict cache loading as above | Optional step: a failure keeps the last file. No model, export or page reads it |
 | **Delivery → R2** | `platform/configs/delivery/job-assistant.json` + `platform/schemas/delivery/*.json` | `dq_gate.py` (dbt pass + freshness + >30% row-drop guard) + JSON Schema + exporter `--check` validators | Block release activation; keep previous R2 `manifests/current.json` active |
 
 ## Quarantine & Recovery

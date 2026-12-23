@@ -258,6 +258,18 @@
   width: auto;
 }
 
+/* The Swedish tabs are longer; the links on the right stay on one line. */
+@media (max-width: 1360px) {
+  .site-header {
+    gap: var(--sp-4);
+  }
+  .site-tabs {
+    gap: var(--sp-4);
+  }
+  .site-navigation {
+    column-gap: var(--sp-3);
+  }
+}
 @media (max-width: 1080px) {
   .site-header {
     grid-template-columns: 1fr auto;

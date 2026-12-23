@@ -127,6 +127,8 @@ jobs:
           BOLAGSVERKET_CLIENT_SECRET: ${{ inputs.enrichment && secrets.BOLAGSVERKET_CLIENT_SECRET || '' }}
           # Bolagsverket's public bulk files (register.py, annual_reports.py; no key). Paused unless the variable is true.
           BOLAGSVERKET_BULK_ENABLED: ${{ inputs.enrichment && vars.BOLAGSVERKET_BULK_ENABLED == 'true' && 'true' || '' }}
+          # The seniority candidate in shadow (seniority_shadow.py). Off unless the variable is true.
+          SENIORITY_SHADOW_ENABLED: ${{ inputs.enrichment && vars.SENIORITY_SHADOW_ENABLED == 'true' && 'true' || '' }}
           # JSearch (Google for Jobs via RapidAPI) for more career boards (platform/bronze/job_assistant/jsearch.py).
           JSEARCH_API_KEY: ${{ inputs.enrichment && secrets.JSEARCH_API_KEY || '' }}
           WEB_DISCOVERY_PROVIDER: ${{ inputs.enrichment && vars.WEB_DISCOVERY_PROVIDER || '' }}

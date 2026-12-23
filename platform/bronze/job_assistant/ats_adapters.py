@@ -456,6 +456,49 @@ class _CareerHTMLParser(HTMLParser):
             self._buf = []
 
 
+class _DetailText(HTMLParser):
+    """Text of the elements whose id or class is in `wanted`, without scripts and styles."""
+
+    VOID = frozenset("area base br col embed hr img input link meta source track wbr".split())
+
+    def __init__(self, wanted: frozenset[str]) -> None:
+        super().__init__(convert_charrefs=True)
+        self.wanted, self.parts = wanted, []
+        self._open: list[str] = []  # the elements from the wanted one inwards
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        if tag in self.VOID:
+            return
+        a = dict(attrs)
+        if self._open or self.wanted & {a.get("id") or "", *(a.get("class") or "").split()}:
+            self._open.append(tag)
+
+    def handle_endtag(self, tag: str) -> None:
+        if tag in self._open:  # an unclosed <p> or <li> ends with its parent
+            while self._open.pop() != tag:
+                pass
+
+    def handle_data(self, data: str) -> None:
+        if self._open and not {"script", "style"} & set(self._open):
+            self.parts.append(data)
+
+
+# Providers whose list leaves out the text, and the elements of the public ad page that hold it.
+DETAIL_ELEMENTS = {
+    "varbi": frozenset({"job-desc"}),
+    "smartrecruiters": frozenset({"st-jobDescription", "st-qualifications", "st-additionalInformation"}),
+}
+
+
+def detail_description(system: str, raw: bytes) -> tuple[str | None, int]:
+    """(plain text, redactions) of a public ad page; (None, 0) when the page does not hold the ad."""
+    parser = _DetailText(DETAIL_ELEMENTS[system])
+    parser.feed(raw.decode("utf-8", errors="replace"))
+    # clean_description strips tags, so text that quotes "<" must not look like one.
+    text, redactions = clean_description(" ".join(parser.parts).replace("<", " "))
+    return (text, redactions) if text and len(text) >= 200 else (None, 0)
+
+
 def extract_jsonld_blocks(html: str) -> list[str]:
     """Extract application/ld+json script blocks using stdlib HTMLParser with regex fallback."""
     parser = _CareerHTMLParser()

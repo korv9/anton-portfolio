@@ -199,14 +199,18 @@ test('a damaged or future visit counts as none', () => {
 
 test('a brick wall is exact when small, shares when large, always the same', () => {
   const bricks = (p: string) => p.split('M').length - 1
-  const small = brickWall({ junior: 3, mid: 2, senior: 1, none: 0 }, 18, 3)
+  const small = brickWall(
+    { junior: 3, mid: 2, senior: 1, student: 0, none: 0 },
+    18,
+    3,
+  )
   assert.equal(small.exact, true)
   assert.deepEqual(
     [small.paths.junior, small.paths.mid, small.paths.senior].map(bricks),
     [3, 2, 1],
   )
   assert.equal(small.lines, 1)
-  const tones = { junior: 1, mid: 400, senior: 800, none: 100 }
+  const tones = { junior: 1, mid: 400, senior: 800, student: 0, none: 100 }
   const large = brickWall(tones, 18, 3)
   assert.equal(large.exact, false)
   assert.equal(large.lines, 3)

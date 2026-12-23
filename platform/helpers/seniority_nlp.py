@@ -8,8 +8,14 @@ from __future__ import annotations
 
 import re
 from collections.abc import Iterable, Sequence
+from typing import NamedTuple
 
 import numpy as np
+
+from helpers.job_roles import (
+    _ASKED, _NEG, _NOT_WORK, _OURS, _PREFERRED, FEW_YEARS, OPEN_DOOR, OPEN_LEVELS, STUDENT, YEARS_BARE,
+    context_level, opportunity, sections, years_range,
+)
 
 LEVELS = ("junior", "mid", "senior")
 PREPROCESSING_VERSION = "1"
@@ -27,34 +33,7 @@ def language(text: str) -> str:
     return "other" if max(sv, en) < 0.08 else "sv" if sv >= en else "en"
 
 
-# Section headings, matched against a short line or the start of one. ATS text often has no line
-# breaks, so the phrases that open a section in running text count too.
-SECTIONS = (
-    ("preferred", r"meriterande|det är (?:ett plus|meriterande)|vi ser gärna|nice to have|preferred qualifications|bonus points?|bra om du"),
-    ("requirements", r"kvalifikation\w*|krav(?:profil)?|vi söker dig som|vem är du|din (?:profil|bakgrund|kompetens)|om dig|du som söker|skallkrav|requirements?|qualifications?|about you|who you are|your (?:profile|background|experience)|what you(?:'ll)? (?:bring|need)|we(?:'re| are) looking for"),
-    ("tasks", r"arbetsuppgifter\w*|om (?:rollen|tjänsten|uppdraget)|(?:din|dina) (?:roll|uppgifter|ansvarsområden)|vad du kommer (?:att )?göra|rollen innebär|responsibilities|about the (?:role|position|job)|the role|what you(?:'ll| will) do|your (?:role|responsibilities|mission)|key duties"),
-    ("offer", r"vi erbjuder|vad vi erbjuder|vad erbjuder vi|förmåner|what we offer|we offer|benefits|why join|varför"),
-    ("employer", r"om (?:oss|företaget|bolaget|kunden)|about us|about the company|who we are|vilka är vi|vi är\b"),
-    ("process", r"ansök(?:an|ningsprocess\w*)?|urval|så söker du|how to apply|application process|kontakt\w*|övrig information"),
-)
-_HEAD = re.compile("|".join(f"(?P<{k}>{p})" for k, p in SECTIONS), re.I)
 CANDIDATE = ("requirements", "tasks", "preferred", "intro")
-
-
-def sentences(text: str) -> list[str]:
-    parts = re.split(r"\n+|(?<=[.!?:])\s+(?=[A-ZÅÄÖ•\-*])|\s*[•●▪]\s*", text or "")
-    return [p.strip(" -*\t") for p in parts if len(p.strip(" -*\t")) >= 3]
-
-
-def sections(text: str) -> list[tuple[str, str]]:
-    """[(section, sentence), ...]. A heading or opening phrase holds until the next one."""
-    now, out = "intro", []
-    for s in sentences(text):
-        m = _HEAD.search(s[:60])
-        if m and (len(s) <= 60 or m.start() <= 12):
-            now = m.lastgroup or now
-        out.append((now, s))
-    return out
 
 
 def focus_text(title: str, text: str, limit: int = 2000) -> str:
@@ -82,66 +61,10 @@ def mask(text: str) -> str:
     return re.sub(r"\s{2,}", " ", MASK.sub(" ", text or "")).strip()
 
 
-# --- Improved deterministic rules -------------------------------------------------------------
-# Each applies to one sentence about the candidate. Employer text, benefits and process are skipped.
-_NEG = r"(?:inte|ej|inga?|utan|not|no|never|without)"
-OPEN_DOOR = re.compile(
-    r"\b(?:nyexaminerad\w*|nyexad\w*|nyutexaminerad\w*|nyutbildad\w*|new(?:ly)? grad\w*|recent(?:ly)? grad\w*"
-    r"|(?:i början av|tidigt i) (?:sin |din |en )?(?:it-?)?karriär\w*|(?:early in|start of|beginning of) (?:your|their) career"
-    r"|(?:ingen|inga) (?:tidigare |formella? )*(?:arbets(?:livs)?|yrkes|branch)?-?(?:erfarenhet\w*|förkunskap\w*)(?: \w+){0,3} (?:krävs|behövs|är (?:ett )?krav)"
-    r"|(?:behöver|krävs) (?:inte|ingen|inga) (?:\w+ ){0,3}\w*(?:erfarenhet\w*|förkunskap\w*)"
-    r"|no (?:prior |previous |professional )*experience (?:is )?(?:required|needed|necessary)"
-    r"|(?:oavsett om|whether) (?:du|you)\b.{0,80}\b(?:nyexaminerad|början|graduate|early)"
-    r"|(?:ditt|your) första (?:jobb|steg)|your first (?:job|role)|första jobbet)\b", re.I)
-SENIOR_NEED = re.compile(
-    r"\b(?:(?:lång|gedigen|mycket god|omfattande|bred och djup|djup|mångårig|extensive|deep|substantial|significant|proven|strong)"
-    r" (?:och \w+ |and \w+ |praktisk |dokumenterad |professional |hands-on |technical )*(?:\w*erfarenhet\w*|experience|track record))\b", re.I)
-LEADS = re.compile(
-    r"\b(?:(?:mentor|coach|handled|vägled|guid)\w* (?:andra|övriga|mindre erfarna|juniora?|kollegor|teamet|utvecklare|other|less experienced|junior|colleagues|team ?m)"
-    r"|(?:sätt\w*|driv\w*|ansvar\w* för|äg(?:a|er)|led(?:a|er)|defin\w+|owns?|driv\w+|sets?|leads?) (?:\w+ ){0,3}(?:arkitektur\w*|tekniska? (?:riktning\w*|strategi\w*|vision\w*|beslut\w*)|architecture|technical (?:direction|strategy|vision|decisions))"
-    r"|tekniskt (?:ledarskap|ledande)|technical leadership)\b", re.I)
-# A placement or a degree project is for students, whatever its text asks for.
-STUDENT_TITLE = re.compile(r"\b(?:praktik(?:plats\w*|ant\w*)?|lia|lia-\w+|internship|intern|examensarbete\w*|exjobb\w*|(?:master'?s?|bachelor'?s?|degree)? ?thesis|working student)\b", re.I)
-# Years job_roles.YEARS does not read: no experience word after them ("5+ years as an engineer"),
-# an open range ("5–10+ år"), and a small number in words ("några års erfarenhet").
-YEARS_BARE = re.compile(
-    r"\b(\d{1,2})\s*(?:[-–]\s*\d{1,2}\s*)?\+?\s*(?:års?|years?)\W+(?:i|inom|som|av|med|in|as|of|with|working|building|doing)\b", re.I)
-FEW_YEARS = re.compile(r"\b(?:några|ett par|(?:två|2)[,/ ]+(?:tre|3)|a few|a couple of) (?:års?|years?'?)\b", re.I)
-_ASKED = re.compile(r"\b(?:du|dig|din|you|your|erfarenhet\w*|experience|minst|at least)\b|\+", re.I)
-_PREFERRED = re.compile(r"\b(?:meriterande|gärna|ett plus|fördel|bonus|önskvärt|nice to have|preferred|advantage\w*|a plus|desirable|merit)\b", re.I)
-_OURS = re.compile(r"\b(?:vi har|vårt|våra|we have|our|företaget har|bolaget har|teamet har|du får|du kommer (?:att )?få|you will get)\b", re.I)
-
-
 def rule_level(title: str, text: str) -> tuple[str | None, str | None]:
-    """(level, the sentence that decided it) from the wording job_roles does not read, or (None, None).
-
-    An opening for new graduates gives no level: in the audit 3 of 9 such ads were junior, because
-    most of them welcome experienced people too. A preferred qualification, the employer's own experience and colleagues never count, and
-    neither does "documented experience" alone: on the dev ads it was mid in only 18 of 37."""
-    if STUDENT_TITLE.search(title or ""):
-        return "junior", title
-    door = senior = lead = few = None
-    years: tuple[int, str] | None = None
-    for kind, s in sections(text):
-        if kind not in ("requirements", "tasks", "intro") or _PREFERRED.search(s):
-            continue
-        # In running text the opening for graduates is often in the introduction; demands are not.
-        if not door and (m := OPEN_DOOR.search(s)) and not re.search(rf"\b{_NEG}\W+(?:\w+\W+)?$", s[:m.start()], re.I):
-            door = s
-        if _OURS.search(s):
-            continue
-        if (m := YEARS_BARE.search(s)) and _ASKED.search(s) and int(m[1]) <= 15 and (years is None or int(m[1]) > years[0]):
-            years = (int(m[1]), s)
-        few = few or (s if FEW_YEARS.search(s) and _ASKED.search(s) else None)
-        senior = senior or (s if SENIOR_NEED.search(s) else None)
-        lead = lead or (s if LEADS.search(s) else None)
-    if door:
-        return None, None
-    if years:
-        return ("senior" if years[0] >= 5 else "mid" if years[0] >= 2 else "junior"), years[1]
-    if senior and lead:
-        return "senior", lead
-    return ("mid", few) if few else (None, None)
+    """The candidate rules of Sprint 3.11, which counted a placement or a thesis as junior. The rules
+    themselves run in production since 3.11.1 (job_roles.context_level and opportunity)."""
+    return ("junior", title) if opportunity(title) in STUDENT else context_level(text)
 
 
 # --- Splits and near duplicates ---------------------------------------------------------------
@@ -226,3 +149,144 @@ def kappa(a: Sequence[str | None], b: Sequence[str | None]) -> float:
     names = set(a) | set(b)
     chance = sum(list(a).count(c) * list(b).count(c) for c in names) / n**2
     return (same - chance) / (1 - chance) if chance < 1 else 1.0
+
+
+# --- Signals read by rules (Sprint 3.12) --------------------------------------------------------
+# extract() returns one row per signal with the section and the character span that carries it. A signal that
+# is not found is absent: features() gives None and never "no", because silence in an ad is not evidence.
+EVIDENCE_VERSION = "1"
+
+
+class Signal(NamedTuple):
+    name: str
+    section: str
+    start: int
+    end: int
+    strength: str  # required | preferred | stated
+    value: float | None = None
+    method: str = "rule"
+    version: str = EVIDENCE_VERSION
+
+
+_YOU = r"\b(?:du|dig|din|ditt|dina|you|your)\b"
+_LESS = r"(?:mindre erfarna|juniora?|nya|yngre|less experienced|junior|new|other|andra|övriga)"
+_PEOPLE = r"(?:kollegor\w*|medarbetare|utvecklare|konsulter|ingenjörer|teammedlemmar|teamet|colleagues|engineers|developers|consultants|analysts|team ?m\w+|the team|staff)"
+_TECH = r"(?:arkitektur\w*|teknikval\w*|tekniska? (?:riktning\w*|strategi\w*|vision\w*|beslut\w*|vägval\w*)|architecture|technical (?:direction|strategy|vision|decisions?|roadmap))"
+# (signal, pattern). Who holds the responsibility is part of each pattern: "you will be mentored" and
+# "you will mentor" never match the same one.
+PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = tuple((name, re.compile(p, re.I)) for name, p in (
+    ("receives_guidance",
+     r"\b(?:handledning|stöd|vägledning|mentorskap|support|guidance|mentorship|coaching) (?:av|från|by|from)\b"
+     r"|\b(?:egen|en|personlig) (?:mentor|handledare|fadder|buddy)\b|\b(?:mentor(?:ed)?|coached|guided|supervised|supported) by\b"
+     r"|\b(?:will|kommer att) (?:mentor|coach|guide|handleda|vägleda) (?:you|dig)\b|\b(?:mentorskap|mentorship)[- ]?program\w*"
+     r"|\ba (?:dedicated |personal )?(?:mentor|buddy)\b|\bunder (?:handledning|supervision|guidance)\b"),
+    ("provides_mentorship",
+     rf"\b(?:handled|coach|vägled|mentor|guid|utbild|train)\w* (?:och \w+ |and \w+ )?(?:{_LESS} )*{_PEOPLE}\b"
+     rf"|\b(?:mentor|handledare|bollplank|coach|teknisk förebild) (?:för|till|to|for) (?:{_LESS} |våra |our |the )*{_PEOPLE}\b"),
+    ("training_offered",
+     r"\b(?:gedigen|grundlig|ordentlig|strukturerad|thorough|structured|comprehensive) (?:introduktion\w*|onboarding|upplärning|training|introduction)"
+     r"|\b(?:introduktions|traine|utbildnings|onboarding)-?program\w*|\bvi (?:lär|utbildar) dig\b|\bwe(?:'ll| will)? (?:teach|train) you\b|\bfull training\b"),
+    ("independent",
+     r"\bsjälvständig\w*|\bsjälvgående\b|\bpå egen hand\b|\bindependently\b|\bautonomous\w*\b|\bself[- ](?:driven|sufficient|directed)\b|\bminimal supervision\b"),
+    ("owns_delivery",
+     r"\b(?:helhetsansvar\w*|totalansvar\w*|huvudansvar\w*|end[- ]to[- ]end (?:ownership|responsib\w+)|full ownership|take ownership|own the (?:delivery|development|product|service|roadmap))"
+     r"|\bansvar\w* (?:hela vägen )?från (?:idé|krav|behov)\w* till\b"),
+    ("owns_architecture",
+     rf"\b(?:sätt\w*|driv\w*|ansvar\w* för|äg(?:a|er)|led(?:a|er)|defin\w+|fatta\w*|owns?|driv(?:e|es|ing)|set(?:s|ting)?|lead(?:s|ing)?|responsible for|shape) (?:[\w-]+ ){{0,4}}{_TECH}\b"),
+    ("technical_lead",
+     r"\btekniskt? (?:ledar\w*|ledande|lead)\b|\btechnical(?:ly)? lead\w*|\btech lead\b|\b(?:leda|leder|lead(?:ing)?) (?:ett |a |the |an |vårt |our )?(?:\w+ ){0,2}(?:team|utvecklingsteam\w*|squad)\b"),
+    ("people_manager",
+     r"\b(?:personalansvar\w*|personalledning|personnel responsib\w+|people manage\w+|line manage\w+|direct reports)\b"),
+    ("strategic",
+     r"\b(?:strategiskt? (?:ansvar|ledar\w*|beslut\w*|rådgiv\w*)|(?:it|data|digitaliserings|teknik)-?strategi(?:n|er)?\b|strategic (?:direction|decisions|advis\w+)|(?:data|technology|it) strategy|(?:rådgivare|advisor) (?:till|to))\b"),
+    ("substantial_experience",
+     r"\b(?:lång|gedigen|mycket god|omfattande|bred|djup|mångårig|flerårig|stor|extensive|deep|substantial|significant|proven|strong|solid|vast)"
+     r" (?:och \w+ |and \w+ |praktisk |dokumenterad |professional |hands-on |technical |relevant |industry )*(?:\w*erfarenhet\w*|experience|track record|background)\b"),
+    ("worked_before",
+     r"\b(?:har (?:tidigare )?arbetat (?:som|med|i|inom)|(?:tidigare|dokumenterad|praktisk|relevant) (?:arbets|yrkes)?(?:livs)?erfarenhet|arbetslivserfarenhet|yrkeserfarenhet"
+     r"|(?:previous|prior|professional|hands-on|proven|practical|work) experience|have worked (?:as|with|in))\b"),
+    ("basic_knowledge",
+     r"\b(?:grundläggande (?:kunskap\w*|förståelse|erfarenhet)|viss erfarenhet|någon erfarenhet|basic (?:knowledge|understanding)|some experience|familiarity with|intresse (?:för|av))\b"),
+    ("degree", r"\b(?:examen|högskoleutbildning\w*|civilingenjör\w*|yrkeshögskol\w*|bachelor\w*|master['’]?s|degree|akademisk utbildning)\b"),
+    ("advisory_client", r"\b(?:hos (?:våra )?kund\w*|kunduppdrag\w*|client (?:sites?|projects?|engagements?)|rådgivande|advisory)\b"),
+))
+_REQUIRES = re.compile(r"\b(?:krav\w*|kräv\w*|måste|ska ha|skall|minst|required?|must|mandatory|at least|minimum|need to)\b", re.I)
+_TEAM = re.compile(r"\b(?:teamet|gruppen|kollegor|colleagues|the team|our team|konsulterna|we are|vi är)\b", re.I)
+
+
+def _strength(sentence: str, section: str) -> str:
+    if section == "preferred" or _PREFERRED.search(sentence):
+        return "preferred"
+    return "required" if section == "requirements" or _REQUIRES.search(sentence) else "stated"
+
+
+def extract(title: str, text: str) -> list[Signal]:
+    """The signals of an ad, in text order. start and end index `text`."""
+    text, out, at = text or "", [], 0
+    for section, s in sections(text):
+        found = text.find(s, at)
+        if found < 0:  # sentences() strips bullets, never words
+            continue
+        at = found + len(s)
+        strength = _strength(s, section)
+
+        def add(name: str, m: re.Match, value: float | None = None, strength: str = strength, section: str = section, base: int = found) -> None:
+            out.append(Signal(name, section, base + m.start(), base + m.end(), strength, value))
+
+        if (m := OPEN_DOOR.search(s)) and not re.search(rf"\b{_NEG}\W+(?:\w+\W+)?$", s[:m.start()], re.I):
+            add("open_to_new", m)
+        ours = _OURS.search(s) and not re.search(r"\b(?:du har|you have|vi söker)\b", s, re.I)
+        if not ours and _ASKED.search(s) and not _NOT_WORK.search(s):
+            lo, hi = years_range(s)
+            m = re.search(r"\d+|\b(?:en|ett|två|tre|fyra|fem|sex|sju|åtta|nio|tio|one|two|three|four|five|six|seven|eight|nine|ten|flera|fler\w*|mångårig\w*|several|many)\b", s, re.I)
+            bare = YEARS_BARE.search(s)
+            if lo is not None and m:
+                add("years_max", m, hi)
+                add("years", m, lo)
+            elif bare and int(bare[1]) <= 15:
+                add("years", bare, int(bare[1]))
+            elif few := FEW_YEARS.search(s):
+                add("years", few, 2)
+        for name, pattern in PATTERNS:
+            m = pattern.search(s)
+            if not m:
+                continue
+            candidate = name in ("substantial_experience", "worked_before", "basic_knowledge", "independent")
+            # "Vi har gedigen erfarenhet" is the employer; "teamet arbetar självständigt" is the team.
+            if candidate and (ours or section in ("employer", "offer", "process") or (_TEAM.search(s) and not re.search(_YOU, s, re.I))):
+                continue
+            if re.search(rf"\b{_NEG}\W+(?:\w+\W+){{0,2}}$", s[:m.start()], re.I):
+                continue
+            add(name, m)
+    return out
+
+
+NAMES = ("open_to_new", *(n for n, _ in PATTERNS))
+FEATURES = ("years_required", "years_preferred", "years_max", *NAMES, "substantial_required", "worked_required",
+            "several_levels", "requirement_sentences", "autonomy", "support")
+
+
+def features(title: str, text: str) -> dict[str, float | None]:
+    """Numbers for a classifier. Counts are capped at 3; None is "the ad does not say"."""
+    signals = extract(title, text)
+    asked = [s.value for s in signals if s.name == "years" and s.strength != "preferred"]
+    wished = [s.value for s in signals if s.name == "years" and s.strength == "preferred"]
+    upper = [s.value for s in signals if s.name == "years_max" and s.strength != "preferred"]
+    out: dict[str, float | None] = {
+        "years_required": max(asked) if asked else None, "years_preferred": max(wished) if wished else None,
+        "years_max": max(upper) if upper else None}
+    for name in NAMES:
+        n = sum(s.name == name for s in signals)
+        out[name] = float(min(n, 3)) if n else None
+
+    def firm(name: str) -> float | None:
+        return float(min(3, sum(s.name == name and s.strength == "required" for s in signals))) or None
+
+    out["substantial_required"], out["worked_required"] = firm("substantial_experience"), firm("worked_before")
+    out["several_levels"] = 1.0 if re.search(OPEN_LEVELS, text or "", re.I) else None
+    out["requirement_sentences"] = float(min(20, sum(k == "requirements" for k, _ in sections(text)))) or None
+    # One scale for how far the responsibility reaches, the highest that is stated.
+    scale = (("strategic", 4), ("owns_architecture", 3), ("technical_lead", 3), ("people_manager", 3), ("provides_mentorship", 3), ("owns_delivery", 2), ("independent", 1))
+    out["autonomy"] = next((float(v) for k, v in scale if out[k]), None)
+    out["support"] = float(sum(bool(out[k]) for k in ("receives_guidance", "training_offered", "open_to_new"))) or None
+    return out

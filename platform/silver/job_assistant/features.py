@@ -27,7 +27,7 @@ from pathlib import Path
 from bronze.job_assistant import history  # noqa: E402
 from bronze.job_assistant.ads import duplicates, load_ads, store_dir, write_atomic  # noqa: E402
 from helpers.job_content import redact, required_languages, requirements, requires_clearance, team_building_signal, work_mode  # noqa: E402
-from helpers.job_roles import facts, role  # noqa: E402
+from helpers.job_roles import facts, role, with_ai  # noqa: E402
 from helpers.job_skills import SKILLS, find_skills  # noqa: E402
 from silver.job_assistant.seniority import load_cached as load_ai_seniority  # noqa: E402
 from silver.job_assistant.employers import (  # noqa: E402
@@ -90,15 +90,8 @@ def ad_facts(row: dict, skill_names: set[str], ai_entry: dict | None = None) -> 
     description = row.get("description") or ""
     text = f"{headline}\n{description}" if headline else description
     out = facts(headline, description, row.get("workplace_model"))
+    out = with_ai(out, ai_entry)
     if ai_entry:
-        ai_level = ai_entry.get("level")
-        if "experience_level" not in out and ai_level in ("graduate", "junior", "mid", "senior"):
-            if ai_level == "graduate":
-                out["experience_level"] = "junior"
-                if not out.get("senior"):
-                    out["graduate"] = True
-            else:
-                out["experience_level"] = ai_level
         ai_role = ai_entry.get("role")
         if "role" not in out and isinstance(ai_role, str) and ai_role:
             out["role"] = ai_role

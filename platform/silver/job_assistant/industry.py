@@ -180,7 +180,7 @@ def run(groups: dict, cached: dict, http, limit: int) -> tuple[dict, int]:
             answer = ask(text, http)
         except (RuntimeError, OSError) as error:
             # Workers AI down or refusing: keep what is known, ask again next run.
-            print(f"industry: stopped asking ({error})", flush=True)
+            print(f"industry: stopped asking ({workers_ai.safe(error)})", flush=True)
             break
         if answer is None:
             continue

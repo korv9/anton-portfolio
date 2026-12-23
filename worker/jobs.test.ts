@@ -257,6 +257,7 @@ test('preferences require owner token, persist stack/scope/window, and reject in
     level: 'up_to_3',
     role: '',
     work: '',
+    graduate: '1',
     no_clearance: '',
     window: '30',
   }

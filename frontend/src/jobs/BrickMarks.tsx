@@ -9,6 +9,7 @@ export const TONES: [ExpTone, [string, string]][] = [
   ['junior', ['Junior', 'Junior']],
   ['mid', ['Mid', 'Medel']],
   ['senior', ['Senior', 'Senior']],
+  ['student', ['Student', 'Student']],
   ['none', ['Not stated', 'Ej angivet']],
 ]
 export const toneName = (tone: ExpTone) =>
@@ -37,14 +38,27 @@ const useColumns = () =>
 export function Wall({
   tones,
   rows = 3,
+  per = 1,
 }: {
   tones: AdGroup['tones']
   rows?: number
+  /** Jobs per brick, when several walls share one scale. */
+  per?: number
 }) {
   const columns = useColumns()
   const wall = useMemo(
-    () => brickWall(tones, columns, rows),
-    [tones, columns, rows],
+    () =>
+      brickWall(
+        Object.fromEntries(
+          TONES.map(([t]) => [
+            t,
+            tones[t] && Math.max(1, Math.round(tones[t] / per)),
+          ]),
+        ) as AdGroup['tones'],
+        columns,
+        rows,
+      ),
+    [tones, columns, rows, per],
   )
   return (
     <>

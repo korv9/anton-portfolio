@@ -16,6 +16,7 @@ export type UserPreferences = {
   /** Role keys of roles.ts, comma-separated. */
   role: string
   work: string
+  graduate: string
   no_clearance: string
   /** Published date window in Stockholm calendar days: '1' (Today), '7' (Last 7 days), '30' (Last 30 days). */
   window: MatchWindow
@@ -29,6 +30,7 @@ export const DEFAULT_PREFERENCES: UserPreferences = {
   level: '',
   role: '',
   work: '',
+  graduate: '',
   no_clearance: '',
   window: '7',
   setup: '',
@@ -40,8 +42,16 @@ export const PREF_FILTERS = [
   'level',
   'place',
   'work',
+  'graduate',
   'no_clearance',
 ] as const
+
+/** New graduates were a level before 3.12.1 and are a filter of their own now. Levels chosen beside it
+ * are dropped, since the two filters are combined and would hide jobs the choice used to show. */
+export const splitGraduate = (level: string, graduate?: string) =>
+  level.split(',').includes('graduate')
+    ? { level: '', graduate: '1' }
+    : { level, graduate: graduate === '1' ? '1' : '' }
 
 export const hasSavedFilters = (p: UserPreferences) =>
   PREF_FILTERS.some((k) => p[k])
@@ -63,9 +73,12 @@ export function normalizePreferences(
   return {
     stack,
     place: typeof raw.place === 'string' ? raw.place.trim() : '',
-    level: typeof raw.level === 'string' ? raw.level.trim() : '',
     role: typeof raw.role === 'string' ? raw.role.trim() : '',
     work: typeof raw.work === 'string' ? raw.work.trim() : '',
+    ...splitGraduate(
+      typeof raw.level === 'string' ? raw.level.trim() : '',
+      raw.graduate,
+    ),
     no_clearance: raw.no_clearance === '1' ? '1' : '',
     window: win,
     setup: raw.setup === 'done' || raw.setup === 'skipped' ? raw.setup : '',

@@ -145,6 +145,24 @@
 .ja-exp-tag[data-exp='senior']::before {
   background: var(--data-rose);
 }
+.ja-exp-tag[data-exp='student'] {
+  color: #33558f;
+}
+.ja-exp-tag[data-exp='student']::before {
+  background: #91a7d0;
+}
+.ja-why {
+  margin-top: var(--sp-1);
+  color: var(--muted);
+}
+.ja-why summary {
+  width: fit-content;
+  cursor: pointer;
+}
+.ja-why p {
+  margin: var(--sp-1) 0 0;
+  max-width: 60ch;
+}
 .ja-exp-tag[data-exp='none'] {
   color: var(--muted);
   font-weight: 400;
