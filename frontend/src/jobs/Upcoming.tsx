@@ -19,7 +19,8 @@ import {
 } from './EditorialRail'
 import type { Employers, Organisations, Row, Signals } from './model'
 import { PERIODS, type Query } from './query'
-import { ALL_SWEDEN, PROFILE_KEYS, PROFILES, type Profile } from './scope'
+import { ROLE_KEYS, roleName, rolesOf } from './roles'
+import { ALL_SWEDEN } from './scope'
 import { stackOf } from './stack'
 import TeamSignals from './TeamSignals'
 import UpcomingDetail from './UpcomingDetail'
@@ -240,9 +241,14 @@ export default function Upcoming({
               }
             >
               <option value="">{l('Every role', 'Alla roller')}</option>
-              {PROFILE_KEYS.map((k: Profile) => (
+              {query.role.includes(',') && (
+                <option value={query.role}>
+                  {rolesOf(query.role).map(roleName).join(', ')}
+                </option>
+              )}
+              {ROLE_KEYS.map((k) => (
                 <option key={k} value={k}>
-                  {l(PROFILES[k].names[0], PROFILES[k].names[1])}
+                  {roleName(k)}
                 </option>
               ))}
             </select>

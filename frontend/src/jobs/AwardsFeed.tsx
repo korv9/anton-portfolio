@@ -115,7 +115,8 @@ export default function AwardsFeed({
       ({ a }) =>
         a.published >= since &&
         inCounty(a, county, false) &&
-        (!query.role || (a.roles ?? []).some(([r]) => r === query.role)),
+        (!query.role ||
+          (a.roles ?? []).some(([r]) => query.role.split(',').includes(r))),
     )
     .map((r) => ({
       ...r,

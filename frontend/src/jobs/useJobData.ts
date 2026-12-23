@@ -153,8 +153,10 @@ export function useJobData(signedIn: boolean) {
       if (!live || !available) return
       setPrefsSynced(true)
       if (preferences) {
-        writeLocalPreferences(preferences)
-        setPrefs(preferences)
+        // The account does not store what this device did with Quick Setup.
+        const next = { ...preferences, setup: readLocalPreferences().setup }
+        writeLocalPreferences(next)
+        setPrefs(next)
       } else {
         // First sign-in with local preferences: push them up to the account store.
         const local = readLocalPreferences()

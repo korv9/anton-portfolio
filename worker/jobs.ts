@@ -344,8 +344,8 @@ export async function jobs(request: Request, env: AuthEnv): Promise<Response> {
       const prefs = {
         stack,
         place: str(b.place),
-        level: str(b.level, 40),
-        role: str(b.role, 60),
+        level: str(b.level, 100),
+        role: str(b.role, 300),
         work: str(b.work, 40),
         no_clearance: b.no_clearance === '1' ? '1' : '',
         window: win,

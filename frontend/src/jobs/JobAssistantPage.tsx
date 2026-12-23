@@ -6,7 +6,14 @@
  * address, so a link shares the view and the back button closes an ad. Marks (saved, applied,
  * closed) are kept on this device, and in the owner store with the owner token.
  */
-import { useDeferredValue, useEffect, useMemo, useRef, useState } from 'react'
+import {
+  useCallback,
+  useDeferredValue,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react'
 import { l } from '../i18n'
 import {
   goBackOrFallback,
@@ -19,6 +26,15 @@ import { Notes } from './Bar'
 import Filters, { FilterControls, activeFilterCount, type Tab } from './Filters'
 import JobMap from './JobMap'
 import GroupBar from './GroupBar'
+import MobileMap from './MobileMap'
+import { anyFilter } from './MobileControls'
+import { useIsMobile } from './BrickSurface'
+import { usePreview } from './usePreview'
+import {
+  hasSavedFilters,
+  PREF_FILTERS,
+  type UserPreferences,
+} from './preferences'
 import JobBackdrop from './JobBackdrop'
 import OverviewBoard from './OverviewBoard'
 import EmployersView from './EmployersView'
@@ -88,7 +104,9 @@ const EMPTY: Record<List, [string, string]> = {
   all: ['No ad matches this view.', 'Ingen annons passar den här vyn.'],
 }
 
-const STACK_KEY = 'job-assistant-stack'
+/** Roles first; one role or one place would be a single brick, so the next question instead. */
+const phoneGrouping = (q: Query) =>
+  !q.role || q.role.includes(',') ? 'role' : !q.place ? 'place' : 'employer'
 
 export default function JobAssistantPage({ route }: { route: Route }) {
   const auth = useAuth()
@@ -159,13 +177,17 @@ export default function JobAssistantPage({ route }: { route: Route }) {
   }
   // These wait for the ads: on a slow phone they would share its connection and delay the first job.
   const later = (name: string) => (data ? `job-assistant/${name}.json` : null)
-  const orgs = loaded(useJson<Organisations>(later('organisations')))
-  const employers = loaded(useJson<Employers>(later('employers')))
+  const orgsFile = useJson<Organisations>(later('organisations'))
+  const orgs = loaded(orgsFile)
+  const employersFile = useJson<Employers>(later('employers'))
+  const employers = loaded(employersFile)
   const signals = loaded(useJson<Signals>(later('signals')))
   // Motion runs only after the reader acts, never on first paint (job-assistant-motion.css).
   const [moved, setMoved] = useState(false)
   const [filtersOpen, setFiltersOpen] = useState(false)
   const listRef = useRef<HTMLOListElement>(null)
+  /** Scroll position of each phone view, by address. */
+  const scrolled = useRef(new Map<string, number>())
   const mapRef = useRef<HTMLDivElement>(null)
   // Set when this page opened the ad, so closing it can step back instead of adding history.
   const openedHere = useRef<{ id: string; y: number } | null>(null)
@@ -218,14 +240,37 @@ export default function JobAssistantPage({ route }: { route: Route }) {
               ? ''
               : 'overview'
   const adId = route.params.get('ad')
+  const isMobile = useIsMobile()
+  const mobileMap = isMobile && tab === '' && !adId
+  // An address that says more than the tab is a choice already made, often by someone else.
+  // The stack saved here is put in every address and is no such choice.
+  const chosenAddress = [...route.params].some(
+    ([k, v]) =>
+      k !== 'tab' &&
+      k !== 'view' &&
+      !(k === 'stack' && v === prefs.stack.join(',')),
+  )
   const deferredQuery = useDeferredValue(query)
   const isFilterPending = query !== deferredQuery
   const filteredRows = useMemo(
     () => searchRows(all, deferredQuery, day),
     [all, deferredQuery, day],
   )
-  const groupDim = resolveGroupDim(deferredQuery.group)
-  const subDim = resolveSubgroupDim(deferredQuery.sub, groupDim)
+  // Role groups need no employer file, so a phone can show them first.
+  const groupDim = resolveGroupDim(
+    // A link to an opened group without its dimension means the wide map's own, industry.
+    deferredQuery.group ||
+      (isMobile && !deferredQuery.focus && !deferredQuery.groups
+        ? phoneGrouping(deferredQuery)
+        : ''),
+  )
+  const subDim = isMobile
+    ? 'none'
+    : resolveSubgroupDim(deferredQuery.sub, groupDim)
+  const matchStack = useMemo(
+    () => (query.stack ? stackOf(query.stack) : prefs.stack),
+    [query.stack, prefs.stack],
+  )
   const groupSort = resolveGroupSort(deferredQuery.gsort)
   const selectedGroupKeys = useMemo(
     () => selectedGroupsOf(deferredQuery.groups),
@@ -235,36 +280,44 @@ export default function JobAssistantPage({ route }: { route: Route }) {
     () => listGroupOptions(filteredRows, 'industry', 'size', employers, orgs),
     [filteredRows, employers, orgs],
   )
-  const industryFiltered = useMemo(() => {
-    let base = deferredQuery.industry
-      ? filterByGroups(
-          filteredRows,
-          'industry',
-          [deferredQuery.industry],
-          employers,
-          orgs,
+  /** The two filters that need the employer files. */
+  const byEmployer = useCallback(
+    (rows: typeof all) => {
+      let base = deferredQuery.industry
+        ? filterByGroups(
+            rows,
+            'industry',
+            [deferredQuery.industry],
+            employers,
+            orgs,
+          )
+        : rows
+      if (deferredQuery.has_contract === '1' && orgs)
+        base = base.filter(
+          (r) =>
+            Boolean(r.ad.organisation_number) &&
+            (orgs.organisations[r.ad.organisation_number!]?.awards?.length ??
+              0) > 0,
         )
-      : filteredRows
-    if (deferredQuery.has_contract === '1' && orgs) {
-      base = base.filter(
-        (r) =>
-          Boolean(r.ad.organisation_number) &&
-          (orgs.organisations[r.ad.organisation_number!]?.awards?.length ?? 0) >
-            0,
-      )
-    }
-    return base
-  }, [
-    filteredRows,
-    deferredQuery.industry,
-    deferredQuery.has_contract,
-    employers,
-    orgs,
-  ])
+      return base
+    },
+    [deferredQuery.industry, deferredQuery.has_contract, employers, orgs],
+  )
+  const industryFiltered = useMemo(
+    () => byEmployer(filteredRows),
+    [byEmployer, filteredRows],
+  )
   const groupOptions = useMemo(
     () =>
-      listGroupOptions(industryFiltered, groupDim, groupSort, employers, orgs),
-    [industryFiltered, groupDim, groupSort, employers, orgs],
+      listGroupOptions(
+        industryFiltered,
+        groupDim,
+        groupSort,
+        employers,
+        orgs,
+        matchStack,
+      ),
+    [industryFiltered, groupDim, groupSort, employers, orgs, matchStack],
   )
   const rawShown = useMemo(
     () =>
@@ -274,8 +327,16 @@ export default function JobAssistantPage({ route }: { route: Route }) {
         selectedGroupKeys,
         employers,
         orgs,
+        matchStack,
       ),
-    [industryFiltered, groupDim, selectedGroupKeys, employers, orgs],
+    [
+      industryFiltered,
+      groupDim,
+      selectedGroupKeys,
+      employers,
+      orgs,
+      matchStack,
+    ],
   )
   const cvScores = useMemo(() => {
     const map = new Map<string, CvMatchResult>()
@@ -294,8 +355,17 @@ export default function JobAssistantPage({ route }: { route: Route }) {
     )
   }, [rawShown, query.sort, cvScores])
   const mapGroups = useMemo(
-    () => buildGroups(shown, groupDim, subDim, groupSort, employers, orgs),
-    [shown, groupDim, subDim, groupSort, employers, orgs],
+    () =>
+      buildGroups(
+        shown,
+        groupDim,
+        subDim,
+        groupSort,
+        employers,
+        orgs,
+        matchStack,
+      ),
+    [shown, groupDim, subDim, groupSort, employers, orgs, matchStack],
   )
   const hasSkillStrengths = useMemo(
     () =>
@@ -314,10 +384,19 @@ export default function JobAssistantPage({ route }: { route: Route }) {
     () => listCounts(all, deferredQuery),
     [all, deferredQuery],
   )
-  const counts = useMemo(
-    () => facetCounts(all, deferredQuery),
-    [all, deferredQuery],
-  )
+  // The counts beside each choice are what choosing it gives, so they follow the filters that are
+  // not counted themselves: date, match and the employer's industry and contracts.
+  const counts = useMemo(() => {
+    const { pub, match, stack, industry, has_contract } = deferredQuery
+    const rows =
+      pub || match
+        ? searchRows(all, { ...DEFAULT_QUERY, pub, match, stack }, day)
+        : all
+    return facetCounts(
+      industry || has_contract ? byEmployer(rows) : rows,
+      deferredQuery,
+    )
+  }, [all, deferredQuery, day, byEmployer])
   const counties = useMemo(() => countiesOf(all), [all])
   const contractMapData = useMemo(
     () =>
@@ -384,7 +463,13 @@ export default function JobAssistantPage({ route }: { route: Route }) {
     params: URLSearchParams,
     push = false,
     meta?: { returnLabel?: string },
-  ) => setHashParams(route.path, params, push, meta)
+  ) => {
+    if (push) {
+      scrolled.current.set(location.hash, window.scrollY)
+      scrolled.current.delete(`${route.path}?${params}`)
+    }
+    setHashParams(route.path, params, push, meta)
+  }
   const setQuery = (q: Query, push = false, keepTab = false) => {
     setMoved(true)
     const p = queryParams(route.params, q, defaultList)
@@ -396,7 +481,34 @@ export default function JobAssistantPage({ route }: { route: Route }) {
     }
     if (p.get('tab') !== 'profile') p.delete('owner')
     if (q.list !== query.list) p.delete('ad')
+    // Clearing every filter is a choice too: say so, or the saved ones would return.
+    if (isMobile && hasSavedFilters(prefs) && !anyFilter(q)) p.set('all', '1')
+    else p.delete('all')
     go(p, push)
+  }
+  const [editingSetup, setEditingSetup] = useState(false)
+  const [setupStarted, setSetupStarted] = useState(false)
+  const useSaved = (saved: UserPreferences, view = query.view) => {
+    // Everything else is cleared, so the result is the number Quick Setup promised.
+    const next: Query = {
+      ...DEFAULT_QUERY,
+      stack: saved.stack.join(','),
+      view,
+    }
+    for (const k of PREF_FILTERS) next[k] = saved[k]
+    setQuery(next)
+  }
+  const finishSetup = (
+    choice: Partial<UserPreferences>,
+    setup: UserPreferences['setup'],
+  ) => {
+    const saved = { ...prefs, ...choice, setup }
+    updatePrefs(saved)
+    setEditingSetup(false)
+    setSetupStarted(false)
+    // The answers lead to the jobs themselves; Map is one tap away.
+    if (setup === 'done')
+      useSaved(saved, hasSavedFilters(saved) ? 'list' : query.view)
   }
   const saveStack = (stack: string[]) => {
     updatePrefs({ ...prefs, stack })
@@ -602,16 +714,34 @@ export default function JobAssistantPage({ route }: { route: Route }) {
     go(p, true)
   }
 
-  // The stack stays on this device: an address without one takes the last one chosen here.
+  // The saved choices open a phone's map when the address makes none, once per visit to the tab. A link
+  // with filters shows what its sender saw, and never changes what is saved here.
+  const entered = useRef<Tab | null>(null)
   useEffect(() => {
-    try {
-      const stored = localStorage.getItem(STACK_KEY)
-      if (stored && !route.params.has('stack'))
-        go(queryParams(route.params, { ...query, stack: stored }, defaultList))
-    } catch {
-      // Storage refused (private window): the address alone keeps the stack.
-    }
-  }, [])
+    if (entered.current === tab) return
+    entered.current = tab
+    const phone = isMobile && tab === ''
+    if (phone ? chosenAddress : route.params.has('stack')) return
+    const saved = { ...query, stack: prefs.stack.join(',') }
+    if (phone) for (const k of PREF_FILTERS) saved[k] = prefs[k]
+    go(queryParams(route.params, saved, defaultList))
+  }, [tab])
+
+  // On a new device the account's choices arrive after the page: they count as saved here then,
+  // unless the reader has already begun.
+  const synced = useRef(false)
+  useEffect(() => {
+    if (!prefsSynced || synced.current) return
+    synced.current = true
+    if (mobileMap && !chosenAddress && !moved && !setupStarted)
+      if (hasSavedFilters(prefs)) useSaved(prefs)
+  }, [prefsSynced, prefs])
+
+  // Back on a phone returns to where the reader was in the groups, a group or the list.
+  useEffect(() => {
+    if (mobileMap)
+      window.scrollTo({ top: scrolled.current.get(location.hash) ?? 0 })
+  }, [mobileMap, query.focus, query.view])
 
   // An opened ad on a phone: its back button is where the reader lands, below the site header.
   useEffect(() => {
@@ -662,6 +792,56 @@ export default function JobAssistantPage({ route }: { route: Route }) {
       document.documentElement.classList.remove('jm-lock-scroll')
     }
   }, [lockMap])
+
+  const newest = usePreview(mobileMap && !data, query)
+  const contractMap = query.map === 'contracts'
+  // The ads are complete once the employer file has added the career-page positions, and their
+  // groups and industries once the register has. Until then no number is shown.
+  const complete = Boolean(data) && orgsFile !== null && employersFile !== null
+  const needsEmployers = Boolean(
+    query.has_contract ||
+    query.industry ||
+    query.org ||
+    ['industry', 'employer_type', 'contract'].includes(groupDim),
+  )
+  const employerDataMissing = complete && needsEmployers && !(orgs && employers)
+  const partial = contractMap
+    ? []
+    : !data
+      ? newest
+      : needsEmployers
+        ? []
+        : shown.slice(0, 40)
+  const total =
+    !complete || employerDataMissing
+      ? null
+      : contractMap
+        ? (customBrickData?.total ?? 0)
+        : shown.length
+  const showSetup =
+    editingSetup ||
+    setupStarted ||
+    (!prefs.setup && !hasSavedFilters(prefs) && !chosenAddress)
+  const mapView = (
+    <JobMap
+      groups={mapGroups}
+      brickGroups={customBrickData?.groups}
+      total={customBrickData ? customBrickData.total : shown.length}
+      dim={groupDim}
+      focusKey={query.focus}
+      onFocus={(focus) => setQuery({ ...query, focus }, Boolean(focus))}
+      href={href}
+      onOpen={open}
+      onOpenInList={openInList}
+      onMark={markJob}
+      onEmployer={openEmployer}
+      onFilterEmployerAds={filterEmployerAds}
+      day={day}
+      chosen={chosenSkills}
+      empty={l(...EMPTY[query.list])}
+      mapRef={mapRef}
+    />
+  )
 
   return (
     <div
@@ -732,6 +912,81 @@ export default function JobAssistantPage({ route }: { route: Route }) {
             {l('Try again', 'Försök igen')}
           </button>
         </div>
+      ) : mobileMap ? (
+        <MobileMap
+          setup={
+            showSetup
+              ? {
+                  saved: prefs,
+                  rows: complete ? all : null,
+                  day,
+                  editing: editingSetup,
+                  onStart: () => setSetupStarted(true),
+                  onDone: (choice) => finishSetup(choice, 'done'),
+                  onSkip: () =>
+                    editingSetup
+                      ? (setEditingSetup(false), setSetupStarted(false))
+                      : finishSetup({}, 'skipped'),
+                  onClear: () =>
+                    finishSetup(
+                      Object.fromEntries(PREF_FILTERS.map((k) => [k, ''])),
+                      'done',
+                    ),
+                }
+              : null
+          }
+          controls={{
+            query,
+            onQuery: setQuery,
+            dim: groupDim,
+            counts: complete ? counts : null,
+            industries: complete ? industryOptions : [],
+            orgName: orgs?.organisations[query.org]?.name,
+            stack: matchStack,
+            total,
+            hasSaved: hasSavedFilters(prefs),
+            onUseSaved: () => useSaved(prefs),
+            onSave: () => {
+              const next = { ...prefs, setup: 'done' as const }
+              for (const k of PREF_FILTERS) next[k] = query[k]
+              updatePrefs(next)
+            },
+            onEditSetup: () => {
+              setEditingSetup(true)
+              window.scrollTo({ top: 0 })
+            },
+          }}
+          loading={!complete}
+          preview={partial}
+          rows={employerDataMissing ? [] : shown}
+          groups={mapGroups}
+          root={mapRef}
+          focus={contractMap ? '' : query.focus}
+          onFocus={(focus) =>
+            setQuery({ ...query, group: groupDim, focus }, true)
+          }
+          onBack={() =>
+            goBackOrFallback(() => setQuery({ ...query, focus: '' }))
+          }
+          stack={matchStack}
+          empty={
+            employerDataMissing
+              ? l(
+                  'The employer data could not be loaded, so this view is unavailable. Try again later.',
+                  'Arbetsgivardata kunde inte laddas, så vyn är inte tillgänglig. Försök igen senare.',
+                )
+              : anyFilter(query)
+                ? l(
+                    'No jobs match these filters. Remove one to see more.',
+                    'Inga jobb matchar filtren. Ta bort ett för att se fler.',
+                  )
+                : l(...EMPTY[query.list])
+          }
+          href={href}
+          onOpen={open}
+          onMark={markJob}
+          contracts={contractMap && complete ? mapView : undefined}
+        />
       ) : !data ? (
         <p className="ja-empty" role="status">
           {l('Loading the ads…', 'Laddar annonserna…')}
@@ -913,34 +1168,15 @@ export default function JobAssistantPage({ route }: { route: Route }) {
                         />
                       </div>
                     ) : null}
-                    <div
-                      className="jm-map-host"
-                      hidden={Boolean(adId)}
-                      style={adId ? { display: 'none' } : undefined}
-                    >
-                      <JobMap
-                        groups={mapGroups}
-                        brickGroups={customBrickData?.groups}
-                        total={
-                          customBrickData ? customBrickData.total : shown.length
-                        }
-                        dim={groupDim}
-                        focusKey={query.focus}
-                        onFocus={(focus) =>
-                          setQuery({ ...query, focus }, Boolean(focus))
-                        }
-                        href={href}
-                        onOpen={open}
-                        onOpenInList={openInList}
-                        onMark={markJob}
-                        onEmployer={openEmployer}
-                        onFilterEmployerAds={filterEmployerAds}
-                        day={day}
-                        chosen={chosenSkills}
-                        empty={l(...EMPTY[query.list])}
-                        mapRef={mapRef}
-                      />
-                    </div>
+                    {!isMobile && (
+                      <div
+                        className="jm-map-host"
+                        hidden={Boolean(adId)}
+                        style={adId ? { display: 'none' } : undefined}
+                      >
+                        {mapView}
+                      </div>
+                    )}
                   </>
                 ) : null}
               </>

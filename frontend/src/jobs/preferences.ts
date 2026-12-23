@@ -11,13 +11,16 @@ export type UserPreferences = {
   stack: string[]
   /** Municipality, county ("Stockholms län"), "sverige", or "" (Stockholms län default). */
   place: string
-  /** Experience filter: "", "graduate", "early_career", "up_to_3", "junior", or "not_senior". */
+  /** LEVELS of query.ts, comma-separated. */
   level: string
+  /** Role keys of roles.ts, comma-separated. */
   role: string
   work: string
   no_clearance: string
   /** Published date window in Stockholm calendar days: '1' (Today), '7' (Last 7 days), '30' (Last 30 days). */
   window: MatchWindow
+  /** What the visitor did with Quick Setup on the mobile map; kept on this device only. */
+  setup: '' | 'done' | 'skipped'
 }
 
 export const DEFAULT_PREFERENCES: UserPreferences = {
@@ -28,7 +31,20 @@ export const DEFAULT_PREFERENCES: UserPreferences = {
   work: '',
   no_clearance: '',
   window: '7',
+  setup: '',
 }
+
+/** The saved choices that filter the map. */
+export const PREF_FILTERS = [
+  'role',
+  'level',
+  'place',
+  'work',
+  'no_clearance',
+] as const
+
+export const hasSavedFilters = (p: UserPreferences) =>
+  PREF_FILTERS.some((k) => p[k])
 
 export const PREFS_KEY = 'job-assistant-preferences'
 export const STACK_KEY = 'job-assistant-stack'
@@ -52,6 +68,7 @@ export function normalizePreferences(
     work: typeof raw.work === 'string' ? raw.work.trim() : '',
     no_clearance: raw.no_clearance === '1' ? '1' : '',
     window: win,
+    setup: raw.setup === 'done' || raw.setup === 'skipped' ? raw.setup : '',
   }
 }
 

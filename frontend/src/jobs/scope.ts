@@ -57,12 +57,18 @@ export function profileOf(value: string): Profile | '' {
   )
 }
 
-/** Whether a role category falls under the profile; every category with no profile chosen. */
-export const inProfile = (role: string | undefined, profile: string) =>
-  !profile ||
-  (
-    PROFILES[profile as Profile]?.roles as readonly string[] | undefined
-  )?.includes(role ?? '') === true
+/** Whether a role category falls under one of the chosen roles; every category with none chosen. */
+export const inProfile = (role: string | undefined, chosen: string) =>
+  !chosen ||
+  chosen
+    .split(',')
+    .some((key) =>
+      (
+        (PROFILES[key as Profile]?.roles as readonly string[] | undefined) ?? [
+          key,
+        ]
+      ).includes(role ?? ''),
+    )
 
 export const ALL_SWEDEN = 'sverige'
 export const isCounty = (place: string) => place.endsWith(' län')

@@ -18,14 +18,8 @@ import {
   isStackMatch,
   openUniqueVacancies,
 } from './newMatches.ts'
-import {
-  ALL_SWEDEN,
-  inProfile,
-  isCounty,
-  PROFILE_KEYS,
-  profileOf,
-  rowInPlace,
-} from './scope.ts'
+import { ALL_SWEDEN, isCounty, rowInPlace } from './scope.ts'
+import { NO_ROLE, roleKeyOf, rolesOf } from './roles.ts'
 
 /** The list tabs: every ad in the role and place, and the reader's three marks. */
 export const LISTS = ['all', 'saved', 'applied', 'closed'] as const
@@ -37,6 +31,9 @@ export const LEVELS = [
   'up_to_3',
   'junior',
   'not_senior',
+  'mid',
+  'senior',
+  'unspecified',
 ] as const
 export const HIRES = ['direct', 'intermediary'] as const
 export const WORKS = ['remote', 'hybrid', 'onsite'] as const
@@ -53,6 +50,8 @@ export const GROUP_VALUES = [
   'contract',
   'employer_type',
   'employer',
+  'place',
+  'match',
 ] as const
 export const SUBGROUP_VALUES = ['none', ...GROUP_VALUES] as const
 export const GROUP_SORT_VALUES = ['size', 'name'] as const
@@ -68,8 +67,9 @@ export type Query = {
   list: List
   /** A municipality, a county ("Stockholms län") or `sverige`; none is Stockholms län (scope.ts). */
   place: string
-  /** A role profile of scope.ts (data_engineer); none is every role. */
+  /** Role keys of roles.ts, comma-separated (data_engineer,security); none is every role. */
   role: string
+  /** Any of LEVELS, comma-separated; `unspecified` is ads that state no level. */
   level: string
   /** Features of features.json the ad must name, comma-separated, e.g. Python,Databricks. */
   skill: string
@@ -77,7 +77,7 @@ export type Query = {
   skill_mode: string
   /** 'required' or 'preferred' to restrict skill matching to those strength buckets; empty = any mention. */
   skill_strength: string
-  /** 'map' for the grouped card collection; empty/'list' for the standard ad list. */
+  /** 'list' for single ads on a phone; empty/'map' for the brick map or its groups. */
   view: string
   /** Map mode when view='map': ''/'ads', 'contracts', or 'employers'. */
   map: string
@@ -161,12 +161,17 @@ export const DEFAULT_QUERY: Query = {
   sort: '',
   industry: '',
 }
+export const levelsOf = (value: string) =>
+  value
+    .split(',')
+    .map((v) => v.trim())
+    .filter((v) => (LEVELS as readonly string[]).includes(v))
+
 const KEYS = Object.keys(DEFAULT_QUERY) as (keyof Query)[]
 /** Old technology keys and the ones that replaced them (Fabric became Microsoft Fabric on 2026-12-03). */
 const RENAMED: Record<string, string> = { Fabric: 'Microsoft Fabric' }
 const CLOSED: Partial<Record<keyof Query, readonly string[]>> = {
   list: LISTS,
-  level: LEVELS,
   hire: HIRES,
   work: WORKS,
   no_clearance: CLEARANCES,
@@ -205,7 +210,8 @@ export function parseQuery(
   if (!out.org && /^[2-9]\d{9}$/.test(typed)) [out.org, out.q] = [typed, '']
   if (!/^[2-9]\d{9}$/.test(out.org)) out.org = DEFAULT_QUERY.org
   // An old link's role category is its profile now; `place=remote` is the work form.
-  out.role = profileOf(out.role)
+  out.role = rolesOf(out.role).join(',')
+  out.level = levelsOf(out.level).join(',')
   if (out.place === 'remote') [out.place, out.work] = ['', 'remote']
   const known = (p: string) =>
     p === ALL_SWEDEN ||
@@ -221,10 +227,8 @@ export function parseQuery(
       .filter((s) => all.some((r) => r.features?.includes(s)))
       .join(',')
   // Normalize default-equivalent values so URLs stay clean and consistent.
-  if (out.view === 'list') out.view = ''
   if (out.map === 'ads') out.map = ''
   if (out.skill_mode === 'all') out.skill_mode = ''
-  if (out.group === 'industry') out.group = ''
   if (out.gsort === 'size') out.gsort = ''
   const activeGroup = out.group || 'industry'
   if (out.sub === activeGroup) out.sub = 'none'
@@ -309,7 +313,7 @@ function passes(r: Row, f: Facet, q: Query): boolean {
   if (!v) return true
   if (f === 'work') return rowWorkMode(r) === v
   if (f === 'no_clearance') return !rowClearance(r)
-  if (f === 'role') return inProfile(r.facts?.role, v)
+  if (f === 'role') return v.split(',').includes(roleKeyOf(r))
   if (f === 'skill') {
     const picked = stackOf(v)
     if (!picked.length) return true
@@ -319,11 +323,18 @@ function passes(r: Row, f: Facet, q: Query): boolean {
       : picked.every((s) => pool.includes(s))
   }
   if (f === 'hire') return (v === 'intermediary') === Boolean(r.intermediary)
-  // level: graduate is the platform's true-junior fact (helpers/job_roles.py is_graduate) with a
+  return v.split(',').some((level) => passesLevel(r, level))
+}
+
+function passesLevel(r: Row, v: string): boolean {
+  // graduate is the platform's true-junior fact (helpers/job_roles.py is_graduate) with a
   // title fallback when features.json predates facts.graduate; junior_0_1 covers 0–1 yrs + graduate;
   // early_career covers 0–2 yrs; up_to_3 allows non-senior ads marked junior or with lower bound <= 3.
   const s = r.facts
+  const tone = expTone(s)
+  if (v === 'unspecified') return tone === 'none'
   if (!s) return false
+  if (v === 'mid' || v === 'senior') return tone === v
   const minY = s.years_min ?? s.years
   const maxY = s.years_max ?? s.years
   if (v === 'graduate') return isGraduateRow(r)
@@ -459,7 +470,8 @@ export function facetCounts(all: Row[], q: Query) {
         if (r.ad.region) add(r.ad.region)
         if (r.ad.municipality) add(r.ad.municipality)
       } else if (f === 'role') {
-        for (const k of PROFILE_KEYS) if (inProfile(r.facts?.role, k)) add(k)
+        const role = roleKeyOf(r)
+        if (role !== NO_ROLE) add(role)
       } else if (f === 'work') {
         const mode = rowWorkMode(r)
         if (mode) add(mode)
@@ -470,7 +482,7 @@ export function facetCounts(all: Row[], q: Query) {
       } else if (f === 'hire') {
         add(r.intermediary ? 'intermediary' : 'direct')
       } else {
-        for (const v of LEVELS) if (passes(r, f, { ...q, level: v })) add(v)
+        for (const v of LEVELS) if (passesLevel(r, v)) add(v)
       }
     }
   }

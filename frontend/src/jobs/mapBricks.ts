@@ -235,7 +235,9 @@ export function buildContractGroups(
         if (!hay.includes(needle)) continue
       }
       if (query.role) {
-        const hasRole = (a.roles ?? []).some(([r]) => inProfile(r, query.role))
+        // Award roles are profile keys already; ads carry their category.
+        const wanted = query.role.split(',')
+        const hasRole = (a.roles ?? []).some(([r]) => wanted.includes(r))
         if (!hasRole) continue
       }
 

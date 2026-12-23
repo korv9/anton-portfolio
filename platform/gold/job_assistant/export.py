@@ -7,6 +7,7 @@ ads.json holds Platsbanken store ads from fact_job_ad (current ads and those rem
 text). status.json holds what moves on every run: the cursor, the last fetch, the latency and the
 last week of fact_source_run, which is the record of scheduled operation. Kept apart,
 ads.json stays the same while no ad changes, so an unchanged release keeps its bytes.
+preview.json is its newest open ads, a few kilobytes a phone shows while the full files load.
 time-to-close.json holds mart_job_ad_time_to_close (days from
 publication to removal of the removed ads, per occupation and outcome). texts-remaining.json comes
 from export_texts.py. The
@@ -45,6 +46,8 @@ FIELDS = ("id", "headline", "employer", "organisation_number", "municipality", "
 # content_hash is no longer exported (a third of the download, never read by the page); releases
 # published before that still carry it and have to pass --check.
 OPTIONAL_FIELDS = frozenset({"workplace_model", "review_aliases", "content_hash"})
+PREVIEW_FIELDS = ("id", "headline", "employer", "municipality", "region", "occupation", "published")
+PREVIEW_ADS = 150
 RUN_DAYS = 7
 MIN_ADS = 20  # the dbt var time_to_close_min_ads: below it the mart publishes no median
 MIN_EXPORT_ADS = 100
@@ -160,6 +163,20 @@ def build(db, now: datetime) -> dict:
                    "duplicates": sum(1 for r in ads if r["duplicate_of"])},
         "ads": ads,
     }
+
+
+def preview(data: dict) -> dict:
+    """preview.json: the newest open ads of ads.json, what a phone shows while the full files load."""
+    newest = [a for a in data["ads"] if a["headline"] and not (a["removed_at"] or a["expired"] or a["duplicate_of"])]
+    return {"schema_version": 1, "generated_at": data["generated_at"],
+            "ads": [{k: a[k] for k in PREVIEW_FIELDS} for a in newest[:PREVIEW_ADS]]}
+
+
+def preview_problems(shown: dict, data: dict) -> list[str]:
+    """A preview never shows an ad its own release does not have open."""
+    known = {a["id"] for a in data["ads"] if not (a["removed_at"] or a["expired"] or a["duplicate_of"])}
+    stray = [a["id"] for a in shown["ads"] if a["id"] not in known]
+    return [f"preview.json: {len(stray)} ads are not open in ads.json, e.g. {stray[0]}"] if stray else []
 
 
 def time_to_close(db, now: datetime) -> dict:
@@ -536,6 +553,9 @@ def main() -> None:
         data = read("ads.json")
         found = (problems(data, now) + status_problems(read("status.json"))
                  + export_texts.problems(read("texts-remaining.json"), data) + links_problems(read("links.json")))
+        # Releases before 2026-12-23 have no preview.json.
+        if (args.check / "job-assistant" / "preview.json").exists():
+            found += preview_problems(read("preview.json"), data)
         print("\n".join(found) or "job-assistant: valid")
         sys.exit(1 if found else 0)
     state = json.loads((store_dir() / "state.json").read_text(encoding="utf-8"))
@@ -555,7 +575,8 @@ def main() -> None:
     if found:
         sys.exit("\n".join(found))
     for name, value in (("texts-remaining.json", remaining), ("time-to-close.json", closing), ("links.json", others),
-                        ("source-intelligence.json", intel), ("ads.json", data), ("status.json", current)):
+                        ("source-intelligence.json", intel), ("ads.json", data),
+                        ("preview.json", preview(data)), ("status.json", current)):
         write_atomic(OUT / name, value)
     print(f"{OUT}: {len(data['ads'])} ads, {len(remaining['texts'])} texts, "
           f"{data['counts']}")

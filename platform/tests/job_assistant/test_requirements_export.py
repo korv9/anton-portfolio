@@ -7,6 +7,8 @@ import sys
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
+import jsonschema
+
 from bronze.job_assistant import ads as store
 from gold.job_assistant import export
 from helpers.job_content import required_languages, requirements, requires_clearance, work_mode
@@ -203,3 +205,19 @@ def test_export_problems_blocks_empty_or_near_empty_exports():
 
     valid = {"schema_version": 1, "generated_at": stamp, "ads": [_export_ad(str(i), with_model=(i % 2 == 0)) for i in range(100)]}
     assert export.problems(valid, now) == []
+
+
+def test_preview_holds_only_the_newest_open_ads_and_matches_its_schema():
+    ads = [_export_ad(str(n)) for n in range(200)]
+    ads[0]["removed_at"] = "2026-10-21"
+    ads[1]["expired"] = True
+    ads[2]["duplicate_of"] = "3"
+    data = {"schema_version": 1, "generated_at": "2026-10-23T10:00:00+00:00", "ads": ads}
+    shown = export.preview(data)
+    assert [a["id"] for a in shown["ads"]] == [str(n) for n in range(3, 153)]
+    assert "source_url" not in shown["ads"][0]
+    schema = json.loads((ROOT / "platform/schemas/delivery/job-assistant-preview.json").read_text(encoding="utf-8"))
+    jsonschema.validate(shown, schema)
+    assert export.preview_problems(shown, data) == []
+    ads[5]["expired"] = True
+    assert "e.g. 5" in export.preview_problems(shown, data)[0]
