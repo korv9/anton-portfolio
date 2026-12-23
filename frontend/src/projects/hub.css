@@ -14,7 +14,7 @@
 .project-shell:has(.hub-projects) .site-navigation > a,
 .project-shell:has(.hub-projects) .site-navigation > .cv-trigger,
 .project-shell:has(.hub-projects) .site-navigation .language-toggle,
-.project-shell:has(.hub-projects) .site-menu-toggle {
+.project-shell:has(.hub-projects) .site-compact {
   color: #cbc3ba;
 }
 .project-shell:has(.hub-projects) .site-navigation > a:hover,
