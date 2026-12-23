@@ -56,7 +56,10 @@ const MATCH_LABELS: Record<string, [string, string]> = {
   [MISSING_GROUP]: ['No technology named', 'Ingen teknik angiven'],
 }
 
-/** Standard SNI 2025 section labels in [English, Swedish]; falls back to SCB register text. */
+/**
+ * SNI 2025 sections in [English, Swedish], the version register.py reads. From J the letters differ
+ * from SNI 2007: IT consultancies are K here, where SNI 2007 had finance.
+ */
 export const SNI_SECTIONS: Record<string, [string, string]> = {
   A: ['Agriculture & forestry', 'Jordbruk och skogsbruk'],
   B: ['Mining & quarrying', 'Utvinning av mineral'],
@@ -67,19 +70,19 @@ export const SNI_SECTIONS: Record<string, [string, string]> = {
   G: ['Retail & trade', 'Handel'],
   H: ['Transport & logistics', 'Transport och magasinering'],
   I: ['Hospitality', 'Hotell och restaurang'],
-  J: ['Information & communication', 'Information och kommunikation'],
-  K: ['Finance & insurance', 'Finans och försäkring'],
-  L: ['Real estate', 'Fastighetsverksamhet'],
-  M: ['Professional & scientific', 'Juridik, ekonomi, vetenskap och teknik'],
-  N: ['Administrative & staffing', 'Uthyrning och bemanning'],
-  O: ['Public administration & defence', 'Offentlig förvaltning och försvar'],
-  P: ['Education', 'Utbildning'],
-  Q: ['Health & social care', 'Vård och omsorg'],
-  R: ['Arts & entertainment', 'Kultur, nöje och fritid'],
-  S: ['Other services', 'Annan serviceverksamhet'],
-  T: ['Household activities', 'Förvärvsarbete i hushåll'],
-  U: ['International organisations', 'Internationella organisationer'],
-  V: ['Telecommunications & IT', 'Telekom och IT'],
+  J: ['Publishing & media', 'Förlag och medier'],
+  K: ['IT & telecommunications', 'IT och telekom'],
+  L: ['Finance & insurance', 'Finans och försäkring'],
+  M: ['Real estate', 'Fastighetsverksamhet'],
+  N: ['Professional & scientific', 'Juridik, ekonomi, vetenskap och teknik'],
+  O: ['Administrative & staffing', 'Uthyrning, bemanning och stödtjänster'],
+  P: ['Public administration & defence', 'Offentlig förvaltning och försvar'],
+  Q: ['Education', 'Utbildning'],
+  R: ['Health & social care', 'Vård och omsorg'],
+  S: ['Arts & entertainment', 'Kultur, idrott och fritid'],
+  T: ['Other services', 'Annan serviceverksamhet'],
+  U: ['Household activities', 'Förvärvsarbete i hushåll'],
+  V: ['International organisations', 'Internationella organisationer'],
 }
 
 const SENIORITY_LABELS: Record<ExpTone, [string, string]> = {

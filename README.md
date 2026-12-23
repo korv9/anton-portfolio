@@ -12,7 +12,7 @@ This repository contains both my portfolio site and **jobBricks**, an end-to-end
 
 | View | Route | What it does |
 | --- | --- | --- |
-| **Overview** | `#jobbricks` | Quick entry point with stack matching and editorial chapters over the live job map. |
+| **Overview** | `#jobbricks` | What jobBricks does, shown with live data: jobs by role, source and level, a CV example, and new public contracts beside related jobs. |
 | **Map** | `#jobbricks?tab=ads&view=map` | Zoomable 2D Canvas brick-space (desktop + mobile pinch-to-zoom) across **Ads**, **Contracts**, and **Employers**, grouped by role, seniority, industry, employer, employer type, or won public contract. |
 | **Employers** | `#jobbricks?tab=employers` | Company dossiers with Bolagsverket financials, industry layoffs (Varsel), hiring history (2021–2026), and an **Internal tech team vs. consultants** signal (direct hiring history, public TED IT vendors, and consultancy ad mentions). |
 | **Upcoming** | `#jobbricks?tab=upcoming` | Hiring-outlook signals combining won EU IT contracts, verified ATS career boards, and historical hiring cadence. |

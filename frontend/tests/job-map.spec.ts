@@ -36,7 +36,7 @@ function largeMapFixture(count = 72): Fixture {
     {
       num: '5560000011',
       name: 'Nordic Finance AB',
-      sec: { code: 'K', text: 'Finans och försäkring' },
+      sec: { code: 'L', text: 'Finans och försäkring' },
       sector: 'company' as const,
     },
     {
@@ -48,13 +48,16 @@ function largeMapFixture(count = 72): Fixture {
     {
       num: '5560000013',
       name: 'CloudSoft AB',
-      sec: { code: 'J', text: 'Information och kommunikation' },
+      sec: {
+        code: 'K',
+        text: 'Telekommunikation, programmering och datatjänster',
+      },
       sector: 'company' as const,
     },
     {
       num: '2021000014',
       name: 'Statens Datamyndighet',
-      sec: { code: 'O', text: 'Offentlig förvaltning' },
+      sec: { code: 'P', text: 'Offentlig förvaltning' },
       sector: 'public' as const,
     },
     {
