@@ -61,7 +61,9 @@ Always compose new brick views (including Architecture / ER diagrams) from these
 | `<BrickCluster />` | `frontend/src/ui/bricks/BrickCluster.tsx` | Map-style group heading + monospace count above running-bond staggered brick rows. |
 | `<BrickModal />` | `frontend/src/ui/bricks/BrickModal.tsx` | Sharp Warm Espresso detail lightbox with Escape/backdrop dismissal, structured `parts`, and monospace `tech`/key tags. |
 | `<EditorialRail />` | `frontend/src/jobs/EditorialRail.tsx` | Airy floating left-hand filter rail (desktop) and full-screen filter drawer (mobile). |
-| `<BrickSurface />` | `frontend/src/jobs/BrickSurface.tsx` | Unified 120fps zoomable `JobMapCanvas` (default on desktop & mobile with pinch-to-zoom) + optional mobile list toggle. |
+| `<BrickSurface />` | `frontend/src/jobs/BrickSurface.tsx` | Zoomable `JobMapCanvas` from 960 px; below it, touch lists for the views other than Map. |
+| `<MobileMap />` | `frontend/src/jobs/MobileMap.tsx` | The Map tab below 960 px: Quick Setup, filter bar, one brick per group with a miniature wall in the seniority colours, and the plain list. The number is the count; the wall shows shares. |
+| `<Dropdown />` | `frontend/src/ui/Dropdown.tsx` | Button with a native popover anchored below it: the header menu and the mobile filters. |
 
 ## Protected Homepage Composition
 

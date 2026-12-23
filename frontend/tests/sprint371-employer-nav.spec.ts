@@ -342,3 +342,60 @@ test('historical/unavailable ad is handled gracefully and mobile layout has zero
   )
   expect(overflow).toBe(false)
 })
+
+test.describe('on a phone', () => {
+  test.use({ viewport: { width: 390, height: 844 } })
+
+  test('filtered List -> Ad -> Employer -> Back -> Ad -> Back -> List', async ({
+    page,
+  }) => {
+    await setupFixture(page, '#jobbricks?tab=ads&view=list&role=data_engineer')
+    const first = page.locator('.mm-jobs a').first()
+    const target = (await first.getAttribute('href'))!
+    await first.click()
+    await expect(page.locator('#ja-detail-title')).toBeVisible()
+    const ad = page.url()
+    await page.locator('.ja-employer-brick').click()
+    await expect(page.locator('#ja-dossier-title')).toBeVisible()
+    await page.goBack()
+    await expect(page).toHaveURL(ad)
+    await expect(page.locator('#ja-detail-title')).toBeVisible()
+    await page.goBack()
+    await expect(page).toHaveURL(/view=list/)
+    await expect(page).toHaveURL(/role=data_engineer/)
+    await expect(first).toHaveAttribute('href', target)
+  })
+
+  test('Menu -> Employers -> profile -> Ad -> Back -> the same profile', async ({
+    page,
+  }) => {
+    await setupFixture(page, '#jobbricks?tab=ads')
+    await page.getByRole('button', { name: 'Menu', exact: true }).click()
+    await page.locator('.site-menu').getByText('Employers').click()
+    await expect(page).toHaveURL(/tab=employers/)
+    await page
+      .getByRole('button', { name: /Nordic Data AB/ })
+      .or(page.getByRole('link', { name: /Nordic Data AB/ }))
+      .first()
+      .click()
+    await expect(page.locator('#ja-dossier-title')).toHaveText('Nordic Data AB')
+    await page
+      .locator('.ja-dossier-open-ads .jb-brick-wall button')
+      .first()
+      .click()
+    await expect(page.locator('#ja-detail-title')).toBeVisible()
+    await page.goBack()
+    await expect(page.locator('#ja-dossier-title')).toHaveText('Nordic Data AB')
+  })
+
+  test('a direct ad address goes back to the map, not out of the site', async ({
+    page,
+  }) => {
+    await setupFixture(page, '#jobbricks?tab=ads&ad=1000')
+    await expect(page.locator('#ja-detail-title')).toBeVisible()
+    await expect(page.locator('.mm-setup')).toHaveCount(0)
+    await page.locator('.ja-back').click()
+    await expect(page.locator('.mm')).toBeVisible()
+    await expect(page).not.toHaveURL(/ad=1000/)
+  })
+})

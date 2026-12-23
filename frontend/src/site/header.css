@@ -160,75 +160,44 @@
   display: none;
 }
 
-/* Below 960 px: a sheet under the thumb, over a page that cannot scroll until it closes. */
-html:has(.site-menu[open]) {
-  overflow: hidden;
-}
+/* Below 960 px: a small menu under its button. */
 .site-menu {
-  width: 100%;
-  max-width: 100%;
-  max-height: 85dvh;
-  margin: auto 0 0;
-  padding: 0;
-  border: 0;
-  border-top: 1px solid var(--color-border-subtle);
-  background: var(--sheet);
-  color: var(--ink);
-  font-family: var(--font);
-  overflow-y: auto;
-  overscroll-behavior: contain;
+  width: 216px;
 }
-.site-menu::backdrop {
-  background: rgba(14, 11, 9, 0.6);
-}
-.site-menu-panel {
-  display: grid;
-  gap: var(--sp-3);
-  padding: var(--sp-3) max(var(--gutter), env(safe-area-inset-right))
-    calc(var(--sp-4) + env(safe-area-inset-bottom))
-    max(var(--gutter), env(safe-area-inset-left));
-}
-.site-menu nav {
-  display: grid;
-}
-.site-menu :is(a, button) {
-  display: inline-flex;
-  align-items: center;
-  min-height: 48px;
-  color: inherit;
-  text-decoration: none;
-}
-.site-menu nav a {
-  font-size: 1.15rem;
+.site-menu a {
   font-weight: 500;
 }
-.site-menu nav a[aria-current='page'] {
-  font-weight: 700;
-  box-shadow: inset 3px 0 var(--data-green);
-  padding-left: var(--sp-3);
-}
-.site-menu-close {
-  justify-self: end;
-  justify-content: end;
-  min-width: 44px;
-}
-.site-menu-close,
-.site-menu-toggle {
-  padding: 0;
-  border: 0;
-  background: transparent;
-  color: inherit;
-  font: inherit;
-  cursor: pointer;
+.site-menu a[aria-current='page'] {
+  color: var(--js-accent, var(--accent));
+  font-weight: 600;
 }
 .site-menu-settings {
   display: flex;
-  gap: var(--sp-6);
-  border-top: 1px solid var(--color-border-subtle);
-  padding-top: var(--sp-2);
+  margin-top: 6px;
+  padding-top: 6px;
+  border-top: 1px solid var(--color-border-control);
 }
-.site-menu :is(a, button):focus-visible,
-.site-compact :is(a, button):focus-visible {
+.site-menu-settings button {
+  justify-content: center;
+}
+.site-menu-toggle {
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+}
+.site-menu-toggle path {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+}
+.site-menu-toggle path + path,
+.site-compact:has(.site-menu:popover-open) .site-menu-toggle path {
+  display: none;
+}
+.site-compact:has(.site-menu:popover-open) .site-menu-toggle path + path {
+  display: inline;
+}
+.site-compact > :is(a, button):focus-visible {
   outline: 2px solid currentColor;
   outline-offset: -2px;
 }
@@ -271,14 +240,10 @@ html:has(.site-menu[open]) {
 .site-shell[data-js-theme='dark'] .site-theme-toggle:hover {
   color: #f5f2ed;
 }
-.project-shell:has(.hub-projects) .site-menu,
-.site-shell[data-js-theme='dark'] .site-menu {
+.project-shell:has(.hub-projects) .site-menu {
   background: #231d19;
-  border-color: #382f29;
+  border-color: #5c5048;
   color: #f5f2ed;
-}
-.site-shell[data-js-theme='dark'] .site-menu-settings {
-  border-color: #382f29;
 }
 .site-shell[data-js-theme='dark'] .site-theme-toggle:focus-visible,
 .site-shell[data-js-theme='dark'] .site-tab:focus-visible,
@@ -340,7 +305,7 @@ html:has(.site-menu[open]) {
     align-items: center;
     gap: var(--sp-2);
   }
-  .site-compact :is(a, button) {
+  .site-compact > :is(a, button) {
     display: inline-flex;
     align-items: center;
     justify-content: center;

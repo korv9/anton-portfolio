@@ -2,7 +2,7 @@
  * Airy, borderless editorial left-rail controls for the Jobs Map view — matching Overview's
  * clean typographic aesthetic (GROUP BY / FILTER BY) floating directly over #1a1512.
  */
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useMemo, useState } from 'react'
 import { l } from '../i18n'
 import { RailLegend, type LegendItem } from './EditorialRail'
 import {
@@ -15,20 +15,32 @@ import {
 } from './grouping'
 import { num } from './labels'
 import { CONTRACT_GROUP_DIMS, EMPLOYER_GROUP_DIMS } from './mapBricks'
-import { LEVELS, WORKS, type Facet, type MapMode, type Query } from './query'
-import { ALL_SWEDEN, PROFILE_KEYS, PROFILES, type Profile } from './scope'
+import {
+  LEVELS,
+  levelsOf,
+  WORKS,
+  type Facet,
+  type MapMode,
+  type Query,
+} from './query'
+import { useSearchText } from './useSearchText'
+import { ROLE_KEYS, roleName, rolesOf } from './roles'
+import { ALL_SWEDEN } from './scope'
 import { stackOf } from './stack'
 
-const LEVEL_SHORT: Record<string, [string, string]> = {
+export const LEVEL_SHORT: Record<string, [string, string]> = {
   graduate: ['New grad', 'New grad'],
   junior_0_1: ['Junior (0–1)', 'Junior (0–1 år)'],
   early_career: ['Junior (0–2)', 'Junior (0–2 år)'],
   up_to_3: ['0–3 yrs', '0–3 år'],
   junior: ['Says junior', 'Nämner junior'],
   not_senior: ['Not senior', 'Inte senior'],
+  mid: ['Mid (3–4)', 'Medel (3–4 år)'],
+  senior: ['Senior (5+)', 'Senior (5+ år)'],
+  unspecified: ['Not specified', 'Ej angivet'],
 }
 
-const WORK_SHORT: Record<string, [string, string]> = {
+export const WORK_SHORT: Record<string, [string, string]> = {
   remote: ['Remote', 'Distans'],
   hybrid: ['Hybrid', 'Hybrid'],
   onsite: ['On-site', 'På plats'],
@@ -102,19 +114,9 @@ export default function GroupBar({
 
   const visibleSkills = showAllSkills ? allSkills : allSkills.slice(0, 18)
 
-  const [searchInput, setSearchInput] = useState(query.q)
-  const queryRef = useRef(query)
-  queryRef.current = query
-  useEffect(() => {
-    setSearchInput(query.q)
-  }, [query.q])
-  useEffect(() => {
-    if (searchInput === queryRef.current.q) return
-    const t = setTimeout(() => {
-      onQuery({ ...queryRef.current, q: searchInput, focus: '' }, false)
-    }, 150)
-    return () => clearTimeout(t)
-  }, [searchInput, onQuery])
+  const [searchInput, setSearchInput] = useSearchText(query.q, (q) =>
+    onQuery({ ...query, q, focus: '' }, false),
+  )
 
   const topPlaces = useMemo(() => {
     if (!counts?.place) return []
@@ -469,11 +471,16 @@ export default function GroupBar({
             }
           >
             <option value="">{l('Every role', 'Alla roller')}</option>
-            {PROFILE_KEYS.map((k: Profile) => {
+            {query.role.includes(',') && (
+              <option value={query.role}>
+                {rolesOf(query.role).map(roleName).join(', ')}
+              </option>
+            )}
+            {ROLE_KEYS.map((k) => {
               const n = counts?.role.get(k) ?? 0
               return (
                 <option key={k} value={k}>
-                  {l(PROFILES[k].names[0], PROFILES[k].names[1])}
+                  {roleName(k)}
                   {counts ? ` (${n})` : ''}
                 </option>
               )
@@ -539,7 +546,7 @@ export default function GroupBar({
                   {l('Any', 'Alla')}
                 </button>
                 {LEVELS.map((lv) => {
-                  const active = query.level === lv
+                  const active = levelsOf(query.level).includes(lv)
                   return (
                     <button
                       key={lv}

@@ -1,0 +1,61 @@
+.dropdown-panel {
+  inset: auto;
+  width: max-content;
+  min-width: 200px;
+  max-width: min(280px, calc(100vw - 16px));
+  margin: 0;
+  padding: 6px 0;
+  border: 1px solid var(--color-border-control);
+  background: var(--color-sheet);
+  color: var(--color-ink);
+  font-family: var(--font);
+  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.22);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+@supports not selector(:popover-open) {
+  .dropdown-panel:not(.is-open) {
+    display: none;
+  }
+  .dropdown-panel {
+    z-index: 100;
+  }
+}
+.dropdown-panel :is(a, button, label) {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 44px;
+  padding: 4px 14px;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: 0.95rem;
+  text-align: start;
+  text-decoration: none;
+  cursor: pointer;
+}
+.dropdown-panel
+  :is(a, button, label):is(:hover, :focus-visible, :focus-within) {
+  background: var(--color-panel);
+}
+.dropdown-panel :is(a, button):focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: -2px;
+}
+.dropdown-panel input:is([type='checkbox'], [type='radio']) {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  margin: 0;
+  accent-color: var(--js-accent, var(--accent));
+}
+.dropdown-panel .dropdown-count {
+  margin-left: auto;
+  padding-left: 12px;
+  color: var(--js-text-muted, var(--muted));
+  font-family: var(--font-mono);
+  font-size: 0.78rem;
+}
