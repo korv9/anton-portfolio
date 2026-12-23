@@ -5,7 +5,10 @@
  */
 const day = (offset: number) => {
   const d = new Date(Date.now() + offset * 86_400_000)
-  return d.toISOString().slice(0, 10)
+  // The site's day is Stockholm's, which is ahead of UTC around midnight.
+  return new Intl.DateTimeFormat('sv-SE', {
+    timeZone: 'Europe/Stockholm',
+  }).format(d)
 }
 const PLACES = ['Stockholm', 'Solna', 'Göteborg', 'Malmö']
 const COUNTIES: Record<string, string> = {
