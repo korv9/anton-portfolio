@@ -10,6 +10,7 @@ Lightweight records for architectural decisions with lasting consequences across
 | [0002](0002-canonical-job-identity-and-dedup.md) | Canonical Job Identity & Cross-Source Deduplication | `Accepted` |
 | [0003](0003-public-private-diagnostics-boundary.md) | Public vs Private Data Platform Diagnostics Boundary | `Accepted` |
 | [0004](0004-medallion-data-contracts-and-quarantine.md) | Medallion Data Contracts, Safe-Write Validation & Quarantine | `Accepted` |
+| [0005](0005-seniority-rules-before-models.md) | Seniority: Rules First, No Trained Classifier | `Proposed` |
 
 ## Compact ADR Format
 
