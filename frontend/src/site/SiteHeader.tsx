@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef } from 'react'
 import { l } from '../i18n'
 import { profile } from '../content'
 import { setHashParams, type Route } from '../router'
@@ -49,7 +49,39 @@ function activeJobsTab(params: URLSearchParams): JobsTab {
   return 'overview'
 }
 
-/** Sypher-style standalone header: brand on left, centered view tabs on #jobbricks, site links on right. */
+function BricksIcon() {
+  return (
+    <svg
+      className="site-bricks-icon"
+      viewBox="0 0 80 40"
+      width="48"
+      height="24"
+      fill="none"
+      aria-hidden="true"
+    >
+      <g stroke="currentColor" strokeWidth="2.6" strokeLinecap="round">
+        <line x1="2" y1="2" x2="78" y2="2" />
+        <line x1="2" y1="14" x2="78" y2="14" />
+        <line x1="2" y1="26" x2="78" y2="26" />
+        <line x1="2" y1="38" x2="78" y2="38" />
+        <line x1="12" y1="2" x2="12" y2="14" />
+        <line x1="32" y1="2" x2="32" y2="14" />
+        <line x1="52" y1="2" x2="52" y2="14" />
+        <line x1="22" y1="14" x2="22" y2="26" />
+        <line x1="42" y1="14" x2="42" y2="26" />
+        <line x1="62" y1="14" x2="62" y2="26" />
+        <line x1="12" y1="26" x2="12" y2="38" />
+        <line x1="32" y1="26" x2="32" y2="38" />
+        <line x1="52" y1="26" x2="52" y2="38" />
+      </g>
+    </svg>
+  )
+}
+
+/**
+ * Brand on the left, view tabs and site links on wide screens. Below 960 px, where the brick map also
+ * becomes touch cards, one row: brand, About me and a Menu dialog that holds every destination.
+ */
 export default function SiteHeader({ route }: { route: Route }) {
   const header = useRef<HTMLElement>(null)
   useEffect(() => {
@@ -70,7 +102,7 @@ export default function SiteHeader({ route }: { route: Route }) {
   }, [])
 
   const [jsTheme, setJsTheme] = useJsTheme()
-  const [menuOpen, setMenuOpen] = useState(false)
+  const menu = useRef<HTMLDialogElement>(null)
   const product =
     route.page === 'jobbricks'
       ? 'jobBricks'
@@ -78,9 +110,14 @@ export default function SiteHeader({ route }: { route: Route }) {
         ? 'Data Platform'
         : l('Projects', 'Projekt')
 
+  // The browser traps focus, handles Escape and returns focus to the Menu button on close.
+  const closeMenu = () => menu.current?.close()
+  useEffect(closeMenu, [route.hash])
   useEffect(() => {
-    setMenuOpen(false)
-  }, [route.hash])
+    const wide = matchMedia('(min-width: 960px)')
+    wide.addEventListener('change', closeMenu)
+    return () => wide.removeEventListener('change', closeMenu)
+  }, [])
 
   const currentTab =
     route.page === 'jobbricks' ? activeJobsTab(route.params) : null
@@ -100,11 +137,36 @@ export default function SiteHeader({ route }: { route: Route }) {
       p.delete('focus')
     }
     p.delete('ad')
-    if (t !== 'employers') p.delete('org')
-    if (t !== 'upcoming') p.delete('days')
+    if (t !== 'employers') {
+      p.delete('org')
+      p.delete('section')
+    }
+    if (t !== 'upcoming') {
+      p.delete('days')
+      p.delete('uview')
+      p.delete('item')
+    }
     if (t !== 'profile') p.delete('owner')
     setHashParams(route.path, p, true)
   }
+
+  const themed = route.page === 'jobbricks' || route.page === 'platform'
+  const themeToggle = themed && (
+    <button
+      type="button"
+      className="site-theme-toggle"
+      aria-label={
+        jsTheme === 'dark'
+          ? l('Switch to light mode', 'Byt till ljust läge')
+          : l('Switch to dark mode', 'Byt till mörkt läge')
+      }
+      aria-pressed={jsTheme === 'light'}
+      onClick={() => setJsTheme(jsTheme === 'dark' ? 'light' : 'dark')}
+    >
+      {jsTheme === 'dark' ? l('Light', 'Ljust') : l('Dark', 'Mörkt')}
+    </button>
+  )
+  const current = route.page === 'platform' ? 'architecture' : currentTab
 
   return (
     <header ref={header} className="site-header">
@@ -119,34 +181,20 @@ export default function SiteHeader({ route }: { route: Route }) {
               goJobsTab('overview')
             }}
           >
-            <svg
-              className="site-bricks-icon"
-              viewBox="0 0 80 40"
-              width="48"
-              height="24"
-              fill="none"
-              aria-hidden="true"
-            >
-              <g stroke="currentColor" strokeWidth="2.6" strokeLinecap="round">
-                <line x1="2" y1="2" x2="78" y2="2" />
-                <line x1="2" y1="14" x2="78" y2="14" />
-                <line x1="2" y1="26" x2="78" y2="26" />
-                <line x1="2" y1="38" x2="78" y2="38" />
-                <line x1="12" y1="2" x2="12" y2="14" />
-                <line x1="32" y1="2" x2="32" y2="14" />
-                <line x1="52" y1="2" x2="52" y2="14" />
-                <line x1="22" y1="14" x2="22" y2="26" />
-                <line x1="42" y1="14" x2="42" y2="26" />
-                <line x1="62" y1="14" x2="62" y2="26" />
-                <line x1="12" y1="26" x2="12" y2="38" />
-                <line x1="32" y1="26" x2="32" y2="38" />
-                <line x1="52" y1="26" x2="52" y2="38" />
-              </g>
-            </svg>
+            <BricksIcon />
             <h1 className="site-product">{product}</h1>
           </a>
         ) : (
           <>
+            {route.page === 'platform' && (
+              <a
+                className="site-jobbricks site-compact-brand"
+                href="#jobbricks"
+              >
+                <BricksIcon />
+                <span className="site-product">jobBricks</span>
+              </a>
+            )}
             <a
               className="site-identity"
               href="#start"
@@ -178,20 +226,62 @@ export default function SiteHeader({ route }: { route: Route }) {
         </nav>
       )}
 
-      <button
-        type="button"
-        className="site-menu-toggle"
-        aria-expanded={menuOpen}
-        aria-label={
-          menuOpen ? l('Close menu', 'Stäng meny') : l('Menu', 'Meny')
-        }
-        onClick={() => setMenuOpen((v) => !v)}
+      <div className="site-compact">
+        <a href="#om-mig">{l('About me', 'Om mig')}</a>
+        <button
+          type="button"
+          className="site-menu-toggle"
+          aria-haspopup="dialog"
+          onClick={(e) => {
+            // Safari does not focus a tapped button, and the dialog returns focus to what had it.
+            e.currentTarget.focus()
+            menu.current?.showModal()
+          }}
+        >
+          {l('Menu', 'Meny')}
+        </button>
+      </div>
+      <dialog
+        ref={menu}
+        className="site-menu"
+        aria-label={l('Menu', 'Meny')}
+        // The panel fills the dialog box, so a click on the dialog itself is on its backdrop.
+        onClick={(e) => e.target === e.currentTarget && closeMenu()}
       >
-        {menuOpen ? '×' : l('Menu', 'Meny')}
-      </button>
+        <div className="site-menu-panel">
+          <button type="button" className="site-menu-close" onClick={closeMenu}>
+            {l('Close', 'Stäng')}
+          </button>
+          <nav aria-label={l('Destinations', 'Sidor')}>
+            {JOBS_VIEWS.map(([t, label]) => (
+              <a
+                key={t}
+                href={
+                  t === 'architecture'
+                    ? '#platform'
+                    : `#jobbricks?tab=${t === 'map' ? 'ads' : t}`
+                }
+                aria-current={current === t ? 'page' : undefined}
+                onClick={(e) => {
+                  closeMenu()
+                  if (route.page !== 'jobbricks') return
+                  e.preventDefault()
+                  goJobsTab(t)
+                }}
+              >
+                {l(...label)}
+              </a>
+            ))}
+          </nav>
+          <div className="site-menu-settings">
+            {themeToggle}
+            <LanguageToggle />
+          </div>
+        </div>
+      </dialog>
 
       <nav
-        className={`site-navigation${menuOpen ? ' is-open' : ''}`}
+        className="site-navigation"
         aria-label={l('Main navigation', 'Huvudnavigation')}
       >
         {route.page !== 'jobbricks' && <a href="#jobbricks">jobBricks</a>}
@@ -203,21 +293,7 @@ export default function SiteHeader({ route }: { route: Route }) {
         <a href="https://github.com/korv9" target="_blank" rel="noreferrer">
           GitHub ↗
         </a>
-        {(route.page === 'jobbricks' || route.page === 'platform') && (
-          <button
-            type="button"
-            className="site-theme-toggle"
-            aria-label={
-              jsTheme === 'dark'
-                ? l('Switch to light mode', 'Byt till ljust läge')
-                : l('Switch to dark mode', 'Byt till mörkt läge')
-            }
-            aria-pressed={jsTheme === 'light'}
-            onClick={() => setJsTheme(jsTheme === 'dark' ? 'light' : 'dark')}
-          >
-            {jsTheme === 'dark' ? l('Light', 'Ljust') : l('Dark', 'Mörkt')}
-          </button>
-        )}
+        {themeToggle}
         <LanguageToggle />
       </nav>
     </header>

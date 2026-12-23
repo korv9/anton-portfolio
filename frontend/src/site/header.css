@@ -155,17 +155,82 @@
   outline-offset: 3px;
 }
 
-.site-menu-toggle {
+.site-compact,
+.site-compact-brand {
   display: none;
-  appearance: none;
-  background: transparent;
+}
+
+/* Below 960 px: a sheet under the thumb, over a page that cannot scroll until it closes. */
+html:has(.site-menu[open]) {
+  overflow: hidden;
+}
+.site-menu {
+  width: 100%;
+  max-width: 100%;
+  max-height: 85dvh;
+  margin: auto 0 0;
+  padding: 0;
   border: 0;
-  padding: 6px 2px;
+  border-top: 1px solid var(--color-border-subtle);
+  background: var(--sheet);
+  color: var(--ink);
+  font-family: var(--font);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.site-menu::backdrop {
+  background: rgba(14, 11, 9, 0.6);
+}
+.site-menu-panel {
+  display: grid;
+  gap: var(--sp-3);
+  padding: var(--sp-3) max(var(--gutter), env(safe-area-inset-right))
+    calc(var(--sp-4) + env(safe-area-inset-bottom))
+    max(var(--gutter), env(safe-area-inset-left));
+}
+.site-menu nav {
+  display: grid;
+}
+.site-menu :is(a, button) {
+  display: inline-flex;
+  align-items: center;
+  min-height: 48px;
+  color: inherit;
+  text-decoration: none;
+}
+.site-menu nav a {
+  font-size: 1.15rem;
+  font-weight: 500;
+}
+.site-menu nav a[aria-current='page'] {
+  font-weight: 700;
+  box-shadow: inset 3px 0 var(--data-green);
+  padding-left: var(--sp-3);
+}
+.site-menu-close {
+  justify-self: end;
+  justify-content: end;
+  min-width: 44px;
+}
+.site-menu-close,
+.site-menu-toggle {
+  padding: 0;
+  border: 0;
+  background: transparent;
   color: inherit;
   font: inherit;
-  font-size: 0.92rem;
-  font-weight: 500;
   cursor: pointer;
+}
+.site-menu-settings {
+  display: flex;
+  gap: var(--sp-6);
+  border-top: 1px solid var(--color-border-subtle);
+  padding-top: var(--sp-2);
+}
+.site-menu :is(a, button):focus-visible,
+.site-compact :is(a, button):focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: -2px;
 }
 
 /* Scoped dark theme for Job Search header */
@@ -206,11 +271,14 @@
 .site-shell[data-js-theme='dark'] .site-theme-toggle:hover {
   color: #f5f2ed;
 }
-.site-shell[data-js-theme='dark'] .site-menu-toggle {
-  color: #cbc3ba;
-}
-.site-shell[data-js-theme='dark'] .site-menu-toggle:hover {
+.project-shell:has(.hub-projects) .site-menu,
+.site-shell[data-js-theme='dark'] .site-menu {
+  background: #231d19;
+  border-color: #382f29;
   color: #f5f2ed;
+}
+.site-shell[data-js-theme='dark'] .site-menu-settings {
+  border-color: #382f29;
 }
 .site-shell[data-js-theme='dark'] .site-theme-toggle:focus-visible,
 .site-shell[data-js-theme='dark'] .site-tab:focus-visible,
@@ -254,36 +322,49 @@
     font-size: 0.92rem;
   }
 }
-@media (max-width: 760px) {
+@media (max-width: 959px) {
+  .site-header {
+    grid-template-columns: minmax(0, 1fr) auto;
+    height: calc(56px + env(safe-area-inset-top));
+    padding: env(safe-area-inset-top)
+      max(var(--gutter), env(safe-area-inset-right)) 0
+      max(var(--gutter), env(safe-area-inset-left));
+  }
+  .site-tabs,
+  .site-navigation,
+  .site-brand:has(.site-compact-brand) > :not(.site-compact-brand) {
+    display: none;
+  }
+  .site-compact {
+    display: flex;
+    align-items: center;
+    gap: var(--sp-2);
+  }
+  .site-compact :is(a, button) {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 44px;
+    min-height: 44px;
+    padding: 0 6px;
+    color: inherit;
+    font-size: 0.95rem;
+    font-weight: 500;
+    text-decoration: none;
+    white-space: nowrap;
+  }
+  .site-jobbricks,
+  .site-compact-brand {
+    display: inline-flex;
+    gap: 8px;
+    min-height: 44px;
+  }
   .site-bricks-icon {
     width: 32px;
     height: 16px;
   }
-  .site-jobbricks {
-    gap: 8px;
-  }
   .site-product {
     font-size: 1.15rem;
-  }
-  .site-menu-toggle {
-    display: inline-flex;
-    align-items: center;
-    justify-self: end;
-    grid-column: 2;
-    min-height: 36px;
-  }
-  .site-navigation {
-    display: none;
-    grid-column: 1 / -1;
-    order: 2;
-    justify-self: stretch;
-    justify-content: flex-start;
-    gap: 10px 18px;
-    padding: 8px 0 10px;
-    border-top: 1px solid rgba(245, 242, 237, 0.08);
-  }
-  .site-navigation.is-open {
-    display: flex;
   }
   .site-signature {
     height: 28px;
