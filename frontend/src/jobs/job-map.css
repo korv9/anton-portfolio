@@ -1528,8 +1528,9 @@
 }
 
 /* Lock the Map view cleanly to the viewport on desktop: page itself never scrolls;
-   only the opened ad popup and floating filter drawer scroll when needed. */
-@media (min-width: 761px) {
+   only the opened ad popup and floating filter drawer scroll when needed. Below 960 px the map is
+   a list of touch cards, which has to scroll with the page. */
+@media (min-width: 960px) {
   html.jm-lock-scroll,
   html.jm-lock-scroll body {
     overflow: hidden;
