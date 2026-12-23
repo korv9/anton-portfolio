@@ -77,7 +77,7 @@ Test half of cohort C. "Same coverage" is the share correct when each model answ
 | ScandiNLI small, zero-shot | 0.33 | 43% | 0% | 124 ms | 0.7 GB | Apache 2.0, see below | No |
 | mDeBERTa 2mil7, zero-shot | 0.21 | 21% | 0% | over 90 s for the test | not measured | MIT, see below | No |
 
-Trained models had to answer every ad for the macro F1 column, while Gemma may abstain. The same-coverage column is the fair comparison. In plain counts of correct ads Gemma's lead over a forced TF-IDF (49 against 33) or fine-tuned model is not statistically significant. Its advantage is knowing when to stay silent. TF-IDF on the full text instead of the requirement sections was the one trained model with a dev threshold: 17% coverage with 59% correct on test, so the threshold did not hold.
+Trained models had to answer every ad for the macro F1 column, while Gemma may abstain. The same-coverage column is the fair comparison. When silence on an ad without a basis counts as right, Gemma was right where a forced TF-IDF was wrong in 49 ads and the reverse in 33. That lead is not statistically significant, and neither is the lead over the fine-tuned models. Counting only correct levels, the forced TF-IDF has more (91 against 87). Its advantage is knowing when to stay silent. TF-IDF on the full text instead of the requirement sections was the one trained model with a dev threshold: 17% coverage with 59% correct on test, so the threshold did not hold.
 
 ![Precision and coverage](seniority-nlp/precision-coverage.png)
 
@@ -91,7 +91,7 @@ Trained models had to answer every ad for the macro F1 column, while Gemma may a
 
 Among an ad's ten nearest neighbours, 53% share its occupation, against 8% by chance. 54% share its level, against 46% by chance. The encoders place ads by what the job is about. Taking only the requirement sections instead of the full text did not help.
 
-The zero-shot models rank junior ads fairly well (AUC up to 0.80 for "The job suits someone at the start of their career") but barely separate mid from senior (0.50–0.61). Swapping the language of the hypotheses changed macro F1 by 0.02–0.03.
+The zero-shot models rank junior ads fairly well (AUC up to 0.80 for "The job suits someone at the start of their career") but barely separate mid from senior (0.40–0.63). Swapping the language of the hypotheses changed macro F1 by 0.02–0.03.
 
 Nearest centroid (0.48), written prototypes (0.41) and 25 nearest neighbours (0.38) did no better, and neither did chaining or agreement between Gemma and a trained model.
 
