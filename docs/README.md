@@ -22,6 +22,7 @@ The repository overview is in the [root README](../README.md). Folder guides:
 | [storage-and-serving.md](platform/storage-and-serving.md) | Where data is stored and how the site resolves a data path |
 | [r2-delivery-contract.md](platform/r2-delivery-contract.md) | Versioned R2 releases: groups, specs, activation, rollback, retention |
 | [delivery-validation.md](platform/delivery-validation.md) | Content checks on the job deliveries before release |
+| [seniority-nlp.md](platform/seniority-nlp.md) | Benchmark: which model can read the level of a job ad, and why none was deployed |
 | [development.md](platform/development.md) | Verification levels, logs and the workspace lifecycle |
 | [deploy.md](platform/deploy.md) | Cloudflare hosting, previews, one-time setup, secrets, limits |
 | [security.md](platform/security.md) | Security checks, locks and headers |
