@@ -331,11 +331,12 @@ test('historical/unavailable ad is handled gracefully and mobile layout has zero
       .first(),
   ).toBeVisible()
 
-  // Mobile AdDetail with Employer Brick placed directly below ad header & zero overflow
+  // On a phone what is known about the employer is folded under the ad.
   const f = jobAssistantFixture()
   await page.evaluate((id) => {
     window.location.hash = `#jobbricks?tab=ads&ad=${id}`
   }, f.ads.ads[0].id)
+  await page.getByText('About the employer').click()
   await expect(page.locator('.ja-employer-brick')).toBeVisible()
   const overflow = await page.evaluate(
     () => document.documentElement.scrollWidth > window.innerWidth + 1,
@@ -355,6 +356,7 @@ test.describe('on a phone', () => {
     await first.click()
     await expect(page.locator('#ja-detail-title')).toBeVisible()
     const ad = page.url()
+    await page.getByText('About the employer').click()
     await page.locator('.ja-employer-brick').click()
     await expect(page.locator('#ja-dossier-title')).toBeVisible()
     await page.goBack()
@@ -378,6 +380,7 @@ test.describe('on a phone', () => {
       .or(page.getByRole('link', { name: /Nordic Data AB/ }))
       .first()
       .click()
+    await page.getByRole('button', { name: 'Employer profile' }).click()
     await expect(page.locator('#ja-dossier-title')).toHaveText('Nordic Data AB')
     await page
       .locator('.ja-dossier-open-ads .jb-brick-wall button')

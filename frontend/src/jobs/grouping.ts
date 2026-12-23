@@ -417,3 +417,39 @@ export function miniBricks(tones: Record<ExpTone, number>, cap: number) {
     number
   >
 }
+
+/**
+ * The masonry of a miniature wall as one path per seniority, in a space where a brick is 18 wide,
+ * 6 high and 2 apart. A group that fits has one brick per ad. A larger one fills every row with
+ * shares: odd rows then start and end with half a brick, so both edges stay straight.
+ */
+export function brickWall(
+  tones: Record<ExpTone, number>,
+  columns: number,
+  rows: number,
+) {
+  const total = TONES.reduce((sum, t) => sum + tones[t], 0)
+  const exact = total <= columns * rows - Math.floor(rows / 2)
+  const units = exact ? tones : miniBricks(tones, columns * rows)
+  const paths = { junior: '', mid: '', senior: '', none: '' }
+  const lay = (tone: ExpTone, x: number, line: number, width = 18) => {
+    paths[tone] += `M${x} ${line * 8}h${width}v6h-${width}z`
+  }
+  let line = 0
+  let at = 0
+  for (const tone of TONES)
+    for (let i = 0; i < units[tone]; i++) {
+      const odd = line % 2
+      if (exact) lay(tone, at * 20 + odd * 10, line)
+      else if (!odd) lay(tone, at * 20, line)
+      else {
+        lay(tone, at ? at * 20 - 10 : 0, line, at ? 18 : 8)
+        if (at === columns - 1) lay(tone, at * 20 + 10, line, 8)
+      }
+      if (++at === columns - (exact ? odd : 0)) {
+        at = 0
+        line++
+      }
+    }
+  return { exact, paths, width: columns * 20 - 2, lines: line + (at ? 1 : 0) }
+}

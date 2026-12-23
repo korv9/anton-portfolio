@@ -403,6 +403,9 @@ def links_only(db, now: datetime) -> dict:
             item["canonical_id"] = cid
             if not item.get("organisation_number") and c.get("organisation_number"):
                 item["organisation_number"] = c["organisation_number"]
+            # A JSearch listing carries the day of its snapshot, which moves with every fetch.
+            if item["source_kind"] == "jsearch" and c.get("first_seen_at"):
+                item["first_seen"] = iso(c["first_seen_at"])
             if len(merged_ids) > 1:
                 item["merged_ids"] = merged_ids
         else:

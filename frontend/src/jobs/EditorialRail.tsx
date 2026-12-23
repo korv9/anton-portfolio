@@ -4,7 +4,7 @@
  * with a clean HIDE/Filters toggle and reusable Section / Field / Option primitives
  * used across Ads, Employers, and Upcoming.
  */
-import { useEffect, useState, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { l } from '../i18n'
 
 type RailProps = {
@@ -44,10 +44,19 @@ export function EditorialRail({
     media.addEventListener('change', update)
     return () => media.removeEventListener('change', update)
   }, [closeOnSelect])
+  // The button that opens and the one that closes replace each other; focus follows.
+  const toggle = useRef<HTMLButtonElement>(null)
+  const was = useRef(collapsed)
+  useEffect(() => {
+    if (was.current !== collapsed)
+      toggle.current?.focus({ preventScroll: true })
+    was.current = collapsed
+  }, [collapsed])
   if (collapsed) {
     return (
       <div className="jm-editorial-collapsed">
         <button
+          ref={toggle}
           type="button"
           className="jm-ed-word jm-ed-word-strong"
           onClick={() => setCollapsed(false)}
@@ -72,13 +81,13 @@ export function EditorialRail({
             }
           : undefined
       }
-      onKeyDown={
-        closeOnSelect
-          ? (e) => {
-              if (e.key === 'Escape') setCollapsed(true)
-            }
-          : undefined
-      }
+      onKeyDown={(e) => {
+        if (
+          e.key === 'Escape' &&
+          window.matchMedia('(max-width: 959px)').matches
+        )
+          setCollapsed(true)
+      }}
       className="jm-editorial-rail"
       aria-label={ariaLabel}
     >
@@ -86,6 +95,7 @@ export function EditorialRail({
         <div className="jm-ed-head-row">
           <h2 className="jm-ed-heading">{title}</h2>
           <button
+            ref={toggle}
             type="button"
             className="jm-ed-hide"
             onClick={() => setCollapsed(true)}

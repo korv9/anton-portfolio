@@ -10,6 +10,19 @@ The unified visual language across `antonernstsson.com` (`#start` About me, `#jo
 4. **No decorative lines, boxes, or eyebrows:** Avoid divider rules, rounded pill clutter, and floating sidebar backgrounds. Controls float directly over `#1a1512` with typographic hierarchy (Space Grotesk + IBM Plex Mono).
 5. **Click-to-inspect depth:** Bricks stay scannable (title, subtitle, 2–3 monospace tags, 1 accent metric). Clicking any brick opens a borderless Warm Espresso lightbox/detail view with full context.
 
+## Phones and Tablets (below 960 px)
+
+jobBricks below 960 px, except Overview, follows its own rules (`frontend/src/jobs/mobile-map.css`). The rest of this document applies to wide screens and to Overview.
+
+- Flat lines divided by hairlines on one shared left and right edge. No cards, pills, shadows, coloured ad backgrounds or explanatory text. Radius 0–2 px.
+- `Inter Tight` (variable, self-hosted) in every role, tabular figures, no monospace. Page title 24/600, section 19/600, group 17/580, ad 16/550, secondary 14–15.
+- Dark: ground `#171614`, ink `#f6f4ef`, secondary `#b5b1aa`, muted `#a19d96`, hairline `#363431`, accent `#89d9bb`. Light: `#fcfcfb`, `#151515`, `#68686f`, hairline `#e4e4e2`, accent `#007568`.
+- Bricks carry seniority: junior `#83cbb0`, mid `#d9a653`, senior `#cc817a`, not stated `#b8afa3`, with darker versions in the light theme for 3:1 contrast. A name or number always says the same thing.
+- A group is a name, an exact count and a wall of 6 px bricks (`brickWall` in `grouping.ts`). Small groups have one brick per job, larger ones show shares in three full rows.
+- Actions are accent text, with the brick arrow when they lead to jobs. The one filled button is the application link of an ad.
+- One list or row unfolds in place instead of opening a sheet. The panel with every filter is the exception.
+- Movement is 100–250 ms, opacity and transform only, and off with reduced motion.
+
 ## Tokens (`frontend/src/ui/bricks/bricks.css` & `JobMapCanvas.tsx`)
 
 All DOM bricks (`<Brick />`) and Canvas bricks (`JobMapCanvas.tsx`) MUST share the exact same Warm Espresso palette:
@@ -62,8 +75,8 @@ Always compose new brick views (including Architecture / ER diagrams) from these
 | `<BrickModal />` | `frontend/src/ui/bricks/BrickModal.tsx` | Sharp Warm Espresso detail lightbox with Escape/backdrop dismissal, structured `parts`, and monospace `tech`/key tags. |
 | `<EditorialRail />` | `frontend/src/jobs/EditorialRail.tsx` | Airy floating left-hand filter rail (desktop) and full-screen filter drawer (mobile). |
 | `<BrickSurface />` | `frontend/src/jobs/BrickSurface.tsx` | Zoomable `JobMapCanvas` from 960 px; below it, touch lists for the views other than Map. |
-| `<MobileMap />` | `frontend/src/jobs/MobileMap.tsx` | The Map tab below 960 px: Quick Setup, filter bar, one brick per group with a miniature wall in the seniority colours, and the plain list. The number is the count; the wall shows shares. |
-| `<Dropdown />` | `frontend/src/ui/Dropdown.tsx` | Button with a native popover anchored below it: the header menu and the mobile filters. |
+| `<MobileMap />` | `frontend/src/jobs/MobileMap.tsx` | The jobs below 960 px under one row of tabs: Map, List and New jobs, with My choices and the panel for every filter. |
+| `<Dropdown />` | `frontend/src/ui/Dropdown.tsx` | Button with a native popover anchored below it: the header menu and the short choices on a phone. |
 
 ## Protected Homepage Composition
 

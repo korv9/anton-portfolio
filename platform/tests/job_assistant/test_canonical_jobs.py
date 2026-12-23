@@ -1,7 +1,7 @@
 """Use DuckDB's real pandas conversion and the reference bridge, including nested links."""
 import json
 import sys
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 from unittest.mock import Mock, patch
 
 import duckdb
@@ -148,6 +148,25 @@ def test_current_job_links_survive_typed_lists_and_keep_stable_source_references
         export.attach_review_aliases(db, [primary], [delivered])
         assert primary["review_aliases"] == ["links-ats-known", "links-b"]
         assert delivered["review_aliases"] == ["links-jsearch-js1", "links-z"]
+
+
+def test_a_jsearch_ad_keeps_the_day_it_was_first_seen(monkeypatch):
+    """The snapshot's day moves with every fetch; the feed of new jobs needs the first one."""
+    from gold.job_assistant import export
+
+    canonical = {"canonical_job_id": "jsearch-1", "canonical_source": "jsearch",
+                 "organisation_number": None, "first_seen_at": date(2026, 1, 2), "merged_ids_json": None}
+    monkeypatch.setattr(export, "matcher", lambda regions: None)
+    monkeypatch.setattr(export, "rows", lambda db, sql: [canonical] if "from gold.dim_job" in sql else [])
+    monkeypatch.setattr(export, "_ats_listings", lambda db, where: [])
+    monkeypatch.setattr(export, "_jsearch_listings", lambda where: [
+        {"link_id": "jsearch-1", "source_kind": "jsearch", "first_seen": "2026-01-09", "published": None,
+         "links": [{"site": "jobs", "url": "https://example.org/1"}]}])
+    with duckdb.connect() as db:
+        db.execute("create schema gold")
+        db.execute("create table gold.dim_location (municipality text, region text)")
+        delivered, = export.links_only(db, datetime(2026, 1, 9, tzinfo=timezone.utc))["ads"]
+    assert delivered["first_seen"] == "2026-01-02"
 
 
 def test_export_texts_withholds_unchecked_ads_for_pii_guard():

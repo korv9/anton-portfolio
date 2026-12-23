@@ -38,7 +38,7 @@ export const LEVELS = [
 export const HIRES = ['direct', 'intermediary'] as const
 export const WORKS = ['remote', 'hybrid', 'onsite'] as const
 export const CLEARANCES = ['1'] as const
-export const VIEWS = ['list', 'map'] as const
+export const VIEWS = ['list', 'map', 'new'] as const
 export const MAP_MODES = ['ads', 'contracts', 'employers'] as const
 export type MapMode = (typeof MAP_MODES)[number]
 export const SKILL_MODES = ['all', 'any'] as const
@@ -60,6 +60,8 @@ export const GROUP_SORT_VALUES = ['size', 'name'] as const
 export const PERIODS = ['30', '90', '365'] as const
 export const PUB_WINDOWS = ['1', '7', '30'] as const
 export const MATCH_FLAGS = ['1'] as const
+/** Whose new jobs: the chosen filters or the reader's stack; none is every job. */
+export const FEEDS = ['mine', 'stack'] as const
 export const FROM_SOURCES = ['overview'] as const
 
 export type Query = {
@@ -77,7 +79,7 @@ export type Query = {
   skill_mode: string
   /** 'required' or 'preferred' to restrict skill matching to those strength buckets; empty = any mention. */
   skill_strength: string
-  /** 'list' for single ads on a phone; empty/'map' for the brick map or its groups. */
+  /** 'list' for single ads on a phone, 'new' for the newest per day; empty/'map' for the brick map. */
   view: string
   /** Map mode when view='map': ''/'ads', 'contracts', or 'employers'. */
   map: string
@@ -119,6 +121,12 @@ export type Query = {
   sort: string
   /** Employer SNI industry section code (e.g. 'J', 'K', 'C', or '__none__'); empty = all. */
   industry: string
+  /** New jobs: one of FEEDS, or empty for every job whatever the filters. */
+  feed: string
+  /** New jobs since: 'visit', '1' (24 hours) or '30' days; empty is 7 days. */
+  since: string
+  /** What is unfolded on a phone: group keys or days, separated by "|". */
+  open: string
 }
 /** The filters that narrow a list. */
 export const FACETS = [
@@ -160,6 +168,9 @@ export const DEFAULT_QUERY: Query = {
   from: '',
   sort: '',
   industry: '',
+  feed: '',
+  since: '',
+  open: '',
 }
 export const levelsOf = (value: string) =>
   value
@@ -188,6 +199,8 @@ const CLOSED: Partial<Record<keyof Query, readonly string[]>> = {
   match: MATCH_FLAGS,
   from: FROM_SOURCES,
   sort: ['deadline', 'published', 'cv'] as const,
+  feed: FEEDS,
+  since: ['visit', '1', '30'],
 }
 
 /**

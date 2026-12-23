@@ -69,6 +69,31 @@ run every six hours updates those inputs. Both use the same writer lock. See the
   Also shows the last fetch/publication timestamps and 7-day UTC run table (`status.json`). Legacy
   `Authorization: Bearer <JOB_ASSIST_TOKEN>` remains supported in `worker/jobs.ts` via `resolveActor()`.
 
+### New jobs
+
+`#jobbricks?tab=ads&view=new` lists the newest open ads per Swedish day, on phones and in shared
+links. It reads the same merged vacancies as Map and List (`frontend/src/jobs/newJobs.ts`).
+
+| Source says | Shown as |
+|---|---|
+| Publication date with a time | That day, with the time |
+| Publication date only, or midnight | That day, without a time |
+| Publication date later than our first sighting | The day it was first seen, "Published again" with the source's date |
+| No publication date | "No publication date", below the days, "Found" with the day we first saw it |
+
+- The day an ad was changed is never used.
+- An old ad from a newly connected source keeps its old publication date, so it is not new.
+- A date in the future is left out until it arrives.
+- "Last 24 hours" counts hours for ads with a time. An ad with only a date is kept if any part of
+  its day may fall within them. 7 and 30 days are calendar days.
+- "All jobs" ignores the reader's filters. Changing a filter in the view switches to "Match my
+  choices".
+- "Since my last visit" keeps a cutoff in `localStorage` (`jobbricks-visit`): when the data of the
+  previous visit was built. It moves only when complete data has loaded and the reader has been
+  away for four hours, or when they choose "Mark all as seen". Ads found after the cutoff count,
+  unless they were published more than a week before it. Where a source states only the day it was
+  found, the day of the cutoff counts too: an ad may appear twice rather than be missed.
+
 ## Ingestion, duplicates and removal
 
 `platform/bronze/job_assistant/ads.py` is scheduled every four hours in `refresh-job-assistant.yml`, as the

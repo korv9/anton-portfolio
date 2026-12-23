@@ -7,7 +7,8 @@
 import { useEffect, useMemo, useState } from 'react'
 import { l } from '../i18n'
 import { loaded, useJson } from '../useJson'
-import BrickSurface from './BrickSurface'
+import BrickSurface, { useIsMobile } from './BrickSurface'
+import EmployerList from './EmployerList'
 import type { Row } from './data'
 import {
   EditorialRail,
@@ -26,6 +27,7 @@ import {
   type EmployerIndexFile,
   type EmployerStackMatch,
 } from './employerMatch'
+import type { Query } from './query'
 import { SNI_SECTIONS } from './grouping'
 import type { BrickGroup } from './mapBricks'
 import {
@@ -103,6 +105,10 @@ type Props = {
   selectedSection?: DossierTab
   onSelectSection?: (section: DossierTab) => void
   rows: Row[]
+  /** The page's query: what is unfolded on a phone is kept in the address. */
+  query: Query
+  onQuery: (q: Query) => void
+  jobHref: (id: string) => string
   userStack?: string[]
   onSelectOrg: (orgNumber: string) => void
   onOpenAd: (id: string) => void
@@ -169,6 +175,9 @@ export default function EmployersView({
   selectedSection,
   onSelectSection,
   rows,
+  query,
+  onQuery,
+  jobHref,
   userStack = [],
   onSelectOrg,
   onOpenAd,
@@ -189,6 +198,7 @@ export default function EmployersView({
   )
   const signalsFile = loaded(useJson<Signals>('job-assistant/signals.json'))
 
+  const isMobile = useIsMobile()
   const userStackKey = userStack.join('\0')
   const cleanUserStack = useMemo(
     () => normalizeUserStack(userStackKey ? userStackKey.split('\0') : []),
@@ -792,6 +802,10 @@ export default function EmployersView({
     )
   }
 
+  const empty = l(
+    'No employer matches your filters.',
+    'Inget bolag matchar filtren.',
+  )
   return (
     <div className="jb-rail-layout">
       <EditorialRail
@@ -807,35 +821,37 @@ export default function EmployersView({
         }
         onReset={hasFilters ? resetAllFilters : undefined}
       >
-        <RailLegend
-          items={[
-            {
-              tone: 'junior',
-              label: l(
-                '3+ open / junior open / 3+ stack match',
-                '3+ öppna / junior öppen / 3+ stackträff',
-              ),
-            },
-            {
-              tone: 'mid',
-              label: l(
-                'Growing / Consultancy / TED contracts',
-                'Växande / Konsult / TED-kontrakt',
-              ),
-            },
-            {
-              tone: 'senior',
-              label: l('Insolvency warning', 'Obeståndsvarning'),
-            },
-            {
-              tone: 'none',
-              label: l(
-                'Historically active / other',
-                'Historiskt aktiv / övriga',
-              ),
-            },
-          ]}
-        />
+        {!isMobile && (
+          <RailLegend
+            items={[
+              {
+                tone: 'junior',
+                label: l(
+                  '3+ open / junior open / 3+ stack match',
+                  '3+ öppna / junior öppen / 3+ stackträff',
+                ),
+              },
+              {
+                tone: 'mid',
+                label: l(
+                  'Growing / Consultancy / TED contracts',
+                  'Växande / Konsult / TED-kontrakt',
+                ),
+              },
+              {
+                tone: 'senior',
+                label: l('Insolvency warning', 'Obeståndsvarning'),
+              },
+              {
+                tone: 'none',
+                label: l(
+                  'Historically active / other',
+                  'Historiskt aktiv / övriga',
+                ),
+              },
+            ]}
+          />
+        )}
 
         <RailField label={l('Search', 'Sök')}>
           <input
@@ -851,47 +867,49 @@ export default function EmployersView({
           />
         </RailField>
 
-        <RailSection title={l('Group by', 'Gruppera')}>
-          <RailList>
-            <RailOption
-              large
-              active={groupBy === 'activity'}
-              onClick={() => setGroupBy('activity')}
-            >
-              {l('Hiring status', 'Rekryteringsstatus')}
-            </RailOption>
-            {cleanUserStack.length > 0 && (
+        {!isMobile && (
+          <RailSection title={l('Group by', 'Gruppera')}>
+            <RailList>
               <RailOption
                 large
-                active={groupBy === 'stack'}
-                onClick={() => setGroupBy('stack')}
+                active={groupBy === 'activity'}
+                onClick={() => setGroupBy('activity')}
               >
-                {l('My stack fit', 'Stackmatchning')}
+                {l('Hiring status', 'Rekryteringsstatus')}
               </RailOption>
-            )}
-            <RailOption
-              large
-              active={groupBy === 'type'}
-              onClick={() => setGroupBy('type')}
-            >
-              {l('Business model', 'Affärsmodell')}
-            </RailOption>
-            <RailOption
-              large
-              active={groupBy === 'industry'}
-              onClick={() => setGroupBy('industry')}
-            >
-              {l('Industry', 'Bransch')}
-            </RailOption>
-            <RailOption
-              large
-              active={groupBy === 'size'}
-              onClick={() => setGroupBy('size')}
-            >
-              {l('Company size', 'Bolagsstorlek')}
-            </RailOption>
-          </RailList>
-        </RailSection>
+              {cleanUserStack.length > 0 && (
+                <RailOption
+                  large
+                  active={groupBy === 'stack'}
+                  onClick={() => setGroupBy('stack')}
+                >
+                  {l('My stack fit', 'Stackmatchning')}
+                </RailOption>
+              )}
+              <RailOption
+                large
+                active={groupBy === 'type'}
+                onClick={() => setGroupBy('type')}
+              >
+                {l('Business model', 'Affärsmodell')}
+              </RailOption>
+              <RailOption
+                large
+                active={groupBy === 'industry'}
+                onClick={() => setGroupBy('industry')}
+              >
+                {l('Industry', 'Bransch')}
+              </RailOption>
+              <RailOption
+                large
+                active={groupBy === 'size'}
+                onClick={() => setGroupBy('size')}
+              >
+                {l('Company size', 'Bolagsstorlek')}
+              </RailOption>
+            </RailList>
+          </RailSection>
+        )}
 
         <RailSection title={l('Sort by', 'Sortera')}>
           <RailInline>
@@ -1120,18 +1138,33 @@ export default function EmployersView({
         </RailSection>
       </EditorialRail>
 
-      <BrickSurface
-        brickGroups={brickGroups}
-        chosenSet={chosenSkillSet}
-        focusedGroupKey={focusedGroup}
-        onOpenCard={(orgNum) => onSelectOrg(orgNum)}
-        onCloseCard={() => setFocusedGroup(null)}
-        onFocusGroup={(k) => setFocusedGroup((cur) => (cur === k ? null : k))}
-        empty={l(
-          'No employer matches your filters.',
-          'Inget bolag matchar filtren.',
-        )}
-      />
+      {isMobile ? (
+        <div className="mm">
+          <EmployerList
+            entries={filtered}
+            byOpen={sortBy === 'open'}
+            rows={rows}
+            query={query}
+            onQuery={onQuery}
+            stack={[]}
+            href={jobHref}
+            onOpen={onOpenAd}
+            onEmployer={onSelectOrg}
+            onAll={(org) => onFilterEmployerAds?.(org)}
+            empty={empty}
+          />
+        </div>
+      ) : (
+        <BrickSurface
+          brickGroups={brickGroups}
+          chosenSet={chosenSkillSet}
+          focusedGroupKey={focusedGroup}
+          onOpenCard={(orgNum) => onSelectOrg(orgNum)}
+          onCloseCard={() => setFocusedGroup(null)}
+          onFocusGroup={(k) => setFocusedGroup((cur) => (cur === k ? null : k))}
+          empty={empty}
+        />
+      )}
     </div>
   )
 }
