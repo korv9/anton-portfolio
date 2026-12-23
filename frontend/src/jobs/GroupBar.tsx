@@ -29,7 +29,6 @@ import { ALL_SWEDEN } from './scope'
 import { stackOf } from './stack'
 
 export const LEVEL_SHORT: Record<string, [string, string]> = {
-  graduate: ['New graduates', 'Nyexade'],
   junior_0_1: ['Junior (0–1)', 'Junior (0–1 år)'],
   early_career: ['Junior (0–2)', 'Junior (0–2 år)'],
   up_to_3: ['0–3 yrs', '0–3 år'],
@@ -175,6 +174,7 @@ export default function GroupBar({
     query.level ||
     query.work ||
     query.skill ||
+    query.graduate ||
     query.no_clearance ||
     query.has_contract ||
     query.org ||
@@ -191,6 +191,7 @@ export default function GroupBar({
         level: '',
         work: '',
         skill: '',
+        graduate: '',
         no_clearance: '',
         has_contract: '',
         org: '',
@@ -621,6 +622,26 @@ export default function GroupBar({
                   }
                 >
                   {l('Won public contract', 'Vunnit offentligt kontrakt')}
+                </button>
+                <button
+                  type="button"
+                  aria-pressed={query.graduate === '1'}
+                  className={
+                    query.graduate === '1'
+                      ? 'jm-ed-word is-active'
+                      : 'jm-ed-word'
+                  }
+                  onClick={() =>
+                    onQuery(
+                      {
+                        ...query,
+                        graduate: query.graduate === '1' ? '' : '1',
+                      },
+                      true,
+                    )
+                  }
+                >
+                  {l('Open to new graduates', 'Öppet för nyexade')}
                 </button>
                 <button
                   type="button"

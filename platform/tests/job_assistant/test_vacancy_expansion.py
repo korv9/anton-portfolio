@@ -95,6 +95,25 @@ class TestAtsAdapters(unittest.TestCase):
         self.assertFalse(truncated)
 
 
+    def test_a_feed_that_robots_txt_closes_is_not_read(self):
+        class _Robots:
+            status_code, headers = 200, {}
+            text = "User-agent: LinkedInBot\nAllow: /v1/companies/\n\nUser-agent: *\nDisallow: /\n"
+
+        asked = []
+
+        class _Http:
+            def get(self, url, **_):
+                asked.append(url)
+                return _Robots()
+
+        with patch.object(ats.rawstore, "record_error"), patch.dict(ats._ROBOTS, clear=True):
+            with self.assertRaises(ats.RobotsDisallowed) as caught:
+                ats.read_board_conditional(_Http(), "smartrecruiters", "Acme", resolve_dns=False)
+        self.assertEqual(asked, ["https://api.smartrecruiters.com/robots.txt"])
+        self.assertEqual(ats.classify_board_error(caught.exception), "access_restricted")
+
+
 class TestJSearchAndDedup(unittest.TestCase):
     def test_jsearch_project_preserves_provenance_and_redacts_contacts(self):
         row = jsearch.project({

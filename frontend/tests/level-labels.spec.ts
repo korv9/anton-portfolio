@@ -24,6 +24,10 @@ test('a level says what it rests on, and a missing level says so', () => {
     levelWhy(facts({ ...ai, graduate: true }))!,
     /graduates|Nyexaminerade/,
   )
+  assert.match(
+    levelWhy(facts({ ...ai, graduate: true, graduate_quote: 'new grads' }))!,
+    /new grads/,
+  )
   assert.match(levelWhy(facts({}))!, /not say enough|inte tillräckligt/)
   // A release built before the reason existed explains nothing rather than guessing.
   assert.equal(levelWhy(facts({ experience_level: 'senior' })), null)

@@ -169,6 +169,11 @@ def test_pipeline_yml_job_assistant_steps_and_no_duplicate_checks():
     # Bolagsverket's bulk host can be paused as one: exactly its two readers share the switch.
     assert [s["ingest"].split("/")[-1].split()[0] for s in secondary["steps"]
             if s.get("when_env") == "BOLAGSVERKET_BULK_ENABLED"] == ["register.py", "annual_reports.py"]
+    # The shadow model has a switch of its own.
+    assert [s["ingest"].split("/")[-1].split()[0] for s in secondary["steps"]
+            if s.get("when_env") == "SENIORITY_SHADOW_ENABLED"] == ["seniority_shadow.py"]
+    workflow = (ROOT / ".github/workflows/data-subject.yml").read_text(encoding="utf-8")
+    assert "vars.SENIORITY_SHADOW_ENABLED == 'true' && 'true' || ''" in workflow
 
 
 def test_dq_gate_catches_row_drops_for_dict_keyed_job_assistant_files(monkeypatch):

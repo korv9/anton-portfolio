@@ -19,7 +19,7 @@ Release `64fcad2c` (activated 2026-12-23 00:34 UTC) has 5,456 open jobs. 1,766 o
 - 1,302 of the 1,766 have their full ad text. The largest cause is a design choice: the Gemma step reads only Platsbanken ads, so 814 ads from employers' own sites were never asked about.
 - 337 have no description (Varbi 180 and SmartRecruiters 150 make up most). 127 have only a summary of about 250 characters. Matching them to the same job at another source recovers text for 29.
 - 39 career-page jobs have a text that today's rules can read, but the level is never passed to the site.
-- Gemma's answer `graduate` is mapped to junior in `features.py` and dropped in `int_job_ad_classifications.py`.
+- Gemma's answer `graduate` was mapped to junior in `features.py` and dropped in `int_job_ad_classifications.py`. Since 3.12.1 "open to new graduates" is a fact of its own that only the ad's own words can set (`graduate_welcome` in `job_roles.py`).
 
 ## Data
 

@@ -77,6 +77,9 @@ NON_CUSTOM_ATS_HOSTS = frozenset({
     "onecruiter.com", "soknytt.se", "jappa.jobs", "captohr.se",
 })
 UNSUPPORTED_POLL_PROVIDERS = frozenset({"reachmee"})
+# Providers whose robots.txt closes the job feed: SmartRecruiters for every robot but LinkedIn's, Pinpoint for some
+# employers (read 2026-12-23). Each host is asked before its feed, so a board comes back when its robots.txt opens.
+ROBOTS_CHECKED = frozenset({"smartrecruiters", "pinpoint", "personio"})
 GONE_RECHECK_DAYS = 30
 CARRY_FORWARD_DAYS = 3
 NOT_A_BOARD = {"app", "www", "career", "careers", "jobs", "api"}
@@ -598,6 +601,8 @@ def classify_board_error(error: Exception) -> str:
     low = msg.lower()
     if isinstance(error, ats_adapters.RateLimitCooldownError):
         return "rate_limited"
+    if isinstance(error, RobotsDisallowed):
+        return "access_restricted"
     resp = getattr(error, "response", None)
     code = getattr(resp, "status_code", None)
     if "suspected transient empty" in low:
@@ -716,6 +721,11 @@ def _valid_positions(rows) -> bool:
 
 
 _ACTIVE_REQ_MGR: ats_adapters.ProviderRequestManager | None = None
+_ROBOTS: dict = {}  # robots.txt per host, for one run
+
+
+class RobotsDisallowed(ValueError):
+    """The provider's robots.txt closes the feed to us."""
 
 
 def read_board_conditional(
@@ -800,6 +810,8 @@ def read_board_conditional(
     template, parse = FEEDS[system]
     url = template.format(slug=slug)
     try:
+        if system in ROBOTS_CHECKED and not robots_allowed(http, url, _ROBOTS, resolve_dns=resolve_dns):
+            raise RobotsDisallowed("robots.txt disallows this feed")
         response = _get_with_retry(
             http,
             url,
@@ -1377,7 +1389,7 @@ def run(
                 h_state = "gone"
             elif status_code == 429 or err_cat == "rate_limited":
                 h_state = "rate_limited"
-            elif status_code in (401, 403):
+            elif status_code in (401, 403) or err_cat == "access_restricted":
                 h_state = "access_restricted"
             else:
                 h_state = "failed"

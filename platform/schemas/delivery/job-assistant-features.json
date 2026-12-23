@@ -50,6 +50,7 @@
           "senior": {"type": "boolean"},
           "junior": {"type": "boolean"},
           "graduate": {"type": "boolean"},
+          "graduate_quote": {"type": "string", "minLength": 1, "maxLength": 140},
           "clearance": {"type": "boolean"},
           "languages": {"type": "array", "items": {"enum": ["sv", "en"]}},
           "required": {"type": "array", "items": {"type": "string"}},

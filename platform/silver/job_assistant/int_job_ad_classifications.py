@@ -5,7 +5,8 @@ Reuses platform/helpers/job_roles.py (deterministic rules) and platform/helpers/
 (confidence-gated TF-IDF + LogisticRegression fallback at p >= 0.60) so SQL Gold marts and
 frontend exports share one versioned classification layer without duplicating regex logic in SQL.
 Never treats missing experience requirements as junior. opportunity_type keeps placements, theses and
-student jobs apart from junior employment; level_reason says which evidence gave the level.
+student jobs apart from junior employment; level_reason says which evidence gave the level. is_graduate is
+not a level: it says that the ad welcomes new graduates, and graduate_evidence holds the sentence.
 """
 from __future__ import annotations
 
@@ -28,6 +29,7 @@ COLUMNS = [
     "level_reason",
     "opportunity_type",
     "is_graduate",
+    "graduate_evidence",
     "is_internship",
     "is_junior_role",
     "is_remote",
@@ -74,7 +76,7 @@ def _empty_frame() -> pd.DataFrame:
 def model(dbt, session):
     dbt.config(materialized="table")
     sys.path.insert(0, str(Path.cwd()))
-    from helpers.job_roles import CLASSIFIER_VERSION, STUDENT, classify_workplace, facts, with_ai
+    from helpers.job_roles import CLASSIFIER_VERSION, STUDENT, classify_workplace, facts, graduate_welcome, with_ai
     from helpers.role_ml import RoleMLClassifier
 
     df = dbt.ref("int_job_ad").df()
@@ -148,6 +150,7 @@ def model(dbt, session):
             "level_reason": f.get("level_reason"),
             "opportunity_type": opportunity or "employment",
             "is_graduate": is_grad and not is_student,
+            "graduate_evidence": graduate_welcome(title_s, body_s)[0] if is_grad and not is_student else None,
             "is_internship": is_student and opportunity != "student_job",
             "is_junior_role": is_junior_role,
             "is_remote": is_rem,

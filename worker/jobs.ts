@@ -5,7 +5,7 @@
  *
  * One table, records(kind, key, value, updated_at), holds the active kinds:
  *   review       key = ad id; {status, note}
- *   preferences  key = 'default'; {stack, place, level, role, work, no_clearance, window}
+ *   preferences  key = 'default'; {stack, place, level, role, work, graduate, no_clearance, window}
  */
 
 import { resolveActor, type AuthEnv } from './auth.ts'
@@ -347,6 +347,7 @@ export async function jobs(request: Request, env: AuthEnv): Promise<Response> {
         level: str(b.level, 100),
         role: str(b.role, 300),
         work: str(b.work, 40),
+        graduate: b.graduate === '1' ? '1' : '',
         no_clearance: b.no_clearance === '1' ? '1' : '',
         window: win,
       }

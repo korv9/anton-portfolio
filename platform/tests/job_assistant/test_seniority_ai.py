@@ -98,7 +98,7 @@ def test_run_caches_by_text_hash_and_respects_limit(tmp_path, monkeypatch):
 
 
 def test_ad_facts_applies_ai_fallback_without_overriding_rules():
-    # Unspecified ad gets AI graduate + role fallback.
+    # Unspecified ad gets the AI role. The answer "graduate" is neither a level nor evidence.
     unspecified_row = {
         "id": "ad-1",
         "headline": "Konsult till modernt teknikbolag",
@@ -109,8 +109,8 @@ def test_ad_facts_applies_ai_fallback_without_overriding_rules():
         set(),
         ai_entry={"level": "graduate", "role": "data_engineering", "quote": "egen mentor"},
     )
-    assert "experience_level" not in got  # new graduates are welcome, which is not a level
-    assert got["graduate"] is True
+    assert "experience_level" not in got
+    assert "graduate" not in got
     assert got["role"] == "data_engineering"
 
     # Rule-classified senior ad is NEVER overridden by AI.

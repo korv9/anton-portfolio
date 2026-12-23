@@ -61,7 +61,7 @@ DATABASE = Path(os.environ.get("PORTFOLIO_DB", ROOT / "warehouse/portfolio.duckd
 AWARDS = 5
 SKILLS = 12  # the technologies its ads named most, at most
 # What a position says about its level: the page shows a career-board ad like any other.
-LEVEL_FACTS = ("experience_level", "level_reason", "opportunity", "graduate", "junior", "senior", "years", "years_min", "years_max")
+LEVEL_FACTS = ("experience_level", "level_reason", "opportunity", "graduate", "graduate_quote", "junior", "senior", "years", "years_min", "years_max")
 POSITIONS = 20  # open career-board positions per organisation, at most
 NOTICE = "https://ted.europa.eu/en/notice/-/detail/{}"
 NUMBER = re.compile(r"[2-9][0-9][2-9][0-9]{7}")

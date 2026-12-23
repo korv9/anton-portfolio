@@ -510,6 +510,14 @@ models:
     - accepted_values:
         arguments:
           values: [title, programme, years, wording, context, ai, open_levels]
+  - name: is_graduate
+    description: The ad says that new graduates may apply. Independent of experience_level.
+  - name: graduate_evidence
+    description: The title or sentence behind is_graduate. Not published, since it may name a contact.
+    data_tests:
+    - not_null:
+        config:
+          where: is_graduate
   - name: opportunity_type
     data_tests:
     - not_null

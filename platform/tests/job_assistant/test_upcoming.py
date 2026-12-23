@@ -95,6 +95,7 @@ def test_ats_day_rows_failures_truncation_and_once_a_day(raw, monkeypatch):
              ("lever", "b"): {"organisation_number": None, "employer": "B", "sources": ["job_links"]}}
     monkeypatch.setattr(ats, "found_boards", lambda *a: found)
     monkeypatch.setattr(ats, "load_ads", lambda path: {})
+    monkeypatch.setattr(ats, "ROBOTS_CHECKED", frozenset())  # robots.txt has a test of its own
     sr = {"totalFound": 150, "content": [{"name": "Data Engineer", "location": {"city": "Lund", "country": "se"},
                                           "id": "1", "company": {"identifier": "A"}}]}
     got = ats.run(Http(Answer(sr), Answer({}, 500), Answer([])), day="2026-12-02")  # lever is ranked second

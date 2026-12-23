@@ -110,9 +110,16 @@ export function levelWhy(facts?: Facts): string | null {
               'Annonsen säger inte tillräckligt om nivån.',
             )
           : null
-  return why && facts?.graduate && tone !== 'junior' && tone !== 'student'
-    ? `${why} ${l('New graduates are welcome.', 'Nyexaminerade är välkomna.')}`
-    : why
+  if (!why || !facts?.graduate || tone === 'student') return why
+  const words = facts.graduate_quote
+  return `${why} ${
+    words
+      ? l(
+          `Open to new graduates: the ad says “${words}”.`,
+          `Öppet för nyexade: annonsen säger ”${words}”.`,
+        )
+      : l('New graduates are welcome.', 'Nyexaminerade är välkomna.')
+  }`
 }
 
 /** Short experience summary from extracted ad facts, e.g. "1–3 yrs", "2+ yrs", "Junior (0–2 yrs)", "Senior". */

@@ -54,6 +54,10 @@ const NAMES: Record<
       onsite: ['On-site', 'På plats'],
     },
   },
+  graduate: {
+    label: ['Open to new graduates', 'Öppet för nyexade'],
+    any: ['Any', 'Alla'],
+  },
   no_clearance: {
     label: ['No security clearance', 'Utan säkerhetsprövning'],
     any: ['Any', 'Alla'],
@@ -62,7 +66,6 @@ const NAMES: Record<
     label: ['Experience', 'Erfarenhetskrav'],
     any: ['Any level', 'Alla nivåer'],
     options: {
-      graduate: ['Open to new graduates', 'Öppen för nyexade'],
       junior_0_1: ['Junior (0–1 yrs)', 'Junior (0–1 år)'],
       early_career: ['Junior (0–2 yrs)', 'Junior (0–2 år)'],
       up_to_3: ['0–3 years', '0–3 år'],
@@ -83,13 +86,18 @@ export type Tab = '' | 'overview' | 'employers' | 'upcoming' | 'profile'
 export function activeFilterCount(query: Query): number {
   const selects = FACETS.filter(
     (f) =>
-      f !== 'skill' && f !== 'place' && f !== 'role' && f !== 'no_clearance',
+      f !== 'skill' &&
+      f !== 'place' &&
+      f !== 'role' &&
+      f !== 'graduate' &&
+      f !== 'no_clearance',
   )
   return (
     selects.filter((f) => query[f] !== DEFAULT_QUERY[f]).length +
     stackOf(query.skill).length +
     (query.role ? 1 : 0) +
     (query.place ? 1 : 0) +
+    (query.graduate ? 1 : 0) +
     (query.no_clearance ? 1 : 0)
   )
 }
@@ -160,7 +168,11 @@ export function FilterControls({
     onQuery({ ...query, ...patch }, true)
   const selects = FACETS.filter(
     (f) =>
-      f !== 'skill' && f !== 'place' && f !== 'role' && f !== 'no_clearance',
+      f !== 'skill' &&
+      f !== 'place' &&
+      f !== 'role' &&
+      f !== 'graduate' &&
+      f !== 'no_clearance',
   )
   const chosen = stackOf(query.skill)
   const toggle = (s: string) =>
@@ -206,17 +218,20 @@ export function FilterControls({
                 )}
               </p>
             )}
-            {f === 'level' && query.level === 'graduate' && (
-              <p className="ja-filter-hint">
-                {l(
-                  'Junior or trainee in the title, or the ad is for new graduates or asks no experience. Excludes senior titles and any ask of 1 year or more (0–2 yrs is kept).',
-                  'Junior eller trainee i titeln, eller annonsen vänder sig till nyexade eller kräver ingen erfarenhet. Exkluderar seniortitlar och krav på 1 år eller mer (0–2 år räknas).',
-                )}
-              </p>
-            )}
           </div>
         )
       })}
+      <label className="ja-check ja-filter-check">
+        <input
+          type="checkbox"
+          checked={query.graduate === '1'}
+          onChange={(e) => set('graduate', e.target.checked ? '1' : '')}
+        />
+        <span>
+          {l(...NAMES.graduate.label)}{' '}
+          <span className="ja-count">({counts.graduate.get('1') ?? 0})</span>
+        </span>
+      </label>
       <label className="ja-check ja-filter-check">
         <input
           type="checkbox"

@@ -128,8 +128,10 @@ export type Facts = {
   role?: string
   remote?: boolean
   junior?: boolean
-  /** Open to new graduates: a junior title or graduate wording, and no years asked beyond 0. */
+  /** The ad says that new graduates may apply. Not a level: a mid-level ad can say it too. */
   graduate?: boolean
+  /** The words in the ad that say so. */
+  graduate_quote?: string
   /** A senior or lead title. */
   senior?: boolean
   /** The most years of experience the ad asks for. */
@@ -546,6 +548,7 @@ export function parseFacts(
     ...(raw?.remote ? { remote: true } : {}),
     ...(raw?.junior ? { junior: true } : {}),
     ...(raw?.graduate ? { graduate: true } : {}),
+    ...(raw?.graduate_quote ? { graduate_quote: raw.graduate_quote } : {}),
     ...(raw?.senior ? { senior: true } : {}),
     ...(raw?.years != null ? { years: raw.years } : {}),
     ...(raw?.years_min != null ? { years_min: raw.years_min } : {}),

@@ -495,7 +495,7 @@ supplier, after a median 27 days (quartiles 7 and 71), counted from the publicat
   AUC 0.885 against 0.804, Brier 0.083 against 0.136, calibration +0.7 points. JobAd Links
   raised the AUC from 0.877 and is the largest weight; the TED features did not change it.
 - Career boards (`ats.py`, `ats_adapters.py`, `ats_discover.py`): Teamtailor (RSS + custom domains),
-  Greenhouse, Lever, Ashby (`?includeCompensation=true`), SmartRecruiters, Recruitee, Workable,
+  Greenhouse, Lever, Ashby (`?includeCompensation=true`), SmartRecruiters (closed by its `robots.txt`, see `ROBOTS_CHECKED`), Recruitee, Workable,
   Personio, Varbi, Workday CXS, Jobylon, Breezy HR, ReachMee and public schema.org `JobPosting`
   (`jsonld_career_page`) feeds. Postings strip HTML and redact contact PII (`job_content.redact`)
   before storing `description`, `department`, `employment_type`, `workplace_model`,

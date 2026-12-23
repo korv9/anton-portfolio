@@ -211,6 +211,24 @@ test('free text searches the title, the employer and the named technologies', ()
   )
 })
 
+test('new graduates are a filter of their own, whatever the level', () => {
+  const d = delivered([ad('1'), ad('2'), ad('3'), ad('4')], {
+    '1': { experience_level: 'mid', graduate: true },
+    '2': { experience_level: 'mid' },
+    '3': { graduate: true },
+    '4': { experience_level: 'junior' },
+  })
+  const all = rows(d, {})
+  const found = (extra: Partial<typeof DEFAULT_QUERY>) =>
+    ids(search(all, q({ list: 'all', ...extra }))).sort()
+  assert.deepEqual(found({ graduate: '1' }), ['1', '3'])
+  assert.deepEqual(found({ graduate: '1', level: 'mid' }), ['1'])
+  assert.equal(facetCounts(all, q({ list: 'all' })).graduate.get('1'), 2)
+  // The filter was a level before 3.12.1.
+  const old = parseQuery(new URLSearchParams('level=graduate'))
+  assert.deepEqual([old.level, old.graduate], ['', '1'])
+})
+
 test('place, role and seniority narrow the list and count their options', () => {
   const all = board()
   const inAll = (extra: Partial<typeof DEFAULT_QUERY>) =>
@@ -219,11 +237,7 @@ test('place, role and seniority narrow the list and count their options', () => 
   assert.deepEqual(inAll({ work: 'remote' }), ['2'])
   assert.deepEqual(inAll({ role: 'bi_developer' }), ['1'])
   assert.deepEqual(inAll({ level: 'junior' }), ['2', '3'])
-  assert.deepEqual(
-    inAll({ level: 'graduate' }),
-    ['2'],
-    'a junior title with 3 years asked is not a graduate role',
-  )
+  assert.deepEqual(inAll({ graduate: '1' }), ['2'])
   assert.deepEqual(inAll({ level: 'not_senior' }), [])
   const c = facetCounts(all, q({ list: 'all', place: 'Stockholm' }))
   assert.equal(c.place.get('Stockholm'), 3)
@@ -792,7 +806,7 @@ test('grouping: industry default, subgroup collision guard, Not specified, multi
         features: [],
         municipalities: [],
         median_days_up: null,
-        section: { code: 'K', text: 'Finans och försäkring' },
+        section: { code: 'L', text: 'Finans och försäkring' },
       },
       '5560000002': {
         name: 'Factory AB',
@@ -835,7 +849,7 @@ test('grouping: industry default, subgroup collision guard, Not specified, multi
   const picked = filterByGroups(
     list,
     'industry',
-    ['K', MISSING_GROUP],
+    ['L', MISSING_GROUP],
     employers,
   )
   assert.deepEqual(ids(picked).sort(), ['1', '3', '4'])
