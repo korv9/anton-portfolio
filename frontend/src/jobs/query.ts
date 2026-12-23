@@ -342,8 +342,11 @@ function passes(r: Row, f: Facet, q: Query): boolean {
 }
 
 /** Free text over the title, employer, occupation and the skills the ad names. */
+const haystacks = new WeakMap<Row, string>()
 function haystack(r: Row) {
-  return [
+  let text = haystacks.get(r)
+  if (text !== undefined) return text
+  text = [
     r.ad.headline,
     r.ad.employer,
     r.ad.occupation ?? '',
@@ -351,6 +354,8 @@ function haystack(r: Row) {
   ]
     .join(' ')
     .toLocaleLowerCase()
+  haystacks.set(r, text)
+  return text
 }
 
 function textPasses(r: Row, words: string[]) {
@@ -380,20 +385,18 @@ const byPublished = (a: Row, b: Row) =>
 const byFit = (stack: string[]) => (a: Row, b: Row) =>
   fit(a, stack) - fit(b, stack) || byDeadline(a, b)
 
+const inSearch = (r: Row, q: Query, words: string[]) =>
+  (!q.org || r.ad.organisation_number === q.org) && textPasses(r, words)
+
+// One employer's ads are all shown, whatever the role and place chosen (both stay in the URL).
+const passesOrOrg = (r: Row, f: Facet, q: Query) =>
+  Boolean(q.org && (f === 'place' || f === 'role')) || passes(r, f, q)
+
 /** The rows that pass the text and the filters, in any list. */
-function filtered(all: Row[], q: Query, except?: Facet) {
+function filtered(all: Row[], q: Query) {
   const words = wordsOf(q)
   return all.filter(
-    (r) =>
-      (!q.org || r.ad.organisation_number === q.org) &&
-      textPasses(r, words) &&
-      // One employer's ads are all shown, whatever the role and place chosen (both stay in the URL).
-      FACETS.every(
-        (f) =>
-          f === except ||
-          (q.org && (f === 'place' || f === 'role')) ||
-          passes(r, f, q),
-      ),
+    (r) => inSearch(r, q, words) && FACETS.every((f) => passesOrOrg(r, f, q)),
   )
 }
 
@@ -437,14 +440,20 @@ export function listCounts(all: Row[], q: Query) {
  */
 export function facetCounts(all: Row[], q: Query) {
   const base = q.list === 'all' ? openUniqueVacancies(all) : all
-  const out = {} as Record<Facet, Map<string, number>>
-  for (const f of FACETS) {
-    const counts = new Map<string, number>()
-    const add = (k: string) => counts.set(k, (counts.get(k) ?? 0) + 1)
-    // In "match all" mode, each skill count narrows against already-chosen skills; in "match any" mode, show full candidate counts.
-    const exceptFacet = f === 'skill' && q.skill_mode !== 'any' ? undefined : f
-    for (const r of filtered(base, q, exceptFacet)) {
-      if (!inList(r, q.list)) continue
+  const words = wordsOf(q)
+  const out = Object.fromEntries(
+    FACETS.map((f) => [f, new Map<string, number>()]),
+  ) as Record<Facet, Map<string, number>>
+  // Each row is tested once: it counts for every filter when it passes them all, and for the one
+  // filter it fails when it fails only that one.
+  for (const r of base) {
+    if (!inList(r, q.list) || !inSearch(r, q, words)) continue
+    const failed = FACETS.filter((f) => !passesOrOrg(r, f, q))
+    if (failed.length > 1) continue
+    for (const f of failed.length ? failed : FACETS) {
+      // "Match all" narrows each skill count by the skills already chosen; "match any" does not.
+      if (failed.length && f === 'skill' && q.skill_mode !== 'any') continue
+      const add = (k: string) => out[f].set(k, (out[f].get(k) ?? 0) + 1)
       if (f === 'place') {
         add(ALL_SWEDEN)
         if (r.ad.region) add(r.ad.region)
@@ -464,7 +473,6 @@ export function facetCounts(all: Row[], q: Query) {
         for (const v of LEVELS) if (passes(r, f, { ...q, level: v })) add(v)
       }
     }
-    out[f] = counts
   }
   return out
 }
