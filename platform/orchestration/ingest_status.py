@@ -77,6 +77,7 @@ def entry(
         value["steps_succeeded"] = steps_succeeded
         value["steps_degraded"] = steps_degraded
         value["steps_failed"] = steps_failed
+        value["steps_disabled"] = sum(1 for s in outcomes if s.get("status") == "skipped_disabled")
     if outcome == "success" or (outcome == "degraded" and steps_succeeded > 0 and steps_failed == 0):
         value["last_completed_at"] = recorded_at
     if any("/annual_reports.py" in step.get("ingest", "") for step in subject.get("steps", [])):

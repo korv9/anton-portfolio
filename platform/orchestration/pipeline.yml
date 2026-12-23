@@ -137,7 +137,12 @@ subjects:
         optional: true
         timeout_seconds: 90
       # 4. Employer register, varsel, optional Bolagsverket API, and historical ad counts.
+      # register.py and annual_reports.py are paused while an upstream incident is open: their host answered
+      # Actions with something other than its files (docs/platform/pipeline.md, "Open incident: Bolagsverket
+      # bulk files"). `pause` makes a skip visible as skipped_disabled; `exit_0` is what a clean exit means.
       - ingest: python platform/bronze/job_assistant/register.py
+        when_env: BOLAGSVERKET_BULK_ENABLED
+        pause: {source_id: scb_register, reason: upstream_incident, exit_0: succeeded}
         optional: true
         timeout_seconds: 180
       - ingest: python platform/bronze/job_assistant/varsel.py
@@ -168,6 +173,8 @@ subjects:
         timeout_seconds: 180
       # 6. Bounded annual-report archive backfill runs last so it can never starve job discovery.
       - ingest: python platform/bronze/job_assistant/annual_reports.py --from-year 2023 --gigabytes 2.0 --seconds 2400 --transfer-seconds 900 --max-files 12
+        when_env: BOLAGSVERKET_BULK_ENABLED
+        pause: {source_id: bolagsverket_annual_reports, reason: upstream_incident, exit_0: partial_success}
         optional: true
         timeout_seconds: 2700
 

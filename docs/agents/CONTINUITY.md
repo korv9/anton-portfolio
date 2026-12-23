@@ -12,4 +12,5 @@ Sprint history lives in [docs/sprints/README.md](../sprints/README.md); owner pr
 
 ## Open / Blockers
 - **jobBricks:** Statistical DQ monitors (`16 ok / 0 warn / 0 crit / 4 init`) auto-activate full MAD alerting on new monitors (`schema_breaking_changes`, `quarantined_records_24h`) as observations accumulate; `schema_baseline.json` initialized cleanly in R2.
+- **jobBricks `[OPEN INCIDENT]`:** Bolagsverket's bulk host returned something other than its files to GitHub Actions (`BadZipFile` / `ParseError`, runs `51095007267`, `51198115397`). `register.py` and `annual_reports.py` paused `2026-12-23`, not resolved: see [pipeline.md](../platform/pipeline.md#open-incident-bolagsverket-bulk-files).
 - **jobBricks `[USER-PENDING]`:** Bolagsverket API credentials (`BOLAGSVERKET_ENABLED=false`); Phase 5 (`history.duckdb`); Cloudflare D1 `0004` + OAuth/Owner Diagnostics secrets.

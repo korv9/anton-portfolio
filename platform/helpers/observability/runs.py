@@ -127,6 +127,10 @@ def source_metrics(run, stage, history):
                 metrics.update(counts(
                     data, "queries", "new_candidates", "new_boards", "total_candidates", "remaining_budget",
                 ))
+    if source == "register" and stage["status"] != "success":
+        # A paused or failed step keeps the time the stored register was really downloaded.
+        if value := stamp(read_status(RAW / "job_assistant/register.json").get("fetched_at")):
+            stage["last_success_at"] = stage["last_collection_at"] = value
     if source == "annual_reports":
         data = read_status(RAW / "job_assistant/annual_reports_status.json")
         if value := stamp(data.get("last_success_at")):
@@ -216,6 +220,8 @@ def collect(s3, bucket):
                  "completed_at": stamp(event["completed_at"]), "duration_seconds": float(event["duration_seconds"])}
         if step in SOURCES:
             stage["source"] = SOURCES[step]
+            if event["status"] == "skipped_disabled" and IDENTIFIER.fullmatch(str(event.get("reason") or "")):
+                stage["cache_reason"] = event["reason"]
             source_metrics(run, stage, history)
             if not stage.get("last_success_at") and stage["status"] == "success":
                 stage["last_success_at"] = stage["completed_at"]

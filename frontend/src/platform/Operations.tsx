@@ -170,6 +170,12 @@ function explainSource(
       'Månadens sökbudget är förbrukad; upptäckt återupptas automatiskt nästa månad.',
     )
   }
+  if (reason === 'upstream_incident') {
+    return l(
+      `Paused while an upstream incident is open. The site still uses the data last collected${at ? ` ${at}` : ''}, which is not being updated.`,
+      `Pausad medan en incident hos källan är öppen. Sajten använder fortfarande data som senast hämtades${at ? ` ${at}` : ''} och som inte uppdateras.`,
+    )
+  }
   if (reason === 'intentionally_disabled' || status === 'skipped_disabled') {
     return l(
       'Intentionally disabled while external API credentials are pending.',
