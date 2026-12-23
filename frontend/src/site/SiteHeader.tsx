@@ -33,6 +33,7 @@ function activeJobsTab(params: URLSearchParams): JobsTab {
     params.has('work') ||
     params.has('level') ||
     params.has('hire') ||
+    params.has('view') ||
     params.has('org')
   if (tabParam === 'overview') return 'overview'
   if (tabParam === 'employers') return 'employers'

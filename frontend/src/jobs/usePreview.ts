@@ -20,7 +20,17 @@ type Preview = {
   >[]
 }
 /** What a preview ad can be filtered on. */
-const KNOWN: (keyof Query)[] = ['role', 'place', 'q', 'stack', 'group', 'view']
+const KNOWN: (keyof Query)[] = [
+  'role',
+  'place',
+  'q',
+  'stack',
+  'group',
+  'view',
+  'feed',
+  'since',
+  'open',
+]
 
 export function usePreview(wanted: boolean, query: Query): Row[] {
   const [rows, setRows] = useState<Row[]>([])
