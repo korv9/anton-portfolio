@@ -30,7 +30,7 @@
       "type": "array",
       "items": {
         "type": "object",
-        "required": ["id", "headline", "first_seen", "source_url", "content_hash", "expired"],
+        "required": ["id", "headline", "first_seen", "source_url", "expired"],
         "properties": {
           "id": {"type": "string", "minLength": 1},
           "review_aliases": {"type": "array", "uniqueItems": true, "items": {"type": "string", "pattern": "^links-[0-9A-Za-z_-]{1,74}$"}},
@@ -51,7 +51,6 @@
           "duplicate_of": {"type": ["string", "null"]},
           "source_url": {"type": "string", "minLength": 1},
           "application_url": {"type": ["string", "null"]},
-          "content_hash": {"type": "string", "minLength": 1},
           "expired": {"type": "boolean"}
         }
       }

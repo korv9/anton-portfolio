@@ -42,7 +42,9 @@ FIELDS = ("id", "headline", "employer", "organisation_number", "municipality", "
           "employment_type", "working_hours", "workplace_model", "published", "changed", "first_seen",
           "application_deadline", "removed_at", "duplicate_of", "source_url", "application_url", "content_hash",
           "expired", "review_aliases")
-OPTIONAL_FIELDS = frozenset({"workplace_model", "review_aliases"})
+# content_hash is no longer exported (a third of the download, never read by the page); releases
+# published before that still carry it and have to pass --check.
+OPTIONAL_FIELDS = frozenset({"workplace_model", "review_aliases", "content_hash"})
 RUN_DAYS = 7
 MIN_ADS = 20  # the dbt var time_to_close_min_ads: below it the mart publishes no median
 MIN_EXPORT_ADS = 100
@@ -137,7 +139,6 @@ def build(db, now: datetime) -> dict:
             duplicate_of,
             source_url,
             application_url,
-            content_hash,
             is_expired as expired
         from gold.fact_job_ad
         where source = 'platsbanken'

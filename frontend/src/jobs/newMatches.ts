@@ -110,19 +110,29 @@ export function inPublishedWindow(
   return diff >= 0 && diff < days
 }
 
-export function extractAtsRequisition(
-  url: string | null | undefined,
-): string | null {
-  if (!url) return null
+/**
+ * Remembers a pure text function's answers. The same few thousand addresses and employers are
+ * read again on every filter change, and parsing them took seconds on a phone.
+ */
+function remember<T>(read: (text: string) => T) {
+  const known = new Map<string, T>()
+  return (text: string | null | undefined): T => {
+    const key = text ?? ''
+    if (!known.has(key)) known.set(key, read(key))
+    return known.get(key) as T
+  }
+}
+
+export const extractAtsRequisition = remember((url): string | null => {
   for (const [platform, pat] of ATS_REQ_PATTERNS) {
     const m = pat.exec(url)
     if (m) return `${platform}:${m[1].toLowerCase()}:${m[2].toLowerCase()}`
   }
   return null
-}
+})
 
-export function canonicalJobUrl(url: string | null | undefined): string | null {
-  if (!url || !url.startsWith('https://')) return null
+export const canonicalJobUrl = remember((url): string | null => {
+  if (!url.startsWith('https://')) return null
   try {
     const parsed = new URL(url)
     const path = parsed.pathname.replace(/\/+$/, '') || '/'
@@ -137,16 +147,17 @@ export function canonicalJobUrl(url: string | null | undefined): string | null {
   } catch {
     return null
   }
-}
+})
 
 const normText = (s: string | null | undefined) =>
   (s ?? '').trim().toLocaleLowerCase('sv').replace(/\s+/g, ' ')
 
-const foldEmployer = (s: string | null | undefined) =>
-  (s ?? '')
+const foldEmployer = remember((s) =>
+  s
     .toLocaleLowerCase('sv')
     .replace(/\b(ab|publ|aktiebolag|sverige|sweden|group|holding)\b/g, ' ')
-    .replace(/[^a-z0-9åäö]+/g, '')
+    .replace(/[^a-z0-9åäö]+/g, ''),
+)
 
 function locationCompatible(a: Row, b: Row): boolean {
   const ma = normText(a.ad.municipality)
@@ -192,9 +203,17 @@ function defaultSource(r: Row): VacancySource {
 /**
  * Keeps only currently open vacancies and resolves cross-source duplicates using our 3-tier
  * evidence hierarchy, preserving contributing sources, earliest publication date, direct ATS
- * application URL, and any saved/applied mark across merged IDs.
+ * application URL, and any saved/applied mark across merged IDs. The answer is kept per input
+ * array: the list and the filter counts both ask for it on every filter change.
  */
+const uniqueOf = new WeakMap<Row[], Row[]>()
 export function openUniqueVacancies(rows: Row[]): Row[] {
+  let unique = uniqueOf.get(rows)
+  if (!unique) uniqueOf.set(rows, (unique = mergeOpenVacancies(rows)))
+  return unique
+}
+
+function mergeOpenVacancies(rows: Row[]): Row[] {
   const open = rows.filter(
     (r) =>
       !r.ad.removed_at &&

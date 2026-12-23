@@ -65,7 +65,6 @@ def _export_ad(ad_id: str, *, removed_at: str | None = None, expired: bool = Fal
         "duplicate_of": None,
         "source_url": f"https://arbetsformedlingen.se/platsbanken/annonser/{ad_id}",
         "application_url": None,
-        "content_hash": "abc",
         "expired": expired,
     }
     if with_model:

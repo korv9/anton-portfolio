@@ -157,11 +157,11 @@ export default function JobAssistantPage({ route }: { route: Route }) {
     setCv(null)
     retry()
   }
-  const orgs = loaded(
-    useJson<Organisations>('job-assistant/organisations.json'),
-  )
-  const employers = loaded(useJson<Employers>('job-assistant/employers.json'))
-  const signals = loaded(useJson<Signals>('job-assistant/signals.json'))
+  // These wait for the ads: on a slow phone they would share its connection and delay the first job.
+  const later = (name: string) => (data ? `job-assistant/${name}.json` : null)
+  const orgs = loaded(useJson<Organisations>(later('organisations')))
+  const employers = loaded(useJson<Employers>(later('employers')))
+  const signals = loaded(useJson<Signals>(later('signals')))
   // Motion runs only after the reader acts, never on first paint (job-assistant-motion.css).
   const [moved, setMoved] = useState(false)
   const [filtersOpen, setFiltersOpen] = useState(false)
