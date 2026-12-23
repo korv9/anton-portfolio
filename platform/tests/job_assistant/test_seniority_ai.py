@@ -127,3 +127,24 @@ def test_ad_facts_applies_ai_fallback_without_overriding_rules():
     assert got_senior["experience_level"] == "senior"
     assert got_senior.get("graduate") is None
     assert got_senior["role"] == "data_engineering"
+
+
+def test_asking_stops_in_time_to_save_the_answers(monkeypatch):
+    """A step that the pipeline kills keeps nothing, as in run 51453189900."""
+    store = {i: {"id": i, "headline": "Utvecklare", "description": f"Du trivs i ett team och får en mentor, nummer {i}."} for i in ("a", "b")}
+    monkeypatch.setenv("PORTFOLIO_STEP_TIMEOUT_SECONDS", "210")
+    monkeypatch.setattr(seniority, "spent", lambda agent=None: 0.0)
+    monkeypatch.setattr(seniority.workers_ai, "append_ledger", lambda *a, **k: None)
+    monkeypatch.setattr(seniority.workers_ai, "run_url", lambda model: "https://ai.test")
+    now = [0.0]
+    monkeypatch.setattr(seniority, "STARTED", 0.0)
+    monkeypatch.setattr(seniority.time, "monotonic", lambda: now[0])
+
+    class Slow(_FakeHttp):
+        def post(self, *args, **kwargs):
+            now[0] += 150
+            return super().post(*args, **kwargs)
+
+    http = Slow([{"response": json.dumps({"level": "junior", "role": None, "quote": "får en mentor"})}] * 2)
+    found, asked = seniority.run(store, {}, http, limit=60)
+    assert (asked, http.calls, len(found)) == (1, 1, 1)

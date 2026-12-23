@@ -20,6 +20,7 @@ import hashlib
 import json
 import os
 import re
+import time
 from itertools import zip_longest
 from pathlib import Path
 
@@ -36,6 +37,8 @@ MODEL = "@cf/google/gemma-4-26b-a4b-it"
 GEMMA_IN, GEMMA_OUT = 9091 / 1e6, 27273 / 1e6
 PER_RUN = 300
 TEXT_CHARS = 1200
+REQUEST_SECONDS = 45
+STARTED = time.monotonic()
 
 LEVELS = frozenset({"graduate", "junior", "mid", "senior", "unclear"})
 VALID_ROLES = frozenset({name for name, _ in ROLE_PATTERNS} | {"software"})
@@ -79,7 +82,7 @@ def session():
     )
     if not token or not os.environ.get("CLOUDFLARE_ACCOUNT_ID", "").strip():
         return None
-    http = rawstore.session()
+    http = rawstore.session(retries=1)  # five retries alone can take a minute of a step of 210 seconds
     http.headers["Authorization"] = "Bearer " + token
     return http
 
@@ -113,14 +116,21 @@ def extract_snippet(headline: str, description: str) -> str:
     return (prefix + body)[:TEXT_CHARS]
 
 
+def out_of_time() -> bool:
+    """Whether the pipeline's limit for this step is so near that one more answer could be cut off. Answers are
+    saved when the asking ends, so a step that is killed has spent its neurons and keeps nothing."""
+    limit = os.environ.get("PORTFOLIO_STEP_TIMEOUT_SECONDS", "").strip()
+    return limit.isdigit() and time.monotonic() - STARTED > int(limit) - 2 * REQUEST_SECONDS - 10
+
+
 def complete(system: str, text: str, http, cap: float, *, max_tokens: int, schema: dict | None = None, agent: str = AGENT) -> str | None:
-    """One answer from the model, with its cost in the ledger; None without credentials or budget."""
+    """One answer from the model, with its cost in the ledger; None without credentials, budget or time."""
     estimate = (len(system) + len(text)) // 3 * GEMMA_IN + max_tokens * 0.9 * GEMMA_OUT
-    if http is None or spent(agent) + estimate > cap:
+    if http is None or out_of_time() or spent(agent) + estimate > cap:
         return None
     response = http.post(
         workers_ai.run_url(MODEL),
-        timeout=120,
+        timeout=REQUEST_SECONDS,
         json={
             "messages": [
                 {"role": "system", "content": system},
@@ -235,7 +245,7 @@ def run(store: dict[str, dict], cached: dict[str, dict], http, limit: int = PER_
             print(f"seniority: stopped asking ({workers_ai.safe(error)})", flush=True)
             break
         if answer is None:
-            # No credentials or daily neuron cap reached: keep existing cache for remaining ads.
+            # No credentials, or the daily neuron cap or the time is used up: keep existing cache for remaining ads.
             break
         asked += 1
         out[ad_id] = {**answer, "method": "gemma", "model": MODEL, "text_hash": key}
