@@ -6,6 +6,8 @@ A third of the open jobs on jobBricks had no experience level. This benchmark te
 
 The measurements are in [results.json](seniority-nlp/results.json). The code is `platform/helpers/seniority_nlp.py`, `platform/silver/job_assistant/seniority_benchmark.py`, `seniority_training.py` in the same folder, and `infra/modal/seniority.py`.
 
+Sprint 3.12 followed up with new rules, evidence prompts and a small weighing model: see [the second round](#second-round-evidence-weighed).
+
 ## Which jobs lack a level
 
 Release `64fcad2c` (activated 2026-12-23 00:34 UTC) has 5,456 open jobs. 1,766 of them (32.4%) have no level.
@@ -182,3 +184,112 @@ modal run infra/modal/seniority.py --data <train.parquet> --only smoke
 modal run infra/modal/seniority.py --data <train.parquet> --budget 5
 python -m pytest platform/tests/job_assistant/test_seniority_benchmark.py
 ```
+
+## Second round: evidence, weighed
+
+Sprint 3.12 asked whether the level can be read from what the job demands (responsibility, autonomy, mentoring, years) and not only from level words. It first corrected the rules this page found wanting ([Sprint 3.11.1](../sprints/jobbricks/3.11.1-seniority-quality-recovery.md)), then compared new methods. Nothing from it is live.
+
+**Result:** a small model that weighs quoted evidence is right in 92% of the levels it gives, against 75% for the live method on the same ads. It gives fewer of them, 65% of the ads against 93%, and its mid level reaches only 82%. It therefore runs in shadow and replaces nothing.
+
+### How it was measured
+
+200 Platsbanken ads that no earlier work had read: 150 drawn at random and 50 more that the corrected rules call junior, because a random sample holds few of those. 37 of the 50 were already closed. The random part was drawn after the ads of earlier reviews had been set aside, and those were mostly ads without level words, so every method finds slightly more here than on the open jobs (rules are silent on 31% of the sample and 39% of the open ads). They come from 155 employers. Two Claude models read each ad blind with the [annotation guide](seniority-nlp/annotation-guide.md) and agreed on 92.5% of the levels (kappa 0.90); a third blind vote settled the other 15. **These are model reviews, not human labels.** Prompts and inputs were chosen on 557 other reviewed ads with whole employers held out. The scored model and its thresholds then used only the 270 of those ads whose employer is not in the test.
+
+The first choice, written down before the test, was to accept a level when two of three answers agree. It reached 82%. The model below was the second choice, so its result carries some selection. An independent review found that the first scoring had let test employers into the thresholds and ten ads into the training. The table is the corrected second scoring; the first gave 91% right on 70% of the ads. Choosing the thresholds with twelve other random splits gives 89–93%, so read the result as about 90%. The test ads have now been used.
+
+"Live method" is the published rules with Gemma's answer rebuilt for all 200 ads. 118 of them were in the release, and there the labels on the site were right in 80 of 101, the corrected rules in 86 of 106 and the regression in 72 of 79.
+
+### Results
+
+| Method | Ads given a level | Right | 95% interval | Junior | Mid | Senior | Macro F1 |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| Live method, rebuilt | 93% | 75% | 70–81% | 48 of 60 | 36 of 56 | 56 of 70 | 0.75 |
+| Corrected rules, then today's Gemma prompt | 92% | 79% | 73–84% | 49 of 58 | 38 of 54 | 58 of 72 | 0.79 |
+| Today's Gemma prompt alone | 88% | 79% | 73–85% | 45 of 54 | 32 of 43 | 61 of 78 | 0.76 |
+| Evidence prompt alone | 97% | 74% | 67–79% | 25 of 25 | 53 of 91 | 65 of 78 | 0.74 |
+| Two of three agree (first choice) | 82% | 82% | 76–88% | 39 of 45 | 35 of 47 | 62 of 73 | 0.77 |
+| **Regression on evidence, both prompts and rules** | **65%** | **92%** | **87–96%** | **37 of 38** | **27 of 33** | **56 of 59** | **0.75** |
+| The same without today's prompt | 64% | 91% | 87–96% | 37 of 38 | 20 of 24 | 60 of 66 | 0.72 |
+| The same as an ordinal model | 76% | 87% | 82–92% | 41 of 47 | 29 of 37 | 61 of 67 | 0.77 |
+| CatBoost on the same inputs | 52% | 93% | 88–97% | 32 of 32 | 29 of 35 | 36 of 37 | 0.68 |
+| Regression without any language model | 58% | 84% | 77–90% | 34 of 37 | 14 of 21 | 49 of 58 | 0.62 |
+
+![Models](seniority-nlp/v312-models.png)
+
+![Confusion](seniority-nlp/v312-confusion.png)
+
+On the 150 random ads alone the regression is right in 90% (84–96%) at 62% coverage and the live method in 73% (66–79%) at 91%. Only two of the regression's junior answers are in that part, so its junior figure rests on ads the corrected rules had already pointed at. For the same reason the test flatters the junior labels of the live method. No method mixed up junior and senior.
+
+Much of the gain is silence. When the regression answers as many ads as the live method it is right in 80%, not 75%. On the 48 ads where the corrected rules find nothing it gave only 5 levels, 4 of them right, and none on the 14 ads that lack a level today. How well it does on such jobs is therefore not shown.
+
+![Coverage](seniority-nlp/v312-coverage.png)
+
+### What carries the level
+
+![Ablation](seniority-nlp/v312-ablation.png)
+
+- No single input decides. At 90% right on the 557 ads the full model answers 64%; without today's prompt 55%, without stated years 57%, without the rules 58%, without the evidence prompt's own level 61%. In macro F1 the differences are 0.04 or less. Removing autonomy, ownership and leadership as separate inputs changed nothing, probably because the model's own level already contains them.
+- Responsibility and mentoring alone, as read by a reviewer, predict the other reviewer's level with macro F1 0.51, years alone 0.48, both together 0.59. They help, but do not settle the level by themselves.
+- Mid is the hard one. The evidence prompt calls a thin ad mid where a reader says that the text gives no basis.
+- An ordinal model did not separate mid from senior better.
+- A section-aware encoder (mmBERT-small, trained on 1,669 machine-labelled ads, scored on the 557) reached macro F1 0.54 and 0.53 with two seeds. The same encoder on the plain text reached 0.66 and 0.51, and added features, an ordinal head or a contrastive loss gave 0.42 to 0.58. The regression reaches 0.84. Training does teach it something: neighbours share the level in about half the cases, against 27% by chance. Only 71 of its training ads were junior.
+- Sentence-level entailment reached 0.52 on an easier part of those ads, without any that lack a level.
+- More reviewed ads still help a little: 0.80 with 60, 0.84 with 440.
+
+![Learning](seniority-nlp/v312-learning.png)
+
+Changing the text of 40 ads tests what the model listens to. Swapping technologies changed its likeliest level in 1, a boast about the employer's 25 years in 1, and a line about senior colleagues in none. Removing level words changed 4 and removing years 5. On the 40 synthetic misleading ads it gave 14 levels, 13 of them right.
+
+### What it would mean for the site
+
+Simulated on the 5,456 jobs of the release above.
+
+| Jobs | | Junior | Mid | Senior | No level | Student |
+|---|---|---:|---:|---:|---:|---:|
+| All | Live today | 386 | 1,126 | 2,178 | 1,766 | |
+| | Corrected rules and recovered texts | 195 | 1,342 | 2,291 | 1,569 | 59 |
+| | With the regression for Platsbanken | 191 | 1,042 | 2,372 | 1,792 | 59 |
+| Stockholm | Live today | 141 | 501 | 1,104 | 633 | |
+| | Corrected | 77 | 573 | 1,168 | 545 | 16 |
+| | With the regression | 78 | 452 | 1,220 | 613 | 16 |
+| Data engineering | Live today | 8 | 45 | 82 | 37 | |
+| | Corrected | 5 | 54 | 84 | 28 | 1 |
+| | With the regression | 4 | 41 | 86 | 40 | 1 |
+| Analytics engineering | Live today | 2 | 0 | 1 | 14 | |
+| | Corrected | 1 | 5 | 1 | 10 | 0 |
+| | With the regression | 1 | 5 | 1 | 10 | 0 |
+| AI and ML | Live today | 31 | 66 | 199 | 154 | |
+| | Corrected | 24 | 76 | 211 | 127 | 12 |
+| | With the regression | 25 | 63 | 209 | 141 | 12 |
+| Software | Live today | 117 | 269 | 596 | 363 | |
+| | Corrected | 64 | 319 | 623 | 334 | 5 |
+| | With the regression | 54 | 256 | 624 | 406 | 5 |
+
+![Transitions](seniority-nlp/v312-transitions.png)
+
+- **Better source data** gives more than any model. Reading the ad pages of Varbi and SmartRecruiters recovered 422 of 424 missing texts, and 156 of those jobs get a level from rules alone.
+- **No level is often the right answer.** In the random sample 13 of 150 ads (5–14%) give no basis for one level. The target of under 20% without a level is within reach only by accepting more wrong ones.
+- **Outside Platsbanken** the regression cannot run, since those texts are not sent to a language model. The version without one is too weak: 84% right.
+
+### Jobs open to someone new
+
+"Could a beginner apply?" is a different question from "is this a junior job?". The evidence prompt answers it too: 30 of the 38 test ads it called open were open according to the reviewers. Among ads that are not junior jobs, which is what a filter "include potentially junior-friendly jobs" would add, only 6 of 12 were. The filter is not built. It would have added 195 jobs.
+
+![Occupation](seniority-nlp/v312-occupation.png)
+
+### Shadow run
+
+`seniority_shadow.py` judges up to 20 open Platsbanken ads per run and writes levels, reason codes and scores to `raw/job_assistant/seniority_shadow.json`. The file holds no ad text and no quote, and no model, export or page reads it. An answer is kept until the text, a prompt or the model changes, and is weighed again on every run. Its spend has its own daily cap of 2,500 neurons, apart from the caps of the published steps.
+
+- One ad costs about 24 neurons with both prompts (measured on 6 ads). Four runs a day use about 1,900 of the 10,000 free neurons, so the monthly cost is 0. Platsbanken gets about 3,400 new IT ads in four weeks, which would need about 2,900 neurons a day.
+- The stored weights were trained on all 757 reviewed ads after the test, and the simulation uses them. The table describes the model trained without the test employers.
+- Workers AI runs the same model as the experiments but on its own hardware. Equal answers have been assumed and not measured.
+
+### Run it again
+
+```sh
+python platform/silver/job_assistant/seniority_semantic.py evaluate --dev <dev.jsonl> --test <test.jsonl> --out <results.json>
+python platform/silver/job_assistant/seniority_review.py build --ads <ads.parquet> --out <review.html>
+```
+
+The second command makes a local page where a person can review ads without seeing any prediction. Numbers are in [results-3.12.json](seniority-nlp/results-3.12.json). Everything sent to Modal was redacted Platsbanken text (CC0). Names were removed from the texts by the pipeline's name model, but titles did not pass that step. The runs cost at most about 1.9 USD of the 5 allowed, by list price.

@@ -66,8 +66,9 @@ def ledger() -> Path:
     return store_dir() / "ledger.jsonl"
 
 
-def spent() -> float:
-    return workers_ai.spent_today(ledger())
+def spent(agent: str = AGENT) -> float:
+    """Neurons spent today by the published steps together, or by a shadow agent alone."""
+    return workers_ai.spent_today(ledger(), agent=agent if agent.endswith("-shadow") else None)
 
 
 def session():
@@ -112,34 +113,35 @@ def extract_snippet(headline: str, description: str) -> str:
     return (prefix + body)[:TEXT_CHARS]
 
 
-def ask(text: str, http, cap: float = CAP) -> dict | None:
-    """Ask Gemma to classify seniority + optional role with a verbatim quote; None if budget blocks."""
-    estimate = (len(SYSTEM) + len(text)) // 3 * GEMMA_IN + 80 * GEMMA_OUT
-    if http is None or spent() + estimate > cap:
+def complete(system: str, text: str, http, cap: float, *, max_tokens: int, schema: dict | None = None, agent: str = AGENT) -> str | None:
+    """One answer from the model, with its cost in the ledger; None without credentials or budget."""
+    estimate = (len(system) + len(text)) // 3 * GEMMA_IN + max_tokens * 0.9 * GEMMA_OUT
+    if http is None or spent(agent) + estimate > cap:
         return None
     response = http.post(
         workers_ai.run_url(MODEL),
         timeout=120,
         json={
             "messages": [
-                {"role": "system", "content": SYSTEM},
+                {"role": "system", "content": system},
                 {"role": "user", "content": text},
             ],
-            "max_tokens": 90,
+            "max_tokens": max_tokens,
             "temperature": 0,
             "chat_template_kwargs": {"enable_thinking": False},
+            **({"response_format": {"type": "json_schema", "json_schema": {"name": "answer", "schema": schema}}} if schema else {}),
         },
     )
     body = response.json() if response.headers.get("content-type", "").startswith("application/json") else {}
     if not (response.ok and body.get("success")):
-        workers_ai.append_ledger(AGENT, (len(SYSTEM) + len(text)) // 3, estimate, ledger(), model=MODEL)
+        workers_ai.append_ledger(agent, (len(system) + len(text)) // 3, estimate, ledger(), model=MODEL)
         raise RuntimeError(f"Workers AI {response.status_code}")
     result = body["result"]
     usage = result.get("usage") or {}
     tokens_in = int(usage.get("prompt_tokens") or 0)
     tokens_out = int(usage.get("completion_tokens") or 0)
     workers_ai.append_ledger(
-        AGENT,
+        agent,
         tokens_in,
         tokens_in * GEMMA_IN + tokens_out * GEMMA_OUT,
         ledger(),
@@ -151,6 +153,14 @@ def ask(text: str, http, cap: float = CAP) -> dict | None:
         or ((result.get("choices") or [{}])[0].get("message") or {}).get("content")
         or ""
     )
+    return answer if isinstance(answer, str) else json.dumps(answer, ensure_ascii=False)
+
+
+def ask(text: str, http, cap: float = CAP, agent: str = AGENT) -> dict | None:
+    """Ask Gemma to classify seniority + optional role with a verbatim quote; None if budget blocks."""
+    answer = complete(SYSTEM, text, http, cap, max_tokens=90, agent=agent)
+    if answer is None:
+        return None
     match = re.search(r"\{.*\}", answer, re.S)
     if not match:
         return {"level": "unclear", "role": None, "quote": None}
@@ -222,7 +232,7 @@ def run(store: dict[str, dict], cached: dict[str, dict], http, limit: int = PER_
         try:
             answer = ask(snippet, http, cap=cap)
         except (RuntimeError, OSError) as error:
-            print(f"seniority: stopped asking ({error})", flush=True)
+            print(f"seniority: stopped asking ({workers_ai.safe(error)})", flush=True)
             break
         if answer is None:
             # No credentials or daily neuron cap reached: keep existing cache for remaining ads.

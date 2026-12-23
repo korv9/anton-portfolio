@@ -9,11 +9,11 @@ import { jobAssistantFixture } from './fixtures/job-assistant'
 
 /** The shared fixture with every seniority, and enough employers to scroll. */
 const levels = [
-  { junior: true },
-  { years_min: 4, years_max: 6 },
-  { senior: true, years_min: 8 },
+  { junior: true, experience_level: 'junior' },
+  { years_min: 4, years_max: 6, experience_level: 'mid' },
+  { senior: true, years_min: 8, experience_level: 'senior' },
   {},
-]
+] as const
 function varied() {
   const f = jobAssistantFixture()
   f.ads.ads.forEach((a, i) => {

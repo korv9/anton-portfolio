@@ -1,0 +1,9 @@
+# ADR 0006 — Seniority: Weigh Evidence, in Shadow First
+
+- **Status:** Proposed
+- **Context:** The live levels are right in about three of four reviewed Platsbanken ads. Sprint 3.12 tried evidence prompts, trained classifiers on that evidence, a section-aware encoder, an ordinal model and an entailment model. The prompts and classifiers were scored on 200 ads that no earlier work had seen, the encoder and the entailment model on development ads only. All labels are model reviews.
+- **Decision:** Keep the published path of [ADR 0005](0005-seniority-rules-before-models.md): rules first, then the existing Gemma prompt. Beside it, `seniority_shadow.py` asks a second prompt for quoted evidence and lets a small logistic regression, stored as readable JSON, weigh the evidence, both answers and the rules. Its result goes to its own raw file that no model, export or page reads. It covers Platsbanken only and has a daily cap of its own.
+- **Before it may replace a published level:** 90% right in every level on a human-reviewed sample, enough junior ads in that sample to tell, and an accepted cost in jobs without a level.
+- **Alternatives Considered:** Publishing it now (mid 27 of 33 right, 30% of Platsbanken jobs without a level against 18% today). Accepting a level when two of three answers agree, which was the first choice before the test and reached 82%. An encoder, an ordinal model and an entailment model, none of them better.
+- **Consequences:** No ML runtime, GPU or model file enters the pipeline: the regression is a few sums in Python. The shadow uses free daily quota. Ads from employers' own sites are not sent anywhere and keep the rules alone.
+- **Evidence:** [docs/platform/seniority-nlp.md](../platform/seniority-nlp.md#second-round-evidence-weighed), [Sprint 3.12](../sprints/jobbricks/3.12-semantic-seniority.md).

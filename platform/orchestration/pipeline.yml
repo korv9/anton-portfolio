@@ -166,6 +166,12 @@ subjects:
         when_env: CLOUDFLARE_API_TOKEN
         optional: true
         timeout_seconds: 210
+      # Sprint 3.12 candidate beside the published labels; nothing published reads its file.
+      - ingest: python platform/silver/job_assistant/seniority_shadow.py --limit 20
+        secrets: [CLOUDFLARE_API_TOKEN, CLOUDFLARE_ACCOUNT_ID]
+        when_env: CLOUDFLARE_API_TOKEN
+        optional: true
+        timeout_seconds: 210
       - ingest: python platform/silver/job_assistant/ted_nlp.py --limit 20
         secrets: [CLOUDFLARE_API_TOKEN, CLOUDFLARE_ACCOUNT_ID]
         when_env: CLOUDFLARE_API_TOKEN

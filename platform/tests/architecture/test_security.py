@@ -66,3 +66,25 @@ def test_policy_rejects_missing_headers_and_script_relaxations():
             relaxed = {**headers, 'Content-Security-Policy': headers['Content-Security-Policy'].replace(
                 spot, f'{spot} {relaxation}')}
             assert CHECK.validate_headers(relaxed), (spot, relaxation)
+
+
+def test_a_failed_model_call_is_logged_without_its_credentials(monkeypatch):
+    from helpers import workers_ai
+
+    account, token = 'synthetic-account-0000', 'synthetic-token-1111'
+    monkeypatch.setenv('CLOUDFLARE_ACCOUNT_ID', account)
+    monkeypatch.setenv('CLOUDFLARE_API_TOKEN', token)
+    text = workers_ai.safe(OSError(f'refused: {workers_ai.run_url("m")} Authorization: Bearer {token} {token}'))
+    assert account not in text and token not in text and 'refused' in text
+    monkeypatch.delenv('CLOUDFLARE_ACCOUNT_ID')
+    monkeypatch.delenv('CLOUDFLARE_API_TOKEN')
+    text = workers_ai.safe(OSError(f'/accounts/{account}/ai Bearer {token}'))
+    assert account not in text and token not in text
+
+
+def test_env_files_are_ignored_and_never_tracked():
+    import subprocess
+
+    tracked = subprocess.run(['git', 'ls-files'], cwd=ROOT, capture_output=True, text=True, check=True).stdout.split('\n')
+    assert not [f for f in tracked if re.fullmatch(r'(.*/)?\.env(\..+)?', f) and not f.endswith('.example')]
+    assert subprocess.run(['git', 'check-ignore', '-q', '.env'], cwd=ROOT).returncode == 0
