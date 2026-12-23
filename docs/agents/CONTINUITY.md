@@ -7,6 +7,7 @@ Sprint history lives in [docs/sprints/README.md](../sprints/README.md); owner pr
 - **engineering-workflow** (`main` at `ba5c88d7`, PRs `#381` & `#382` merged `2026-12-20`):
   - `2026-12-20 [DOCS]` Canonical `AGENTS.md` + `CLAUDE.md`/`GEMINI.md` shims, `.claude/skills/sprint/SKILL.md`, `docs/sprints/`, `docs/adr/`, and `scripts/check_docs_workflow.py` merged to `main`.
 - **jobBricks** (`main` at `c852edba`, release `44df6b7e4bf1a8e1` activated `2026-12-22T14:06:28Z`, catalog `00e7c03e`):
+  - `2026-12-23 [BRANCH]` Sprint 3.12 Overview rework done on `sprint/3.12-overview-rework`, not pushed: waits for the owner's visual review. Sprint 3.13 is Semantic Seniority Intelligence. See [3.12-overview-rework.md](../sprints/jobbricks/3.12-overview-rework.md).
   - `2026-12-23 [BRANCH]` Sprint 3.11 benchmark done on `sprint/3.11-seniority-nlp-benchmark`, not merged: no trained model deployed, three audited rules proposed for 3.11.1. See [3.11-seniority-nlp-benchmark.md](../sprints/jobbricks/3.11-seniority-nlp-benchmark.md).
   - `2026-12-23 [PROD]` Sprint 3.10.1 `PRODUCTION_VERIFIED` (`#441`, `#442`): flat phone design, bricks that filter and unfold, New jobs feed. The JSearch `first_seen` fix waits for the next `job_assistant` release. See [3.10.1-mobile-design-new-jobs.md](../sprints/jobbricks/3.10.1-mobile-design-new-jobs.md).
   - `2026-12-23 [LIVE]` Sprint 3.10 is live; `preview.json` and the smaller `ads.json` wait for the next `job_assistant` release.

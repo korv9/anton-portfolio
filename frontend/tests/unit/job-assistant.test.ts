@@ -792,7 +792,7 @@ test('grouping: industry default, subgroup collision guard, Not specified, multi
         features: [],
         municipalities: [],
         median_days_up: null,
-        section: { code: 'K', text: 'Finans och försäkring' },
+        section: { code: 'L', text: 'Finans och försäkring' },
       },
       '5560000002': {
         name: 'Factory AB',
@@ -835,7 +835,7 @@ test('grouping: industry default, subgroup collision guard, Not specified, multi
   const picked = filterByGroups(
     list,
     'industry',
-    ['K', MISSING_GROUP],
+    ['L', MISSING_GROUP],
     employers,
   )
   assert.deepEqual(ids(picked).sort(), ['1', '3', '4'])
