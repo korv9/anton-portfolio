@@ -36,6 +36,7 @@ import time
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from urllib.parse import unquote, urljoin
+from urllib.robotparser import RobotFileParser
 from xml.etree import ElementTree
 
 from bronze.job_assistant import ats_adapters, history
@@ -725,7 +726,23 @@ _ROBOTS: dict = {}  # robots.txt per host, for one run
 
 
 class RobotsDisallowed(ValueError):
-    """The provider's robots.txt closes the feed to us."""
+    """The provider's robots.txt closes the feed to us, or could not be read."""
+
+
+def feed_open(http, url: str, *, resolve_dns: bool = True) -> bool:
+    """Whether robots.txt lets us read the feed. Unlike robots_allowed, a robots.txt that cannot be read closes
+    it: these hosts are known to have a rule. Only a missing file means no rule."""
+    origin = "/".join(url.split("/")[:3])
+    if origin not in _ROBOTS:
+        try:
+            answer = safe_get(http, f"{origin}/robots.txt", timeout=8, resolve_dns=resolve_dns)
+            rules = RobotFileParser()
+            rules.parse(answer.text.splitlines() if answer.status_code == 200 else [])
+            _ROBOTS[origin] = rules if answer.status_code in (200, 404, 410) else None
+        except Exception:
+            _ROBOTS[origin] = None
+    rules = _ROBOTS[origin]
+    return rules is not None and rules.can_fetch("*", url)
 
 
 def read_board_conditional(
@@ -810,7 +827,7 @@ def read_board_conditional(
     template, parse = FEEDS[system]
     url = template.format(slug=slug)
     try:
-        if system in ROBOTS_CHECKED and not robots_allowed(http, url, _ROBOTS, resolve_dns=resolve_dns):
+        if system in ROBOTS_CHECKED and not feed_open(http, url, resolve_dns=resolve_dns):
             raise RobotsDisallowed("robots.txt disallows this feed")
         response = _get_with_retry(
             http,
@@ -1457,6 +1474,8 @@ def run(
     }
     if existing_boards:
         result["new_boards_polled"] = len(boards)
+    if closed := sum(b.get("error") == "RobotsDisallowed" for b in merged_boards):
+        result["robots_closed"] = closed
     if merged_carried:
         result["carried_forward"] = merged_carried
     if details.stats["requests"] or details.stats["kept"]:
@@ -1500,7 +1519,8 @@ def main() -> None:
         if "new_boards_polled" not in found:
             merged_status.pop("new_boards_polled", None)
         write_atomic(status_path, merged_status)
-        failed_cnt = int(found.get("failed") or 0)
+        # A board that robots.txt closes is left alone on purpose; it is no sign of a sick source.
+        failed_cnt = int(found.get("failed") or 0) - int(found.get("robots_closed") or 0)
         boards_cnt = int(found.get("boards") or 0)
         degraded_boards = failed_cnt > max(3, int(boards_cnt * 0.05))
         ingest_run.commit_checkpoint(

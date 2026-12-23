@@ -161,21 +161,31 @@ OPEN_DOOR = re.compile(
     r"|(?:ditt|your) första (?:jobb|steg)|your first (?:job|role)|första jobbet)\b", re.I)
 # An explicit welcome to new graduates or people at the start of their career, or no experience asked at all.
 # "Du behöver inte ha erfarenhet av allt" and "ditt första steg" are left out: they are said to everyone.
-GRADUATE_TITLE = re.compile(r"\b(?:nyexad\w*|nyexaminerad\w*|nyutexaminerad\w*|graduates?|trainee\w*|entry.level|talang(?:er)?)\b", re.I)
+GRADUATE_TITLE = re.compile(r"\b(?:nyexad\w*|nyexaminerad\w*|nyutexad\w*|nyutexaminerad\w*|graduates?|trainee\w*|entry.level|talang(?:er)?)\b", re.I)
+_RUNS_GRADUATES = re.compile(r"recruit|rekryter|manager|ansvarig|acquisition|samordnare|coordinator", re.I)
 WELCOME = re.compile(
-    r"\b(?:(?:nyexaminerad|nyexad|nyutexaminerad|nyutbildad|snart färdigutbildad|färdigutbildad)\w*|(?:new|recent|fresh)(?:ly)? grad(?:uates?|uated|s)?\b"
+    r"\b(?:(?:nyexaminerad|nyexad|nyutexad|nyutexaminerad|nyutbildad|snart färdigutbildad|färdigutbildad)\w*|(?:new|recent|fresh)(?:ly)? grad(?:uates?|uated|s)?\b"
+    r"|graduates are (?:very |also )?welcome|welcomes? (?:applications from )?graduates"
     r"|(?:i början av|tidigt i|i starten av) (?:sin |din |en |er )?(?:it-?|yrkes)?karriär\w*|(?:early in|(?:at the )?(?:start|beginning) of) (?:your|their|a) career"
-    r"|(?:ingen|inga) (?:tidigare |formella? )*(?:arbets(?:livs)?|yrkes|bransch)?-?erfarenhet\w* (?:krävs|behövs|är (?:ett )?krav)"
+    r"|(?:ingen|inga) (?:tidigare |formella? )*(?:arbets(?:livs)?|yrkes|bransch)?-?erfarenhet\w* (?:krävs|behövs|är (?:ett )?krav)(?! (?:av|inom|från|med)\b)"
+    r"|(?:tidigare )?(?:arbetslivs|yrkes)?erfarenhet är (?:inget|inte ett) krav|behöver ingen (?:tidigare )?(?:arbetslivs|yrkes)?erfarenhet(?! (?:av|inom|från|med)\b)"
     r"|no (?:prior |previous |professional |work )*experience (?:is )?(?:required|needed|necessary)"
-    r"|soon to graduate|entry.level"
-    # Juniors named as candidates, alone or beside seniors: "vi söker både juniora och erfarna utvecklare".
-    r"|(?:söker|välkomnar|öppna? för|intresserade av|looking for|hiring|welcome|interested in|open to|whether you(?:['’]re| are)|vare sig du är|oavsett om du är)\b[^.!?]{0,90}\bjunior(?:a|er|s)?\b"
-    r"|junior(?:,|/| eller| or| and| och) ?(?:mid[- ]?level|mellan)?\W*(?:and |or |eller |och )?senior\w* (?:roll|role|opportunit)\w*)", re.I)
+    r"|soon to graduate|entry.level)", re.I)
+# Juniors named as candidates, alone or beside seniors: "vi söker både juniora och erfarna utvecklare".
+# Only the word itself is published, since the words between can be anything.
+JUNIORS_WANTED = re.compile(
+    r"\b(?:söker|välkomnar|öppna? för|intresserade av|looking for|hiring|welcome|interested in|open to|whether you(?:['’]re| are)|vare sig du är|oavsett om du är)\b"
+    r"(?P<between>[^.!?]{0,90}?)\b(?P<junior>junior(?:a|er|s)?)\b"
+    r"|\b(?P<roles>junior)(?:,|/| eller| or| and| och) ?(?:mid[- ]?level|mellan)?\W{0,5}(?:and |or |eller |och )?senior\w* (?:roll|role|opportunit)", re.I)
+_NOT_THE_HIRE = re.compile(r"mentor|coach|handled|stöt|support(?:a|ing)|guid|train|utbilda|lead|leda|varit|förbi", re.I)
 # What a staffing firm says about itself, and sentences about colleagues or those the candidate will teach.
 _NOT_A_WELCOME = re.compile(
-    r"\bhjälp(?:er|a) (?:vi )?(?:dig|människor|både)\b|\bkarriärmål\b|\bwe help\b|\btiden (?:du|som du)\b|\b(?:mentor|coach|handled|vägled|utbild)\w* (?:\w+ ){0,2}(?:nyexad|nyexaminerad|nyutexaminerad|recent grad|new grad)"
+    r"\bhjälp(?:er|a) (?:vi )?(?:dig|människor|både)\b|\bkarriärmål\b|\bwe help\b|\btiden (?:du|som du)\b|\b(?:mentor|coach|handled|vägled|utbild)\w* (?:\w+ ){0,2}(?:junior|nyexad|nyexaminerad|nyutexaminerad|recent grad|new grad)"
     r"|\b(?:nyexaminerade|nyutexaminerade) (?:kollegor|medarbetare|konsulter)\b"
-    r"|\bjunior\w*\W+(?:\w+\W+){0,4}?(?:kollegor|colleagues|team ?(?:members?|medlemmar))\b|\b(?:kunder|clients) (?:som )?(?:söker|looking)\b|\b(?:rekryterar|hyr ut)\b", re.I)
+    r"|\bjunior\w*\W{1,5}(?:\w+\W{1,5}){0,4}?(?:kollegor|colleagues|team ?(?:members?|medlemmar))\b|\b(?:kunder|clients) (?:som )?(?:söker|looking)\b|\brekryterar och hyr ut\b|\bhyr ut\b", re.I)
+_REFUSED_BEFORE = re.compile(r"\b(?:inte|ej|inget|ingen|inga|utan|not|no|never|without|cannot|can['’]?t|don['’]?t|won['’]?t)\s+(?:[\w-]+\s+){0,6}$", re.I)
+_NO_REFUSAL = re.compile(r"\b(?:tveka|hesitate|hindra|fel|worry|orolig|bara|only|just)\b", re.I)
+_REFUSED_AFTER = re.compile(r"^\W{0,3}(?:\w+\s+){0,3}(?:inte|ej|not|cannot)\b(?! (?:tveka|hesitate|bara|only|a (?:must|requirement)|ett krav))", re.I)
 SENIOR_NEED = re.compile(
     r"\b(?:(?:lång|gedigen|mycket god|omfattande|bred och djup|djup|mångårig|extensive|deep|substantial|significant|proven|strong)"
     r" (?:och \w+ |and \w+ |praktisk |dokumenterad |professional |hands-on |technical )*(?:\w*erfarenhet\w*|experience|track record))\b", re.I)
@@ -397,13 +407,23 @@ def graduate_welcome(headline: str, text: str) -> tuple[str, str] | None:
     title = (headline or "").strip()
     if re.search(SENIOR, title, re.I) and not re.search(r"\bjunior|\bgraduate" if re.search(r"\b(?:senior|lead)\b", title, re.I) else JUNIOR, title, re.I):
         return None
-    if m := GRADUATE_TITLE.search(title):
+    if (m := GRADUATE_TITLE.search(title)) and not _RUNS_GRADUATES.search(title):
         return title, m[0]
     for s in sentences(text):
-        m = WELCOME.search(s)
-        if m and not _NOT_A_WELCOME.search(s) and not re.search(rf"\b{_NEG}\s+(?:\w+\s+){{0,3}}$", s[:m.start()], re.I):
-            at = max(0, m.start() - 120)
-            return (s if len(s) <= 240 else s[at:at + 240].strip()), m[0]
+        m = WELCOME.search(s) or JUNIORS_WANTED.search(s)
+        if not m or _NOT_A_WELCOME.search(s) or _REFUSED_AFTER.search(s[m.end():]):
+            continue
+        before = _REFUSED_BEFORE.search(s[:m.start()])
+        if before and not _NO_REFUSAL.search(s[:m.start()][max(0, before.start() - 12):]):
+            continue
+        words = m[0]
+        if m.re is JUNIORS_WANTED:
+            between = m["between"] or ""
+            if _NOT_THE_HIRE.search(between) or re.search(r"\b(?:inte|ej|not)\b(?! (?:bara|only))", between, re.I):
+                continue
+            words = m["junior"] or m["roles"]
+        at = max(0, m.start() - 120)
+        return (s if len(s) <= 240 else s[at:at + 240].strip()), words
     return None
 
 
@@ -569,6 +589,7 @@ def facts(headline: str, text: str, workplace: str | None = None) -> dict:
     wording in the text; Hybridarbete is not remote. The role is the title's only: the board's role
     profiles list an ad by what it is called, not by a role its body mentions. False and empty ones,
     and the role "other", are left out to keep features.json small."""
+    text = re.sub(r"[^\S\n]{2,}", " ", text or "")  # some patterns are slow on long runs of spaces
     y_min, y_max = years_range(text)
     wm = classify_workplace(text, workplace)
     remote = wm == "remote"

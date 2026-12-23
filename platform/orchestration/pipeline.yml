@@ -167,7 +167,7 @@ subjects:
         optional: true
         timeout_seconds: 210
       # Sprint 3.12 candidate beside the published labels; nothing published reads its file. Off unless the
-      # variable SENIORITY_SHADOW_ENABLED is true.
+      # variable SENIORITY_SHADOW_ENABLED is true. Run by hand, any value turns it on; leave it unset.
       - ingest: python platform/silver/job_assistant/seniority_shadow.py --limit 20
         secrets: [CLOUDFLARE_API_TOKEN, CLOUDFLARE_ACCOUNT_ID]
         when_env: SENIORITY_SHADOW_ENABLED

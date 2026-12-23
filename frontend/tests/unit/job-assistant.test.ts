@@ -44,6 +44,7 @@ import { inProfile, placeOf } from '../../src/jobs/scope.ts'
 import { CORE, coreShares } from '../../src/jobs/shares.ts'
 import { similar } from '../../src/jobs/similar.ts'
 import { deadlines } from '../../src/jobs/ics.ts'
+import { normalizePreferences } from '../../src/jobs/preferences.ts'
 import { parseHash } from '../../src/router.ts'
 import { parseAdSections } from '../../src/jobs/adSections.ts'
 import { evaluateTechnicalFit } from '../../src/jobs/techMatch.ts'
@@ -227,6 +228,8 @@ test('new graduates are a filter of their own, whatever the level', () => {
   // The filter was a level before 3.12.1.
   const old = parseQuery(new URLSearchParams('level=graduate'))
   assert.deepEqual([old.level, old.graduate], ['', '1'])
+  const prefs = normalizePreferences({ level: 'graduate' })
+  assert.deepEqual([prefs.level, prefs.graduate], ['', '1'])
 })
 
 test('place, role and seniority narrow the list and count their options', () => {

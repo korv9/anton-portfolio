@@ -125,7 +125,8 @@ def model(dbt, session):
 
         opportunity = f.get("opportunity")
         is_student = opportunity in STUDENT
-        is_junior_role = (exp_level == "junior" or is_grad) and not is_student
+        # A mid or senior ad that also welcomes graduates is no junior role in the employer statistics.
+        is_junior_role = (exp_level == "junior" or (is_grad and exp_level is None)) and not is_student
 
         idx = len(records)
         if role_source == "rule" and role_family:

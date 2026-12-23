@@ -89,7 +89,7 @@ class TestAtsAdapters(unittest.TestCase):
                 self.calls += 1
                 return _Resp(page2 if "offset=2" in url else page1)
 
-        with patch.object(ats.rawstore, "store"):
+        with patch.object(ats.rawstore, "store"), patch.object(ats, "ROBOTS_CHECKED", frozenset()):
             found, truncated = ats.read_board(_Http(), "smartrecruiters", "Acme")
         self.assertEqual(len(found), 3)
         self.assertFalse(truncated)
@@ -112,6 +112,13 @@ class TestAtsAdapters(unittest.TestCase):
                 ats.read_board_conditional(_Http(), "smartrecruiters", "Acme", resolve_dns=False)
         self.assertEqual(asked, ["https://api.smartrecruiters.com/robots.txt"])
         self.assertEqual(ats.classify_board_error(caught.exception), "access_restricted")
+
+        class _Down:
+            def get(self, url, **_):
+                raise OSError("no answer")
+
+        with patch.dict(ats._ROBOTS, clear=True):
+            self.assertFalse(ats.feed_open(_Down(), "https://api.smartrecruiters.com/v1/x", resolve_dns=False))
 
 
 class TestJSearchAndDedup(unittest.TestCase):

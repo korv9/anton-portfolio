@@ -11,6 +11,7 @@ import {
   type WorkMode,
   workModeOf,
 } from './model.ts'
+import { splitGraduate } from './preferences.ts'
 import { stackFit, stackOf } from './stack.ts'
 import {
   compareMatches,
@@ -229,8 +230,7 @@ export function parseQuery(
   if (!/^[2-9]\d{9}$/.test(out.org)) out.org = DEFAULT_QUERY.org
   // An old link's role category is its profile now; `place=remote` is the work form.
   out.role = rolesOf(out.role).join(',')
-  // New graduates were a level before 3.12.1; an old link opens the filter that replaced it.
-  if (out.level === 'graduate') out.graduate = '1'
+  Object.assign(out, splitGraduate(out.level, out.graduate))
   out.level = levelsOf(out.level).join(',')
   if (out.place === 'remote') [out.place, out.work] = ['', 'remote']
   const known = (p: string) =>

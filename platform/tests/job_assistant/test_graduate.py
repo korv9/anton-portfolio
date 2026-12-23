@@ -15,6 +15,10 @@ from helpers.job_roles import facts, graduate_welcome
     ("Software Engineer Mid-level", "We also welcome recent graduates.", "mid"),
     ("Systemutvecklare", "Minst 2 års erfarenhet, men även nyexaminerade är välkomna.", None),
     ("Mjukvaruutvecklare", "Oavsett om du har flera års erfarenhet eller är i början av din karriär.", None),
+    ("Utvecklare", "Tveka inte om du är nyexaminerad!", None),
+    ("Utvecklare", "Tidigare erfarenhet är inget krav.", None),
+    ("Utvecklare", "Vi rekryterar både nyexaminerade och erfarna.", None),
+    ("Engineer", "Graduates are welcome to apply.", None),
     ("Embedded Engineer", "We are looking for both junior and senior candidates.", None),
     ("Platform Engineer", "Vi välkomnar ansökningar på alla nivåer – junior, mellan eller senior.", None),
 ])
@@ -29,6 +33,16 @@ def test_the_whole_sentence_is_evidence_and_only_the_words_are_published():
     text = "Om oss. Hör av dig till Anna Svensson om du är nyexaminerad. Vi ses!"
     assert graduate_welcome("Utvecklare", text) == ("Hör av dig till Anna Svensson om du är nyexaminerad.", "nyexaminerad")
     assert facts("Utvecklare", text)["graduate_quote"] == "nyexaminerad"
+
+    text = "Vi söker en kollega till Anna Svensson, senior, och Per Ek, junior."
+    assert facts("Utvecklare", text)["graduate_quote"] == "junior"
+
+
+def test_a_long_run_of_spaces_is_read_quickly():
+    import time
+    start = time.monotonic()
+    facts("Utvecklare", "junior" + " " * 20_000 + "x")
+    assert time.monotonic() - start < 2
 
 
 def test_up_to_years_sets_zero_lower_bound():
@@ -55,6 +69,14 @@ def test_wide_year_ranges_are_not_classified_as_junior():
     ("Projektledare", "Vem vi söker: du har kommit förbi juniorstadiet."),
     ("Data Scientist", "Master's or graduate degree in statistics."),
     ("Senior Trainee Lead", ""),
+    ("Backend Engineer", "We are looking for a senior engineer to mentor junior developers. Minimum 5 years of experience."),
+    ("Utvecklare", "Vi söker en erfaren utvecklare som vill coacha våra juniora."),
+    ("Utvecklare", "Tjänsten vänder sig inte till dig som är nyexaminerad."),
+    ("Utvecklare", "Detta är ingen tjänst för nyexaminerade."),
+    ("Utvecklare", "Nyexaminerade kan tyvärr inte komma ifråga."),
+    ("Engineer", "We don't hire recent graduates."),
+    ("Utvecklare", "Ingen erfarenhet krävs av branschen, men minst fem år som utvecklare."),
+    ("Graduate Recruiter", ""),
     ("Data Engineer", ""),
 ])
 def test_no_welcome(title, text):
