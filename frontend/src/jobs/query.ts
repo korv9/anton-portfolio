@@ -11,6 +11,7 @@ import {
   type WorkMode,
   workModeOf,
 } from './model.ts'
+import { splitGraduate } from './preferences.ts'
 import { stackFit, stackOf } from './stack.ts'
 import {
   compareMatches,
@@ -25,7 +26,6 @@ import { NO_ROLE, roleKeyOf, rolesOf } from './roles.ts'
 export const LISTS = ['all', 'saved', 'applied', 'closed'] as const
 export type List = (typeof LISTS)[number]
 export const LEVELS = [
-  'graduate',
   'junior_0_1',
   'early_career',
   'up_to_3',
@@ -33,6 +33,7 @@ export const LEVELS = [
   'not_senior',
   'mid',
   'senior',
+  'student',
   'unspecified',
 ] as const
 export const HIRES = ['direct', 'intermediary'] as const
@@ -107,6 +108,8 @@ export type Query = {
   work: string
   /** '1' to exclude ads requiring security clearance or citizenship. */
   no_clearance: string
+  /** '1' to restrict to ads that say new graduates may apply, whatever their level. */
+  graduate: string
   /** '1' to restrict to ads whose employer has won a public TED IT contract. */
   has_contract: string
   /** Days back the watch views look: 30, 90 or 365. */
@@ -136,6 +139,7 @@ export const FACETS = [
   'role',
   'level',
   'work',
+  'graduate',
   'no_clearance',
 ] as const
 export type Facet = (typeof FACETS)[number]
@@ -160,6 +164,7 @@ export const DEFAULT_QUERY: Query = {
   stack: '',
   org: '',
   work: '',
+  graduate: '',
   no_clearance: '',
   has_contract: '',
   days: '',
@@ -185,6 +190,7 @@ const CLOSED: Partial<Record<keyof Query, readonly string[]>> = {
   list: LISTS,
   hire: HIRES,
   work: WORKS,
+  graduate: CLEARANCES,
   no_clearance: CLEARANCES,
   has_contract: CLEARANCES,
   days: PERIODS,
@@ -224,6 +230,7 @@ export function parseQuery(
   if (!/^[2-9]\d{9}$/.test(out.org)) out.org = DEFAULT_QUERY.org
   // An old link's role category is its profile now; `place=remote` is the work form.
   out.role = rolesOf(out.role).join(',')
+  Object.assign(out, splitGraduate(out.level, out.graduate))
   out.level = levelsOf(out.level).join(',')
   if (out.place === 'remote') [out.place, out.work] = ['', 'remote']
   const known = (p: string) =>
@@ -303,21 +310,6 @@ const rowSkills = (r: Row, strength: string): string[] => {
   return r.features ?? []
 }
 
-const GRADUATE_TITLE_RE =
-  /\b(?:junior\w*|jr|trainee\w*|graduate|nyexad\w*|nyexaminerad\w*|nyutexaminerad\w*|entry.level)\b/i
-
-function isGraduateRow(r: Row): boolean {
-  const s = r.facts
-  if (!s) return false
-  if (s.graduate !== undefined) return Boolean(s.graduate)
-  const minY = s.years_min ?? s.years
-  return (
-    !s.senior &&
-    (minY == null || minY === 0) &&
-    GRADUATE_TITLE_RE.test(r.ad.headline)
-  )
-}
-
 /** Whether a row passes one filter of the query. */
 function passes(r: Row, f: Facet, q: Query): boolean {
   // The place has a default (Stockholms län), so an empty place is a place too.
@@ -326,6 +318,7 @@ function passes(r: Row, f: Facet, q: Query): boolean {
   if (!v) return true
   if (f === 'work') return rowWorkMode(r) === v
   if (f === 'no_clearance') return !rowClearance(r)
+  if (f === 'graduate') return Boolean(r.facts?.graduate)
   if (f === 'role') return v.split(',').includes(roleKeyOf(r))
   if (f === 'skill') {
     const picked = stackOf(v)
@@ -340,21 +333,20 @@ function passes(r: Row, f: Facet, q: Query): boolean {
 }
 
 function passesLevel(r: Row, v: string): boolean {
-  // graduate is the platform's true-junior fact (helpers/job_roles.py is_graduate) with a
-  // title fallback when features.json predates facts.graduate; junior_0_1 covers 0–1 yrs + graduate;
-  // early_career covers 0–2 yrs; up_to_3 allows non-senior ads marked junior or with lower bound <= 3.
+  // junior_0_1 covers 0–1 yrs and junior jobs that name no years; early_career covers 0–2 yrs; up_to_3 allows non-senior ads marked junior or with lower bound <= 3.
   const s = r.facts
   const tone = expTone(s)
   if (v === 'unspecified') return tone === 'none'
+  // A student opportunity is only found as one, never as junior employment.
+  if (v === 'student' || tone === 'student') return v === tone
   if (!s) return false
   if (v === 'mid' || v === 'senior') return tone === v
   const minY = s.years_min ?? s.years
   const maxY = s.years_max ?? s.years
-  if (v === 'graduate') return isGraduateRow(r)
   if (v === 'junior_0_1')
     return (
       !s.senior &&
-      (isGraduateRow(r) ||
+      ((minY == null && tone === 'junior') ||
         (minY != null && minY <= 1 && (maxY == null || maxY <= 3)))
     )
   if (v === 'early_career') return !s.senior && expTone(s) === 'junior'
@@ -490,6 +482,8 @@ export function facetCounts(all: Row[], q: Query) {
         if (mode) add(mode)
       } else if (f === 'no_clearance') {
         if (!rowClearance(r)) add('1')
+      } else if (f === 'graduate') {
+        if (r.facts?.graduate) add('1')
       } else if (f === 'skill') {
         for (const s of rowSkills(r, q.skill_strength)) add(s)
       } else if (f === 'hire') {

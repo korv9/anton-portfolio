@@ -20,6 +20,7 @@ import hashlib
 import json
 import os
 import re
+from itertools import zip_longest
 from pathlib import Path
 
 from bronze.job_assistant.ads import load_ads, store_dir  # noqa: E402
@@ -65,8 +66,9 @@ def ledger() -> Path:
     return store_dir() / "ledger.jsonl"
 
 
-def spent() -> float:
-    return workers_ai.spent_today(ledger())
+def spent(agent: str = AGENT) -> float:
+    """Neurons spent today by the published steps together, or by a shadow agent alone."""
+    return workers_ai.spent_today(ledger(), agent=agent if agent.endswith("-shadow") else None)
 
 
 def session():
@@ -111,34 +113,35 @@ def extract_snippet(headline: str, description: str) -> str:
     return (prefix + body)[:TEXT_CHARS]
 
 
-def ask(text: str, http, cap: float = CAP) -> dict | None:
-    """Ask Gemma to classify seniority + optional role with a verbatim quote; None if budget blocks."""
-    estimate = (len(SYSTEM) + len(text)) // 3 * GEMMA_IN + 80 * GEMMA_OUT
-    if http is None or spent() + estimate > cap:
+def complete(system: str, text: str, http, cap: float, *, max_tokens: int, schema: dict | None = None, agent: str = AGENT) -> str | None:
+    """One answer from the model, with its cost in the ledger; None without credentials or budget."""
+    estimate = (len(system) + len(text)) // 3 * GEMMA_IN + max_tokens * 0.9 * GEMMA_OUT
+    if http is None or spent(agent) + estimate > cap:
         return None
     response = http.post(
         workers_ai.run_url(MODEL),
         timeout=120,
         json={
             "messages": [
-                {"role": "system", "content": SYSTEM},
+                {"role": "system", "content": system},
                 {"role": "user", "content": text},
             ],
-            "max_tokens": 90,
+            "max_tokens": max_tokens,
             "temperature": 0,
             "chat_template_kwargs": {"enable_thinking": False},
+            **({"response_format": {"type": "json_schema", "json_schema": {"name": "answer", "schema": schema}}} if schema else {}),
         },
     )
     body = response.json() if response.headers.get("content-type", "").startswith("application/json") else {}
     if not (response.ok and body.get("success")):
-        workers_ai.append_ledger(AGENT, (len(SYSTEM) + len(text)) // 3, estimate, ledger(), model=MODEL)
+        workers_ai.append_ledger(agent, (len(system) + len(text)) // 3, estimate, ledger(), model=MODEL)
         raise RuntimeError(f"Workers AI {response.status_code}")
     result = body["result"]
     usage = result.get("usage") or {}
     tokens_in = int(usage.get("prompt_tokens") or 0)
     tokens_out = int(usage.get("completion_tokens") or 0)
     workers_ai.append_ledger(
-        AGENT,
+        agent,
         tokens_in,
         tokens_in * GEMMA_IN + tokens_out * GEMMA_OUT,
         ledger(),
@@ -150,6 +153,14 @@ def ask(text: str, http, cap: float = CAP) -> dict | None:
         or ((result.get("choices") or [{}])[0].get("message") or {}).get("content")
         or ""
     )
+    return answer if isinstance(answer, str) else json.dumps(answer, ensure_ascii=False)
+
+
+def ask(text: str, http, cap: float = CAP, agent: str = AGENT) -> dict | None:
+    """Ask Gemma to classify seniority + optional role with a verbatim quote; None if budget blocks."""
+    answer = complete(SYSTEM, text, http, cap, max_tokens=90, agent=agent)
+    if answer is None:
+        return None
     match = re.search(r"\{.*\}", answer, re.S)
     if not match:
         return {"level": "unclear", "role": None, "quote": None}
@@ -170,24 +181,40 @@ def ask(text: str, http, cap: float = CAP) -> dict | None:
     }
 
 
-def needs_classification(row: dict) -> bool:
-    """True for open ads where deterministic rules leave experience_level or role unspecified."""
-    if row.get("removed_at") or row.get("duplicate_of"):
-        return False
+def missing(row: dict) -> str | None:
+    """'level' or 'role': what the rules leave open for this ad and the model may answer; else None.
+
+    An ad for several levels or for students gets no level from the model (job_roles.with_ai), so it is
+    not asked for one. Without a description there is nothing to read."""
+    if row.get("removed_at") or row.get("duplicate_of") or not (row.get("description") or "").strip():
+        return None
     f = facts(row.get("headline") or "", row.get("description") or "", row.get("workplace_model"))
-    return "experience_level" not in f or "role" not in f
+    if "level_reason" not in f and "opportunity" not in f:
+        return "level"
+    return None if "role" in f else "role"
+
+
+def queue(store: dict[str, dict]) -> list[dict]:
+    """The ads to ask about: a missing level before a missing role, and within each the newest and the
+    oldest in turn, so fresh ads are read at once and none waits forever."""
+    waiting: dict[str, list[dict]] = {"level": [], "role": []}
+    for row in store.values():
+        if need := missing(row):
+            waiting[need].append(row)
+    out = []
+    for rows in waiting.values():
+        rows.sort(key=lambda r: (r.get("published") or r.get("first_seen") or "", r["id"]), reverse=True)
+        half = (len(rows) + 1) // 2
+        pairs = zip_longest(rows[:half], reversed(rows[half:]))
+        out += [r for pair in pairs for r in pair if r is not None]
+    return out
 
 
 def run(store: dict[str, dict], cached: dict[str, dict], http, limit: int = PER_RUN, cap: float = CAP) -> tuple[dict[str, dict], int]:
     """Classify unspecified open ads; cached by text_hash so each ad is asked at most once."""
     out: dict[str, dict] = {}
-    asked = 0
-    # Newest open ads first so fresh listings get classified immediately.
-    candidates = [
-        row for row in store.values()
-        if needs_classification(row)
-    ]
-    candidates.sort(key=lambda r: (r.get("published") or r.get("first_seen") or "", r["id"]), reverse=True)
+    asked = waiting = 0
+    candidates = queue(store)
 
     for row in candidates:
         ad_id = row["id"]
@@ -199,12 +226,13 @@ def run(store: dict[str, dict], cached: dict[str, dict], http, limit: int = PER_
         if old.get("text_hash") == key:
             out[ad_id] = old
             continue
+        waiting += 1
         if asked >= limit:
             continue
         try:
             answer = ask(snippet, http, cap=cap)
         except (RuntimeError, OSError) as error:
-            print(f"seniority: stopped asking ({error})", flush=True)
+            print(f"seniority: stopped asking ({workers_ai.safe(error)})", flush=True)
             break
         if answer is None:
             # No credentials or daily neuron cap reached: keep existing cache for remaining ads.
@@ -217,6 +245,7 @@ def run(store: dict[str, dict], cached: dict[str, dict], http, limit: int = PER_
     for ad_id, entry in cached.items():
         if ad_id in open_ids and ad_id not in out:
             out[ad_id] = entry
+    print(f"seniority: {len(candidates)} ads need an answer, {waiting} had none before this run", flush=True)
     return out, asked
 
 

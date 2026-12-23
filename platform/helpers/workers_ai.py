@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -18,13 +19,15 @@ from helpers.core.config import ROOT
 LEDGER = ROOT / "warehouse/features/workers_ai/workers_ai_ledger.jsonl"
 
 
-def spent_today(ledger: Path = LEDGER, now: datetime | None = None) -> float:
-    """Neurons the ledger records for the current UTC day."""
+def spent_today(ledger: Path = LEDGER, now: datetime | None = None, *, agent: str | None = None) -> float:
+    """Neurons the ledger records for the current UTC day: those of one agent, or of every agent but the
+    shadow ones, so an experiment beside production never uses up a production step's cap."""
     day = (now or datetime.now(timezone.utc)).date().isoformat()
     if not ledger.is_file():
         return 0.0
     rows = [json.loads(line) for line in ledger.read_text(encoding="utf-8").splitlines() if line.strip()]
-    return sum(r.get("neurons_est") or 0 for r in rows if r["utc"][:10] == day)
+    return sum(r.get("neurons_est") or 0 for r in rows if r["utc"][:10] == day
+               and (r["agent"] == agent if agent else not r["agent"].endswith("-shadow")))
 
 
 def append_ledger(agent: str, tokens: int, neurons: float, ledger: Path = LEDGER, *, model: str,
@@ -34,6 +37,16 @@ def append_ledger(agent: str, tokens: int, neurons: float, ledger: Path = LEDGER
         out.write(json.dumps({"utc": datetime.now(timezone.utc).isoformat(timespec="seconds"), "agent": agent,
                               "model": model, "tokens_in": tokens, "tokens_out": tokens_out,
                               "neurons_est": round(neurons, 4)}) + "\n")
+
+
+def safe(error: BaseException) -> str:
+    """The error for a log. A failed request can quote its URL and headers, which hold the account id and token."""
+    text = f"{type(error).__name__}: {error}"
+    for name in ("CLOUDFLARE_API_TOKEN", "CLOUDFLARE_AI_TOKEN", "CLOUDFLARE_ACCOUNT_ID"):
+        value = os.environ.get(name, "").strip()
+        if value:
+            text = text.replace(value, "[redacted]")
+    return re.sub(r"(?i)\bbearer\s+\S+", "Bearer [redacted]", re.sub(r"/accounts/[^/\s]+", "/accounts/[redacted]", text))[:300]
 
 
 def run_url(model: str) -> str:

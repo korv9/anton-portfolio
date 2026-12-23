@@ -70,6 +70,14 @@ weekly, including the `data-setup` action. It leaves Python out because it canno
 locks, so pip-audit in the Security workflow reports vulnerable pins and the locks are regenerated
 by hand.
 
+## Credentials during local work
+
+- Search with `rg` or `git grep`, which skip ignored files. Do not use a recursive `grep` or `cat` that can reach `.env`.
+- Ask whether a variable is set, never what it holds: `python -c "import os; print('NAME' in os.environ)"`.
+- A failed request can quote its URL and headers. Log it through `helpers/workers_ai.safe`; `test_security.py` checks that with synthetic values.
+- Send a compute service such as Modal the allowlisted rows it needs, never `.env`, the repository or a whole directory. Only text whose licence allows it may leave the pipeline, with contact details and names removed first.
+- These rules reduce the chance of a new exposure. They do not resolve an earlier one: a credential that has been printed counts as exposed until its owner has replaced it.
+
 ## Hosting settings and verification after publication
 
 GitHub settings verified and updated on 15 October 2026:

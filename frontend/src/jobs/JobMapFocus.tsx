@@ -4,6 +4,7 @@
  */
 import { l } from '../i18n'
 import type { AdGroup, AdSubgroup } from './grouping'
+import { TONES } from './BrickMarks'
 import { expLabel, expTone, markLabel, num } from './labels'
 import type { Row } from './model'
 import { daysBetween } from './query'
@@ -22,33 +23,16 @@ function SeniorityStrip({ group }: { group: AdGroup }) {
   const pct = (n: number) => `${(n / group.count) * 100}%`
   return (
     <div className="jm-strip" aria-hidden="true">
-      {group.tones.junior > 0 && (
-        <span
-          className="jm-strip-seg"
-          data-exp="junior"
-          style={{ width: pct(group.tones.junior) }}
-        />
-      )}
-      {group.tones.mid > 0 && (
-        <span
-          className="jm-strip-seg"
-          data-exp="mid"
-          style={{ width: pct(group.tones.mid) }}
-        />
-      )}
-      {group.tones.senior > 0 && (
-        <span
-          className="jm-strip-seg"
-          data-exp="senior"
-          style={{ width: pct(group.tones.senior) }}
-        />
-      )}
-      {group.tones.none > 0 && (
-        <span
-          className="jm-strip-seg"
-          data-exp="none"
-          style={{ width: pct(group.tones.none) }}
-        />
+      {TONES.map(
+        ([tone]) =>
+          group.tones[tone] > 0 && (
+            <span
+              key={tone}
+              className="jm-strip-seg"
+              data-exp={tone}
+              style={{ width: pct(group.tones[tone]) }}
+            />
+          ),
       )}
     </div>
   )

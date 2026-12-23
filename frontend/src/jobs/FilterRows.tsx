@@ -23,6 +23,7 @@ export type Counts = Record<Facet, Map<string, number>> | null
 const FILTERS: (keyof Query)[] = [
   'role',
   'level',
+  'graduate',
   'place',
   'work',
   'q',
@@ -37,7 +38,7 @@ const FILTERS: (keyof Query)[] = [
 ]
 /** Filters My choices does not show, counted beside Filters. */
 export const hiddenFilters = (q: Query) =>
-  FILTERS.slice(3).filter(
+  FILTERS.slice(4).filter(
     (k) => q[k] !== DEFAULT_QUERY[k] && !(k === 'work' && q.work === 'remote'),
   ).length
 export const filterKey = (q: Query) =>
@@ -58,6 +59,7 @@ export const TONE_LEVEL: Record<ExpTone, string> = {
   junior: 'early_career',
   mid: 'mid',
   senior: 'senior',
+  student: 'student',
   none: 'unspecified',
 }
 const levelName = (level: string) => {
@@ -89,7 +91,12 @@ const placeOf = (q: Query) => (q.place === ALL_SWEDEN ? '' : q.place)
 const roleText = (q: Query, none: string) =>
   some(rolesOf(q.role).map(roleName), none)
 const levelText = (q: Query, none: string) =>
-  some(levelsOf(q.level).map(levelName), none)
+  [
+    some(levelsOf(q.level).map(levelName), ''),
+    q.graduate && l('New graduates', 'Nyexade'),
+  ]
+    .filter(Boolean)
+    .join(', ') || none
 const placeText = (q: Query, none: string) =>
   [placeName(placeOf(q)), q.work === 'remote' && l(...WORK_SHORT.remote)]
     .filter(Boolean)
@@ -272,7 +279,7 @@ export function MainRows({ query, onQuery, counts, row, every }: Props) {
       <ChoiceRow
         label={l('Level', 'Nivå')}
         value={levelText(query, l('All levels', 'Alla nivåer'))}
-        chosen={levels.length > 0}
+        chosen={levels.length > 0 || Boolean(query.graduate)}
         {...row('level')}
       >
         <Option on={!levels.length} onClick={() => set({ level: '' })}>
@@ -288,6 +295,13 @@ export function MainRows({ query, onQuery, counts, row, every }: Props) {
             {main.includes(k) ? levelName(k) : l(...LEVEL_SHORT[k])}
           </Option>
         ))}
+        <Option
+          on={query.graduate === '1'}
+          count={n('graduate', '1')}
+          onClick={() => set({ graduate: query.graduate ? '' : '1' })}
+        >
+          {l('Only open to new graduates', 'Bara öppet för nyexade')}
+        </Option>
       </ChoiceRow>
       <ChoiceRow
         label={l('Location', 'Ort')}

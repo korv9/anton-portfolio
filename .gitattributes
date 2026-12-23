@@ -21,3 +21,5 @@ infra/** text eol=lf
 /*.md text eol=lf
 /*.json text eol=lf
 /.git* text eol=lf
+*.png binary
+*.webp binary

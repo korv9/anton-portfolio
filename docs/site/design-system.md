@@ -14,6 +14,8 @@ The unified visual language across `antonernstsson.com` (`#start` About me, `#jo
 
 jobBricks below 960 px, except Overview, follows its own rules (`frontend/src/jobs/mobile-map.css`). The rest of this document applies to wide screens and to Overview.
 
+Overview (`frontend/src/jobs/overview.css`) is flat text on the ground with the brick wall as its only picture. Actions are text with an arrow, columns are separated by hairlines, and the page states how many jobs one brick stands for. The title and the actions never wait for data.
+
 - Flat lines divided by hairlines on one shared left and right edge. No cards, pills, shadows, coloured ad backgrounds or explanatory text. Radius 0–2 px.
 - `Inter Tight` (variable, self-hosted) in every role, tabular figures, no monospace. Page title 24/600, section 19/600, group 17/580, ad 16/550, secondary 14–15.
 - Dark: ground `#171614`, ink `#f6f4ef`, secondary `#b5b1aa`, muted `#a19d96`, hairline `#363431`, accent `#89d9bb`. Light: `#fcfcfb`, `#151515`, `#68686f`, hairline `#e4e4e2`, accent `#007568`.

@@ -12,7 +12,7 @@ import { https, workModeOf, type Mine, type Row, type WorkMode } from './data'
 import type { ContractMatchesFile } from './model'
 import AdText from './AdText'
 import EmployerBrick from './EmployerBrick'
-import { day, expLabel, expTone, left } from './labels'
+import { day, expLabel, expTone, levelWhy, left } from './labels'
 import { daysBetween } from './query'
 import { stackFit } from './stack'
 import { useIsMobile } from './BrickSurface'
@@ -133,6 +133,7 @@ export default function AdDetail({
   const techEval =
     stack.length > 0 ? evaluateTechnicalFit(row, stack, adFullText) : null
   const tone = expTone(row.facts)
+  const why = levelWhy(row.facts)
   const days = daysBetween(today, ad.application_deadline)
   const skills = row.features ?? []
   const reqSkills = row.required ?? row.facts?.required ?? []
@@ -362,6 +363,12 @@ export default function AdDetail({
               {exp}
             </span>
           </p>
+          {why && (
+            <details className="ja-why">
+              <summary>{l('Why this level?', 'Varför denna nivå?')}</summary>
+              <p>{why}</p>
+            </details>
+          )}
           {ad.organisation_number && (
             <button
               type="button"

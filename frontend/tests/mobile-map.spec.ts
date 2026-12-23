@@ -9,11 +9,11 @@ import { jobAssistantFixture } from './fixtures/job-assistant'
 
 /** The shared fixture with every seniority, and enough employers to scroll. */
 const levels = [
-  { junior: true },
-  { years_min: 4, years_max: 6 },
-  { senior: true, years_min: 8 },
+  { junior: true, experience_level: 'junior' },
+  { years_min: 4, years_max: 6, experience_level: 'mid' },
+  { senior: true, years_min: 8, experience_level: 'senior' },
   {},
-]
+] as const
 function varied() {
   const f = jobAssistantFixture()
   f.ads.ads.forEach((a, i) => {
@@ -278,6 +278,35 @@ test('the colour key filters on several levels and follows the other filters', a
   await expect(legend(page, 'Mid')).toHaveAttribute('aria-pressed', 'true')
   await legend(page, 'Mid').click()
   await expect(page).not.toHaveURL(/level=/)
+})
+
+test('new graduates are a filter beside the level, on phone and wide screens', async ({
+  page,
+}) => {
+  const f = varied()
+  const ids = f.ads.ads.map((a) => a.id)
+  // A mid-level job and one without a level welcome new graduates; the junior jobs do not say so.
+  for (const id of [ids[1], ids[3]])
+    Object.assign(f.features.facts[id], {
+      graduate: true,
+      graduate_quote: 'nyexaminerad',
+    })
+  await openBoard(page, `${MAP}&all=1`, f)
+  await head(page).click()
+  await pick(page, 'Level', 'Only open to new graduates')
+  await expect(page).toHaveURL(/graduate=1/)
+  await expect(page).not.toHaveURL(/level=/)
+  const open = await total(page)
+  expect(open).toBeGreaterThan(0)
+  await pick(page, 'Level', 'Mid')
+  expect(await total(page)).toBeLessThan(open)
+  await page.setViewportSize({ width: 1440, height: 900 })
+  const wide = page
+    .locator('.jm-editorial-rail')
+    .getByRole('button', { name: 'Open to new graduates' })
+  await expect(wide).toHaveAttribute('aria-pressed', 'true')
+  await wide.click()
+  await expect(page).not.toHaveURL(/graduate=/)
 })
 
 test('a group unfolds in place, and Back from an ad or the whole group restores it', async ({

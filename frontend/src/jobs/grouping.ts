@@ -56,7 +56,10 @@ const MATCH_LABELS: Record<string, [string, string]> = {
   [MISSING_GROUP]: ['No technology named', 'Ingen teknik angiven'],
 }
 
-/** Standard SNI 2025 section labels in [English, Swedish]; falls back to SCB register text. */
+/**
+ * SNI 2025 sections in [English, Swedish], the version register.py reads. From J the letters differ
+ * from SNI 2007: IT consultancies are K here, where SNI 2007 had finance.
+ */
 export const SNI_SECTIONS: Record<string, [string, string]> = {
   A: ['Agriculture & forestry', 'Jordbruk och skogsbruk'],
   B: ['Mining & quarrying', 'Utvinning av mineral'],
@@ -67,25 +70,26 @@ export const SNI_SECTIONS: Record<string, [string, string]> = {
   G: ['Retail & trade', 'Handel'],
   H: ['Transport & logistics', 'Transport och magasinering'],
   I: ['Hospitality', 'Hotell och restaurang'],
-  J: ['Information & communication', 'Information och kommunikation'],
-  K: ['Finance & insurance', 'Finans och försäkring'],
-  L: ['Real estate', 'Fastighetsverksamhet'],
-  M: ['Professional & scientific', 'Juridik, ekonomi, vetenskap och teknik'],
-  N: ['Administrative & staffing', 'Uthyrning och bemanning'],
-  O: ['Public administration & defence', 'Offentlig förvaltning och försvar'],
-  P: ['Education', 'Utbildning'],
-  Q: ['Health & social care', 'Vård och omsorg'],
-  R: ['Arts & entertainment', 'Kultur, nöje och fritid'],
-  S: ['Other services', 'Annan serviceverksamhet'],
-  T: ['Household activities', 'Förvärvsarbete i hushåll'],
-  U: ['International organisations', 'Internationella organisationer'],
-  V: ['Telecommunications & IT', 'Telekom och IT'],
+  J: ['Publishing & media', 'Förlag och medier'],
+  K: ['IT & telecommunications', 'IT och telekom'],
+  L: ['Finance & insurance', 'Finans och försäkring'],
+  M: ['Real estate', 'Fastighetsverksamhet'],
+  N: ['Professional & scientific', 'Juridik, ekonomi, vetenskap och teknik'],
+  O: ['Administrative & staffing', 'Uthyrning, bemanning och stödtjänster'],
+  P: ['Public administration & defence', 'Offentlig förvaltning och försvar'],
+  Q: ['Education', 'Utbildning'],
+  R: ['Health & social care', 'Vård och omsorg'],
+  S: ['Arts & entertainment', 'Kultur, idrott och fritid'],
+  T: ['Other services', 'Annan serviceverksamhet'],
+  U: ['Household activities', 'Förvärvsarbete i hushåll'],
+  V: ['International organisations', 'Internationella organisationer'],
 }
 
 const SENIORITY_LABELS: Record<ExpTone, [string, string]> = {
   junior: ['Junior (0–2 yrs)', 'Junior (0–2 år)'],
-  mid: ['Mid (3–4 yrs)', 'Mellannivå (3–4 år)'],
+  mid: ['Mid (2–4 yrs)', 'Mellannivå (2–4 år)'],
   senior: ['Senior (5+ yrs)', 'Senior (5+ år)'],
+  student: ['Student', 'Student'],
   none: ['Not specified', 'Ej angivet'],
 }
 
@@ -95,6 +99,7 @@ const SENIORITY_ORDER: Record<string, number> = {
   [MISSING_GROUP]: 2,
   none: 2,
   senior: 3,
+  student: 4,
 }
 
 const bySeniority = (a: Row, b: Row) =>
@@ -348,7 +353,7 @@ export function buildGroups(
         count: 0,
         rows: [],
         subgroups: [],
-        tones: { junior: 0, mid: 0, senior: 0, none: 0 },
+        tones: { junior: 0, mid: 0, senior: 0, student: 0, none: 0 },
       }
       map.set(key, group)
     }
@@ -386,7 +391,7 @@ export function buildGroups(
   return out
 }
 
-const TONES: ExpTone[] = ['junior', 'mid', 'senior', 'none']
+const TONES: ExpTone[] = ['junior', 'mid', 'senior', 'student', 'none']
 
 /**
  * The bricks of a group's miniature wall: one per ad up to `cap`, above that a proportional
@@ -431,7 +436,7 @@ export function brickWall(
   const total = TONES.reduce((sum, t) => sum + tones[t], 0)
   const exact = total <= columns * rows - Math.floor(rows / 2)
   const units = exact ? tones : miniBricks(tones, columns * rows)
-  const paths = { junior: '', mid: '', senior: '', none: '' }
+  const paths = { junior: '', mid: '', senior: '', student: '', none: '' }
   const lay = (tone: ExpTone, x: number, line: number, width = 18) => {
     paths[tone] += `M${x} ${line * 8}h${width}v6h-${width}z`
   }
