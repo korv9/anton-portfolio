@@ -217,3 +217,19 @@ def test_links_project_supports_all_ssyk_scope():
     kept = links.project(nurse_row, all_ssyk=True)
     assert kept is not None
     assert kept["ssyk"] == "2221"
+
+
+@pytest.mark.parametrize("system, slug, page", [
+    ("varbi", "acme", '<a href="https://acme.varbi.com/se/what:job/jobID:7/">Systemutvecklare</a>'),
+    ("jsonld_career_page", "https%3A%2F%2Facme.se%2Fjobb", '<script type="application/ld+json">' + json.dumps({
+        "@type": "JobPosting", "title": "Systemutvecklare", "url": "https://acme.se/jobb/7"}) + "</script>"),
+])
+def test_a_board_that_is_a_web_page_passes_the_raw_contract(system, slug, page, tmp_path, monkeypatch):
+    """The contract refuses a web page in a .json file, which stopped every such board on 2026-12-23."""
+    monkeypatch.setattr(ats.rawstore, "RAW", tmp_path)
+    answer = _Resp(f"<!DOCTYPE html><html><body>{page}</body></html>".encode())
+    monkeypatch.setattr(ats, "safe_get", lambda *a, **k: answer)
+    monkeypatch.setattr(ats, "_get_with_retry", lambda *a, **k: answer)
+    rows, *_ = ats.read_board_conditional(object(), system, slug, resolve_dns=False)
+    assert [r["title"] for r in rows] == ["Systemutvecklare"]
+    assert len(list(tmp_path.rglob("*.html"))) == 1
