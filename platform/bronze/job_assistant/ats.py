@@ -12,7 +12,7 @@ Which boards: three sources, each tied to an organisation number where it can be
 - open-ad employers' names tried as Teamtailor or Greenhouse boards (ats_discover.py), kept only
   when the feed names the same company.
 
-Each feed answer is kept as served under local raw/job_ats/raw/<system>/<slug>.json with its provenance line.
+Each feed answer is kept as served under local raw/job_ats/raw/<system>/<slug>.json (.html for web pages) with its provenance line.
 Per day, read once (the subject runs hourly):
     raw/job_ats/boards/<day>.jsonl.gz     one row per board: its organisation number, sources,
                                           status (ok or failed), positions and `truncated`
@@ -766,7 +766,9 @@ def read_board_conditional(
             or prev.get("gone") or not _valid_positions(prev.get("positions"))):
         prev = {}
     safe_slug = re.sub(r"[^a-zA-Z0-9._-]+", "_", slug)[:120]
-    relative = f"raw/{system}/{safe_slug}.json"
+    # The name tells the raw contract what to expect: it refuses a web page in a .json file.
+    suffix = "html" if system in ("varbi", "jsonld_career_page") else "json"
+    relative = f"raw/{system}/{safe_slug}.{suffix}"
     if system == "workday":
         host, tenant, site = ats_adapters.parse_workday_slug(slug)
         url = f"https://{host}/wday/cxs/{tenant}/{site}/jobs"
