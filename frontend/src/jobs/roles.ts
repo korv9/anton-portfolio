@@ -77,6 +77,7 @@ export const ROLE_KEYS: string[] = [
 ]
 
 export function roleName(key: string): string {
+  if (key === NO_ROLE) return l('Role not stated', 'Ej angiven roll')
   const names =
     PROFILES[key as Profile]?.names ?? EXTRA_ROLE_LABELS[key] ?? ROLE_NAMES[key]
   return names ? l(names[0], names[1]) : l('Not specified', 'Ej angivet')
@@ -88,7 +89,11 @@ export const rolesOf = (value: string): string[] => [
     value
       .split(',')
       .map((v) => v.trim())
-      .map((v) => profileOf(v) || (v in EXTRA_ROLE_LABELS ? v : ''))
+      .map((v) =>
+        v === NO_ROLE
+          ? NO_ROLE
+          : profileOf(v) || (v in EXTRA_ROLE_LABELS ? v : ''),
+      )
       .filter(Boolean),
   ),
 ]

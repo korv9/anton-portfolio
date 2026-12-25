@@ -20,7 +20,7 @@ import {
   openUniqueVacancies,
 } from './newMatches.ts'
 import { ALL_SWEDEN, isCounty, rowInPlace } from './scope.ts'
-import { NO_ROLE, roleKeyOf, rolesOf } from './roles.ts'
+import { roleKeyOf, rolesOf } from './roles.ts'
 
 /** The list tabs: every ad in the role and place, and the reader's three marks. */
 export const LISTS = ['all', 'saved', 'applied', 'closed'] as const
@@ -37,6 +37,8 @@ export const LEVELS = [
   'unspecified',
 ] as const
 export const HIRES = ['direct', 'intermediary'] as const
+export const SOURCES = ['board', 'both', 'outside'] as const
+export type SourceKind = (typeof SOURCES)[number]
 export const WORKS = ['remote', 'hybrid', 'onsite'] as const
 export const CLEARANCES = ['1'] as const
 export const VIEWS = ['list', 'map', 'new'] as const
@@ -96,6 +98,8 @@ export type Query = {
   focus: string
   /** intermediary: posted by a consultancy or staffing firm; direct: not known to be one. */
   hire: string
+  /** Source membership of a unique vacancy: board (only Platsbanken), both, or outside. */
+  source: string
   /** The reader's own stack, comma-separated (stack.ts). */
   stack: string
   /**
@@ -135,6 +139,7 @@ export type Query = {
 export const FACETS = [
   'skill',
   'hire',
+  'source',
   'place',
   'role',
   'level',
@@ -161,6 +166,7 @@ export const DEFAULT_QUERY: Query = {
   gsort: '',
   focus: '',
   hire: '',
+  source: '',
   stack: '',
   org: '',
   work: '',
@@ -189,6 +195,7 @@ const RENAMED: Record<string, string> = { Fabric: 'Microsoft Fabric' }
 const CLOSED: Partial<Record<keyof Query, readonly string[]>> = {
   list: LISTS,
   hire: HIRES,
+  source: SOURCES,
   work: WORKS,
   graduate: CLEARANCES,
   no_clearance: CLEARANCES,
@@ -310,6 +317,15 @@ const rowSkills = (r: Row, strength: string): string[] => {
   return r.features ?? []
 }
 
+/** Canonical source membership of a unique vacancy: matches overviewData.sourceSplit. */
+export function sourceOf(r: Row): SourceKind {
+  const sources = r.sources ?? []
+  const board = sources.filter((s) => s.source === 'platsbanken').length
+  if (!board) return 'outside'
+  if (board < sources.length) return 'both'
+  return 'board'
+}
+
 /** Whether a row passes one filter of the query. */
 function passes(r: Row, f: Facet, q: Query): boolean {
   // The place has a default (Stockholms län), so an empty place is a place too.
@@ -320,6 +336,7 @@ function passes(r: Row, f: Facet, q: Query): boolean {
   if (f === 'no_clearance') return !rowClearance(r)
   if (f === 'graduate') return Boolean(r.facts?.graduate)
   if (f === 'role') return v.split(',').includes(roleKeyOf(r))
+  if (f === 'source') return sourceOf(r) === v
   if (f === 'skill') {
     const picked = stackOf(v)
     if (!picked.length) return true
@@ -475,8 +492,9 @@ export function facetCounts(all: Row[], q: Query) {
         if (r.ad.region) add(r.ad.region)
         if (r.ad.municipality) add(r.ad.municipality)
       } else if (f === 'role') {
-        const role = roleKeyOf(r)
-        if (role !== NO_ROLE) add(role)
+        add(roleKeyOf(r))
+      } else if (f === 'source') {
+        add(sourceOf(r))
       } else if (f === 'work') {
         const mode = rowWorkMode(r)
         if (mode) add(mode)

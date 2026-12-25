@@ -15,7 +15,7 @@ import {
   type Facet,
   type Query,
 } from './query'
-import { ROLE_KEYS, roleName, rolesOf } from './roles'
+import { NO_ROLE, ROLE_KEYS, roleName, rolesOf } from './roles'
 import { ALL_SWEDEN } from './scope'
 
 export type Counts = Record<Facet, Map<string, number>> | null
@@ -32,6 +32,7 @@ const FILTERS: (keyof Query)[] = [
   'pub',
   'match',
   'hire',
+  'source',
   'has_contract',
   'no_clearance',
   'org',
@@ -252,7 +253,11 @@ export function MainRows({ query, onQuery, counts, row, every }: Props) {
         <Option on={!roles.length} onClick={() => set({ role: '' })}>
           {l('All roles', 'Alla roller')}
         </Option>
-        {[...FIRST_ROLES, ...ROLE_KEYS.filter((k) => !FIRST_ROLES.includes(k))]
+        {[
+          ...FIRST_ROLES,
+          ...ROLE_KEYS.filter((k) => !FIRST_ROLES.includes(k)),
+          ...(roles.includes(NO_ROLE) ? [NO_ROLE] : []),
+        ]
           .filter(
             (k) => allRoles || FIRST_ROLES.includes(k) || roles.includes(k),
           )
