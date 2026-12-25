@@ -71,6 +71,7 @@ test('every role row is clickable and reaches the destination with exact count p
 }) => {
   await open(page)
   const rows = page.locator('.ov-role-row')
+  await expect(rows.first()).toBeVisible()
   const count = await rows.count()
   expect(count).toBeGreaterThanOrEqual(2)
 
