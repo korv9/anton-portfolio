@@ -109,7 +109,9 @@ export default function SiteHeader({ route }: { route: Route }) {
       ? 'jobBricks'
       : route.page === 'platform'
         ? 'Data Platform'
-        : l('Projects', 'Projekt')
+        : route.page === 'htr-tables'
+          ? 'HTR Tables'
+          : l('Other projects', 'Övriga projekt')
 
   const currentTab =
     route.page === 'jobbricks' ? activeJobsTab(route.params) : null
@@ -271,6 +273,9 @@ export default function SiteHeader({ route }: { route: Route }) {
         aria-label={l('Main navigation', 'Huvudnavigation')}
       >
         {route.page !== 'jobbricks' && <a href="#jobbricks">jobBricks</a>}
+        {route.page !== 'projects' && (
+          <a href="#projects">{l('Other projects', 'Övriga projekt')}</a>
+        )}
         {route.page === 'platform' && (
           <a href="#jobbricks?tab=profile">{l('Profile', 'Profil')}</a>
         )}

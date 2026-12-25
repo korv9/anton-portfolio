@@ -10,14 +10,18 @@ export default function ProjectsHub() {
   )
   return (
     <article className="hub-projects" id="projects">
-      <PageHead title={l('Projects', 'Projekt')} />
-      <nav className="hub-cards" aria-label={l('Projects', 'Projekt')}>
+      <PageHead title={l('Other projects', 'Övriga projekt')} />
+      <nav
+        className="hub-cards"
+        aria-label={l('Other projects', 'Övriga projekt')}
+      >
         {projects.map((p) => (
           <a key={p.id} className="hub-card" href={p.href}>
             <span className="hub-card-title">{l(p.title.en, p.title.sv)}</span>
             <span className="hub-card-line">
               {l(p.descriptor.en, p.descriptor.sv)}
             </span>
+            <span className="hub-card-tech">{p.tech.join(' · ')}</span>
           </a>
         ))}
       </nav>

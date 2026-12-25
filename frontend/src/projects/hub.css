@@ -60,3 +60,10 @@
 .hub-card-line {
   color: #cbc3ba;
 }
+.hub-card-tech {
+  margin-top: var(--sp-2);
+  font-family: var(--font-mono);
+  font-size: 0.78rem;
+  color: #8dd6b8;
+  letter-spacing: 0.02em;
+}

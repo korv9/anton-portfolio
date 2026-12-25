@@ -69,6 +69,10 @@ function Identity() {
         <a className="home-hero-action" href="#platform">
           Data Platform <span aria-hidden="true">→</span>
         </a>
+        <a className="home-hero-action" href="#projects">
+          {l('Other projects', 'Övriga projekt')}{' '}
+          <span aria-hidden="true">↗</span>
+        </a>
         {profile.cv && <CvButton label="CV" />}
         <a className="home-hero-action" href="#om-mig">
           {l('About me', 'Om mig')} <span aria-hidden="true">↓</span>

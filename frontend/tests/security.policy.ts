@@ -72,7 +72,11 @@ test('the built site loads under CSP and blocks injected scripts', async ({
   await page.keyboard.press('Escape')
   // The published build shows every page, not only the start page.
   await page.goto('/#projects')
-  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Projects')
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText(
+    'Other projects',
+  )
+  await page.goto('/#htr-tables')
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('HTR Tables')
   await page.goto('/#jobbricks')
   await expect(page).toHaveURL(/#jobbricks$/)
   await expect(
