@@ -171,9 +171,14 @@ def redact_names(text):
 def redact(text):
     """(text with e-mail addresses, phone numbers and marked contact names replaced, how many)."""
     count = 0
-    for pattern in (EMAIL, PHONE):
-        text, n = re.subn(pattern, '[kontaktuppgift utelämnad]', text)
-        count += n
+    for _ in range(3):
+        pass_hits = 0
+        for pattern in (EMAIL, PHONE):
+            text, n = re.subn(pattern, '[kontaktuppgift utelämnad]', text)
+            pass_hits += n
+        count += pass_hits
+        if pass_hits == 0:
+            break
     text, n = redact_names(text)
     return text, count + n
 

@@ -221,3 +221,25 @@ def test_preview_holds_only_the_newest_open_ads_and_matches_its_schema():
     assert export.preview_problems(shown, data) == []
     ads[5]["expired"] = True
     assert "e.g. 5" in export.preview_problems(shown, data)[0]
+
+
+def test_safe_brief_prevents_truncation_phone_false_positive_and_preserves_pii_gate():
+    # A 16-digit reference ID crossing the 280-char boundary must not be sliced into a 10-digit phone-like tail.
+    prefix = "Vi söker en Data Engineer till vårt plattformsteam i Stockholm. " * 4 + "Annonsnummer: "
+    assert 265 <= len(prefix) <= 275
+    text = prefix + "0701234567890123 och mer text efteråt."
+    brief = export._safe_brief(text, 280)
+    assert brief is not None
+    assert export.links_problems({
+        "ads": [{"link_id": "ats-1", "source_kind": "ats", "brief": brief, "links": [{"site": "ATS", "url": "https://example.com/j/1"}]}],
+    }) == []
+
+    # Real phone numbers are still redacted.
+    redacted = export._safe_brief("Ring rekryterare på 070-123 45 67 för frågor.", 280)
+    assert redacted is not None and "070" not in redacted and "[kontaktuppgift utelämnad]" in redacted
+
+    # Unredacted phone numbers in links.json are still strictly rejected with source_kind diagnostics (no PII).
+    errs = export.links_problems({
+        "ads": [{"link_id": "ats-2", "source_kind": "ats", "brief": "Ring 070-123 45 67", "links": [{"site": "ATS", "url": "https://example.com/j/2"}]}],
+    })
+    assert len(errs) == 1 and "a phone number in a summary" in errs[0] and "ats" in errs[0] and "070" not in errs[0]
