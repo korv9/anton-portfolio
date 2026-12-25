@@ -64,12 +64,16 @@ def _make_ruled_table(
 
 
 def test_public_api_and_packaging() -> None:
-    """Verify wheel packaging: public symbols available, research experiments excluded."""
-    public = sorted(a for a in dir(ht) if not a.startswith("_"))
+    """Verify wheel packaging: clean top-level namespace and excluded experiments."""
+    public = sorted(dir(ht))
     print(f"\n[API] Public symbols ({len(public)}): {public}")
     for expected in (
         "detect_cells",
-        "cut",
+        "crop_cell",
+        "attach_cells",
+        "register_htrflow",
+        "mask_image",
+        "redact_cells",
         "with_readings",
         "row_records",
         "normalize_date",
@@ -78,6 +82,9 @@ def test_public_api_and_packaging() -> None:
         "Reading",
     ):
         assert hasattr(ht, expected), f"Missing public symbol: {expected}"
+
+    for leaked in ("CodeType", "ModuleType", "Path", "importlib", "sys"):
+        assert leaked not in public, f"Leaked stdlib symbol in dir(htr_tables): {leaked}"
 
     with pytest.raises(ModuleNotFoundError):
         importlib.import_module("htr_tables.experiments")
@@ -172,11 +179,11 @@ def test_readings_normalization_crops_and_exports(tmp_path: Path) -> None:
     image = ledger.decode(source.read_bytes())
     page = ledger.read_page(image, "07393-f007", "SE_SSA_0032-H07393")
 
-    # Test cut() on cell (row 23, col 0) -> printed row 24
+    # Test crop_cell() on cell (row 23, col 0) -> printed row 24
     target = next(c for c in page.cells if c.row == 23 and c.col == 0)
-    crop = ht.cut(image, target)
+    crop = ht.crop_cell(image, target)
     assert crop.image.size > 0
-    print(f"\n[CUT] Row 24 col 0 crop shape: {crop.image.shape}, box={target.box}")
+    print(f"\n[CROP] Row 24 col 0 crop shape: {crop.image.shape}, box={target.box}")
 
     # Test multi-reading attachment & date normalization
     date_cell = next(c for c in page.cells if c.row == 23 and c.col == 3)

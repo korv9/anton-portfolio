@@ -25,7 +25,7 @@ from htr_tables import ledger
 
 PAGE_ID = "07393-f007"
 DOCUMENT_ID = "SE_SSA_0032-H07393"
-LIBRARY_COMMIT = "817874050069b19d4cdcd703f5a48eb64384572a"
+LIBRARY_COMMIT = "a2054b89f77535bb7192a649ed17387a7449f2a4"
 
 CREDIT_ROTEMAN = (
     "Stockholms stadsarkiv, Rotemansarkivet, SE/SSA/0032, ledger 07393, folio 7 "
@@ -180,6 +180,23 @@ def generate(htr_repo: Path, out_dir: Path) -> dict[str, Any]:
     sample_jsonl = (data_out / "cells.jsonl").read_text(encoding="utf-8").splitlines()[:2]
     sample_xml = "\n".join((data_out / "page.xml").read_text(encoding="utf-8").splitlines()[:16])
 
+    # Run opt-in deterministic PII redaction (redact_cells + mask_image) on column 0.
+    redacted_page = ht.redact_cells(page, columns=[0], replacement="[MASKERAD]")
+    masked_color = ht.mask_image(color, redacted_page, padding=4, color=(18, 21, 26))
+    # Crop rows 21-26 across the left table so visitors clearly see masked names beside intact dates.
+    r_slice = [c for c in page.cells if 20 <= c.row <= 25]
+    rx1 = max(0, round(min(c.box[0] for c in r_slice)) - 24)
+    ry1 = max(0, round(min(c.box[1] for c in r_slice)) - 20)
+    rx2 = min(img_w, round(max(c.box[2] for c in r_slice)) + 24)
+    ry2 = min(img_h, round(max(c.box[3] for c in r_slice)) + 20)
+    cv2.imwrite(str(images_out / "redacted_before.jpg"), color[ry1:ry2, rx1:rx2])
+    cv2.imwrite(str(images_out / "redacted_after.jpg"), masked_color[ry1:ry2, rx1:rx2])
+    redacted_row24 = next(
+        rec
+        for rec in ht.cell_records(redacted_page, run_id="portfolio-demo")
+        if rec["row_index"] == 23 and rec["col_index"] == 0
+    )
+
     # Build structured rows + cut real crops via htr_tables.cut() and strip bounding boxes.
     rows_payload: list[dict[str, Any]] = []
     for row_rec in ht.row_records(page, {0: "name_and_occupation"}):
@@ -193,9 +210,9 @@ def generate(htr_repo: Path, out_dir: Path) -> dict[str, Any]:
         name_crop_rel = f"/projects/htr-tables/crops/r{row_idx + 1:02}_name.png"
         birth_crop_rel = f"/projects/htr-tables/crops/r{row_idx + 1:02}_birth.png"
 
-        # Use ht.cut() on col 0 cell for library verification, and save color crops for UI.
+        # Use ht.crop_cell() on col 0 cell for library verification, and save color crops for UI.
         col0_cell = next(c for c in page.cells if c.row == row_idx and c.col == 0)
-        _ = ht.cut(grey, col0_cell)
+        _ = ht.crop_cell(grey, col0_cell)
         has_name_crop = _save_crop(color, name_box, crops_out / f"r{row_idx + 1:02}_name.png", pad=6)
         has_birth_crop = _save_crop(color, birth_box, crops_out / f"r{row_idx + 1:02}_birth.png", pad=6)
 
@@ -391,6 +408,18 @@ def generate(htr_repo: Path, out_dir: Path) -> dict[str, Any]:
                 "input": "1850 Juni 29",
                 "normalized": ht.normalize_date("1850 Juni 29", "year month day").normalized_date,
                 "status": ht.normalize_date("1850 Juni 29", "year month day").status,
+            },
+            "redaction": {
+                "before_src": "/projects/htr-tables/images/redacted_before.jpg",
+                "after_src": "/projects/htr-tables/images/redacted_after.jpg",
+                "redacted_cells": sum("redacted" in c.flags for c in redacted_page.cells),
+                "sample_cell": {
+                    "cell_id": redacted_row24["cell_id"],
+                    "row_index": redacted_row24["row_index"],
+                    "col_index": redacted_row24["col_index"],
+                    "flags": redacted_row24["flags"],
+                    "readings": redacted_row24["readings"],
+                },
             },
         },
         "figures": figures_meta,

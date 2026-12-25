@@ -14,7 +14,7 @@ wheels = [
 [[package]]
 name = "htr-tables"
 version = "0.0.1"
-source = { git = "https://github.com/korv9/htr-tables.git?rev=817874050069b19d4cdcd703f5a48eb64384572a#817874050069b19d4cdcd703f5a48eb64384572a" }
+source = { git = "https://github.com/korv9/htr-tables.git?rev=a2054b89f77535bb7192a649ed17387a7449f2a4#a2054b89f77535bb7192a649ed17387a7449f2a4" }
 dependencies = [
     { name = "numpy" },
     { name = "opencv-python-headless" },
@@ -39,7 +39,7 @@ dev = [
 ]
 
 [package.metadata]
-requires-dist = [{ name = "htr-tables", extras = ["arrow"], git = "https://github.com/korv9/htr-tables.git?rev=817874050069b19d4cdcd703f5a48eb64384572a" }]
+requires-dist = [{ name = "htr-tables", extras = ["arrow"], git = "https://github.com/korv9/htr-tables.git?rev=a2054b89f77535bb7192a649ed17387a7449f2a4" }]
 
 [package.metadata.requires-dev]
 dev = [{ name = "pytest", specifier = ">=9.2.0" }]
