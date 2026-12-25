@@ -29,8 +29,14 @@ test('Other projects links to HTR Tables and interactive sections work', async (
     'Swedish Lion',
   )
 
-  // 04 Pipeline explorer code + output
-  await page.getByRole('button', { name: /5\. (Export|Exportera)/i }).click()
+  // 04 Pipeline explorer code + visual redaction + export output
+  await page.getByRole('button', { name: /5\. (Redact|Maskera)/i }).click()
+  await expect(page.locator('.htr-code-wrap')).toContainText('ht.redact_cells')
+  await expect(page.locator('.htr-output-pre')).toContainText('[MASKERAD]')
+  await expect(
+    page.locator('.htr-redact-preview img[src*="redacted_after.jpg"]'),
+  ).toBeVisible()
+  await page.getByRole('button', { name: /6\. (Export|Exportera)/i }).click()
   await expect(page.locator('.htr-code-wrap')).toContainText(
     'page.write.parquet',
   )

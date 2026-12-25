@@ -43,8 +43,18 @@ def test_referenced_assets_exist_and_respect_license_boundary() -> None:
     assert "unverified" in data["credit"]["disclaimer"].lower()
 
     public_root = PUBLIC_DIR.parents[1]
-    # Check full folio image & all figure/crop files exist
-    for rel in [data["image"]["src"], *(f["src"] for f in data["figures"])]:
+    red = data["pipeline_samples"]["redaction"]
+    assert red["redacted_cells"] == 27
+    assert "redacted" in red["sample_cell"]["flags"]
+    assert red["sample_cell"]["readings"][0]["text"] == "[MASKERAD]"
+
+    # Check full folio image, redaction previews & all figure/crop files exist
+    for rel in [
+        data["image"]["src"],
+        red["before_src"],
+        red["after_src"],
+        *(f["src"] for f in data["figures"]),
+    ]:
         asset = public_root / rel.lstrip("/")
         assert asset.exists(), f"Missing asset: {asset}"
 

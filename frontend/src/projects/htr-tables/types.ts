@@ -114,6 +114,18 @@ export type HtrDemoData = {
       normalized: string
       status: string
     }
+    redaction: {
+      before_src: string
+      after_src: string
+      redacted_cells: number
+      sample_cell: {
+        cell_id: string
+        row_index: number
+        col_index: number
+        flags: string[]
+        readings: { text: string; kind: string; source: string }[]
+      }
+    }
   }
   figures: HtrFigure[]
   evaluation: {

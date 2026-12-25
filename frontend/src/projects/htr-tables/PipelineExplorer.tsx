@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { l } from '../../i18n'
 import type { HtrDemoData } from './types'
 
-type StepId = 'detect' | 'cut' | 'read' | 'normalize' | 'export'
+type StepId = 'detect' | 'cut' | 'read' | 'normalize' | 'redact' | 'export'
 
 type StepSpec = {
   id: StepId
@@ -35,7 +35,7 @@ page = ledger.read_page(image, "07393-f007", "SE_SSA_0032-H07393")
       'Varje cell behåller sin polygon och sitt cell_id när den klipps ut för extern textigenkänning.',
     ],
     code: `cell = page.cells[0]
-crop = ht.cut(image, cell)
+crop = ht.crop_cell(image, cell)
 print(page.cell_id(cell), cell.box, crop.image.shape)`,
   },
   {
@@ -65,6 +65,16 @@ print(date.raw_text, "->", date.normalized_date, date.status)
 # 1850 Juni 29 -> 1850-06-29 valid`,
   },
   {
+    id: 'redact',
+    label: ['Redact', 'Maskera'],
+    note: [
+      'Deterministic PII redaction masks columns or Luhn-valid Swedish personnummer in both data and scan pixels.',
+      'Deterministisk maskering döljer kolumner eller personnummer i både data och bildpixlar.',
+    ],
+    code: `redacted = ht.redact_cells(page, columns=[0], replacement="[MASKERAD]")
+masked = ht.mask_image(image, redacted, padding=4)`,
+  },
+  {
     id: 'export',
     label: ['Export', 'Exportera'],
     note: [
@@ -79,9 +89,11 @@ page.write.page_xml(path="output/page.xml")`,
 
 export default function PipelineExplorer({ data }: { data: HtrDemoData }) {
   const [stepId, setStepId] = useState<StepId>('detect')
+  const [showMasked, setShowMasked] = useState(true)
   const [copied, setCopied] = useState(false)
   const step = STEPS.find((s) => s.id === stepId) ?? STEPS[0]
   const row24 = data.rows[23]
+  const red = data.pipeline_samples.redaction
 
   const copyCode = async () => {
     try {
@@ -117,6 +129,9 @@ export default function PipelineExplorer({ data }: { data: HtrDemoData }) {
       const ex = data.pipeline_samples.date_norm_example
       return `raw_text:        "${ex.input}"\nnormalized_date: "${ex.normalized}"\nstatus:          "${ex.status}"`
     }
+    if (stepId === 'redact') {
+      return JSON.stringify(red.sample_cell, null, 2)
+    }
     return data.pipeline_samples.page_xml_preview
   }
 
@@ -132,8 +147,8 @@ export default function PipelineExplorer({ data }: { data: HtrDemoData }) {
       </h2>
       <p className="htr-lead">
         {l(
-          'Five steps from raw scan to typed records, generated directly by htr-tables.',
-          'Fem steg från rå skanning till typad data, körda direkt med htr-tables.',
+          'Six steps from raw scan to redacted, typed records, run directly with htr-tables.',
+          'Sex steg från rå skanning till maskerad, typad data, körda direkt med htr-tables.',
         )}
       </p>
 
@@ -178,6 +193,49 @@ export default function PipelineExplorer({ data }: { data: HtrDemoData }) {
                 src={row24.name.crop}
                 alt={l('Cut cell crop example', 'Exempel på utklippt cell')}
               />
+            </div>
+          )}
+          {stepId === 'redact' && (
+            <div className="htr-redact-preview">
+              <div
+                className="htr-tabs"
+                style={{ marginTop: 0 }}
+                role="group"
+                aria-label={l('Redaction preview', 'Förhandsvisning maskering')}
+              >
+                <button
+                  type="button"
+                  className="htr-tab"
+                  aria-pressed={showMasked}
+                  onClick={() => setShowMasked(true)}
+                >
+                  {l('Masked (mask_image)', 'Maskerad (mask_image)')}
+                </button>
+                <button
+                  type="button"
+                  className="htr-tab"
+                  aria-pressed={!showMasked}
+                  onClick={() => setShowMasked(false)}
+                >
+                  {l('Original', 'Original')}
+                </button>
+              </div>
+              <div className="htr-inspector-crop">
+                <img
+                  src={showMasked ? red.after_src : red.before_src}
+                  alt={
+                    showMasked
+                      ? l(
+                          'Folio 7 rows 21-26 with name column masked by mask_image',
+                          'Folio 7 rad 21-26 med namnkolumn maskerad av mask_image',
+                        )
+                      : l(
+                          'Unmasked folio 7 rows 21-26',
+                          'Omaskerad folio 7 rad 21-26',
+                        )
+                  }
+                />
+              </div>
             </div>
           )}
           <pre className="htr-output-pre">
