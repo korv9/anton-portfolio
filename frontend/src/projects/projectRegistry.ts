@@ -79,10 +79,40 @@ export const PROJECTS: ProjectEntry[] = [
     code: 'https://github.com/korv9/anton-portfolio/blob/main/docs/products/jobs/job-assistant.md',
     pages: ['jobbricks'],
   },
+  {
+    id: 'htr-tables',
+    title: t('HTR Tables', 'HTR Tables'),
+    descriptor: t(
+      'Från historisk handskrift i tabeller till spårbar, strukturerad data.',
+      'From historical handwritten tables to traceable, structured data.',
+    ),
+    summary: t(
+      'Modellagnostiskt Python-bibliotek för tabelldetektion, cellutklipp, datumtolkning och export till Arrow, Parquet och PAGE XML.',
+      'Model-agnostic Python library for table cell detection, crop extraction, date normalization and export to Arrow, Parquet and PAGE XML.',
+    ),
+    question: t(
+      'Hur bevarar man kopplingen mellan varje tolkad handskriven cell och dess exakta plats i originalhandlingen?',
+      'How do you keep every transcribed handwritten value tied to its exact location on the archival scan?',
+    ),
+    built: t(
+      'Python-bibliotek med CPU-detektion, HTRflow-adapter, datumvalidering och export till JSON, JSONL, CSV, Parquet och PAGE XML.',
+      'Python library with CPU detection, HTRflow adapter, date validation and export to JSON, JSONL, CSV, Parquet and PAGE XML.',
+    ),
+    result: t(
+      'Interaktiv demo på Rotemansarkivet folio 7 med 189 detekterade celler, spårbar tabell och publicerade utvärderingsresultat.',
+      'Interactive demo on Rotemansarkivet folio 7 with 189 detected cells, traceable table view and published evaluation results.',
+    ),
+    tech: ['Python', 'OpenCV', 'HTRflow', 'Apache Arrow', 'Parquet'],
+    href: '#htr-tables',
+    category: 'ai',
+    status: 'live',
+    code: 'https://github.com/korv9/htr-tables',
+    pages: ['htr-tables'],
+  },
 ]
 
-/** The projects on the projects page and in the rail, in order (site/ProjectRail.tsx). */
-export const PROJECT_GROUPS = [{ label: 'Projects', ids: ['jobbricks'] }]
+/** The projects on the projects page (#projects), in order. */
+export const PROJECT_GROUPS = [{ label: 'Other projects', ids: ['htr-tables'] }]
 
 /** The project a route belongs to, if any. */
 export function projectForRoute(

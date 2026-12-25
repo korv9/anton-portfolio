@@ -5,7 +5,7 @@
  */
 import { useEffect, useRef, useState } from 'react'
 
-export type Page = 'home' | 'projects' | 'jobbricks' | 'platform'
+export type Page = 'home' | 'projects' | 'jobbricks' | 'platform' | 'htr-tables'
 
 export type NavState = {
   /** Monotonic depth inside the SPA session (0 on initial load / direct URL / refresh). */
@@ -32,6 +32,7 @@ const PAGES: Record<string, Page> = {
   '#utbildning': 'home',
   '#projects': 'projects',
   '#jobbricks': 'jobbricks',
+  '#htr-tables': 'htr-tables',
 }
 const MOVED: Record<string, string> = {
   '#jobs': '#jobbricks',

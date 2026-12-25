@@ -14,6 +14,7 @@ import './site/editorial.css'
 const ProjectsHub = lazy(() => import('./projects/ProjectsHub'))
 const PlatformPage = lazy(() => import('./platform/PlatformPage'))
 const JobBricksPage = lazy(() => import('./jobs/JobAssistantPage'))
+const HtrTablesPage = lazy(() => import('./projects/htr-tables/HtrTablesPage'))
 
 export default function App() {
   const route = useRoute()
@@ -98,6 +99,7 @@ export default function App() {
                 {page === 'platform' && <PlatformPage route={route} />}
                 {page === 'projects' && <ProjectsHub />}
                 {page === 'jobbricks' && <JobBricksPage route={route} />}
+                {page === 'htr-tables' && <HtrTablesPage />}
               </Suspense>
             </ProjectStructure>
           </PageBoundary>

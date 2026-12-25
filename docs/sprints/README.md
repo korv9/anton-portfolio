@@ -31,3 +31,9 @@ For process rules, see [METHODOLOGY.md](METHODOLOGY.md); for the record format, 
 | [3.13](jobbricks/3.13-overview-rework.md) | Overview Rework, Interactive Product Storytelling & Product Positioning | `PRODUCTION_VERIFIED` | `production_verified` | `VERIFIED` | `c52da0bcbc56` | New Overview with one brick wall that rearranges, live numbers, a CV example and contracts beside related jobs. Actions usable on a phone after 0.7 s instead of 2.9 s. SNI 2025 industry names corrected. Delivered with 3.12.1. |
 
 *(Note: Pre-sprint foundational PRs `#371` Warehouse Refactor `95→77` tables and `#372` Audit Bug Fixes `#3–#14` are documented in Git history on `2026-12-17`.)*
+
+## HTR Tables
+
+| Sprint | Title | Status | Delivery Target | Confidence | Merged / PRs | Summary |
+|---|---|---|---|---|---|---|
+| [1.0](htr-tables/1.0-interactive-demo.md) | HTR Tables Interactive Demo & Consumer Library Test | `VERIFIED` | `local` | `VERIFIED` | — | Isolated `demos/htr-tables/` consumer test of `korv9/htr-tables@8178740`, asset generator, `#projects` update, and minimalist light-theme `#htr-tables` demo (`verify:full` 11/11 PASS). |

@@ -4,6 +4,8 @@ Active multi-project handover. Replace stale lines instead of appending history 
 Sprint history lives in [docs/sprints/README.md](../sprints/README.md); owner project overview is in [PROJECTS.md](PROJECTS.md).
 
 ## Active Work
+- **htr-tables** (`main` working tree, `2026-12-25`):
+  - `2026-12-25 [LOCAL]` Sprint 1.0 `VERIFIED` locally (`verify:full` 11/11 PASS, `check_docs_workflow` PASS): isolated `demos/htr-tables/` consumer test of `korv9/htr-tables@8178740`, generated Rotemansarkivet folio 7 assets + 5 public figures, updated `#projects` (*Other projects*) and built minimalist light-theme `#htr-tables` demo (`sv`/`en`). Awaiting owner visual review & commit/PR decision. See [1.0-interactive-demo.md](../sprints/htr-tables/1.0-interactive-demo.md).
 - **engineering-workflow** (`main` at `ba5c88d7`, PRs `#381` & `#382` merged `2026-12-20`):
   - `2026-12-20 [DOCS]` Canonical `AGENTS.md` + `CLAUDE.md`/`GEMINI.md` shims, `.claude/skills/sprint/SKILL.md`, `docs/sprints/`, `docs/adr/`, and `scripts/check_docs_workflow.py` merged to `main`.
 - **jobBricks** (`main` at `cbfb26a6`, release `c52da0bcbc56` activated `2026-12-24T01:47:04Z`):
