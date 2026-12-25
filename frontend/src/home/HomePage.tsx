@@ -1,321 +1,354 @@
 /**
- * The start page, about Anton for a recruiter: the signature, name, role and links on the first
- * screen, then About with the contact links, selected work, experience above education, and the
- * way on to the projects (#projects).
+ * Minimalist typographic personal portfolio homepage.
+ * Desktop: balanced two-column composition (sticky typographic navigation + editorial content).
+ * Mobile: single-column interactive typographic index with inline section expansion.
  */
-import { useEffect, useRef, useState } from 'react'
-import Lenis from 'lenis'
-import 'lenis/dist/lenis.css'
+import { useEffect, useState } from 'react'
 import { profile } from '../content'
-import { ABOUT, FEATURED_PROJECT } from './content'
-import { l, currentLocale } from '../i18n'
+import { currentLocale, l, type Locale } from '../i18n'
+import { setHashParams } from '../router'
 import { CvButton } from '../site/CvViewer'
-import { scrollToElement } from '../ui/scrollTo'
-import {
-  ADDITIONAL,
-  ADDITIONAL_EDUCATION,
-  EDUCATION,
-  EXPERIENCE,
-  THESIS,
-  type Bilingual,
-} from './orbitContent'
 import LanguageToggle from '../site/LanguageToggle'
-import {
-  Brick,
-  BrickCluster,
-  BrickModal,
-  type BrickModalData,
-} from '../ui/bricks'
-import Signature from './Signature'
+import { useJsTheme } from '../jobs/theme'
+import { ABOUT_PARAGRAPHS, type Bilingual } from './content'
+import { EDUCATION, EXPERIENCE, THESIS } from './orbitContent'
 import './home.css'
+
+type Section = 'about' | 'experience' | 'education'
+
+const GITHUB = 'https://github.com/korv9'
+const MOBILE_QUERY = '(max-width: 859px)'
 
 const b = (text: Bilingual) => l(text.en, text.sv)
 
-/** The sections a global address points at; the header's links scroll to them. */
-const SECTIONS = ['#kontakt', '#om-mig', '#erfarenhet', '#utbildning']
-const GITHUB = 'https://github.com/korv9'
-
-function Identity() {
-  return (
-    <section
-      className="home-screen home-identity"
-      id="start"
-      aria-labelledby="home-name"
-    >
-      <div className="home-mark">
-        <Signature />
-        <div className="home-byline">
-          <h1 id="home-name" className="home-name">
-            Anton Ernstsson
-          </h1>
-          <p className="home-role">
-            {l(
-              'Junior Software Developer · Data & AI',
-              'Junior mjukvaruutvecklare · Data & AI',
-            )}
-          </p>
-        </div>
-      </div>
-      <nav
-        className="home-hero-dock"
-        aria-label={l('Quick actions', 'Snabbval')}
-      >
-        <a
-          className="home-hero-action home-hero-action-primary"
-          href="#jobbricks"
-        >
-          jobBricks <span aria-hidden="true">→</span>
-        </a>
-        <a className="home-hero-action" href="#platform">
-          Data Platform <span aria-hidden="true">→</span>
-        </a>
-        <a className="home-hero-action" href="#projects">
-          {l('Other projects', 'Övriga projekt')}{' '}
-          <span aria-hidden="true">↗</span>
-        </a>
-        {profile.cv && <CvButton label="CV" />}
-        <a className="home-hero-action" href="#om-mig">
-          {l('About me', 'Om mig')} <span aria-hidden="true">↓</span>
-        </a>
-      </nav>
-    </section>
-  )
+const SECTION_TO_HASH: Record<Section, string> = {
+  about: '#start',
+  experience: '#erfarenhet',
+  education: '#utbildning',
 }
 
-/** The email and profiles, directly under the About paragraphs. */
-function Contact() {
+function sectionFromPath(path: string): Section {
+  if (path === '#erfarenhet') return 'experience'
+  if (path === '#utbildning') return 'education'
+  return 'about'
+}
+
+function useIsMobile(): boolean {
+  const [mobile, setMobile] = useState(() =>
+    typeof window !== 'undefined'
+      ? window.matchMedia(MOBILE_QUERY).matches
+      : false,
+  )
+  useEffect(() => {
+    const mq = window.matchMedia(MOBILE_QUERY)
+    const onChange = (event: MediaQueryListEvent) => setMobile(event.matches)
+    setMobile(mq.matches)
+    mq.addEventListener('change', onChange)
+    return () => mq.removeEventListener('change', onChange)
+  }, [])
+  return mobile
+}
+
+function AboutBody({ showName }: { showName: boolean }) {
   return (
-    <div className="home-contact" id="kontakt">
-      <nav
-        className="home-links"
-        aria-label={l('CV and profiles', 'CV och profiler')}
-      >
-        {profile.cv && <CvButton />}
-        {profile.email && (
-          <a href={`mailto:${profile.email}`}>{l('Email me', 'Mejla mig')}</a>
-        )}
-        {profile.linkedin && (
-          <a href={profile.linkedin} target="_blank" rel="noreferrer">
-            LinkedIn
-          </a>
-        )}
-        <a href={GITHUB} target="_blank" rel="noreferrer">
-          GitHub
-        </a>
-        <LanguageToggle />
-      </nav>
+    <div className="home-about">
+      {showName && (
+        <h1 id="home-name" className="home-name">
+          Anton Ernstsson
+        </h1>
+      )}
+      <div className="home-about-copy">
+        {ABOUT_PARAGRAPHS.map((paragraph, index) => (
+          <p
+            key={index}
+            className={index === 0 ? 'home-about-lead' : 'home-about-paragraph'}
+          >
+            {b(paragraph)}
+          </p>
+        ))}
+      </div>
     </div>
   )
 }
 
-/** About (airy Overview intro), then Map-style brick clusters powered by ui/bricks. */
-function Profile() {
-  const [openBrick, setOpenBrick] = useState<BrickModalData | null>(null)
-
+function ExperienceBody() {
   return (
-    <section
-      className="home-screen home-profile"
-      aria-label={l('Profile', 'Profil')}
+    <div className="home-entries">
+      {EXPERIENCE.map((entry) => (
+        <article key={entry.org} className="home-entry">
+          <header className="home-entry-head">
+            <h2 className="home-entry-title">{entry.org}</h2>
+            <p className="home-entry-role">
+              {b(entry.role)}
+              {entry.kind ? ` · ${b(entry.kind)}` : ''}
+            </p>
+            <p className="home-entry-period">{b(entry.period)}</p>
+          </header>
+          <ul className="home-entry-points">
+            {entry.points.map((point, index) => (
+              <li key={index}>{b(point)}</li>
+            ))}
+          </ul>
+          {entry.tech && (
+            <p className="home-entry-tech">{entry.tech.join(' · ')}</p>
+          )}
+        </article>
+      ))}
+    </div>
+  )
+}
+
+function EducationBody() {
+  return (
+    <div className="home-entries">
+      <article className="home-entry">
+        <header className="home-entry-head">
+          <h2 className="home-entry-title">{EDUCATION[0].institution}</h2>
+          <p className="home-entry-role">{b(EDUCATION[0].program)}</p>
+          <p className="home-entry-period">{EDUCATION[0].period}</p>
+        </header>
+        <p className="home-entry-text">{b(EDUCATION[0].description)}</p>
+      </article>
+
+      <article className="home-entry">
+        <header className="home-entry-head">
+          <h2 className="home-entry-title">{b(THESIS.title)}</h2>
+          <p className="home-entry-period">{b(THESIS.subtitle)}</p>
+        </header>
+        <div className="home-entry-copy">
+          {THESIS.paragraphs.map((paragraph, index) => (
+            <p key={index} className="home-entry-text">
+              {b(paragraph)}
+            </p>
+          ))}
+        </div>
+      </article>
+
+      <article className="home-entry">
+        <header className="home-entry-head">
+          <h2 className="home-entry-title">{EDUCATION[1].institution}</h2>
+          <p className="home-entry-role">{b(EDUCATION[1].program)}</p>
+          <p className="home-entry-period">{EDUCATION[1].period}</p>
+        </header>
+        <p className="home-entry-text">{b(EDUCATION[1].description)}</p>
+      </article>
+    </div>
+  )
+}
+
+function SiteControls() {
+  const [theme, setTheme] = useJsTheme()
+  const nextTheme = theme === 'dark' ? 'light' : 'dark'
+  return (
+    <div
+      className="home-controls"
+      role="group"
+      aria-label={l('Display preferences', 'Visningsinställningar')}
     >
-      {/* Airy Overview-style intro: large floating text, zero heavy box */}
-      <div className="home-intro" id="om-mig" lang={currentLocale()}>
-        <p className="home-about-lead">{l(ABOUT[0].en, ABOUT[0].sv)}</p>
-        <Contact />
+      <LanguageToggle />
+      <button
+        type="button"
+        className="home-control-btn"
+        aria-label={
+          theme === 'dark'
+            ? l('Switch to light mode', 'Byt till ljust läge')
+            : l('Switch to dark mode', 'Byt till mörkt läge')
+        }
+        aria-pressed={theme === 'light'}
+        onClick={() => setTheme(nextTheme)}
+      >
+        {theme === 'dark' ? l('Light', 'Ljust') : l('Dark', 'Mörkt')}
+      </button>
+    </div>
+  )
+}
+
+function ProjectAndContactGroups() {
+  return (
+    <>
+      <div className="home-nav-group">
+        <a className="home-nav-item" href="#jobbricks">
+          jobBricks
+        </a>
+        <a className="home-nav-item" href="#platform">
+          Data Platform
+        </a>
+        <a className="home-nav-item" href="#htr-tables">
+          HTR Tables
+        </a>
       </div>
 
-      {/* Map-style brick clusters in open space */}
-      <div className="home-clusters">
-        <BrickCluster
-          id="erfarenhet"
-          title={l('Experience', 'Erfarenhet')}
-          count={EXPERIENCE.length + 1}
-          rows={[
-            EXPERIENCE.map((job) => (
-              <Brick
-                key={job.org}
-                tone="mid"
-                title={job.role}
-                subtitle={job.org}
-                tags={job.tech.slice(0, 3)}
-                metric={job.org === 'Avtalat' ? '2026' : '25–26'}
-                onClick={() =>
-                  setOpenBrick({
-                    tone: 'mid',
-                    title: job.role,
-                    subtitle: `${job.org} · ${b(job.kind)}`,
-                    period: b(job.period),
-                    parts: job.parts.map((p) => ({
-                      heading: b(p.heading),
-                      text: b(p.text),
-                    })),
-                    tech: job.tech,
-                  })
-                }
-              />
-            )),
-            [
-              <Brick
-                key={ADDITIONAL.org}
-                tone="none"
-                title={b(ADDITIONAL.role)}
-                subtitle={ADDITIONAL.org}
-                tags={[l('Operations', 'Drift & QA')]}
-                metric={l('22–now', '22–nu')}
-                onClick={() =>
-                  setOpenBrick({
-                    tone: 'none',
-                    title: b(ADDITIONAL.role),
-                    subtitle: ADDITIONAL.org,
-                    period: b(ADDITIONAL.period),
-                    summary: b(ADDITIONAL.text),
-                  })
-                }
-              />,
-            ],
-          ]}
-        />
-
-        <BrickCluster
-          id="utbildning"
-          title={l('Education', 'Utbildning')}
-          count={EDUCATION.length + 2}
-          rows={[
-            [
-              ...EDUCATION.map((e) => (
-                <Brick
-                  key={e.school}
-                  tone="junior"
-                  title={b(e.title)}
-                  subtitle={e.school}
-                  tags={['Python', 'AI', 'Fullstack']}
-                  metric="24–26"
-                  onClick={() =>
-                    setOpenBrick({
-                      tone: 'junior',
-                      title: b(e.title),
-                      subtitle: e.school,
-                      period: e.period,
-                      summary: b(e.note),
-                      tech: ['Python', 'Machine Learning', 'Fullstack', 'SQL'],
-                    })
-                  }
-                />
-              )),
-              <Brick
-                key="thesis"
-                tone="senior"
-                title={l('Degree project · NLP', 'Examensarbete · NLP')}
-                subtitle={b(THESIS.kind)}
-                tags={THESIS.tech.slice(0, 3)}
-                metric="2026"
-                onClick={() =>
-                  setOpenBrick({
-                    tone: 'senior',
-                    title: b(THESIS.title),
-                    subtitle: b(THESIS.kind),
-                    period: '2026',
-                    parts: THESIS.parts.map((p) => ({
-                      heading: b(p.heading),
-                      text: b(p.text),
-                    })),
-                    tech: THESIS.tech,
-                  })
-                }
-              />,
-            ],
-            [
-              <Brick
-                key={ADDITIONAL_EDUCATION.school}
-                tone="none"
-                title={l('Social Work', 'Socionomprogrammet')}
-                subtitle={ADDITIONAL_EDUCATION.school}
-                tags={[l('Social science', 'Samhällsvetenskap')]}
-                metric="21–22"
-                onClick={() =>
-                  setOpenBrick({
-                    tone: 'none',
-                    title: b(ADDITIONAL_EDUCATION.title),
-                    subtitle: ADDITIONAL_EDUCATION.school,
-                    period: ADDITIONAL_EDUCATION.period,
-                    summary: b(ADDITIONAL_EDUCATION.text),
-                  })
-                }
-              />,
-            ],
-          ]}
-        />
-
-        <BrickCluster
-          id="featured-project"
-          title={b(FEATURED_PROJECT.eyebrow)}
-          count={1}
-          rows={[
-            [
-              <Brick
-                key="jobbricks"
-                tone="junior"
-                title={b(FEATURED_PROJECT.title)}
-                subtitle={l(
-                  'Job search & data platform for Swedish IT roles',
-                  'Jobbsök & dataplattform för svenska IT-roller',
-                )}
-                tags={['DuckDB', 'dbt', 'React']}
-                metric="5 000+"
-                metricUnit="→"
-                href="#jobbricks"
-              />,
-            ],
-          ]}
-        />
+      <div className="home-nav-group">
+        {profile.cv && <CvButton label="CV" />}
+        <a
+          className="home-nav-item"
+          href={GITHUB}
+          target="_blank"
+          rel="noopener noreferrer"
+        >
+          GitHub
+        </a>
+        {profile.linkedin && (
+          <a
+            className="home-nav-item"
+            href={profile.linkedin}
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            LinkedIn
+          </a>
+        )}
+        {profile.email && (
+          <a className="home-nav-item" href={`mailto:${profile.email}`}>
+            {l('Email', 'E-post')}
+          </a>
+        )}
       </div>
-
-      <BrickModal data={openBrick} onClose={() => setOpenBrick(null)} />
-    </section>
+    </>
   )
 }
 
 export default function HomePage({ path }: { path: string }) {
-  // Slow, eased wheel scrolling on the start page only; touch keeps the native feel, reduced
-  // motion keeps plain scrolling, and scrolling boxes (the CV viewer) scroll on their own.
-  const lenis = useRef<Lenis | null>(null)
-  useEffect(() => {
-    if (matchMedia('(prefers-reduced-motion: reduce)').matches) return
-    const smooth = new Lenis({
-      autoRaf: true,
-      lerp: 0.1,
-      allowNestedScroll: true,
-    })
-    lenis.current = smooth
-    return () => {
-      smooth.destroy()
-      lenis.current = null
-    }
-  }, [])
+  const locale: Locale = currentLocale()
+  const isMobile = useIsMobile()
+  const routeSection = sectionFromPath(path)
 
-  // A section address (from the header, the footer or a shared link) scrolls to its section:
-  // a glide within the page, a jump when the page opens on it.
-  const last = useRef<string | null>(null)
+  // Mobile allows collapsing the active section without losing URL compatibility.
+  const [mobileCollapsed, setMobileCollapsed] = useState(false)
   useEffect(() => {
-    const glide = last.current !== null && last.current !== path
-    last.current = path
-    if (!SECTIONS.includes(path)) return
-    const frame = requestAnimationFrame(() => {
-      const el = document.getElementById(path.slice(1))
-      if (glide && el && lenis.current)
-        lenis.current.scrollTo(el, { offset: -100, duration: 1.4 })
-      else scrollToElement(el, { glide })
-    })
-    return () => cancelAnimationFrame(frame)
+    setMobileCollapsed(false)
   }, [path])
+
+  const sections: { id: Section; label: string }[] = [
+    { id: 'about', label: l('About', 'Om mig') },
+    { id: 'experience', label: l('Experience', 'Erfarenhet') },
+    { id: 'education', label: l('Education', 'Utbildning') },
+  ]
+
+  const selectDesktopSection = (next: Section) => {
+    if (next === routeSection) return
+    setHashParams(SECTION_TO_HASH[next], new URLSearchParams(), true)
+    if (window.scrollY > 0) {
+      window.scrollTo({ top: 0, behavior: 'instant' })
+    }
+  }
+
+  const toggleMobileSection = (next: Section) => {
+    if (next === routeSection && !mobileCollapsed) {
+      setMobileCollapsed(true)
+      return
+    }
+    setMobileCollapsed(false)
+    if (next !== routeSection) {
+      setHashParams(SECTION_TO_HASH[next], new URLSearchParams(), true)
+    }
+  }
+
+  if (isMobile) {
+    const expandedSection = mobileCollapsed ? null : routeSection
+    return (
+      <div className="home home-mobile" lang={locale}>
+        <header className="home-mobile-header">
+          <h1 id="home-name" className="home-name">
+            Anton Ernstsson
+          </h1>
+        </header>
+
+        <nav
+          className="home-nav"
+          aria-label={l('Portfolio navigation', 'Portfolionavigation')}
+        >
+          <div className="home-nav-group">
+            {sections.map((section) => {
+              const expanded = expandedSection === section.id
+              const panelId = `home-mobile-panel-${section.id}`
+              return (
+                <div key={section.id} className="home-mobile-section">
+                  <button
+                    type="button"
+                    className="home-nav-item"
+                    aria-expanded={expanded}
+                    aria-controls={panelId}
+                    data-active={expanded || undefined}
+                    onClick={() => toggleMobileSection(section.id)}
+                  >
+                    {section.label}
+                  </button>
+                  {expanded && (
+                    <div id={panelId} className="home-mobile-panel">
+                      {section.id === 'about' && <AboutBody showName={false} />}
+                      {section.id === 'experience' && <ExperienceBody />}
+                      {section.id === 'education' && <EducationBody />}
+                    </div>
+                  )}
+                </div>
+              )
+            })}
+          </div>
+
+          <ProjectAndContactGroups />
+        </nav>
+
+        <footer className="home-mobile-footer">
+          <SiteControls />
+        </footer>
+      </div>
+    )
+  }
+
   return (
-    <div className="home" lang={currentLocale()}>
-      <Identity />
-      <Profile />
-      <footer className="home-cta">
-        <a className="home-cta-link" href="#jobbricks">
-          {b(FEATURED_PROJECT.cta)} <span aria-hidden="true">→</span>
-        </a>
-      </footer>
+    <div className="home home-desktop" lang={locale}>
+      <div className="home-layout">
+        <aside className="home-rail">
+          <nav
+            className="home-nav"
+            aria-label={l('Portfolio navigation', 'Portfolionavigation')}
+          >
+            <div className="home-nav-group">
+              {sections.map((section) => {
+                const active = routeSection === section.id
+                return (
+                  <button
+                    key={section.id}
+                    type="button"
+                    className="home-nav-item"
+                    aria-current={active ? 'page' : undefined}
+                    aria-pressed={active}
+                    data-active={active || undefined}
+                    onClick={() => selectDesktopSection(section.id)}
+                  >
+                    {section.label}
+                  </button>
+                )
+              })}
+            </div>
+
+            <ProjectAndContactGroups />
+          </nav>
+
+          <SiteControls />
+        </aside>
+
+        <section
+          className="home-content"
+          aria-live="polite"
+          aria-label={
+            sections.find((s) => s.id === routeSection)?.label ??
+            l('About', 'Om mig')
+          }
+        >
+          {routeSection !== 'about' && (
+            <h1 id="home-name" className="home-sr-only">
+              Anton Ernstsson
+            </h1>
+          )}
+          <div key={routeSection} className="home-panel">
+            {routeSection === 'about' && <AboutBody showName />}
+            {routeSection === 'experience' && <ExperienceBody />}
+            {routeSection === 'education' && <EducationBody />}
+          </div>
+        </section>
+      </div>
     </div>
   )
 }
