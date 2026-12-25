@@ -25,15 +25,17 @@ def test_mart_source_performance_metrics_on_synthetic_dataset():
     # Job 1: Platsbanken (first, latency 2h) + ATS (second, latency 6h) -> shared
     # Job 2: Platsbanken only (exclusive, latency 4h)
     # Job 3: JSearch only (exclusive, latency 10h)
+    # Job 4: Non-IT ATS listing (data_it = false) -> must be excluded from Data/IT metrics
     con.execute("""
         create table int_canonical_jobs (
             canonical_job_id varchar, published_at varchar, first_seen_at varchar,
-            source_count bigint, data_quality_score double
+            source_count bigint, data_quality_score double, data_it boolean
         );
         insert into int_canonical_jobs values
-            ('j1', '2026-12-06T08:00:00', '2026-12-06T10:00:00', 2, 1.0),
-            ('j2', '2026-12-06T08:00:00', '2026-12-06T12:00:00', 1, 0.8),
-            ('j3', '2026-12-06T08:00:00', '2026-12-06T18:00:00', 1, 0.6);
+            ('j1', '2026-12-06T08:00:00', '2026-12-06T10:00:00', 2, 1.0, true),
+            ('j2', '2026-12-06T08:00:00', '2026-12-06T12:00:00', 1, 0.8, true),
+            ('j3', '2026-12-06T08:00:00', '2026-12-06T18:00:00', 1, 0.6, true),
+            ('j4', '2026-12-06T08:00:00', '2026-12-06T14:00:00', 1, 0.7, false);
 
         create table fact_job_ad (
             canonical_job_id varchar, source varchar, external_job_id varchar,
@@ -43,7 +45,8 @@ def test_mart_source_performance_metrics_on_synthetic_dataset():
             ('j1', 'platsbanken', 'pb-1', '2026-12-06T10:00:00', '2026-12-06'),
             ('j1', 'ats', 'ats-1', '2026-12-06T14:00:00', '2026-12-06'),
             ('j2', 'platsbanken', 'pb-2', '2026-12-06T12:00:00', '2026-12-06'),
-            ('j3', 'jsearch', 'js-3', '2026-12-06T18:00:00', '2026-12-06');
+            ('j3', 'jsearch', 'js-3', '2026-12-06T18:00:00', '2026-12-06'),
+            ('j4', 'ats', 'ats-non-it', '2026-12-06T14:00:00', '2026-12-06');
 
         create table int_source_runs (source_id varchar, run_day date, outcome varchar);
         insert into int_source_runs values

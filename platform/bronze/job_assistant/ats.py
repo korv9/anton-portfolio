@@ -62,7 +62,8 @@ HAND = Path(__file__).with_name("ats_boards.csv")
 BOARD = re.compile(
     r"https://(?:(?P<teamtailor>[\w-]+)\.teamtailor\.com"
     r"|(?:boards|job-boards)(?:\.eu)?\.greenhouse\.io/(?:embed/job_board\?for=)?(?P<greenhouse>[\w-]+)"
-    r"|jobs(?:\.eu)?\.lever\.co/(?P<lever>[\w-]+)"
+    r"|jobs\.eu\.lever\.co/(?P<lever_eu>[\w-]+)"
+    r"|jobs\.lever\.co/(?P<lever>[\w-]+)"
     r"|jobs\.ashbyhq\.com/(?P<ashby>[\w.-]+)"
     r"|(?:jobs|careers)\.smartrecruiters\.com/(?P<smartrecruiters>[\w-]+)"
     r"|(?P<recruitee>[\w-]+)\.recruitee\.com"
@@ -115,13 +116,16 @@ SWEDEN = re.compile(
 )
 
 
+MULTI_LOCATION_PLACEHOLDER = re.compile(r"^\d+\s+locations?$", re.I)
+
+
 def is_sweden(location: str | None, country: str | None) -> bool | None:
-    """Structured country takes precedence over text matching; returns None when both are missing."""
+    """Structured country takes precedence over text matching; returns None when both are missing or ambiguous."""
     c = (country or "").strip()
     if c:
         return c.casefold() in SWEDEN_COUNTRIES
     loc = (location or "").strip()
-    if not loc:
+    if not loc or MULTI_LOCATION_PLACEHOLDER.match(loc):
         return None
     return bool(SWEDEN.search(loc))
 
@@ -484,6 +488,7 @@ FEEDS = {
     "teamtailor_custom": ("https://{slug}/jobs.rss", teamtailor),
     "greenhouse": ("https://boards-api.greenhouse.io/v1/boards/{slug}/jobs?content=true", greenhouse),
     "lever": ("https://api.lever.co/v0/postings/{slug}?mode=json", lever),
+    "lever_eu": ("https://api.eu.lever.co/v0/postings/{slug}?mode=json", lever),
     "ashby": ("https://api.ashbyhq.com/posting-api/job-board/{slug}?includeCompensation=true", ashby),
     "smartrecruiters": ("https://api.smartrecruiters.com/v1/companies/{slug}/postings?country=se&limit=100",
                         smartrecruiters),
@@ -831,12 +836,21 @@ def read_board_conditional(
     try:
         if system in ROBOTS_CHECKED and not feed_open(http, url, resolve_dns=resolve_dns):
             raise RobotsDisallowed("robots.txt disallows this feed")
-        response = _get_with_retry(
-            http,
-            url,
-            etag=prev.get("etag"),
-            last_modified=prev.get("last_modified"),
-        )
+        try:
+            response = _get_with_retry(
+                http,
+                url,
+                etag=prev.get("etag"),
+                last_modified=prev.get("last_modified"),
+            )
+        except Exception as first_err:
+            # Legacy Lever boards discovered before EU split may be stored as lever/<slug>;
+            # retry Lever EU automatically when US returns 404.
+            if system == "lever" and getattr(getattr(first_err, "response", None), "status_code", None) == 404:
+                url = FEEDS["lever_eu"][0].format(slug=slug)
+                response = _get_with_retry(http, url)
+            else:
+                raise
         if getattr(response, "status_code", None) == 304:
             etag, lm = _resp_cache_headers(response)
             if etag and prev.get("etag") and etag != prev["etag"]:

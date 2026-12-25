@@ -62,14 +62,28 @@ by_sni as (
 by_occupation as (
     select
         'occupation' as dimension_type,
-        r.occupation as dimension_key,
-        count(distinct c.canonical_job_id)::bigint as measured_canonical_jobs,
-        0::bigint as non_platsbanken_jobs,
-        count(distinct r.ad_id)::bigint as official_reference_ads
-    from official_ref as r
-    left join {{ ref('dim_job') }} as c
-      on c.canonical_job_id = r.ad_id and c.current_status = 'open'
-    group by 1, 2
+        coalesce(c.occupation, r.occupation) as dimension_key,
+        coalesce(c.measured_canonical_jobs, 0)::bigint as measured_canonical_jobs,
+        coalesce(c.non_platsbanken_jobs, 0)::bigint as non_platsbanken_jobs,
+        coalesce(r.official_reference_ads, 0)::bigint as official_reference_ads
+    from (
+        select
+            coalesce(nullif(trim(f.occupation), ''), 'Okänt yrke') as occupation,
+            count(distinct c.canonical_job_id) as measured_canonical_jobs,
+            count(distinct c.canonical_job_id) filter (where c.canonical_source <> 'platsbanken') as non_platsbanken_jobs
+        from {{ ref('dim_job') }} as c
+        join {{ ref('fact_job_ad') }} as f
+          on f.canonical_job_id = c.canonical_job_id
+        where c.current_status = 'open'
+          and c.is_data_it
+          and nullif(trim(f.occupation), '') is not null
+        group by 1
+    ) as c
+    full outer join (
+        select occupation, count(*) as official_reference_ads
+        from official_ref
+        group by 1
+    ) as r on c.occupation = r.occupation
 ),
 unioned as (
     select * from by_region
