@@ -177,6 +177,7 @@ export default function GroupBar({
     query.graduate ||
     query.no_clearance ||
     query.has_contract ||
+    query.source ||
     query.org ||
     query.q,
   )
@@ -194,6 +195,7 @@ export default function GroupBar({
         graduate: '',
         no_clearance: '',
         has_contract: '',
+        source: '',
         org: '',
         q: '',
         groups: '',

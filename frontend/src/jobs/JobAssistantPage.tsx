@@ -226,6 +226,7 @@ export default function JobAssistantPage({ route }: { route: Route }) {
     route.params.has('work') ||
     route.params.has('level') ||
     route.params.has('hire') ||
+    route.params.has('source') ||
     route.params.has('org') ||
     route.params.has('view') ||
     route.params.has('group') ||

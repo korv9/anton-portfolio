@@ -8,6 +8,8 @@ import type {
   Row,
 } from '../../src/jobs/model.ts'
 import { SNI_SECTIONS } from '../../src/jobs/grouping.ts'
+import { DEFAULT_QUERY, search, sourceOf } from '../../src/jobs/query.ts'
+import { NO_ROLE, rolesOf } from '../../src/jobs/roles.ts'
 import {
   awardCount,
   bricksOf,
@@ -184,4 +186,21 @@ test('industry names follow SNI 2025, the version the register is read in', () =
   assert.equal(SNI_SECTIONS.L[0], 'Finance & insurance')
   assert.equal(SNI_SECTIONS.O[0], 'Administrative & staffing')
   assert.equal(SNI_SECTIONS.P[0], 'Public administration & defence')
+})
+
+test('source filter and unclassified role filter match Overview counts exactly', () => {
+  const rows = [
+    row('1', from('platsbanken')),
+    row('2', from('platsbanken', 'ats')),
+    row('3', from('ats')),
+    row('4', { ...from('jsearch'), facts: { role: 'data_engineering' } }),
+  ]
+  assert.equal(sourceOf(rows[0]), 'board')
+  assert.equal(sourceOf(rows[1]), 'both')
+  assert.equal(sourceOf(rows[2]), 'outside')
+  assert.equal(search(rows, { ...DEFAULT_QUERY, source: 'outside' }).length, 2)
+  assert.equal(search(rows, { ...DEFAULT_QUERY, source: 'board' }).length, 1)
+  assert.equal(search(rows, { ...DEFAULT_QUERY, source: 'both' }).length, 1)
+  assert.deepEqual(rolesOf(NO_ROLE), [NO_ROLE])
+  assert.equal(search(rows, { ...DEFAULT_QUERY, role: NO_ROLE }).length, 3)
 })

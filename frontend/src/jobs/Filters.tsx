@@ -43,6 +43,15 @@ const NAMES: Record<
       intermediary: ['Consultancy or staffing firm', 'Konsult eller bemanning'],
     },
   },
+  source: {
+    label: ['Source', 'Källa'],
+    any: ['All sources', 'Alla källor'],
+    options: {
+      outside: ['Outside Platsbanken', 'Utanför Platsbanken'],
+      board: ['Only Platsbanken', 'Endast Platsbanken'],
+      both: ['Both', 'Båda'],
+    },
+  },
   place: { label: ['Place', 'Ort'], any: ['', ''] },
   role: { label: ['Role', 'Roll'], any: ['', ''] },
   work: {

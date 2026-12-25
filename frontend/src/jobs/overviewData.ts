@@ -27,14 +27,6 @@ export type Tower = {
   parts: [Fill, number][]
 }
 
-export const TONE_ORDER: ExpTone[] = [
-  'junior',
-  'mid',
-  'senior',
-  'student',
-  'none',
-]
-
 export function tonesOf(rows: Row[]) {
   const out: Record<ExpTone, number> = {
     junior: 0,
