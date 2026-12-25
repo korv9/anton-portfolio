@@ -62,7 +62,9 @@ export default function App() {
         className={`site-shell${page === 'home' ? ' home-shell' : ' project-shell'}`}
         data-workspace={page === 'home' ? undefined : 'engineering'}
         data-js-theme={
-          page === 'jobbricks' || page === 'platform' ? jsTheme : undefined
+          page === 'home' || page === 'jobbricks' || page === 'platform'
+            ? jsTheme
+            : undefined
         }
       >
         <a
