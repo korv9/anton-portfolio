@@ -40,28 +40,27 @@ export default function ResearchResults({ data }: { data: HtrDemoData }) {
       id="htr-evaluation"
       aria-labelledby="htr-eval-heading"
     >
-      <p className="htr-eyebrow">06</p>
       <h2 id="htr-eval-heading" className="htr-h2">
-        {l('Evaluation & figures', 'Utvärdering & exempelbilder')}
+        {l('Evaluation', 'Utvärdering')}
       </h2>
       <p className="htr-lead">
         {l(
-          'Published benchmark results across Finnish migration records (n = 4,063) and Swedish DARE dates (n = 1,775).',
-          'Publicerade mätningar på finska migrationsregister (n = 4 063) och svenska DARE-datum (n = 1 775).',
+          'Finnish migration records (n = 4,063) and Swedish DARE dates (n = 1,775).',
+          'Finska migrationsregister (n = 4 063) och svenska DARE-datum (n = 1 775).',
         )}
       </p>
 
       <div className="htr-eval-grid">
         <div>
-          <p className="htr-eyebrow">
+          <h3 className="htr-h3">
             {l('Finnish migration records', 'Finska migrationsregister')}
-          </p>
+          </h3>
           <div className="htr-bars">
             {data.evaluation.finnish_cascade.map((item, idx) => (
               <div key={item.key} className="htr-bar-row">
                 <div className="htr-bar-head">
                   <span>{l(...FINNISH_LABELS[item.key])}</span>
-                  <span className="htr-mono">{item.pct.toFixed(1)}%</span>
+                  <span className="htr-stat-num">{item.pct.toFixed(1)}%</span>
                 </div>
                 <div className="htr-bar-track">
                   <div
@@ -81,15 +80,15 @@ export default function ResearchResults({ data }: { data: HtrDemoData }) {
         </div>
 
         <div>
-          <p className="htr-eyebrow">
+          <h3 className="htr-h3">
             {l('Swedish DARE dates', 'Svenska DARE-datum')}
-          </p>
+          </h3>
           <div className="htr-bars">
             {data.evaluation.swedish_dare.map((item) => (
               <div key={item.key} className="htr-bar-row">
                 <div className="htr-bar-head">
                   <span>{l(...DARE_LABELS[item.key])}</span>
-                  <span className="htr-mono">{item.pct.toFixed(1)}%</span>
+                  <span className="htr-stat-num">{item.pct.toFixed(1)}%</span>
                 </div>
                 <div className="htr-bar-track">
                   <div
@@ -118,9 +117,6 @@ export default function ResearchResults({ data }: { data: HtrDemoData }) {
             />
             <span className="htr-figure-title">
               {l(fig.title_en, fig.title_sv)}
-            </span>
-            <span className="htr-caption" style={{ marginTop: 0 }}>
-              {fig.license}
             </span>
           </button>
         ))}

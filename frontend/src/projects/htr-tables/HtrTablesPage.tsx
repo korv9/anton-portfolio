@@ -2,8 +2,8 @@ import { useEffect, useState } from 'react'
 import { l } from '../../i18n'
 import DocumentViewer from './DocumentViewer'
 import HandwritingGallery from './HandwritingGallery'
-import PipelineExplorer from './PipelineExplorer'
 import TraceabilityViewer from './TraceabilityViewer'
+import RedactionSection from './RedactionSection'
 import ResearchResults from './ResearchResults'
 import type { HtrDemoData } from './types'
 import './htr-tables.css'
@@ -40,16 +40,13 @@ export default function HtrTablesPage() {
         <section className="htr-hero" aria-labelledby="htr-title">
           <div className="htr-hero-top">
             <div>
-              <p className="htr-eyebrow">
-                Python · OpenCV · HTRflow · Arrow · Parquet
-              </p>
               <h1 id="htr-title" className="htr-h1">
                 HTR Tables
               </h1>
               <p className="htr-lead">
                 {l(
-                  'From historical handwriting to traceable, structured data.',
-                  'Från historisk handskrift till spårbar, strukturerad data.',
+                  'Historical handwritten tables to traceable columns and rows.',
+                  'Historiska handskrivna tabeller till spårbara kolumner och rader.',
                 )}
               </p>
             </div>
@@ -112,8 +109,8 @@ export default function HtrTablesPage() {
           <>
             <DocumentViewer data={data} />
             <HandwritingGallery data={data} />
-            <PipelineExplorer data={data} />
             <TraceabilityViewer data={data} />
+            <RedactionSection data={data} />
             <ResearchResults data={data} />
           </>
         )}
