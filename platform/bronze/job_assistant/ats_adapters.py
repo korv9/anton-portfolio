@@ -252,6 +252,37 @@ class ProviderRequestManager:
         return None
 
 
+def _find_sweden_facet(raw: bytes) -> dict[str, list[str]] | None:
+    """Inspect Workday CXS /jobs response facets for a Sweden country/location filter."""
+    try:
+        data = json.loads(raw)
+    except Exception:
+        return None
+    facets = data.get("facets") if isinstance(data, dict) else None
+    if not isinstance(facets, list):
+        return None
+    preferred = ("locationCountry", "country", "locations")
+    ordered = sorted(
+        (f for f in facets if isinstance(f, dict)),
+        key=lambda f: preferred.index(f.get("facetParameter")) if f.get("facetParameter") in preferred else len(preferred),
+    )
+    for facet in ordered:
+        param = facet.get("facetParameter")
+        if param not in preferred:
+            continue
+        values = facet.get("values")
+        if not isinstance(values, list):
+            continue
+        for val in values:
+            if not isinstance(val, dict):
+                continue
+            desc = str(val.get("descriptor") or "").strip().casefold()
+            fid = val.get("id")
+            if fid and desc in ("sweden", "sverige", "se"):
+                return {str(param): [str(fid)]}
+    return None
+
+
 def fetch_workday(
     http,
     slug: str,
@@ -266,54 +297,65 @@ def fetch_workday(
     endpoint = f"https://{host}/wday/cxs/{tenant}/{site}/jobs"
     headers = {"Content-Type": "application/json", "Accept": "application/json"}
     bucket = ProviderRequestManager.bucket_for("workday", endpoint)
-    all_rows: list[dict] = []
-    first_raw = b"{}"
-    total = 0
-    for page in range(max_pages):
-        if req_mgr is not None:
-            req_mgr.wait_slot("workday", bucket)
-        elif page > 0:
-            time.sleep(0.25)
-        offset = page * WORKDAY_PAGE_SIZE
-        resp = None
-        for attempt in range(3):
-            resp = http.post(
-                endpoint,
-                json={"appliedFacets": {}, "limit": WORKDAY_PAGE_SIZE, "offset": offset, "searchText": ""},
-                headers=headers,
-                timeout=12,
-            )
-            code = getattr(resp, "status_code", None)
+
+    def _run_pages(applied_facets: dict[str, list[str]]) -> tuple[list[dict], int, bytes]:
+        rows: list[dict] = []
+        raw0 = b"{}"
+        expected_total = 0
+        for page in range(max_pages):
             if req_mgr is not None:
-                backoff = req_mgr.record_response(bucket, code, getattr(resp, "headers", None))
-                if code == 429:
-                    if req_mgr.is_cooling_down(bucket) or attempt >= 2:
-                        break
-                    req_mgr._sleep(backoff or 3.0)
-                    req_mgr._last_req[bucket] = req_mgr._clock()
+                req_mgr.wait_slot("workday", bucket)
+            elif page > 0:
+                time.sleep(0.25)
+            offset = page * WORKDAY_PAGE_SIZE
+            resp = None
+            for attempt in range(3):
+                resp = http.post(
+                    endpoint,
+                    json={"appliedFacets": applied_facets, "limit": WORKDAY_PAGE_SIZE, "offset": offset, "searchText": ""},
+                    headers=headers,
+                    timeout=12,
+                )
+                code = getattr(resp, "status_code", None)
+                if req_mgr is not None:
+                    backoff = req_mgr.record_response(bucket, code, getattr(resp, "headers", None))
+                    if code == 429:
+                        if req_mgr.is_cooling_down(bucket) or attempt >= 2:
+                            break
+                        req_mgr._sleep(backoff or 3.0)
+                        req_mgr._last_req[bucket] = req_mgr._clock()
+                        continue
+                elif code == 429 and attempt < 2:
+                    time.sleep(_retry_after_seconds(getattr(resp, "headers", None), default=2.0 * (attempt + 1), cap=30.0) + random.uniform(0.0, 0.4))
                     continue
-            elif code == 429 and attempt < 2:
-                time.sleep(_retry_after_seconds(getattr(resp, "headers", None), default=2.0 * (attempt + 1), cap=30.0) + random.uniform(0.0, 0.4))
-                continue
-            if code in (502, 503, 504) and attempt < 1:
-                (req_mgr._sleep if req_mgr is not None else time.sleep)(1.5)
-                continue
-            break
-        resp.raise_for_status()
-        if resp.status_code != 200:
-            raise ValueError("Incomplete Workday response")
-        if page == 0:
-            first_raw = resp.content
-        batch, page_total = parse_workday_list(resp.content, host, site, make_posting)
-        if page == 0:
-            total = page_total
-        elif page_total not in (0, total):
-            raise ValueError("Workday total changed")
-        if not batch:
-            break
-        all_rows.extend(batch)
-        if len(all_rows) >= total or len(batch) < WORKDAY_PAGE_SIZE:
-            break
+                if code in (502, 503, 504) and attempt < 1:
+                    (req_mgr._sleep if req_mgr is not None else time.sleep)(1.5)
+                    continue
+                break
+            resp.raise_for_status()
+            if resp.status_code != 200:
+                raise ValueError("Incomplete Workday response")
+            if page == 0:
+                raw0 = resp.content
+            batch, page_total = parse_workday_list(resp.content, host, site, make_posting)
+            if page == 0:
+                expected_total = page_total
+                # Large global Workday boards (>500 jobs) would truncate without a Sweden facet:
+                # switch to Sweden-scoped pagination before fetching remaining global pages.
+                if not applied_facets and expected_total > WORKDAY_PAGE_SIZE * max_pages:
+                    se_facets = _find_sweden_facet(raw0)
+                    if se_facets:
+                        return _run_pages(se_facets)
+            elif page_total not in (0, expected_total):
+                raise ValueError("Workday total changed")
+            if not batch:
+                break
+            rows.extend(batch)
+            if len(rows) >= expected_total or len(batch) < WORKDAY_PAGE_SIZE:
+                break
+        return rows, expected_total, raw0
+
+    all_rows, total, first_raw = _run_pages({})
     truncated = len(all_rows) != total or len({r["url"] for r in all_rows}) != total
 
     if fetch_details:

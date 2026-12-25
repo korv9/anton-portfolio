@@ -26,6 +26,7 @@ refs as (
     from {{ ref('fact_job_ad') }} as r
     join {{ ref('int_canonical_jobs') }} as c using (canonical_job_id)
     where r.canonical_job_id is not null
+      and c.data_it
 ),
 first_finder as (
     -- Compare at calendar-day granularity first so date-only sources (ATS/Links) do not

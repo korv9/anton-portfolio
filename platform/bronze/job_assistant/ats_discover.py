@@ -61,7 +61,8 @@ PROBES = {
 KNOWN_ATS_URL_RE = re.compile(
     r"https://(?:(?P<teamtailor>[\w-]+)\.teamtailor\.com"
     r"|(?:boards|job-boards)(?:\.eu)?\.greenhouse\.io/(?:embed/job_board\?for=)?(?P<greenhouse>[\w-]+)"
-    r"|jobs(?:\.eu)?\.lever\.co/(?P<lever>[\w-]+)"
+    r"|jobs\.eu\.lever\.co/(?P<lever_eu>[\w-]+)"
+    r"|jobs\.lever\.co/(?P<lever>[\w-]+)"
     r"|jobs\.ashbyhq\.com/(?P<ashby>[\w.-]+)"
     r"|(?:jobs|careers)\.smartrecruiters\.com/(?P<smartrecruiters>[\w-]+)"
     r"|(?P<recruitee>[\w-]+)\.recruitee\.com"
@@ -530,7 +531,9 @@ def same(employer: str, board_name: str | None) -> bool:
 def board_name(system: str, content: bytes) -> str | None:
     if system == "teamtailor":
         channel = ElementTree.fromstring(content).find("channel")
-        return channel.findtext("title") if channel is not None else None
+        if channel is None or channel.find("item") is None:
+            return None
+        return channel.findtext("title")
     if system == "recruitee":
         offers = json.loads(content).get("offers")
         if isinstance(offers, list) and offers:
