@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { l } from '../../i18n'
+import CodeBlock from './CodeBlock'
 import type { HtrCell, HtrDemoData } from './types'
 
 type Layer =
@@ -15,9 +16,15 @@ const LAYERS: [Layer, [string, string]][] = [
   ['flags', ['Flags', 'Flaggor']],
 ]
 
+const DETECT_CODE = `import htr_tables as ht
+from htr_tables import ledger
+
+page = ledger.read_page(image, "07393-f007", "SE_SSA_0032-H07393")
+# Generic CPU detector for any ruled scan:
+# page = ht.detect_cells("register.png", document_id="07393", page_id="007")`
+
 export default function DocumentViewer({ data }: { data: HtrDemoData }) {
   const [layer, setLayer] = useState<Layer>('cells')
-  // Default selection: Row 24 birth strip (col 3) so the inspector is immediately informative.
   const defaultCell =
     data.cells.find((c) => c.row === 23 && c.col === 3) ?? data.cells[0]
   const [selected, setSelected] = useState<HtrCell>(defaultCell)
@@ -32,7 +39,6 @@ export default function DocumentViewer({ data }: { data: HtrDemoData }) {
 
   const { width, height, src } = data.image
   const [tx1, ty1, tx2, ty2] = data.geometry.table_box
-  // Crop the SVG viewBox around the detected left half of the spread so cells are legible.
   const vbX = Math.max(0, tx1 - 40)
   const vbY = Math.max(0, ty1 - 60)
   const vbW = Math.min(width - vbX, tx2 - tx1 + 140)
@@ -44,16 +50,20 @@ export default function DocumentViewer({ data }: { data: HtrDemoData }) {
       id="htr-document"
       aria-labelledby="htr-doc-heading"
     >
-      <p className="htr-eyebrow">02</p>
-      <h2 id="htr-doc-heading" className="htr-h2">
-        {l('Explore the original folio', 'Utforska originalhandlingen')}
-      </h2>
-      <p className="htr-lead">
-        {l(
-          'Switch layers from ledger-v3 detection and click any cell to inspect its coordinates and reading.',
-          'Växla lager från ledger-v3-detektionen och klicka på en cell för koordinater och läsning.',
-        )}
-      </p>
+      <div className="htr-step-head">
+        <div>
+          <h2 id="htr-doc-heading" className="htr-h2">
+            {l('Detect the grid', 'Hitta cellerna')}
+          </h2>
+          <p className="htr-lead">
+            {l(
+              '189 cells detected on folio 7. Toggle layers or click any cell.',
+              '189 celler hittade på folio 7. Växla lager eller klicka på en cell.',
+            )}
+          </p>
+        </div>
+        <CodeBlock code={DETECT_CODE} />
+      </div>
 
       <div
         className="htr-tabs"
@@ -234,10 +244,6 @@ export default function DocumentViewer({ data }: { data: HtrDemoData }) {
                 </dd>
               </div>
             )}
-            <div>
-              <dt>cell_id</dt>
-              <dd className="htr-mono">{selected.cell_id}</dd>
-            </div>
           </dl>
         </aside>
       </div>

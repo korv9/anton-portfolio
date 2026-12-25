@@ -17,37 +17,39 @@ test('Other projects links to HTR Tables and interactive sections work', async (
   await expect(root).toHaveCSS('background-color', 'rgb(252, 251, 249)')
   await expect(root).toHaveCSS('color', 'rgb(26, 21, 18)')
 
-  // 02 Document viewer layers & cell inspection
+  // Detect grid: layers + paired code snippet
   const doc = page.locator('#htr-document')
+  await expect(doc.locator('.htr-code-wrap')).toContainText('ledger.read_page')
   await expect(doc.locator('svg polygon').first()).toBeVisible()
   await doc.getByRole('button', { name: /^(Flags|Flaggor)$/i }).click()
   await doc.getByRole('button', { name: /^(Cells|Celler)$/i }).click()
 
-  // 03 "29 or 27?" challenge
+  // Crop & read: code snippet + "29 or 27?" challenge
+  await expect(page.locator('#htr-handwriting .htr-code-wrap')).toContainText(
+    'ht.crop_cell',
+  )
   await page.getByRole('button', { name: '1850 Juni 29' }).click()
   await expect(page.locator('.htr-challenge-reveal')).toContainText(
     'Swedish Lion',
   )
 
-  // 04 Pipeline explorer code + visual redaction + export output
-  await page.getByRole('button', { name: /5\. (Redact|Maskera)/i }).click()
-  await expect(page.locator('.htr-code-wrap')).toContainText('ht.redact_cells')
-  await expect(page.locator('.htr-output-pre')).toContainText('[MASKERAD]')
-  await expect(
-    page.locator('.htr-redact-preview img[src*="redacted_after.jpg"]'),
-  ).toBeVisible()
-  await page.getByRole('button', { name: /6\. (Export|Exportera)/i }).click()
-  await expect(page.locator('.htr-code-wrap')).toContainText(
+  // Structured columns & rows table + paired export code
+  await expect(page.locator('#htr-traceability .htr-code-wrap')).toContainText(
     'page.write.parquet',
   )
-  await expect(page.locator('.htr-output-pre')).toContainText('PcGts')
-
-  // 05 Traceability table click updates selected row
   const row8 = page.locator('#htr-traceability tbody tr').nth(7)
   await row8.click()
   await expect(row8).toHaveAttribute('aria-selected', 'true')
 
-  // 06 Evaluation figures & lightbox
+  // Visual PII redaction + code snippet + Before/After toggle
+  const red = page.locator('#htr-redaction')
+  await expect(red.locator('.htr-code-wrap')).toContainText('ht.redact_cells')
+  await expect(red.locator('.htr-output-pre')).toContainText('[MASKERAD]')
+  await expect(red.locator('img[src*="redacted_after.jpg"]')).toBeVisible()
+  await red.getByRole('button', { name: /^Original$/i }).click()
+  await expect(red.locator('img[src*="redacted_before.jpg"]')).toBeVisible()
+
+  // Evaluation metrics
   await expect(page.locator('#htr-evaluation')).toContainText('64.1%')
   await expect(page.locator('#htr-evaluation')).toContainText('51.8%')
 

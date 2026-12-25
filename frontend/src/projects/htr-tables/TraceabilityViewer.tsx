@@ -1,14 +1,17 @@
 import { useState } from 'react'
 import { l } from '../../i18n'
+import CodeBlock from './CodeBlock'
 import type { HtrDemoData } from './types'
 
+const EXPORT_CODE = `rows = list(ht.row_records(page, {0: "name_and_occupation"}))
+page.write.parquet(path="output/register", level="cell", mode="append")
+page.write.page_xml(path="output/page.xml")`
+
 export default function TraceabilityViewer({ data }: { data: HtrDemoData }) {
-  // Default to row 24 (index 23) so the interesting 29/27 row is highlighted first.
   const [activeIdx, setActiveIdx] = useState(23)
   const row = data.rows[activeIdx] ?? data.rows[0]
   const { width, height, src } = data.image
 
-  // Compute a tight zoom viewBox covering the active row across both name and birth columns.
   const [nx1, ny1, nx2, ny2] = row.name.box
   const [bx1, by1, bx2, by2] = row.birth.box
   const padX = 90
@@ -24,47 +27,59 @@ export default function TraceabilityViewer({ data }: { data: HtrDemoData }) {
       id="htr-traceability"
       aria-labelledby="htr-trace-heading"
     >
-      <p className="htr-eyebrow">05</p>
-      <h2 id="htr-trace-heading" className="htr-h2">
-        {l('Traceable records', 'Spårbar tabell')}
-      </h2>
-      <p className="htr-lead">
-        {l(
-          'Select any extracted row to zoom directly to its handwritten source on folio 7.',
-          'Klicka på en rad för att zooma direkt till källan i handskriften på folio 7.',
-        )}
-      </p>
+      <div className="htr-step-head">
+        <div>
+          <h2 id="htr-trace-heading" className="htr-h2">
+            {l('Structured columns & rows', 'Strukturerad tabell')}
+          </h2>
+          <p className="htr-lead">
+            {l(
+              'Click any row to jump directly to its handwritten source on folio 7.',
+              'Klicka på en rad för att hoppa direkt till handskriften på folio 7.',
+            )}
+          </p>
+        </div>
+        <CodeBlock code={EXPORT_CODE} />
+      </div>
 
       <div className="htr-trace-grid">
         <div className="htr-table-scroll">
           <table className="htr-table">
             <thead>
               <tr>
-                <th>#</th>
-                <th>{l('Name & occupation', 'Namn & yrke')}</th>
+                <th>{l('Row', 'Rad')}</th>
+                <th>{l('Name', 'Namn')}</th>
+                <th>{l('Occupation', 'Yrke')}</th>
                 <th>{l('Birth date', 'Födelsedatum')}</th>
                 <th>{l('Score', 'Säkerhet')}</th>
               </tr>
             </thead>
             <tbody>
-              {data.rows.map((r, idx) => (
-                <tr
-                  key={r.record_id}
-                  aria-selected={idx === activeIdx}
-                  onClick={() => setActiveIdx(idx)}
-                >
-                  <td className="htr-mono">{r.row_number}</td>
-                  <td>{r.name.raw || '—'}</td>
-                  <td className="htr-mono">
-                    {r.birth.normalized ?? (r.birth.raw || '—')}
-                  </td>
-                  <td className="htr-mono">
-                    {r.birth.confidence !== null
-                      ? r.birth.confidence.toFixed(3)
-                      : '—'}
-                  </td>
-                </tr>
-              ))}
+              {data.rows.map((r, idx) => {
+                const fullName =
+                  [r.name.given_names, r.name.surname]
+                    .filter(Boolean)
+                    .join(' ') || r.name.raw
+                return (
+                  <tr
+                    key={r.record_id}
+                    aria-selected={idx === activeIdx}
+                    onClick={() => setActiveIdx(idx)}
+                  >
+                    <td className="htr-mono">{r.row_number}</td>
+                    <td>{fullName || '—'}</td>
+                    <td>{r.name.occupation || '—'}</td>
+                    <td className="htr-mono">
+                      {r.birth.normalized ?? (r.birth.raw || '—')}
+                    </td>
+                    <td className="htr-mono">
+                      {r.birth.confidence !== null
+                        ? r.birth.confidence.toFixed(3)
+                        : '—'}
+                    </td>
+                  </tr>
+                )
+              })}
             </tbody>
           </table>
         </div>
@@ -105,7 +120,7 @@ export default function TraceabilityViewer({ data }: { data: HtrDemoData }) {
 
           <div className="htr-trace-crops">
             <div className="htr-trace-crop-card">
-              <span className="htr-eyebrow" style={{ marginBottom: 0 }}>
+              <span className="htr-crop-label">
                 {l('Name cell', 'Namncell')}
               </span>
               {row.name.crop && (
@@ -114,13 +129,13 @@ export default function TraceabilityViewer({ data }: { data: HtrDemoData }) {
                   alt={row.name.raw || l('Empty cell', 'Tom cell')}
                 />
               )}
-              <span className="htr-mono" style={{ fontSize: '0.8rem' }}>
+              <span className="htr-mono" style={{ fontSize: '0.84rem' }}>
                 {row.name.raw || '—'}
               </span>
             </div>
 
             <div className="htr-trace-crop-card">
-              <span className="htr-eyebrow" style={{ marginBottom: 0 }}>
+              <span className="htr-crop-label">
                 {l('Birth strip', 'Födelseremsa')}
               </span>
               {row.birth.crop && (
@@ -129,7 +144,7 @@ export default function TraceabilityViewer({ data }: { data: HtrDemoData }) {
                   alt={row.birth.raw || l('Empty strip', 'Tom remsa')}
                 />
               )}
-              <span className="htr-mono" style={{ fontSize: '0.8rem' }}>
+              <span className="htr-mono" style={{ fontSize: '0.84rem' }}>
                 {row.birth.raw || '—'}
                 {row.birth.normalized ? ` → ${row.birth.normalized}` : ''}
               </span>
