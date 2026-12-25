@@ -201,6 +201,19 @@ def time_to_close(db, now: datetime) -> dict:
     }
 
 
+def _safe_brief(text: str | None, limit: int = 280) -> str | None:
+    """Redact contact details and truncate at a word boundary without slicing long numbers into phone-like tails."""
+    if not text:
+        return None
+    cleaned = redact(text)[0]
+    if len(cleaned) > limit:
+        head = cleaned[:limit]
+        # Avoid cutting mid-token (e.g. a 14-digit reference ID sliced to 10 digits at char 280).
+        cut = head.rsplit(None, 1)[0] if any(ch.isspace() for ch in head) else head
+        cleaned = redact(cut)[0]
+    return cleaned or None
+
+
 def _ats_listings(db, where) -> list[dict]:
     """Current open Swedish Data/IT career-board positions from fact_job_ad."""
     import hashlib
@@ -252,7 +265,7 @@ def _ats_listings(db, where) -> list[dict]:
         }.get(raw_sys, raw_sys.capitalize())
         title = r.get("title") or ""
         desc = redact(r.get("description") or "")[0] if r.get("description") else ""
-        brief = desc[:280] if desc else None
+        brief = _safe_brief(desc, 280) if desc else None
         said = "\n".join([title, desc]) if desc else title
         out.append({
             "link_id": "ats-" + hashlib.sha256(url.encode("utf-8")).hexdigest()[:16],
@@ -479,8 +492,13 @@ def links_problems(data: dict) -> list[str]:
         out.append("links.json: an ad without an https link")
     if re.search(r"[\w.+-]+@[\w-]+\.[a-z]{2,}", json.dumps(data, ensure_ascii=False), re.I):
         out.append("links.json: an e-mail address is present")
-    if any(re.search(PHONE, a.get("brief") or "") for a in data.get("ads", [])):
-        out.append("links.json: a phone number in a summary")
+    phone_sources = sorted({
+        str(a.get("source_kind") or "unknown")
+        for a in data.get("ads", [])
+        if re.search(PHONE, a.get("brief") or "")
+    })
+    if phone_sources:
+        out.append(f"links.json: a phone number in a summary (sources: {', '.join(phone_sources)})")
     return out
 
 
