@@ -130,3 +130,77 @@ class TestCounterfactualMinimalPairs:
         k1 = early_career.content_cache_key("Data Engineer", "Text A")
         k2 = early_career.content_cache_key("Data Engineer", "Text B")
         assert k1 != k2 and len(k1) == 16
+
+    def test_alternative_pathway_degree_or_3_years_is_not_hard_barrier(self) -> None:
+        text = (
+            "Join our data team in Stockholm working with Python and SQL. "
+            "Requirements: Three years of experience or a relevant university degree. "
+            "You will work alongside experienced developers and grow into the role."
+        )
+        res = early_career.assess_rule_baseline("Data Engineer", text)
+        assert not res["hard_barriers"], f"Alternative degree pathway must not be hard barrier: {res['hard_barriers']}"
+        assert res["assessment"] in ("likely_accessible", "explicitly_accessible")
+
+    def test_modal_preference_and_supervised_autonomy_vs_day_one(self) -> None:
+        soft = (
+            "Vi söker en utvecklare till vårt plattformsteam i Stockholm. "
+            "Du har gärna arbetat några år inom området, men det viktigaste är din vilja att lära. "
+            "Du arbetar självständigt med stöd av teamet och kommer att få stöd av våra seniora utvecklare."
+        )
+        hard = (
+            "Vi söker en utvecklare till vårt plattformsteam i Stockholm. "
+            "Du ansvarar för att självständigt driva tekniska beslut från första dagen "
+            "och du kommer att stödja våra juniora utvecklare."
+        )
+        r_soft = early_career.assess_rule_baseline("Utvecklare", soft)
+        r_hard = early_career.assess_rule_baseline("Utvecklare", hard)
+        assert not r_soft["hard_barriers"]
+        assert r_soft["assessment"] in ("likely_accessible", "explicitly_accessible")
+        assert "independent_day_one" in r_hard["hard_barriers"]
+        assert "provides_mentorship" in r_hard["hard_barriers"]
+        assert r_hard["assessment"] == "explicitly_inaccessible"
+
+    def test_employer_boilerplate_suppresses_generic_but_protects_no_experience(self) -> None:
+        from collections import Counter
+
+        generic = "Vi värdesätter potential och vilja att utvecklas."
+        explicit = "Ingen tidigare arbetslivserfarenhet krävs."
+        nq_gen = early_career.norm_sentence(generic)
+        nq_exp = early_career.norm_sentence(explicit)
+        bp = early_career.BoilerplateIndex(
+            emp_sent_df=Counter({("5560000001", nq_gen): 10, ("5560000001", nq_exp): 10}),
+            emp_sent_senior=Counter({("5560000001", nq_gen): 6, ("5560000001", nq_exp): 2}),
+        )
+        text_gen = "Vi söker en Data Engineer till Stockholm med Python och SQL. " + generic
+        res_gen = early_career.extract_evidence("Data Engineer", text_gen, boilerplate=bp, employer_key="5560000001")
+        assert res_gen["boilerplate_suppressed"] >= 1
+        assert not res_gen["evidence"], "Generic employer boilerplate repeated in senior ads must be suppressed"
+
+        text_exp = "Vi söker en Data Engineer till Stockholm med Python och SQL. " + explicit
+        res_exp = early_career.extract_evidence("Data Engineer", text_exp, boilerplate=bp, employer_key="5560000001")
+        assert res_exp["boilerplate_suppressed"] == 0
+        assert any(e["signal"] == "no_experience_required" for e in res_exp["evidence"]), "Protected explicit signal must never be suppressed"
+
+    def test_model_parity_scorer_matches_linear_formula(self) -> None:
+        text = (
+            "Vi söker en Data Engineer till Stockholm med Python och SQL. "
+            "Ingen tidigare arbetslivserfarenhet krävs och du får en egen mentor."
+        )
+        ext = early_career.extract_evidence("Data Engineer", text)
+        n = len(early_career.FEATURE_NAMES)
+        weights = {
+            "kind": "pairwise_ltr",
+            "model_version": early_career.MODEL_VERSION,
+            "feature_names": list(early_career.FEATURE_NAMES),
+            "mean": [0.0] * n,
+            "scale": [1.0] * n,
+            "coef": [1.0 if name == "no_experience_required" else 0.0 for name in early_career.FEATURE_NAMES],
+            "intercept": 0.0,
+            "threshold": 0.5,
+        }
+        assert early_career.score_with_weights(ext, weights) == pytest.approx(1.0)
+        pub = early_career.compact_public_summary("Data Engineer", text, weights=weights)
+        assert pub is not None and pub["model_version"] == early_career.MODEL_VERSION
+        # Raising threshold above score suppresses recommendation (exact parity!)
+        weights_high = {**weights, "threshold": 1.5}
+        assert early_career.compact_public_summary("Data Engineer", text, weights=weights_high) is None

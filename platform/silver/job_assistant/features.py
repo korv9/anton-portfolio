@@ -122,7 +122,7 @@ def ad_facts(row: dict, skill_names: set[str], ai_entry: dict | None = None) -> 
         if pref:
             out["preferred"] = pref
     if out.get("experience_level") != "junior":
-        if ec := early_career.compact_public_summary(headline, description):
+        if ec := early_career.compact_public_summary(headline, description, existing_facts=out):
             out["early_career"] = ec
     return {k: v for k, v in out.items() if v is not None and v is not False and v != [] and v != ""}
 

@@ -290,6 +290,7 @@ export const isFiltered = (q: Query) =>
   Boolean(q.has_contract) ||
   Boolean(q.pub) ||
   Boolean(q.match) ||
+  (EARLY_CAREER_ENABLED && Boolean(q.junior_friendly)) ||
   FACETS.some((f) => q[f] !== DEFAULT_QUERY[f])
 
 /** Whole days from a to b, both YYYY-MM-DD at the start; null when either is missing. */
@@ -341,6 +342,9 @@ const JUNIOR_LEVEL_SET = new Set([
   'junior_0_1',
   'up_to_3',
 ])
+
+export const hasJuniorLevelSelected = (levelValue: string) =>
+  levelsOf(levelValue).some((lvl) => JUNIOR_LEVEL_SET.has(lvl))
 
 function passes(r: Row, f: Facet, q: Query): boolean {
   // The place has a default (Stockholms län), so an empty place is a place too.

@@ -270,7 +270,7 @@ def _ats_listings(db, where) -> list[dict]:
         said = "\n".join([title, desc]) if desc else title
         ad_facts_obj = facts(title, desc)
         if ad_facts_obj.get("experience_level") != "junior":
-            if ec := early_career.compact_public_summary(title, desc):
+            if ec := early_career.compact_public_summary(title, desc, existing_facts=ad_facts_obj):
                 ad_facts_obj["early_career"] = ec
         out.append({
             "link_id": "ats-" + hashlib.sha256(url.encode("utf-8")).hexdigest()[:16],

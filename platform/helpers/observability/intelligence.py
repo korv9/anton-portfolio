@@ -2293,11 +2293,13 @@ def _classification_quality(db) -> dict:
     except Exception:
         benchmark = None
 
-    # Sprint 3.14: Operational distribution monitoring for early-career discovery (strictly separated from accuracy)
+    # Sprint 3.14.1: Operational distribution monitoring for early-career discovery (strictly separated from accuracy)
     early_career_ops: dict | None = None
     try:
+        import time as _time
         from helpers import early_career
 
+        _t0 = _time.perf_counter()
         ec_rows = db.execute("""
             select j.title, f.description, c.experience_level
             from gold.dim_job as j
@@ -2312,30 +2314,34 @@ def _classification_quality(db) -> dict:
         ec_contra = 0
         ec_hb = 0
         ec_abs = 0
+        ec_missing = 0
+        ec_bp = 0
         for t, d, exp_l in ec_rows:
-            res = early_career.assess_rule_baseline(str(t or ""), str(d or ""), profile="B")
+            d_s = str(d or "")
+            if len(d_s.strip()) < early_career.MIN_TEXT_CHARS:
+                ec_missing += 1
+            res = early_career.assess_rule_baseline(str(t or ""), d_s, profile="B")
             if res["contradictions"]:
                 ec_contra += 1
             if res["hard_barriers"]:
                 ec_hb += 1
             if res["assessment"] == "insufficient_evidence":
                 ec_abs += 1
-            if (
-                exp_l != "junior"
-                and res["opportunity_type"] not in early_career.STUDENT_OPPORTUNITY_TYPES
-                and not res["hard_barriers"]
-                and res["evidence"]
-                and res["assessment"] in ("explicitly_accessible", "likely_accessible")
-            ):
+            ec_bp += int(res.get("boilerplate_suppressed") or 0)
+            if exp_l != "junior" and early_career.compact_public_summary(str(t or ""), d_s) is not None:
                 ec_rec += 1
         early_career_ops = {
             "model_version": early_career.MODEL_VERSION,
+            "extraction_version": early_career.EXTRACTION_VERSION,
             "note": "operational_distribution_not_accuracy",
             "sampled_open_it": ec_eval,
+            "missing_descriptions": ec_missing,
             "recommended_additional": ec_rec,
             "contradictions_detected": ec_contra,
             "hard_barriers_blocked": ec_hb,
+            "boilerplate_suppressed": ec_bp,
             "abstentions": ec_abs,
+            "runtime_ms": round((_time.perf_counter() - _t0) * 1000.0, 1),
         }
     except Exception:
         early_career_ops = None

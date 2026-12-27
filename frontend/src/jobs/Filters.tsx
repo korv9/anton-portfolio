@@ -9,6 +9,7 @@ import {
   DEFAULT_QUERY,
   EARLY_CAREER_ENABLED,
   FACETS,
+  hasJuniorLevelSelected,
   HIRES,
   LEVELS,
   WORKS,
@@ -242,7 +243,7 @@ export function FilterControls({
           <span className="ja-count">({counts.graduate.get('1') ?? 0})</span>
         </span>
       </label>
-      {EARLY_CAREER_ENABLED && (
+      {EARLY_CAREER_ENABLED && hasJuniorLevelSelected(query.level) && (
         <label className="ja-check ja-filter-check">
           <input
             type="checkbox"

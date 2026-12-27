@@ -1,0 +1,841 @@
+{
+  "schema_version": 3,
+  "sprint": "3.14.1",
+  "model_version": "early-career-v1.2",
+  "extraction_version": "ec-extract-v1.2",
+  "selected_production_model": "7_logreg_guard_plus_boilerplate",
+  "weights_file": "platform/helpers/early_career_weights.json",
+  "label_provenance": "provisional_rubric_v1 (NOT human ground truth; 50-ad diversity-sampled blind calibration batch exported)",
+  "split": {
+    "dev_ads": 1200,
+    "test_ads": 1200,
+    "test_positives_grade_ge_2": 92,
+    "test_positives_grade_3": 12,
+    "test_hard_barriers": 503,
+    "shared_employers": 0,
+    "template_dedup_applied": true
+  },
+  "fair_model_comparison": {
+    "1_semantic_rules_v1_2": {
+      "p_at_5": {
+        "k": 5,
+        "hits": 4,
+        "precision": 0.8,
+        "ci95": [
+          0.3755,
+          0.9638
+        ],
+        "hb_violations": 0
+      },
+      "p_at_10": {
+        "k": 10,
+        "hits": 5,
+        "precision": 0.5,
+        "ci95": [
+          0.2366,
+          0.7634
+        ],
+        "hb_violations": 0
+      },
+      "p_at_20": {
+        "k": 20,
+        "hits": 9,
+        "precision": 0.45,
+        "ci95": [
+          0.2582,
+          0.6579
+        ],
+        "hb_violations": 0
+      },
+      "p_at_50": {
+        "k": 50,
+        "hits": 25,
+        "precision": 0.5,
+        "ci95": [
+          0.3664,
+          0.6336
+        ],
+        "hb_violations": 2
+      },
+      "ndcg_at_10": 0.4954,
+      "ndcg_at_20": 0.488,
+      "map": 0.3266,
+      "promoted": 45,
+      "coverage": 0.0375,
+      "abstention_rate": 0.9625,
+      "selective_precision": 0.5333,
+      "selective_precision_ci95": [
+        0.3908,
+        0.6707
+      ],
+      "recall": 0.2609,
+      "false_positives": 21,
+      "hard_barrier_violations": 2
+    },
+    "2_logreg_no_guard": {
+      "p_at_5": {
+        "k": 5,
+        "hits": 2,
+        "precision": 0.4,
+        "ci95": [
+          0.1176,
+          0.7693
+        ],
+        "hb_violations": 0
+      },
+      "p_at_10": {
+        "k": 10,
+        "hits": 4,
+        "precision": 0.4,
+        "ci95": [
+          0.1682,
+          0.6873
+        ],
+        "hb_violations": 1
+      },
+      "p_at_20": {
+        "k": 20,
+        "hits": 8,
+        "precision": 0.4,
+        "ci95": [
+          0.2188,
+          0.6134
+        ],
+        "hb_violations": 2
+      },
+      "p_at_50": {
+        "k": 50,
+        "hits": 30,
+        "precision": 0.6,
+        "ci95": [
+          0.4618,
+          0.7239
+        ],
+        "hb_violations": 5
+      },
+      "ndcg_at_10": 0.3533,
+      "ndcg_at_20": 0.3716,
+      "map": 0.3861,
+      "promoted": 152,
+      "coverage": 0.1267,
+      "abstention_rate": 0.8733,
+      "selective_precision": 0.3487,
+      "selective_precision_ci95": [
+        0.2775,
+        0.4273
+      ],
+      "recall": 0.5761,
+      "false_positives": 99,
+      "hard_barrier_violations": 16,
+      "brier": 0.1635,
+      "ece": 0.2457
+    },
+    "3_logreg_plus_guard": {
+      "p_at_5": {
+        "k": 5,
+        "hits": 2,
+        "precision": 0.4,
+        "ci95": [
+          0.1176,
+          0.7693
+        ],
+        "hb_violations": 0
+      },
+      "p_at_10": {
+        "k": 10,
+        "hits": 4,
+        "precision": 0.4,
+        "ci95": [
+          0.1682,
+          0.6873
+        ],
+        "hb_violations": 0
+      },
+      "p_at_20": {
+        "k": 20,
+        "hits": 13,
+        "precision": 0.65,
+        "ci95": [
+          0.4329,
+          0.8188
+        ],
+        "hb_violations": 0
+      },
+      "p_at_50": {
+        "k": 50,
+        "hits": 38,
+        "precision": 0.76,
+        "ci95": [
+          0.6259,
+          0.857
+        ],
+        "hb_violations": 0
+      },
+      "ndcg_at_10": 0.3635,
+      "ndcg_at_20": 0.4931,
+      "map": 0.4074,
+      "promoted": 111,
+      "coverage": 0.0925,
+      "abstention_rate": 0.9075,
+      "selective_precision": 0.4324,
+      "selective_precision_ci95": [
+        0.3441,
+        0.5253
+      ],
+      "recall": 0.5217,
+      "false_positives": 63,
+      "hard_barrier_violations": 0,
+      "brier": 0.0909,
+      "ece": 0.1071
+    },
+    "4_pairwise_ltr_no_guard": {
+      "p_at_5": {
+        "k": 5,
+        "hits": 3,
+        "precision": 0.6,
+        "ci95": [
+          0.2307,
+          0.8824
+        ],
+        "hb_violations": 0
+      },
+      "p_at_10": {
+        "k": 10,
+        "hits": 4,
+        "precision": 0.4,
+        "ci95": [
+          0.1682,
+          0.6873
+        ],
+        "hb_violations": 0
+      },
+      "p_at_20": {
+        "k": 20,
+        "hits": 9,
+        "precision": 0.45,
+        "ci95": [
+          0.2582,
+          0.6579
+        ],
+        "hb_violations": 2
+      },
+      "p_at_50": {
+        "k": 50,
+        "hits": 29,
+        "precision": 0.58,
+        "ci95": [
+          0.4423,
+          0.7063
+        ],
+        "hb_violations": 7
+      },
+      "ndcg_at_10": 0.4187,
+      "ndcg_at_20": 0.4515,
+      "map": 0.3609,
+      "promoted": 356,
+      "coverage": 0.2967,
+      "abstention_rate": 0.7033,
+      "selective_precision": 0.1657,
+      "selective_precision_ci95": [
+        0.1307,
+        0.2079
+      ],
+      "recall": 0.6413,
+      "false_positives": 297,
+      "hard_barrier_violations": 58
+    },
+    "5_pairwise_ltr_plus_guard": {
+      "p_at_5": {
+        "k": 5,
+        "hits": 3,
+        "precision": 0.6,
+        "ci95": [
+          0.2307,
+          0.8824
+        ],
+        "hb_violations": 0
+      },
+      "p_at_10": {
+        "k": 10,
+        "hits": 5,
+        "precision": 0.5,
+        "ci95": [
+          0.2366,
+          0.7634
+        ],
+        "hb_violations": 0
+      },
+      "p_at_20": {
+        "k": 20,
+        "hits": 12,
+        "precision": 0.6,
+        "ci95": [
+          0.3866,
+          0.7812
+        ],
+        "hb_violations": 0
+      },
+      "p_at_50": {
+        "k": 50,
+        "hits": 36,
+        "precision": 0.72,
+        "ci95": [
+          0.5833,
+          0.8253
+        ],
+        "hb_violations": 0
+      },
+      "ndcg_at_10": 0.4473,
+      "ndcg_at_20": 0.5571,
+      "map": 0.4006,
+      "promoted": 152,
+      "coverage": 0.1267,
+      "abstention_rate": 0.8733,
+      "selective_precision": 0.3289,
+      "selective_precision_ci95": [
+        0.2593,
+        0.4071
+      ],
+      "recall": 0.5435,
+      "false_positives": 102,
+      "hard_barrier_violations": 0
+    },
+    "6_gbdt_plus_guard": {
+      "p_at_5": {
+        "k": 5,
+        "hits": 5,
+        "precision": 1.0,
+        "ci95": [
+          0.5655,
+          1.0
+        ],
+        "hb_violations": 0
+      },
+      "p_at_10": {
+        "k": 10,
+        "hits": 10,
+        "precision": 1.0,
+        "ci95": [
+          0.7225,
+          1.0
+        ],
+        "hb_violations": 0
+      },
+      "p_at_20": {
+        "k": 20,
+        "hits": 19,
+        "precision": 0.95,
+        "ci95": [
+          0.7639,
+          0.9911
+        ],
+        "hb_violations": 0
+      },
+      "p_at_50": {
+        "k": 50,
+        "hits": 36,
+        "precision": 0.72,
+        "ci95": [
+          0.5833,
+          0.8253
+        ],
+        "hb_violations": 0
+      },
+      "ndcg_at_10": 0.6355,
+      "ndcg_at_20": 0.6778,
+      "map": 0.4749,
+      "promoted": 27,
+      "coverage": 0.0225,
+      "abstention_rate": 0.9775,
+      "selective_precision": 0.963,
+      "selective_precision_ci95": [
+        0.8172,
+        0.9934
+      ],
+      "recall": 0.2826,
+      "false_positives": 1,
+      "hard_barrier_violations": 0,
+      "brier": 0.0519,
+      "ece": 0.0442
+    },
+    "7_logreg_guard_plus_boilerplate": {
+      "p_at_5": {
+        "k": 5,
+        "hits": 2,
+        "precision": 0.4,
+        "ci95": [
+          0.1176,
+          0.7693
+        ],
+        "hb_violations": 0
+      },
+      "p_at_10": {
+        "k": 10,
+        "hits": 4,
+        "precision": 0.4,
+        "ci95": [
+          0.1682,
+          0.6873
+        ],
+        "hb_violations": 0
+      },
+      "p_at_20": {
+        "k": 20,
+        "hits": 13,
+        "precision": 0.65,
+        "ci95": [
+          0.4329,
+          0.8188
+        ],
+        "hb_violations": 0
+      },
+      "p_at_50": {
+        "k": 50,
+        "hits": 37,
+        "precision": 0.74,
+        "ci95": [
+          0.6045,
+          0.8413
+        ],
+        "hb_violations": 0
+      },
+      "ndcg_at_10": 0.3628,
+      "ndcg_at_20": 0.4916,
+      "map": 0.4062,
+      "promoted": 112,
+      "coverage": 0.0933,
+      "abstention_rate": 0.9067,
+      "selective_precision": 0.4375,
+      "selective_precision_ci95": [
+        0.3492,
+        0.5299
+      ],
+      "recall": 0.5326,
+      "false_positives": 63,
+      "hard_barrier_violations": 0,
+      "brier": 0.0913,
+      "ece": 0.1077
+    },
+    "8_ltr_guard_plus_boilerplate": {
+      "p_at_5": {
+        "k": 5,
+        "hits": 3,
+        "precision": 0.6,
+        "ci95": [
+          0.2307,
+          0.8824
+        ],
+        "hb_violations": 0
+      },
+      "p_at_10": {
+        "k": 10,
+        "hits": 5,
+        "precision": 0.5,
+        "ci95": [
+          0.2366,
+          0.7634
+        ],
+        "hb_violations": 0
+      },
+      "p_at_20": {
+        "k": 20,
+        "hits": 12,
+        "precision": 0.6,
+        "ci95": [
+          0.3866,
+          0.7812
+        ],
+        "hb_violations": 0
+      },
+      "p_at_50": {
+        "k": 50,
+        "hits": 36,
+        "precision": 0.72,
+        "ci95": [
+          0.5833,
+          0.8253
+        ],
+        "hb_violations": 0
+      },
+      "ndcg_at_10": 0.4369,
+      "ndcg_at_20": 0.5461,
+      "map": 0.3964,
+      "promoted": 148,
+      "coverage": 0.1233,
+      "abstention_rate": 0.8767,
+      "selective_precision": 0.3378,
+      "selective_precision_ci95": [
+        0.2666,
+        0.4173
+      ],
+      "recall": 0.5435,
+      "false_positives": 98,
+      "hard_barrier_violations": 0
+    }
+  },
+  "paired_bootstrap_ltr_vs_logreg": {
+    "n_boot": 200,
+    "mean_delta_ndcg20": 0.0454,
+    "ci95": [
+      -0.0351,
+      0.1286
+    ],
+    "significant_at_95": false
+  },
+  "paired_bootstrap_boilerplate_vs_no_bp": {
+    "n_boot": 200,
+    "mean_delta_ndcg20": -0.008,
+    "ci95": [
+      -0.0418,
+      0.0128
+    ],
+    "significant_at_95": false
+  },
+  "feature_ablation": {
+    "explicit_junior": {
+      "ndcg_at_20": 0.5205,
+      "delta_ndcg_at_20": 0.0289,
+      "p_at_20": 0.85,
+      "delta_p_at_20": 0.2
+    },
+    "experience_years": {
+      "ndcg_at_20": 0.5763,
+      "delta_ndcg_at_20": 0.0847,
+      "p_at_20": 0.7,
+      "delta_p_at_20": 0.05
+    },
+    "mentorship_support": {
+      "ndcg_at_20": 0.4691,
+      "delta_ndcg_at_20": -0.0225,
+      "p_at_20": 0.65,
+      "delta_p_at_20": 0.0
+    },
+    "learning_potential": {
+      "ndcg_at_20": 0.447,
+      "delta_ndcg_at_20": -0.0446,
+      "p_at_20": 0.55,
+      "delta_p_at_20": -0.1
+    },
+    "education_flexibility": {
+      "ndcg_at_20": 0.4912,
+      "delta_ndcg_at_20": -0.0004,
+      "p_at_20": 0.65,
+      "delta_p_at_20": 0.0
+    },
+    "responsibility_autonomy": {
+      "ndcg_at_20": 0.4933,
+      "delta_ndcg_at_20": 0.0017,
+      "p_at_20": 0.65,
+      "delta_p_at_20": 0.0
+    },
+    "boilerplate_feature": {
+      "ndcg_at_20": 0.4912,
+      "delta_ndcg_at_20": -0.0004,
+      "p_at_20": 0.65,
+      "delta_p_at_20": 0.0
+    },
+    "hard_barrier_features": {
+      "ndcg_at_20": 0.4762,
+      "delta_ndcg_at_20": -0.0154,
+      "p_at_20": 0.65,
+      "delta_p_at_20": 0.0
+    }
+  },
+  "linguistic_log_odds": {
+    "sv": {
+      "junior_indicative": [
+        {
+          "token": "support",
+          "z_score": 12.51,
+          "junior_df": 162,
+          "senior_df": 108
+        },
+        {
+          "token": "ärenden",
+          "z_score": 11.14,
+          "junior_df": 98,
+          "senior_df": 32
+        },
+        {
+          "token": "grundläggande",
+          "z_score": 10.76,
+          "junior_df": 120,
+          "senior_df": 80
+        },
+        {
+          "token": "intresse",
+          "z_score": 10.05,
+          "junior_df": 205,
+          "senior_df": 251
+        },
+        {
+          "token": "problem",
+          "z_score": 10.04,
+          "junior_df": 191,
+          "senior_df": 224
+        },
+        {
+          "token": "serviceinriktad",
+          "z_score": 9.92,
+          "junior_df": 77,
+          "senior_df": 23
+        },
+        {
+          "token": "hitta",
+          "z_score": 9.67,
+          "junior_df": 142,
+          "senior_df": 142
+        },
+        {
+          "token": "lösa",
+          "z_score": 9.46,
+          "junior_df": 149,
+          "senior_df": 160
+        },
+        {
+          "token": "telefon",
+          "z_score": 9.42,
+          "junior_df": 69,
+          "senior_df": 17
+        },
+        {
+          "token": "ärendehanteringssystem",
+          "z_score": 9.15,
+          "junior_df": 66,
+          "senior_df": 21
+        }
+      ],
+      "senior_indicative": [
+        {
+          "token": "senior",
+          "z_score": -10.11,
+          "junior_df": 19,
+          "senior_df": 626
+        },
+        {
+          "token": "arkitektur",
+          "z_score": -8.95,
+          "junior_df": 22,
+          "senior_df": 486
+        },
+        {
+          "token": "leda",
+          "z_score": -7.7,
+          "junior_df": 47,
+          "senior_df": 481
+        },
+        {
+          "token": "gedigen",
+          "z_score": -7.38,
+          "junior_df": 17,
+          "senior_df": 335
+        },
+        {
+          "token": "hållbara",
+          "z_score": -7.3,
+          "junior_df": 47,
+          "senior_df": 454
+        },
+        {
+          "token": "erfaren",
+          "z_score": -7.12,
+          "junior_df": 33,
+          "senior_df": 379
+        },
+        {
+          "token": "integrationer",
+          "z_score": -6.68,
+          "junior_df": 36,
+          "senior_df": 365
+        },
+        {
+          "token": "fem",
+          "z_score": -6.63,
+          "junior_df": 15,
+          "senior_df": 274
+        },
+        {
+          "token": "vägval",
+          "z_score": -6.53,
+          "junior_df": 10,
+          "senior_df": 258
+        },
+        {
+          "token": "skapar",
+          "z_score": -6.44,
+          "junior_df": 72,
+          "senior_df": 511
+        }
+      ]
+    },
+    "en": {
+      "junior_indicative": [
+        {
+          "token": "junior",
+          "z_score": 9.18,
+          "junior_df": 30,
+          "senior_df": 18
+        },
+        {
+          "token": "academic",
+          "z_score": 7.25,
+          "junior_df": 20,
+          "senior_df": 17
+        },
+        {
+          "token": "electrical",
+          "z_score": 7.21,
+          "junior_df": 30,
+          "senior_df": 54
+        },
+        {
+          "token": "mid",
+          "z_score": 6.51,
+          "junior_df": 15,
+          "senior_df": 6
+        },
+        {
+          "token": "programming",
+          "z_score": 6.47,
+          "junior_df": 38,
+          "senior_df": 104
+        },
+        {
+          "token": "graduate",
+          "z_score": 6.45,
+          "junior_df": 18,
+          "senior_df": 3
+        },
+        {
+          "token": "windows",
+          "z_score": 6.42,
+          "junior_df": 19,
+          "senior_df": 25
+        },
+        {
+          "token": "regional",
+          "z_score": 6.05,
+          "junior_df": 13,
+          "senior_df": 5
+        },
+        {
+          "token": "field",
+          "z_score": 5.99,
+          "junior_df": 44,
+          "senior_df": 147
+        },
+        {
+          "token": "qualities",
+          "z_score": 5.89,
+          "junior_df": 14,
+          "senior_df": 14
+        }
+      ],
+      "senior_indicative": [
+        {
+          "token": "senior",
+          "z_score": -5.2,
+          "junior_df": 10,
+          "senior_df": 491
+        },
+        {
+          "token": "lead",
+          "z_score": -3.69,
+          "junior_df": 12,
+          "senior_df": 335
+        },
+        {
+          "token": "enterprise",
+          "z_score": -3.56,
+          "junior_df": 7,
+          "senior_df": 258
+        },
+        {
+          "token": "leadership",
+          "z_score": -3.55,
+          "junior_df": 3,
+          "senior_df": 218
+        },
+        {
+          "token": "delivery",
+          "z_score": -3.4,
+          "junior_df": 16,
+          "senior_df": 361
+        },
+        {
+          "token": "decisions",
+          "z_score": -3.37,
+          "junior_df": 16,
+          "senior_df": 358
+        },
+        {
+          "token": "stakeholders",
+          "z_score": -3.33,
+          "junior_df": 22,
+          "senior_df": 431
+        },
+        {
+          "token": "dependencies",
+          "z_score": -3.32,
+          "junior_df": 6,
+          "senior_df": 224
+        },
+        {
+          "token": "architecture",
+          "z_score": -3.27,
+          "junior_df": 22,
+          "senior_df": 424
+        },
+        {
+          "token": "risks",
+          "z_score": -3.25,
+          "junior_df": 8,
+          "senior_df": 243
+        }
+      ]
+    }
+  },
+  "product_impact_v1_2": {
+    "open_canonical_it_total": 4686,
+    "measured_cpu_inference_seconds": 74.12,
+    "ms_per_ad": 15.82,
+    "promoted_v1_2_total": 212,
+    "previous_v1_1_total": 186,
+    "previous_v1_1_stockholm": 64,
+    "promoted_v1_2_stockholm": 61,
+    "by_current_level": {
+      "unspecified": 147,
+      "mid": 63,
+      "senior": 2
+    },
+    "by_source": {
+      "platsbanken": 125,
+      "ats": 87
+    },
+    "additional_data_engineering": 4,
+    "additional_ai_ml": 8,
+    "additional_analytics_bi": 3,
+    "additional_software": 55,
+    "by_role_family": {
+      "other_it": 54,
+      "software": 49,
+      "it_support": 36,
+      "it_management": 21,
+      "devops_cloud": 18,
+      "qa_test": 8,
+      "applied_ai": 8,
+      "data_engineering": 4,
+      "data_analysis": 3,
+      "security": 3,
+      "frontend": 3,
+      "fullstack": 3,
+      "embedded": 2
+    }
+  },
+  "calibration_50_counts": {
+    "top_ranked": 20,
+    "borderline": 20,
+    "rejected": 10
+  },
+  "runtime_seconds": 204.98
+}
