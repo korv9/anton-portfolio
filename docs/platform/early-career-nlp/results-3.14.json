@@ -1,0 +1,939 @@
+{
+  "schema_version": 2,
+  "sprint": "3.14",
+  "model_version": "early-career-v1.1",
+  "label_provenance": "provisional_rubric_v1 (grade>=2 accessible_or_possible; NOT human ground truth — 150-ad blind human review UI exported)",
+  "modal_gpu_run": {
+    "app": "jobbricks-early-career-bench",
+    "gpu": "L4",
+    "n_cc0_platsbanken_ads": 205,
+    "nli_model": "MoritzLaurer/mDeBERTa-v3-base-mnli-xnli",
+    "reranker_model": "BAAI/bge-reranker-v2-m3",
+    "nli_seconds": 25.4,
+    "reranker_seconds": 21.65,
+    "total_gpu_seconds": 47.43,
+    "estimated_cost_usd": 0.0105
+  },
+  "cc0_test_split": {
+    "n_ads": 205,
+    "positives_grade_ge_2": 16,
+    "positives_grade_3": 2,
+    "hard_barriers_in_test": 95,
+    "shared_employers_with_dev": 0
+  },
+  "models_cc0_test": {
+    "baseline_b_keywords_years": {
+      "p_at_10": {
+        "k": 10,
+        "hits": 2,
+        "precision": 0.2,
+        "ci95": [
+          0.0567,
+          0.5098
+        ],
+        "hb_violations": 1
+      },
+      "p_at_20": {
+        "k": 20,
+        "hits": 5,
+        "precision": 0.25,
+        "ci95": [
+          0.1119,
+          0.4687
+        ],
+        "hb_violations": 4
+      },
+      "p_at_50": {
+        "k": 50,
+        "hits": 6,
+        "precision": 0.12,
+        "ci95": [
+          0.0562,
+          0.2381
+        ],
+        "hb_violations": 21
+      },
+      "ndcg_at_10": 0.2792,
+      "ndcg_at_20": 0.3503,
+      "promoted": 13,
+      "coverage": 0.0634,
+      "abstention_rate": 0.9366,
+      "selective_precision": 0.3846,
+      "selective_precision_ci95": [
+        0.1771,
+        0.6448
+      ],
+      "recall": 0.3125,
+      "false_positives": 8,
+      "hard_barrier_violations": 1
+    },
+    "baseline_c_existing_graduate": {
+      "p_at_10": {
+        "k": 10,
+        "hits": 0,
+        "precision": 0.0,
+        "ci95": [
+          0.0,
+          0.2775
+        ],
+        "hb_violations": 3
+      },
+      "p_at_20": {
+        "k": 20,
+        "hits": 0,
+        "precision": 0.0,
+        "ci95": [
+          0.0,
+          0.1611
+        ],
+        "hb_violations": 6
+      },
+      "p_at_50": {
+        "k": 50,
+        "hits": 1,
+        "precision": 0.02,
+        "ci95": [
+          0.0035,
+          0.105
+        ],
+        "hb_violations": 25
+      },
+      "ndcg_at_10": 0.1443,
+      "ndcg_at_20": 0.1805,
+      "promoted": 5,
+      "coverage": 0.0244,
+      "abstention_rate": 0.9756,
+      "selective_precision": 0.0,
+      "selective_precision_ci95": [
+        0.0,
+        0.4345
+      ],
+      "recall": 0.0,
+      "false_positives": 5,
+      "hard_barrier_violations": 1
+    },
+    "baseline_d_semantic_rules_v1_1": {
+      "p_at_10": {
+        "k": 10,
+        "hits": 5,
+        "precision": 0.5,
+        "ci95": [
+          0.2366,
+          0.7634
+        ],
+        "hb_violations": 0
+      },
+      "p_at_20": {
+        "k": 20,
+        "hits": 9,
+        "precision": 0.45,
+        "ci95": [
+          0.2582,
+          0.6579
+        ],
+        "hb_violations": 2
+      },
+      "p_at_50": {
+        "k": 50,
+        "hits": 14,
+        "precision": 0.28,
+        "ci95": [
+          0.1747,
+          0.4167
+        ],
+        "hb_violations": 2
+      },
+      "ndcg_at_10": 0.398,
+      "ndcg_at_20": 0.5406,
+      "promoted": 14,
+      "coverage": 0.0683,
+      "abstention_rate": 0.9317,
+      "selective_precision": 0.4286,
+      "selective_precision_ci95": [
+        0.2138,
+        0.6741
+      ],
+      "recall": 0.375,
+      "false_positives": 8,
+      "hard_barrier_violations": 2
+    },
+    "baseline_f_pointwise_lr": {
+      "p_at_10": {
+        "k": 10,
+        "hits": 9,
+        "precision": 0.9,
+        "ci95": [
+          0.5958,
+          0.9821
+        ],
+        "hb_violations": 0
+      },
+      "p_at_20": {
+        "k": 20,
+        "hits": 11,
+        "precision": 0.55,
+        "ci95": [
+          0.3421,
+          0.7418
+        ],
+        "hb_violations": 1
+      },
+      "p_at_50": {
+        "k": 50,
+        "hits": 13,
+        "precision": 0.26,
+        "ci95": [
+          0.1587,
+          0.3955
+        ],
+        "hb_violations": 4
+      },
+      "ndcg_at_10": 0.9058,
+      "ndcg_at_20": 0.8367,
+      "promoted": 18,
+      "coverage": 0.0878,
+      "abstention_rate": 0.9122,
+      "selective_precision": 0.6111,
+      "selective_precision_ci95": [
+        0.3862,
+        0.797
+      ],
+      "recall": 0.6875,
+      "false_positives": 7,
+      "hard_barrier_violations": 1
+    },
+    "exp2_modal_mdeberta_nli": {
+      "p_at_10": {
+        "k": 10,
+        "hits": 1,
+        "precision": 0.1,
+        "ci95": [
+          0.0179,
+          0.4042
+        ],
+        "hb_violations": 6
+      },
+      "p_at_20": {
+        "k": 20,
+        "hits": 1,
+        "precision": 0.05,
+        "ci95": [
+          0.0089,
+          0.2361
+        ],
+        "hb_violations": 12
+      },
+      "p_at_50": {
+        "k": 50,
+        "hits": 3,
+        "precision": 0.06,
+        "ci95": [
+          0.0206,
+          0.1622
+        ],
+        "hb_violations": 28
+      },
+      "ndcg_at_10": 0.1005,
+      "ndcg_at_20": 0.1176,
+      "promoted": 3,
+      "coverage": 0.0146,
+      "abstention_rate": 0.9854,
+      "selective_precision": 0.0,
+      "selective_precision_ci95": [
+        0.0,
+        0.5615
+      ],
+      "recall": 0.0,
+      "false_positives": 3,
+      "hard_barrier_violations": 2
+    },
+    "exp3a_modal_bge_reranker_full": {
+      "p_at_10": {
+        "k": 10,
+        "hits": 1,
+        "precision": 0.1,
+        "ci95": [
+          0.0179,
+          0.4042
+        ],
+        "hb_violations": 6
+      },
+      "p_at_20": {
+        "k": 20,
+        "hits": 1,
+        "precision": 0.05,
+        "ci95": [
+          0.0089,
+          0.2361
+        ],
+        "hb_violations": 11
+      },
+      "p_at_50": {
+        "k": 50,
+        "hits": 3,
+        "precision": 0.06,
+        "ci95": [
+          0.0206,
+          0.1622
+        ],
+        "hb_violations": 24
+      },
+      "ndcg_at_10": 0.1136,
+      "ndcg_at_20": 0.1381,
+      "promoted": 0,
+      "coverage": 0.0,
+      "abstention_rate": 1.0,
+      "selective_precision": 0.0,
+      "selective_precision_ci95": [
+        0.0,
+        0.0
+      ],
+      "recall": 0.0,
+      "false_positives": 0,
+      "hard_barrier_violations": 0
+    },
+    "exp3b_modal_bge_reranker_evidence": {
+      "p_at_10": {
+        "k": 10,
+        "hits": 0,
+        "precision": 0.0,
+        "ci95": [
+          0.0,
+          0.2775
+        ],
+        "hb_violations": 3
+      },
+      "p_at_20": {
+        "k": 20,
+        "hits": 1,
+        "precision": 0.05,
+        "ci95": [
+          0.0089,
+          0.2361
+        ],
+        "hb_violations": 8
+      },
+      "p_at_50": {
+        "k": 50,
+        "hits": 3,
+        "precision": 0.06,
+        "ci95": [
+          0.0206,
+          0.1622
+        ],
+        "hb_violations": 20
+      },
+      "ndcg_at_10": 0.1805,
+      "ndcg_at_20": 0.2083,
+      "promoted": 0,
+      "coverage": 0.0,
+      "abstention_rate": 1.0,
+      "selective_precision": 0.0,
+      "selective_precision_ci95": [
+        0.0,
+        0.0
+      ],
+      "recall": 0.0,
+      "false_positives": 0,
+      "hard_barrier_violations": 0
+    },
+    "exp4_pointwise_gbdt": {
+      "p_at_10": {
+        "k": 10,
+        "hits": 7,
+        "precision": 0.7,
+        "ci95": [
+          0.3968,
+          0.8922
+        ],
+        "hb_violations": 0
+      },
+      "p_at_20": {
+        "k": 20,
+        "hits": 10,
+        "precision": 0.5,
+        "ci95": [
+          0.2993,
+          0.7007
+        ],
+        "hb_violations": 1
+      },
+      "p_at_50": {
+        "k": 50,
+        "hits": 12,
+        "precision": 0.24,
+        "ci95": [
+          0.143,
+          0.3741
+        ],
+        "hb_violations": 5
+      },
+      "ndcg_at_10": 0.7738,
+      "ndcg_at_20": 0.7513,
+      "promoted": 6,
+      "coverage": 0.0293,
+      "abstention_rate": 0.9707,
+      "selective_precision": 0.8333,
+      "selective_precision_ci95": [
+        0.4365,
+        0.9699
+      ],
+      "recall": 0.3125,
+      "false_positives": 1,
+      "hard_barrier_violations": 0
+    },
+    "exp5_pairwise_ltr": {
+      "p_at_10": {
+        "k": 10,
+        "hits": 8,
+        "precision": 0.8,
+        "ci95": [
+          0.4902,
+          0.9433
+        ],
+        "hb_violations": 1
+      },
+      "p_at_20": {
+        "k": 20,
+        "hits": 11,
+        "precision": 0.55,
+        "ci95": [
+          0.3421,
+          0.7418
+        ],
+        "hb_violations": 1
+      },
+      "p_at_50": {
+        "k": 50,
+        "hits": 13,
+        "precision": 0.26,
+        "ci95": [
+          0.1587,
+          0.3955
+        ],
+        "hb_violations": 6
+      },
+      "ndcg_at_10": 0.8841,
+      "ndcg_at_20": 0.8512,
+      "promoted": 23,
+      "coverage": 0.1122,
+      "abstention_rate": 0.8878,
+      "selective_precision": 0.4783,
+      "selective_precision_ci95": [
+        0.2924,
+        0.6704
+      ],
+      "recall": 0.6875,
+      "false_positives": 12,
+      "hard_barrier_violations": 3
+    },
+    "exp6a_hybrid_guard_plus_ltr": {
+      "p_at_10": {
+        "k": 10,
+        "hits": 9,
+        "precision": 0.9,
+        "ci95": [
+          0.5958,
+          0.9821
+        ],
+        "hb_violations": 0
+      },
+      "p_at_20": {
+        "k": 20,
+        "hits": 11,
+        "precision": 0.55,
+        "ci95": [
+          0.3421,
+          0.7418
+        ],
+        "hb_violations": 0
+      },
+      "p_at_50": {
+        "k": 50,
+        "hits": 13,
+        "precision": 0.26,
+        "ci95": [
+          0.1587,
+          0.3955
+        ],
+        "hb_violations": 1
+      },
+      "ndcg_at_10": 0.929,
+      "ndcg_at_20": 0.8658,
+      "promoted": 15,
+      "coverage": 0.0732,
+      "abstention_rate": 0.9268,
+      "selective_precision": 0.7333,
+      "selective_precision_ci95": [
+        0.4805,
+        0.891
+      ],
+      "recall": 0.6875,
+      "false_positives": 4,
+      "hard_barrier_violations": 0
+    },
+    "exp6b_hybrid_guard_plus_bge_reranker": {
+      "p_at_10": {
+        "k": 10,
+        "hits": 2,
+        "precision": 0.2,
+        "ci95": [
+          0.0567,
+          0.5098
+        ],
+        "hb_violations": 1
+      },
+      "p_at_20": {
+        "k": 20,
+        "hits": 2,
+        "precision": 0.1,
+        "ci95": [
+          0.0279,
+          0.301
+        ],
+        "hb_violations": 1
+      },
+      "p_at_50": {
+        "k": 50,
+        "hits": 10,
+        "precision": 0.2,
+        "ci95": [
+          0.1124,
+          0.3304
+        ],
+        "hb_violations": 2
+      },
+      "ndcg_at_10": 0.3321,
+      "ndcg_at_20": 0.3565,
+      "promoted": 1,
+      "coverage": 0.0049,
+      "abstention_rate": 0.9951,
+      "selective_precision": 0.0,
+      "selective_precision_ci95": [
+        0.0,
+        0.7935
+      ],
+      "recall": 0.0,
+      "false_positives": 1,
+      "hard_barrier_violations": 0
+    },
+    "exp12_hybrid_ltr_plus_pit_history": {
+      "p_at_10": {
+        "k": 10,
+        "hits": 7,
+        "precision": 0.7,
+        "ci95": [
+          0.3968,
+          0.8922
+        ],
+        "hb_violations": 0
+      },
+      "p_at_20": {
+        "k": 20,
+        "hits": 10,
+        "precision": 0.5,
+        "ci95": [
+          0.2993,
+          0.7007
+        ],
+        "hb_violations": 0
+      },
+      "p_at_50": {
+        "k": 50,
+        "hits": 14,
+        "precision": 0.28,
+        "ci95": [
+          0.1747,
+          0.4167
+        ],
+        "hb_violations": 1
+      },
+      "ndcg_at_10": 0.8521,
+      "ndcg_at_20": 0.8237,
+      "promoted": 10,
+      "coverage": 0.0488,
+      "abstention_rate": 0.9512,
+      "selective_precision": 0.7,
+      "selective_precision_ci95": [
+        0.3968,
+        0.8922
+      ],
+      "recall": 0.4375,
+      "false_positives": 3,
+      "hard_barrier_violations": 0
+    }
+  },
+  "unfamiliar_employers_ablation": {
+    "n_unfamiliar": 11,
+    "no_history": {
+      "p_at_10": {
+        "k": 10,
+        "hits": 0,
+        "precision": 0.0,
+        "ci95": [
+          0.0,
+          0.2775
+        ],
+        "hb_violations": 2
+      },
+      "p_at_20": {
+        "k": 11,
+        "hits": 0,
+        "precision": 0.0,
+        "ci95": [
+          0.0,
+          0.2588
+        ],
+        "hb_violations": 2
+      },
+      "p_at_50": {
+        "k": 11,
+        "hits": 0,
+        "precision": 0.0,
+        "ci95": [
+          0.0,
+          0.2588
+        ],
+        "hb_violations": 2
+      },
+      "ndcg_at_10": 0.8758,
+      "ndcg_at_20": 0.9414,
+      "promoted": 0,
+      "coverage": 0.0,
+      "abstention_rate": 1.0,
+      "selective_precision": 0.0,
+      "selective_precision_ci95": [
+        0.0,
+        0.0
+      ],
+      "recall": 0.0,
+      "false_positives": 0,
+      "hard_barrier_violations": 0
+    },
+    "with_pit_history": {
+      "p_at_10": {
+        "k": 10,
+        "hits": 0,
+        "precision": 0.0,
+        "ci95": [
+          0.0,
+          0.2775
+        ],
+        "hb_violations": 2
+      },
+      "p_at_20": {
+        "k": 11,
+        "hits": 0,
+        "precision": 0.0,
+        "ci95": [
+          0.0,
+          0.2588
+        ],
+        "hb_violations": 2
+      },
+      "p_at_50": {
+        "k": 11,
+        "hits": 0,
+        "precision": 0.0,
+        "ci95": [
+          0.0,
+          0.2588
+        ],
+        "hb_violations": 2
+      },
+      "ndcg_at_10": 0.8758,
+      "ndcg_at_20": 0.9414,
+      "promoted": 2,
+      "coverage": 0.1818,
+      "abstention_rate": 0.8182,
+      "selective_precision": 0.0,
+      "selective_precision_ci95": [
+        0.0,
+        0.6576
+      ],
+      "recall": 0.0,
+      "false_positives": 2,
+      "hard_barrier_violations": 0
+    }
+  },
+  "top_ltr_features": [
+    [
+      "potential_over_experience",
+      1.7147
+    ],
+    [
+      "years_required_val",
+      1.3105
+    ],
+    [
+      "positive_distinct_types",
+      1.2442
+    ],
+    [
+      "years_required_ge_5",
+      -1.2341
+    ],
+    [
+      "provides_mentorship",
+      -0.9824
+    ],
+    [
+      "technical_lead",
+      -0.8796
+    ],
+    [
+      "senior_title",
+      -0.849
+    ],
+    [
+      "substantial_required",
+      0.7211
+    ],
+    [
+      "owns_architecture",
+      -0.6665
+    ],
+    [
+      "text_len_log",
+      0.6356
+    ],
+    [
+      "hard_barrier_count",
+      -0.5967
+    ],
+    [
+      "strategic",
+      -0.5427
+    ]
+  ],
+  "product_impact_v1_1": {
+    "total_open_canonical_it": 4686,
+    "current_junior_matches": 170,
+    "current_junior_stockholm": 76,
+    "additional_opportunities_total": 186,
+    "additional_from_unspecified": 122,
+    "additional_from_mid": 63,
+    "additional_from_senior": 1,
+    "contradictions_blocked_total": 976,
+    "additional_data_engineering": 3,
+    "additional_ai_ml": 11,
+    "additional_analytics_bi": 7,
+    "additional_software": 50,
+    "additional_stockholm": 64,
+    "by_role_family": {
+      "software": 44,
+      "other_it": 44,
+      "it_support": 29,
+      "devops_cloud": 17,
+      "it_management": 9,
+      "applied_ai": 8,
+      "data_analysis": 6,
+      "embedded": 6,
+      "qa_test": 6,
+      "security": 4,
+      "ml_engineering": 3,
+      "fullstack": 3,
+      "data_engineering": 3,
+      "frontend": 2,
+      "bi": 1,
+      "python_backend": 1
+    },
+    "by_source": {
+      "platsbanken": 116,
+      "ats": 70
+    }
+  },
+  "top_examples": [
+    {
+      "canonical_job_id": "31854974",
+      "title": "Säkerhetsadministratör",
+      "employer_name": "SSC Space AB",
+      "municipality": "Kiruna",
+      "role_family": "security",
+      "current_level": "unspecified",
+      "assessment": "likely_accessible",
+      "ltr_score": 11.1284,
+      "signals": [
+        "basic_knowledge",
+        "gradual_responsibility",
+        "potential_over_experience"
+      ],
+      "quote": "Du kommunicerar obehindrat på engelska, både muntligt och skriftligt, och har ett intresse för att arbeta med säkerhetsfrågor i en tekniskt avancerad och intern"
+    },
+    {
+      "canonical_job_id": "31858370",
+      "title": "Utvecklare inom elektromagnetiska beräkningar",
+      "employer_name": "SAAB Aktiebolag",
+      "municipality": "Linköping",
+      "role_family": "software",
+      "current_level": "unspecified",
+      "assessment": "likely_accessible",
+      "ltr_score": 10.7817,
+      "signals": [
+        "basic_knowledge",
+        "potential_over_experience",
+        "gradual_responsibility"
+      ],
+      "quote": "r att trivas och lyckas i rollen tror vi att du är analytisk, nyfiken och har ett genuint intresse för numeriska metoder och avancerad mjukvaruutveckling."
+    },
+    {
+      "canonical_job_id": "31790021",
+      "title": "Systemtekniker",
+      "employer_name": "The We Select Company AB",
+      "municipality": "Stockholm",
+      "role_family": "it_support",
+      "current_level": "unspecified",
+      "assessment": "likely_accessible",
+      "ltr_score": 10.4914,
+      "signals": [
+        "potential_over_experience",
+        "gradual_responsibility"
+      ],
+      "quote": "Men du behöver inte kunna allt från början."
+    },
+    {
+      "canonical_job_id": "31843275",
+      "title": "Projekttekniker inom nätverk",
+      "employer_name": "Barona Professionals AB",
+      "municipality": "Stockholm",
+      "role_family": "it_support",
+      "current_level": "unspecified",
+      "assessment": "likely_accessible",
+      "ltr_score": 9.9704,
+      "signals": [
+        "basic_knowledge",
+        "training_offered",
+        "receives_guidance"
+      ],
+      "quote": "Uppdraget pågår under hela 2027 och passar dig som har ett intresse för IT och nätverk, erfarenhet av praktiskt installationsarbete och tycker om att arbeta sjä"
+    },
+    {
+      "canonical_job_id": "31841222",
+      "title": "Projekttekniker inom nätverk",
+      "employer_name": "Barona Professionals AB",
+      "municipality": "Gävle",
+      "role_family": "it_support",
+      "current_level": "unspecified",
+      "assessment": "likely_accessible",
+      "ltr_score": 9.9687,
+      "signals": [
+        "basic_knowledge",
+        "training_offered",
+        "receives_guidance"
+      ],
+      "quote": "Uppdraget pågår under hela 2027 och passar dig som har ett intresse för IT och nätverk, erfarenhet av praktiskt installationsarbete och tycker om att arbeta sjä"
+    },
+    {
+      "canonical_job_id": "31841359",
+      "title": "Projekttekniker inom nätverk sökes till Falun-Gävle (Deltid)",
+      "employer_name": "Barona Professionals AB",
+      "municipality": "Gävle",
+      "role_family": "other_it",
+      "current_level": "unspecified",
+      "assessment": "likely_accessible",
+      "ltr_score": 9.9679,
+      "signals": [
+        "basic_knowledge",
+        "training_offered",
+        "receives_guidance"
+      ],
+      "quote": "Uppdraget pågår under hela 2027 och passar dig som har ett intresse för IT och nätverk, erfarenhet av praktiskt installationsarbete och tycker om att arbeta sjä"
+    },
+    {
+      "canonical_job_id": "31826383",
+      "title": "IT-infrastrukturspecialist",
+      "employer_name": "Fresenius Kabi AB",
+      "municipality": "Uppsala",
+      "role_family": "devops_cloud",
+      "current_level": "mid",
+      "assessment": "likely_accessible",
+      "ltr_score": 9.8075,
+      "signals": [
+        "basic_knowledge",
+        "years_preferred_low",
+        "potential_over_experience"
+      ],
+      "quote": "Vi söker dig som har ett genuint intresse för IT-infrastruktur och som gillar att lösa problem, tar initiativ och vill fortsätta utveck"
+    },
+    {
+      "canonical_job_id": "ats-6a9cbc8619f84079",
+      "title": "Azure Cloud Engineer",
+      "employer_name": "career.vipas.se",
+      "municipality": "Stockholm",
+      "role_family": "devops_cloud",
+      "current_level": "unspecified",
+      "assessment": "likely_accessible",
+      "ltr_score": 9.7322,
+      "signals": [
+        "basic_knowledge",
+        "potential_over_experience"
+      ],
+      "quote": "Familiarity with DevOps tools: Terraform, Ansible, Helm, Packer ."
+    },
+    {
+      "canonical_job_id": "ats-7843bd19ade49178",
+      "title": "Machine Learning Engineer",
+      "employer_name": "jobb.signific.se",
+      "municipality": "Stockholm",
+      "role_family": "ml_engineering",
+      "current_level": "mid",
+      "assessment": "likely_accessible",
+      "ltr_score": 9.6931,
+      "signals": [
+        "receives_guidance",
+        "basic_knowledge",
+        "potential_over_experience"
+      ],
+      "quote": "Hos oss formar du både kundprojekt och vår kultur, med stöd från engagerade kollegor."
+    },
+    {
+      "canonical_job_id": "ats-6a8d50555ec80c64",
+      "title": "AI Engineer",
+      "employer_name": "jobb.signific.se",
+      "municipality": "Stockholm",
+      "role_family": "applied_ai",
+      "current_level": "mid",
+      "assessment": "likely_accessible",
+      "ltr_score": 9.6908,
+      "signals": [
+        "receives_guidance",
+        "basic_knowledge",
+        "potential_over_experience"
+      ],
+      "quote": "Hos oss formar du både kundprojekt och vår kultur, med stöd från engagerade kollegor."
+    },
+    {
+      "canonical_job_id": "31767510",
+      "title": "Drifttekniker till datacenter i Boden",
+      "employer_name": "BRS Networks AB",
+      "municipality": "Boden",
+      "role_family": "devops_cloud",
+      "current_level": "unspecified",
+      "assessment": "likely_accessible",
+      "ltr_score": 9.6547,
+      "signals": [
+        "receives_guidance",
+        "basic_knowledge",
+        "potential_over_experience"
+      ],
+      "quote": "Vi ger dig stöd från början, och i takt med att du växer i rollen får du ta större tekniskt ansvar."
+    },
+    {
+      "canonical_job_id": "31815554",
+      "title": "Digitaliseringsspecialist",
+      "employer_name": "Kraftpowercon Sweden AB",
+      "municipality": "Växjö",
+      "role_family": "other_it",
+      "current_level": "unspecified",
+      "assessment": "explicitly_accessible",
+      "ltr_score": 9.5369,
+      "signals": [
+        "basic_knowledge",
+        "open_to_new",
+        "receives_guidance"
+      ],
+      "quote": "Vi söker dig som har ett stort intresse för digitalisering, automation och AI och som gillar att omsätta idéer till praktiska lösning"
+    }
+  ],
+  "runtime_seconds": 331.11
+}

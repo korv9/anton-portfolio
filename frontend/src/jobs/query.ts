@@ -114,6 +114,8 @@ export type Query = {
   no_clearance: string
   /** '1' to restrict to ads that say new graduates may apply, whatever their level. */
   graduate: string
+  /** Experimental (Sprint 3.14, feature-flagged): '1' to include junior-friendly non-junior roles. */
+  junior_friendly: string
   /** '1' to restrict to ads whose employer has won a public TED IT contract. */
   has_contract: string
   /** Days back the watch views look: 30, 90 or 365. */
@@ -171,6 +173,7 @@ export const DEFAULT_QUERY: Query = {
   org: '',
   work: '',
   graduate: '',
+  junior_friendly: '',
   no_clearance: '',
   has_contract: '',
   days: '',
@@ -198,6 +201,7 @@ const CLOSED: Partial<Record<keyof Query, readonly string[]>> = {
   source: SOURCES,
   work: WORKS,
   graduate: CLEARANCES,
+  junior_friendly: CLEARANCES,
   no_clearance: CLEARANCES,
   has_contract: CLEARANCES,
   days: PERIODS,
@@ -327,6 +331,17 @@ export function sourceOf(r: Row): SourceKind {
 }
 
 /** Whether a row passes one filter of the query. */
+/** Experimental Sprint 3.14 feature flag — disabled by default in production until approved. */
+export const EARLY_CAREER_ENABLED =
+  import.meta.env?.VITE_ENABLE_EARLY_CAREER === 'true'
+
+const JUNIOR_LEVEL_SET = new Set([
+  'early_career',
+  'junior',
+  'junior_0_1',
+  'up_to_3',
+])
+
 function passes(r: Row, f: Facet, q: Query): boolean {
   // The place has a default (Stockholms län), so an empty place is a place too.
   if (f === 'place') return rowInPlace(r, q.place)
@@ -346,7 +361,18 @@ function passes(r: Row, f: Facet, q: Query): boolean {
       : picked.every((s) => pool.includes(s))
   }
   if (f === 'hire') return (v === 'intermediary') === Boolean(r.intermediary)
-  return v.split(',').some((level) => passesLevel(r, level))
+  const pickedLevels = v.split(',')
+  if (pickedLevels.some((level) => passesLevel(r, level))) return true
+  if (
+    EARLY_CAREER_ENABLED &&
+    q.junior_friendly === '1' &&
+    pickedLevels.some((level) => JUNIOR_LEVEL_SET.has(level)) &&
+    expTone(r.facts) !== 'student' &&
+    Boolean(r.facts?.early_career)
+  ) {
+    return true
+  }
+  return false
 }
 
 function passesLevel(r: Row, v: string): boolean {

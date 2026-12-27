@@ -13,11 +13,62 @@ import type { ContractMatchesFile } from './model'
 import AdText from './AdText'
 import EmployerBrick from './EmployerBrick'
 import { day, expLabel, expTone, levelWhy, left } from './labels'
-import { daysBetween } from './query'
+import { daysBetween, EARLY_CAREER_ENABLED } from './query'
 import { stackFit } from './stack'
 import { useIsMobile } from './BrickSurface'
 import { Chevron, ToneMark } from './BrickMarks'
 import { canonicalSkill, evaluateTechnicalFit } from './techMatch'
+
+const EC_SIGNAL_TEXT: Record<string, [string, string]> = {
+  open_to_new: [
+    'Open to graduates or early-career candidates.',
+    'Öppen för nyexaminerade eller tidigt i karriären.',
+  ],
+  no_experience_required: [
+    'No prior professional experience required.',
+    'Ingen tidigare arbetslivserfarenhet krävs.',
+  ],
+  potential_over_experience: [
+    'Values potential and willingness to learn.',
+    'Värdesätter potential och vilja att utvecklas.',
+  ],
+  gradual_responsibility: [
+    'Gradually increasing responsibility.',
+    'Successivt ökande ansvar i rollen.',
+  ],
+  team_support_experienced: [
+    'Works alongside experienced colleagues.',
+    'Arbete nära erfarna kollegor.',
+  ],
+  receives_guidance: [
+    'Mentorship or guidance is provided.',
+    'Handledning eller mentorskap erbjuds.',
+  ],
+  training_offered: [
+    'Structured onboarding or training.',
+    'Strukturerad introduktion eller upplärning.',
+  ],
+  flexible_experience: [
+    'Previous experience is preferred or flexible.',
+    'Tidigare erfarenhet är meriterande eller flexibel.',
+  ],
+  education_accessible: [
+    'Relevant education or projects are highlighted.',
+    'Relevant utbildning eller projekt lyfts fram.',
+  ],
+  several_levels: [
+    'Open to multiple experience levels.',
+    'Öppen för flera erfarenhetsnivåer.',
+  ],
+  years_preferred_low: [
+    'Years of experience listed as preferred.',
+    'Erfarenhetsår anges som meriterande.',
+  ],
+  years_required_low: [
+    'Low experience requirement (0–1 years).',
+    'Lågt erfarenhetskrav (0–1 år).',
+  ],
+}
 import { useAdText } from './useJobData'
 
 type Props = {
@@ -367,6 +418,21 @@ export default function AdDetail({
             <details className="ja-why">
               <summary>{l('Why this level?', 'Varför denna nivå?')}</summary>
               <p>{why}</p>
+            </details>
+          )}
+          {EARLY_CAREER_ENABLED && row.facts?.early_career && (
+            <details className="ja-why">
+              <summary>
+                {l('Potentially junior-friendly', 'Potentiellt juniorvänlig')}
+              </summary>
+              <p>
+                {row.facts.early_career.signals
+                  .map((s) => (EC_SIGNAL_TEXT[s] ? l(...EC_SIGNAL_TEXT[s]) : s))
+                  .join(' ')}
+              </p>
+              <p>
+                <em>&ldquo;{row.facts.early_career.quote}&rdquo;</em>
+              </p>
             </details>
           )}
           {ad.organisation_number && (

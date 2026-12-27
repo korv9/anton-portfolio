@@ -55,7 +55,18 @@
           "languages": {"type": "array", "items": {"enum": ["sv", "en"]}},
           "required": {"type": "array", "items": {"type": "string"}},
           "preferred": {"type": "array", "items": {"type": "string"}},
-          "team_signal": {"type": "string", "minLength": 1}
+          "team_signal": {"type": "string", "minLength": 1},
+          "early_career": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["assessment", "signals", "quote", "model_version"],
+            "properties": {
+              "assessment": {"enum": ["explicitly_accessible", "likely_accessible"]},
+              "signals": {"type": "array", "minItems": 1, "maxItems": 3, "items": {"type": "string", "minLength": 1}},
+              "quote": {"type": "string", "minLength": 1, "maxLength": 160},
+              "model_version": {"type": "string", "minLength": 1}
+            }
+          }
         }
       }
     },

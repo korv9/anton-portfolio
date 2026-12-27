@@ -26,6 +26,7 @@ from pathlib import Path
 
 from bronze.job_assistant import history  # noqa: E402
 from bronze.job_assistant.ads import duplicates, load_ads, store_dir, write_atomic  # noqa: E402
+from helpers import early_career  # noqa: E402
 from helpers.job_content import redact, required_languages, requirements, requires_clearance, team_building_signal, work_mode  # noqa: E402
 from helpers.job_roles import facts, role, with_ai  # noqa: E402
 from helpers.job_skills import SKILLS, find_skills  # noqa: E402
@@ -120,6 +121,9 @@ def ad_facts(row: dict, skill_names: set[str], ai_entry: dict | None = None) -> 
             out["required"] = req
         if pref:
             out["preferred"] = pref
+    if out.get("experience_level") != "junior":
+        if ec := early_career.compact_public_summary(headline, description):
+            out["early_career"] = ec
     return {k: v for k, v in out.items() if v is not None and v is not False and v != [] and v != ""}
 
 
@@ -250,6 +254,19 @@ def _fact_problems(features: dict) -> list[str]:
                 return [f"features.json: invalid team_signal for {ad_id}"]
             if redact(sig)[1]:
                 return [f"features.json: PII leaked in team_signal for {ad_id}"]
+        if "early_career" in fact:
+            ec = fact["early_career"]
+            if (
+                not isinstance(ec, dict)
+                or ec.get("assessment") not in ("explicitly_accessible", "likely_accessible")
+                or not isinstance(ec.get("signals"), list)
+                or not ec["signals"]
+                or not isinstance(ec.get("quote"), str)
+                or not ec["quote"].strip()
+            ):
+                return [f"features.json: invalid early_career for {ad_id}"]
+            if redact(ec["quote"])[1]:
+                return [f"features.json: PII leaked in early_career.quote for {ad_id}"]
         skills_for_ad = ad_skills.get(ad_id, set())
         for key in ("required", "preferred"):
             if key in fact:

@@ -7,6 +7,7 @@ import { l } from '../i18n'
 import { stackOf } from './stack'
 import {
   DEFAULT_QUERY,
+  EARLY_CAREER_ENABLED,
   FACETS,
   HIRES,
   LEVELS,
@@ -241,6 +242,20 @@ export function FilterControls({
           <span className="ja-count">({counts.graduate.get('1') ?? 0})</span>
         </span>
       </label>
+      {EARLY_CAREER_ENABLED && (
+        <label className="ja-check ja-filter-check">
+          <input
+            type="checkbox"
+            checked={query.junior_friendly === '1'}
+            onChange={(e) =>
+              setField({ junior_friendly: e.target.checked ? '1' : '' })
+            }
+          />
+          <span>
+            {l('Include junior-friendly roles', 'Visa även juniorvänliga jobb')}
+          </span>
+        </label>
+      )}
       <label className="ja-check ja-filter-check">
         <input
           type="checkbox"

@@ -2293,6 +2293,53 @@ def _classification_quality(db) -> dict:
     except Exception:
         benchmark = None
 
+    # Sprint 3.14: Operational distribution monitoring for early-career discovery (strictly separated from accuracy)
+    early_career_ops: dict | None = None
+    try:
+        from helpers import early_career
+
+        ec_rows = db.execute("""
+            select j.title, f.description, c.experience_level
+            from gold.dim_job as j
+            join gold.fact_job_ad as f using (canonical_job_id)
+            left join silver.int_job_ad_classifications as c using (job_ad_sk)
+            where j.current_status = 'open' and j.is_data_it and f.source = j.canonical_source
+            order by j.canonical_job_id
+            limit 400
+        """).fetchall()
+        ec_eval = len(ec_rows)
+        ec_rec = 0
+        ec_contra = 0
+        ec_hb = 0
+        ec_abs = 0
+        for t, d, exp_l in ec_rows:
+            res = early_career.assess_rule_baseline(str(t or ""), str(d or ""), profile="B")
+            if res["contradictions"]:
+                ec_contra += 1
+            if res["hard_barriers"]:
+                ec_hb += 1
+            if res["assessment"] == "insufficient_evidence":
+                ec_abs += 1
+            if (
+                exp_l != "junior"
+                and res["opportunity_type"] not in early_career.STUDENT_OPPORTUNITY_TYPES
+                and not res["hard_barriers"]
+                and res["evidence"]
+                and res["assessment"] in ("explicitly_accessible", "likely_accessible")
+            ):
+                ec_rec += 1
+        early_career_ops = {
+            "model_version": early_career.MODEL_VERSION,
+            "note": "operational_distribution_not_accuracy",
+            "sampled_open_it": ec_eval,
+            "recommended_additional": ec_rec,
+            "contradictions_detected": ec_contra,
+            "hard_barriers_blocked": ec_hb,
+            "abstentions": ec_abs,
+        }
+    except Exception:
+        early_career_ops = None
+
     return {
         "classifier_version": classifier_version,
         "taxonomy_skill_count": len(SKILLS),
@@ -2301,6 +2348,7 @@ def _classification_quality(db) -> dict:
         "work_mode_breakdown": work_mode_breakdown,
         "by_source": by_source,
         "benchmark": benchmark,
+        "early_career_discovery": early_career_ops,
     }
 
 

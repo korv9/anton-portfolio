@@ -30,6 +30,7 @@ from gold.job_assistant import export_texts  # noqa: E402
 from gold.job_assistant.export_texts import iso, rows  # noqa: E402
 from gold.job_assistant.places import matcher  # noqa: E402
 from helpers.core import db as warehouse_db  # noqa: E402
+from helpers import early_career  # noqa: E402
 from helpers.job_content import PHONE, instant, public_url, redact  # noqa: E402
 from helpers.job_roles import facts  # noqa: E402
 from helpers.job_skills import find_skills  # noqa: E402
@@ -267,6 +268,10 @@ def _ats_listings(db, where) -> list[dict]:
         desc = redact(r.get("description") or "")[0] if r.get("description") else ""
         brief = _safe_brief(desc, 280) if desc else None
         said = "\n".join([title, desc]) if desc else title
+        ad_facts_obj = facts(title, desc)
+        if ad_facts_obj.get("experience_level") != "junior":
+            if ec := early_career.compact_public_summary(title, desc):
+                ad_facts_obj["early_career"] = ec
         out.append({
             "link_id": "ats-" + hashlib.sha256(url.encode("utf-8")).hexdigest()[:16],
             "source_kind": "ats",
@@ -281,7 +286,7 @@ def _ats_listings(db, where) -> list[dict]:
             "application_deadline": iso(r.get("application_deadline")),
             "brief": brief,
             "features": sorted({s for s, _ in find_skills(said)}),
-            "facts": facts(title, desc),
+            "facts": ad_facts_obj,
             "links": [{"site": site, "url": url}],
         })
     return out
