@@ -73,7 +73,8 @@ _OPP_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
 # --- Title-level hard seniority barriers ---
 _SENIOR_TITLE = re.compile(
     r"\b(?:senior\w*|sr\.?|lead|principal|staff|architect|arkitekt|head of|director|vp\b|"
-    r"chief|cto|cio|cdo|manager|chef|teamledare|gruppchef|avdelningschef|expert|specialist)\b",
+    r"chief|cto|cio|cdo|manager|chef|teamledare|gruppchef|avdelningschef|expert|specialist|"
+    r"experienced|erfar(?:en|na))\b",
     re.I,
 )
 _JUNIOR_TITLE = re.compile(

@@ -1463,3 +1463,61 @@ test('contractLinks: explicit assignment, competing contracts, generic rejection
   assert.equal(hist.followedByJuniorAd, 4)
   assert.ok(hist.medianDaysToFirstAd != null && hist.medianDaysToFirstAd > 0)
 })
+
+test('junior_friendly filter NEVER bypasses explicit occupation/role filters (Sprint 3.14.2)', () => {
+  const ec = {
+    assessment: 'likely_accessible' as const,
+    score: 0.85,
+    signals: ['open_to_new'],
+    quote: 'Vi välkomnar nyexaminerade och juniora kandidater.',
+    model_version: 'early-career-v1.2',
+  }
+  const d = delivered(
+    [
+      ad('10', {
+        headline: 'Data Engineer — Stockholm',
+        municipality: 'Stockholm',
+      }),
+      ad('11', {
+        headline: 'Data Engineer (Mid, accessible)',
+        municipality: 'Stockholm',
+      }),
+      ad('12', {
+        headline: 'IT-tekniker / Servicedesk',
+        municipality: 'Stockholm',
+      }),
+      ad('13', { headline: 'Systemutvecklare C#', municipality: 'Stockholm' }),
+      ad('14', { headline: 'Senior Data Engineer', municipality: 'Stockholm' }),
+    ],
+    {
+      '10': { role: 'data_engineering', junior: true, early_career: ec },
+      '11': { role: 'data_engineering', early_career: ec },
+      '12': { role: 'it_support', junior: true, early_career: ec },
+      '13': { role: 'software', early_career: ec },
+      '14': { role: 'data_engineering', senior: true },
+    },
+  )
+  const list = rows(d, {})
+  const res = search(list, {
+    ...DEFAULT_QUERY,
+    list: 'all',
+    role: 'data_engineer',
+    level: 'junior',
+    junior_friendly: '1',
+    place: 'Stockholm',
+  })
+  const ids = res.map((r) => r.ad.id).sort()
+  // With VITE_ENABLE_EARLY_CAREER off by default, only explicit junior DE (10) passes;
+  // IT support (12), software (13) and senior DE (14) MUST be excluded.
+  assert.deepEqual(ids, ['10'])
+
+  // Even without a level filter, role='data_engineer' + junior_friendly='1' NEVER leaks it_support (12) or software (13).
+  const noLevel = search(list, {
+    ...DEFAULT_QUERY,
+    list: 'all',
+    role: 'data_engineer',
+    junior_friendly: '1',
+    place: 'Stockholm',
+  })
+  assert.deepEqual(noLevel.map((r) => r.ad.id).sort(), ['10', '11', '14'])
+})

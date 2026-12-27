@@ -2346,6 +2346,47 @@ def _classification_quality(db) -> dict:
     except Exception:
         early_career_ops = None
 
+    # Sprint 3.14.2: Occupational classification health & IT-support leakage monitoring (aggregates only)
+    occupational_health: dict | None = None
+    try:
+        occ_row = db.execute("""
+            select
+                count(*)::bigint as n_open,
+                count(*) filter (where c.role_family is null)::bigint as n_unknown,
+                count(*) filter (where c.role_family = 'it_support')::bigint as n_it_support
+            from silver.int_job_ad as a
+            left join silver.int_job_ad_classifications as c using (job_ad_sk)
+            where a.is_open and a.is_data_it and not a.is_duplicate
+        """).fetchone()
+        cs_row = db.execute("""
+            with grp as (
+                select a.canonical_job_id, count(distinct coalesce(c.role_family, 'NONE')) as n_roles
+                from silver.int_job_ad as a
+                left join silver.int_job_ad_classifications as c using (job_ad_sk)
+                where a.canonical_job_id is not null and a.is_open and a.is_data_it
+                group by 1
+                having count(distinct a.source) > 1
+            )
+            select count(*)::bigint, count(*) filter (where n_roles > 1)::bigint from grp
+        """).fetchone()
+        n_open_it = int(occ_row[0] or 0) if occ_row else 0
+        n_unk = int(occ_row[1] or 0) if occ_row else 0
+        n_sup = int(occ_row[2] or 0) if occ_row else 0
+        n_ms = int(cs_row[0] or 0) if cs_row else 0
+        n_conf = int(cs_row[1] or 0) if cs_row else 0
+        occupational_health = {
+            "open_data_it_ads": n_open_it,
+            "unknown_occupation_count": n_unk,
+            "unknown_occupation_pct": round(100.0 * n_unk / n_open_it, 1) if n_open_it else 0.0,
+            "it_support_count": n_sup,
+            "it_support_share_pct": round(100.0 * n_sup / n_open_it, 1) if n_open_it else 0.0,
+            "multi_source_canonical_jobs": n_ms,
+            "cross_source_role_conflicts": n_conf,
+            "cross_source_conflict_pct": round(100.0 * n_conf / n_ms, 1) if n_ms else 0.0,
+        }
+    except Exception:
+        occupational_health = None
+
     return {
         "classifier_version": classifier_version,
         "taxonomy_skill_count": len(SKILLS),
@@ -2355,6 +2396,7 @@ def _classification_quality(db) -> dict:
         "by_source": by_source,
         "benchmark": benchmark,
         "early_career_discovery": early_career_ops,
+        "occupational_health": occupational_health,
     }
 
 

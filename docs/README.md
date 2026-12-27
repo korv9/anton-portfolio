@@ -24,6 +24,7 @@ The repository overview is in the [root README](../README.md). Folder guides:
 | [delivery-validation.md](platform/delivery-validation.md) | Content checks on the job deliveries before release |
 | [seniority-nlp.md](platform/seniority-nlp.md) | Benchmark: which model can read the level of a job ad, and why none was deployed |
 | [early-career-nlp.md](platform/early-career-nlp.md) | Sprint 3.14 research: early-career accessibility, LTR vs classification, Modal GPU benchmarks & architecture |
+| [occupational-taxonomy.md](platform/occupational-taxonomy.md) | Sprint 3.14.2 occupational hierarchy, responsibility-aware disambiguation, and Modal E5 embedding benchmarks |
 | [development.md](platform/development.md) | Verification levels, logs and the workspace lifecycle |
 | [deploy.md](platform/deploy.md) | Cloudflare hosting, previews, one-time setup, secrets, limits |
 | [security.md](platform/security.md) | Security checks, locks and headers |
