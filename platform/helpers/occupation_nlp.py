@@ -166,12 +166,13 @@ TITLE_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
     (
         "enterprise_applications",
         re.compile(
-            r"\b(?:dynamics[- ]?365|business[- ]?central|sap[- ]?(?:konsult|consultant|specialist|arkitekt)"
+            r"\b(?:dynamics[- ]?365|business[- ]?central|sap[- ]?(?:konsult|consultant|specialist|arkitekt|utvecklare|developer)"
             r"|salesforce[- ]?(?:konsult|consultant|admin|developer|utvecklare)"
             r"|power[- ]?platform[- ]?(?:konsult|consultant|specialist|utvecklare|developer)"
             r"|microsoft[- ]?365[- ]?(?:konsult|consultant|specialist)|m365[- ]?(?:konsult|specialist)"
             r"|servicenow[- ]?(?:konsult|consultant|developer|utvecklare)"
-            r"|erp[- ]?(?:konsult|consultant|specialist)|applikationskonsult|affärssystemkonsult)\b",
+            r"|erp[- ]?(?:konsult|consultant|specialist|utvecklare)|applikationskonsult|affärssystem(?:konsult|utvecklare|specialist|arkitekt)\w*"
+            r"|(?:visma|fortnox|ifs|unit4|agresso|jeeves|workday)[- ]?(?:konsult|consultant|specialist|utvecklare))\b",
             re.I,
         ),
     ),
@@ -182,18 +183,18 @@ TITLE_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
             r"|technical[- ]?support|application[- ]?support|applikationssupport\w*|customer[- ]?support"
             r"|kundsupport\w*|kundtjänst\w*|first[- ]?line|second[- ]?line|1st[- ]?line|2nd[- ]?line"
             r"|onsite[- ]?tekniker|klienttekniker|it[- ]?tekniker|datatekniker|support[- ]?engineer"
-            r"|support[- ]?specialist|it[- ]?ansvarig\s*/\s*it[- ]?tekniker)\b",
+            r"|support[- ]?specialist|it[- ]?ansvarig\s*/\s*it[- ]?tekniker|it[- ]?specialist)\b",
             re.I,
         ),
     ),
     (
         "it_infrastructure",
         re.compile(
-            r"\b(?:drifttekniker|nätverkstekniker|nätverksspecialist|network[- ]?(?:engineer|technician|specialist)"
-            r"|systemtekniker|systemadministratör\w*|sysadmin|serverhallstekniker|datacenter[- ]?tekniker"
+            r"\b(?:drifttekniker\w*|nätverkstekniker\w*|nätverksspecialist\w*|network[- ]?(?:engineer|technician|specialist)"
+            r"|systemtekniker\w*|systemadministratör\w*|sysadmin|serverhallstekniker|datacenter[- ]?tekniker"
             r"|data[- ]?center[- ]?technician|windowstekniker|linuxtekniker|it/ot[- ]?tekniker"
-            r"|databasadministratör|database[- ]?administrator|\bdba\b|infrastrukturtekniker"
-            r"|säkerhetstekniker|driftansvarig|operativ[- ]?drift)\b",
+            r"|databasadministratör|database[- ]?administrator|\bdba\b|infrastrukturtekniker\w*"
+            r"|säkerhetstekniker|driftansvarig|operativ[- ]?drift|it[- ]?drift\w*|projekttekniker\s+inom\s+nätverk)\b",
             re.I,
         ),
     ),
@@ -238,7 +239,8 @@ TITLE_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
         re.compile(
             r"\b(?:lösningsarkitekt\w*|solution[- ]?architect\w*|enterprise[- ]?architect\w*"
             r"|enterprisearkitekt\w*|informationsarkitekt\w*|it[- ]?arkitekt\w*|systemarkitekt\w*"
-            r"|software[- ]?architect\w*|(?:cloud|azure|aws|gcp)[- ]?architect\w*|huvudarkitekt)\b",
+            r"|software[- ]?architect\w*|mjukvaruarkitekt\w*|domänarkitekt\w*|infrastrukturarkitekt\w*"
+            r"|integrationsarkitekt\w*|(?:cloud|azure|aws|gcp)[- ]?architect\w*|huvudarkitekt)\b",
             re.I,
         ),
     ),
@@ -249,8 +251,9 @@ TITLE_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
             r"|product[- ]?owner|produktägare|product[- ]?manager|produktchef|scrum[- ]?master"
             r"|agile[- ]?coach|systemförvaltare|applikationsförvaltare|förvaltningsledare"
             r"|förvaltningsproduktledare|engineering[- ]?manager|it[- ]?chef|it[- ]?samordnare"
-            r"|it[- ]?koordinator|configuration[- ]?manager|digitaliseringsstrateg|kravanalytiker"
-            r"|verksamhetsutvecklare|information[- ]?manager|data[- ]?manager|applikationsspecialist)\b",
+            r"|it[- ]?koordinator|systemkoordinator|configuration[- ]?manager|digitaliseringsstrateg"
+            r"|digitaliseringsledare|kravanalytiker|kravledare|verksamhetsanalytiker|verksamhetsutvecklare"
+            r"|information[- ]?manager|data[- ]?manager|applikationsspecialist|tjänsteansvarig)\b",
             re.I,
         ),
     ),
@@ -260,7 +263,8 @@ TITLE_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
     (
         "software",
         re.compile(
-            r"\b(?:\w*utvecklare|software[- ]?(?:engineer|developer)|back[- ]?end[- ]?(?:engineer|developer)"
+            r"\b(?:\w*utvecklare|software[- ]?(?:engineer\w*|developer\w*)|mjukvaruingenjör\w*"
+            r"|back[- ]?end[- ]?(?:engineer|developer)|integration[- ]?(?:engineer|developer|utvecklare)"
             r"|systemingenjör\w*|system(?:s)?[- ]?engineer\w*|tech(?:nical)?[- ]?lead|\bdeveloper\b|\bprogrammerare\b)\b",
             re.I,
         ),
@@ -777,3 +781,77 @@ def classify_occupation(
         support_vs_build_ratio=support_ratio,
         evidence=evidence,
     )
+
+
+_BOILERPLATE_PENALTY_RE = re.compile(
+    r"\b(?:vi erbjuder|om företaget|om oss|about us|equal opportunity|kollektivavtal|"
+    r"friskvårdsbidrag|facklig kontaktperson|ansök redan idag|urval sker löpande|"
+    r"personuppgifter|gdpr|bakgrundskontroll|säkerhetsprövning)\b",
+    re.I,
+)
+
+
+def _description_richness(title: str, description: str) -> float:
+    """Information-richness score that rewards real role text and penalises boilerplate."""
+    b = (description or "").strip()
+    if not b:
+        return 0.0
+    bp_hits = len(_BOILERPLATE_PENALTY_RE.findall(b))
+    eff_len = max(0.0, min(len(b), 3500) - bp_hits * 180.0)
+    return eff_len / 500.0
+
+
+def resolve_canonical_occupation(
+    versions: Iterable[dict[str, str | None]],
+) -> tuple[OccupationResult, dict[str, object]]:
+    """Classify a canonical job ONCE by aggregating the richest evidence across its source versions.
+
+    Prevents cross-source conflicts caused by brief-only `job_links` duplicates or missing JobTech
+    metadata on ATS feeds. Returns `(OccupationResult, provenance_dict)`.
+    """
+    ver_list = list(versions)
+    if not ver_list:
+        return classify_occupation("", ""), {"strategy": "empty", "source_count": 0, "had_conflict": False}
+
+    per_source_roles: list[str] = []
+    best_body_v = ver_list[0]
+    best_rich = -1.0
+    best_title = str(ver_list[0].get("title") or "")
+    best_title_specific = False
+    occ_prior: str | None = None
+
+    for v in ver_list:
+        t = str(v.get("title") or "")
+        b = str(v.get("description") or v.get("brief") or "")
+        occ = v.get("occupation")
+        if occ and str(occ).strip() and not occ_prior:
+            occ_prior = str(occ).strip()
+        r_single = classify_occupation(t, b, occupation=occ)
+        per_source_roles.append(r_single.primary_role)
+        rich = _description_richness(t, b) + (1.5 if r_single.classification_method == "title_responsibility" else 0.0)
+        if rich > best_rich:
+            best_rich = rich
+            best_body_v = v
+        if (
+            not best_title_specific
+            and r_single.classification_method in ("title_responsibility", "title_only")
+            and r_single.primary_role not in ("unknown", "software")
+        ):
+            best_title = t
+            best_title_specific = True
+
+    if not best_title_specific:
+        best_title = str(best_body_v.get("title") or "")
+
+    best_body = str(best_body_v.get("description") or best_body_v.get("brief") or "")
+    result = classify_occupation(best_title, best_body, occupation=occ_prior)
+    had_conflict = len(set(per_source_roles)) > 1
+    provenance = {
+        "strategy": "canonical_evidence_aggregation",
+        "source_count": len(ver_list),
+        "had_conflict": had_conflict,
+        "source_roles": sorted(set(per_source_roles)),
+        "selected_body_source": str(best_body_v.get("source") or "unknown"),
+        "used_jobtech_prior": bool(occ_prior),
+    }
+    return result, provenance

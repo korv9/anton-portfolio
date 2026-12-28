@@ -34,6 +34,11 @@ const RecordInspector = lazy(() =>
 const OwnerDiagnostics = lazy(() =>
   import('./Record').then((x) => ({ default: x.OwnerDiagnostics })),
 )
+const OccupationalIntelligence = lazy(() =>
+  import('./OccupationalIntelligence').then((x) => ({
+    default: x.OccupationalIntelligence,
+  })),
+)
 
 export default function PlatformPage({ route }: { route: Route }) {
   const params = route.params,
@@ -45,6 +50,7 @@ export default function PlatformPage({ route }: { route: Route }) {
     catalog: l('Catalog', 'Katalog'),
     sources: l('Sources', 'Källor'),
     quality: l('Data quality', 'Datakvalitet'),
+    occupations: l('Occupational intelligence', 'Yrkesintelligens'),
     runs: l('Pipeline runs', 'Körningar'),
     lineage: l('Lineage', 'Dataflöde'),
   }
@@ -349,6 +355,7 @@ export default function PlatformPage({ route }: { route: Route }) {
             <Lineage cat={cat} params={params} go={go} filtered={filtered} />
           </>
         )}
+        {view === 'occupations' && <OccupationalIntelligence />}
         {cat === undefined &&
           ['coverage', 'catalog', 'quality', 'lineage'].includes(view) && (
             <Missing loading />

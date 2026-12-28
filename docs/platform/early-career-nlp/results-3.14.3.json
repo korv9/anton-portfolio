@@ -1,0 +1,770 @@
+{
+  "sprint": "3.14.3",
+  "reconciliation": {
+    "silver_int_job_ad_total": 96876,
+    "silver_by_origin_open_dup": [
+      {
+        "source": "job_links",
+        "source_origin": "store",
+        "total": 46890,
+        "open_non_dup": 3288,
+        "open_non_dup_data_it": 3288
+      },
+      {
+        "source": "platsbanken",
+        "source_origin": "store",
+        "total": 8388,
+        "open_non_dup": 2744,
+        "open_non_dup_data_it": 2744
+      },
+      {
+        "source": "ats",
+        "source_origin": "store",
+        "total": 18171,
+        "open_non_dup": 12757,
+        "open_non_dup_data_it": 2473
+      },
+      {
+        "source": "jsearch",
+        "source_origin": "store",
+        "total": 186,
+        "open_non_dup": 54,
+        "open_non_dup_data_it": 54
+      },
+      {
+        "source": "platsbanken",
+        "source_origin": "archive",
+        "total": 23241,
+        "open_non_dup": 0,
+        "open_non_dup_data_it": 0
+      }
+    ],
+    "silver_open_non_dup_data_it_listings": 8559,
+    "silver_distinct_canonical_open_data_it": 4754,
+    "silver_open_data_it_in_sweden_active": 8559,
+    "gold_dim_job_total": 14669,
+    "gold_dim_job_open_data_it": 4686,
+    "gold_dim_job_open_data_it_by_canonical_source": {
+      "platsbanken": 2741,
+      "ats": 1754,
+      "job_links": 159,
+      "jsearch": 32
+    },
+    "gold_dim_job_open_non_data_it": 7189,
+    "delivery_local_json": {
+      "ads.json": 5631,
+      "links.json": 0,
+      "features.json_facts": 5537,
+      "features.json_it_support": 510
+    }
+  },
+  "authoritative_canonical_open_data_it": {
+    "n_canonical_jobs": 4688,
+    "unclassified_before_silver": 772,
+    "unclassified_after_canonical_agg": 647,
+    "recovered_canonical_jobs": 125,
+    "role_family_distribution": {
+      "software_engineering": 1571,
+      "it_management_design": 695,
+      "unknown": 647,
+      "it_operations_support": 612,
+      "data_analytics": 299,
+      "cloud_devops": 280,
+      "security": 225,
+      "qa_testing": 186,
+      "ai_ml": 173
+    },
+    "primary_role_distribution": {
+      "software": 1138,
+      "unknown": 647,
+      "it_management": 557,
+      "it_infrastructure": 315,
+      "it_support": 297,
+      "devops_cloud": 280,
+      "security": 225,
+      "qa_test": 186,
+      "data_engineering": 157,
+      "architecture": 149,
+      "embedded": 130,
+      "frontend": 101,
+      "ml_engineering": 98,
+      "enterprise_applications": 82,
+      "applied_ai": 75,
+      "ux_design": 56,
+      "bi": 51,
+      "fullstack": 50,
+      "data_analysis": 45,
+      "data_science": 33,
+      "analytics_engineering": 13,
+      "python_backend": 3
+    }
+  },
+  "unclassified_audit_summary": {
+    "n_unclassified": 1520,
+    "by_primary_reason": {
+      "insufficient_occupational_evidence": 544,
+      "unsupported_swedish_title_compound": 410,
+      "missing_taxonomy_category:integration_engineering": 132,
+      "missing_taxonomy_category:erp_business_systems": 93,
+      "generic_short_title_weak_body": 77,
+      "missing_taxonomy_category:industrial_ot_automation": 76,
+      "missing_description": 49,
+      "truncated_description": 48,
+      "missing_taxonomy_category:research_academia": 31,
+      "missing_taxonomy_category:data_governance_steward": 29,
+      "outside_data_it_industrial_scope": 21,
+      "missing_taxonomy_category:technical_sales_presales_cs": 5,
+      "missing_taxonomy_category:gis_geodata": 5
+    },
+    "by_source": {
+      "job_links": 910,
+      "platsbanken": 350,
+      "ats": 256,
+      "jsearch": 4
+    },
+    "by_description_completeness": {
+      "120_399_brief": 807,
+      "400_plus_full": 616,
+      "0_empty": 49,
+      "1_119_truncated": 48
+    },
+    "by_language": {
+      "sv": 1026,
+      "en": 467,
+      "unknown": 26,
+      "mixed": 1
+    },
+    "missing_taxonomy_secondary_hints": {
+      "integration_engineering": 133,
+      "erp_business_systems": 130,
+      "industrial_ot_automation": 94,
+      "data_governance_steward": 68,
+      "research_academia": 50,
+      "technical_sales_presales_cs": 7,
+      "gis_geodata": 5
+    }
+  },
+  "cross_source_conflict_summary": {
+    "multi_source_canonical_jobs_open": 2415,
+    "total_conflicts": 517,
+    "known_vs_unknown_conflicts": 308,
+    "known_vs_known_conflicts": 209,
+    "conflict_causes": {
+      "rule_or_jobtech_prior_divergence": 333,
+      "missing_or_short_brief_on_one_source": 88,
+      "body_responsibility_present_on_one_source_only": 50,
+      "different_source_titles": 44,
+      "translation_difference_sv_vs_en": 2
+    },
+    "top_15_conflict_pairs": [
+      [
+        "it_infrastructure vs unknown",
+        93
+      ],
+      [
+        "software vs unknown",
+        54
+      ],
+      [
+        "fullstack vs software",
+        42
+      ],
+      [
+        "it_support vs unknown",
+        30
+      ],
+      [
+        "devops_cloud vs unknown",
+        24
+      ],
+      [
+        "security vs unknown",
+        19
+      ],
+      [
+        "enterprise_applications vs unknown",
+        19
+      ],
+      [
+        "it_infrastructure vs it_support",
+        16
+      ],
+      [
+        "applied_ai vs unknown",
+        15
+      ],
+      [
+        "embedded vs software",
+        14
+      ],
+      [
+        "unknown vs ux_design",
+        13
+      ],
+      [
+        "applied_ai vs ml_engineering",
+        13
+      ],
+      [
+        "it_management vs software",
+        13
+      ],
+      [
+        "frontend vs fullstack",
+        11
+      ],
+      [
+        "frontend vs unknown",
+        11
+      ]
+    ],
+    "strategy_comparison": {
+      "source_priority": {
+        "resolved_non_unknown": 513,
+        "abstained_unknown": 4
+      },
+      "longest_description": {
+        "resolved_non_unknown": 513,
+        "abstained_unknown": 4
+      },
+      "most_informative": {
+        "resolved_non_unknown": 516,
+        "abstained_unknown": 1
+      },
+      "jobtech_metadata": {
+        "resolved_non_unknown": 513,
+        "abstained_unknown": 4
+      },
+      "evidence_aggregation": {
+        "resolved_non_unknown": 517
+      },
+      "confidence_weighted": {
+        "resolved_non_unknown": 517
+      },
+      "abstain_on_conflict": {
+        "resolved_non_unknown": 308,
+        "abstained_unknown": 209
+      }
+    }
+  },
+  "modal_discovery": {
+    "model_id": "intfloat/multilingual-e5-base",
+    "gpu": "L4",
+    "n_corpus": 2741,
+    "n_known": 2391,
+    "n_unknown": 350,
+    "timings_seconds": {
+      "model_load": 9.55,
+      "ablation_5_reps": 50.15,
+      "corpus_encode": 28.26,
+      "umap_2d": 27.32,
+      "total_gpu_seconds": 123.29
+    },
+    "estimated_cost_usd": 0.0274,
+    "cost_per_1000_ads_usd": 0.01,
+    "representation_ablation": {
+      "title_only": {
+        "linear_probe": {
+          "accuracy": 0.8529,
+          "macro_f1": 0.841,
+          "weighted_f1": 0.8553,
+          "support_leak_count": 0,
+          "support_leak_rate": 0.0
+        },
+        "prototype": {
+          "accuracy": 0.7418,
+          "macro_f1": 0.7221,
+          "weighted_f1": 0.7529,
+          "support_leak_count": 2,
+          "support_leak_rate": 0.0571
+        },
+        "knn_9": {
+          "accuracy": 0.8007,
+          "macro_f1": 0.667,
+          "weighted_f1": 0.7945,
+          "support_leak_count": 3,
+          "support_leak_rate": 0.0857
+        }
+      },
+      "full_description": {
+        "linear_probe": {
+          "accuracy": 0.8399,
+          "macro_f1": 0.8066,
+          "weighted_f1": 0.8435,
+          "support_leak_count": 0,
+          "support_leak_rate": 0.0
+        },
+        "prototype": {
+          "accuracy": 0.7549,
+          "macro_f1": 0.7469,
+          "weighted_f1": 0.7617,
+          "support_leak_count": 0,
+          "support_leak_rate": 0.0
+        },
+        "knn_9": {
+          "accuracy": 0.8203,
+          "macro_f1": 0.6719,
+          "weighted_f1": 0.8011,
+          "support_leak_count": 1,
+          "support_leak_rate": 0.0286
+        }
+      },
+      "boilerplate_reduced": {
+        "linear_probe": {
+          "accuracy": 0.8301,
+          "macro_f1": 0.7991,
+          "weighted_f1": 0.8338,
+          "support_leak_count": 0,
+          "support_leak_rate": 0.0
+        },
+        "prototype": {
+          "accuracy": 0.7484,
+          "macro_f1": 0.7378,
+          "weighted_f1": 0.7549,
+          "support_leak_count": 0,
+          "support_leak_rate": 0.0
+        },
+        "knn_9": {
+          "accuracy": 0.8137,
+          "macro_f1": 0.6649,
+          "weighted_f1": 0.7934,
+          "support_leak_count": 1,
+          "support_leak_rate": 0.0286
+        }
+      },
+      "responsibilities_skills": {
+        "linear_probe": {
+          "accuracy": 0.8301,
+          "macro_f1": 0.7994,
+          "weighted_f1": 0.8343,
+          "support_leak_count": 0,
+          "support_leak_rate": 0.0
+        },
+        "prototype": {
+          "accuracy": 0.7484,
+          "macro_f1": 0.7211,
+          "weighted_f1": 0.7567,
+          "support_leak_count": 0,
+          "support_leak_rate": 0.0
+        },
+        "knn_9": {
+          "accuracy": 0.8235,
+          "macro_f1": 0.6633,
+          "weighted_f1": 0.8046,
+          "support_leak_count": 0,
+          "support_leak_rate": 0.0
+        }
+      },
+      "title_plus_clean_body": {
+        "linear_probe": {
+          "accuracy": 0.8562,
+          "macro_f1": 0.8383,
+          "weighted_f1": 0.8587,
+          "support_leak_count": 0,
+          "support_leak_rate": 0.0
+        },
+        "prototype": {
+          "accuracy": 0.8072,
+          "macro_f1": 0.8065,
+          "weighted_f1": 0.8109,
+          "support_leak_count": 0,
+          "support_leak_rate": 0.0
+        },
+        "knn_9": {
+          "accuracy": 0.8627,
+          "macro_f1": 0.762,
+          "weighted_f1": 0.8532,
+          "support_leak_count": 0,
+          "support_leak_rate": 0.0
+        }
+      }
+    },
+    "best_representation": "title_only",
+    "kmeans_sweep": [
+      {
+        "k": 8,
+        "silhouette": 0.1052,
+        "davies_bouldin": 2.6104,
+        "calinski_harabasz": 197.51,
+        "ari_vs_known_families": 0.1474,
+        "nmi_vs_known_families": 0.1959,
+        "purity_known_families": 0.5517,
+        "max_single_employer_cluster_share": 1.0,
+        "seed_stability_ari": 0.7427
+      },
+      {
+        "k": 12,
+        "silhouette": 0.1026,
+        "davies_bouldin": 2.5551,
+        "calinski_harabasz": 157.89,
+        "ari_vs_known_families": 0.1089,
+        "nmi_vs_known_families": 0.2094,
+        "purity_known_families": 0.5445,
+        "max_single_employer_cluster_share": 1.0,
+        "seed_stability_ari": null
+      },
+      {
+        "k": 16,
+        "silhouette": 0.1154,
+        "davies_bouldin": 2.4865,
+        "calinski_harabasz": 136.71,
+        "ari_vs_known_families": 0.1125,
+        "nmi_vs_known_families": 0.2341,
+        "purity_known_families": 0.5914,
+        "max_single_employer_cluster_share": 1.0,
+        "seed_stability_ari": 0.7704
+      },
+      {
+        "k": 21,
+        "silhouette": 0.1161,
+        "davies_bouldin": 2.3981,
+        "calinski_harabasz": 117.82,
+        "ari_vs_known_families": 0.1122,
+        "nmi_vs_known_families": 0.2774,
+        "purity_known_families": 0.6173,
+        "max_single_employer_cluster_share": 1.0,
+        "seed_stability_ari": 0.7147
+      },
+      {
+        "k": 25,
+        "silhouette": 0.1174,
+        "davies_bouldin": 2.3515,
+        "calinski_harabasz": 106.62,
+        "ari_vs_known_families": 0.0972,
+        "nmi_vs_known_families": 0.2742,
+        "purity_known_families": 0.6345,
+        "max_single_employer_cluster_share": 1.0,
+        "seed_stability_ari": null
+      },
+      {
+        "k": 32,
+        "silhouette": 0.1046,
+        "davies_bouldin": 2.3571,
+        "calinski_harabasz": 90.18,
+        "ari_vs_known_families": 0.0891,
+        "nmi_vs_known_families": 0.2791,
+        "purity_known_families": 0.6491,
+        "max_single_employer_cluster_share": 1.0,
+        "seed_stability_ari": null
+      }
+    ],
+    "hdbscan_sweep": [
+      {
+        "min_cluster_size": 15,
+        "min_samples": 5,
+        "n_clusters": 4,
+        "noise_fraction": 0.3765,
+        "silhouette_non_noise": 0.1923,
+        "ari_non_noise": 0.0181,
+        "nmi_non_noise": 0.0701,
+        "purity_non_noise": 0.4502
+      },
+      {
+        "min_cluster_size": 15,
+        "min_samples": 10,
+        "n_clusters": 5,
+        "noise_fraction": 0.4735,
+        "silhouette_non_noise": 0.1944,
+        "ari_non_noise": 0.0229,
+        "nmi_non_noise": 0.0786,
+        "purity_non_noise": 0.4567
+      },
+      {
+        "min_cluster_size": 25,
+        "min_samples": 5,
+        "n_clusters": 4,
+        "noise_fraction": 0.3765,
+        "silhouette_non_noise": 0.1923,
+        "ari_non_noise": 0.0181,
+        "nmi_non_noise": 0.0701,
+        "purity_non_noise": 0.4502
+      },
+      {
+        "min_cluster_size": 25,
+        "min_samples": 10,
+        "n_clusters": 5,
+        "noise_fraction": 0.4735,
+        "silhouette_non_noise": 0.1944,
+        "ari_non_noise": 0.0229,
+        "nmi_non_noise": 0.0786,
+        "purity_non_noise": 0.4567
+      },
+      {
+        "min_cluster_size": 40,
+        "min_samples": 5,
+        "n_clusters": 2,
+        "noise_fraction": 0.1999,
+        "silhouette_non_noise": 0.1535,
+        "ari_non_noise": 0.0123,
+        "nmi_non_noise": 0.0232,
+        "purity_non_noise": 0.4267
+      },
+      {
+        "min_cluster_size": 40,
+        "min_samples": 10,
+        "n_clusters": 4,
+        "noise_fraction": 0.4834,
+        "silhouette_non_noise": 0.1904,
+        "ari_non_noise": 0.0159,
+        "nmi_non_noise": 0.0658,
+        "purity_non_noise": 0.4512
+      }
+    ],
+    "unclassified_e5_recovery": {
+      "total_unknown_in_corpus": 350,
+      "high_conf_ge_070": 36,
+      "med_conf_050_070": 81,
+      "abstain_lt_050": 233,
+      "high_conf_predicted_families": {
+        "it_management_design": 14,
+        "it_operations_support": 8,
+        "qa_testing": 7,
+        "security": 3,
+        "data_analytics": 2,
+        "software_engineering": 1,
+        "ai_ml": 1
+      }
+    },
+    "discovered_unclassified_clusters": [
+      {
+        "cluster_id": 2,
+        "n_ads": 66,
+        "n_employers": 26,
+        "top_terms": [
+          "academy",
+          "experis",
+          "spelar",
+          "bae",
+          "samhällen",
+          "ingenjör"
+        ],
+        "top_e5_predicted_families": [
+          [
+            "software_engineering",
+            22
+          ],
+          [
+            "qa_testing",
+            16
+          ]
+        ]
+      },
+      {
+        "cluster_id": 4,
+        "n_ads": 60,
+        "n_employers": 43,
+        "top_terms": [
+          "uppdragsledare",
+          "objektledare",
+          "verksamhetsanalytiker",
+          "arkitekt",
+          "erfaren",
+          "utveckling"
+        ],
+        "top_e5_predicted_families": [
+          [
+            "it_management_design",
+            35
+          ],
+          [
+            "it_operations_support",
+            16
+          ]
+        ]
+      },
+      {
+        "cluster_id": 5,
+        "n_ads": 57,
+        "n_employers": 43,
+        "top_terms": [
+          "universitet",
+          "projekttekniker",
+          "gävle",
+          "butik",
+          "forskare",
+          "forskning"
+        ],
+        "top_e5_predicted_families": [
+          [
+            "it_operations_support",
+            25
+          ],
+          [
+            "security",
+            13
+          ]
+        ]
+      },
+      {
+        "cluster_id": 1,
+        "n_ads": 38,
+        "n_employers": 23,
+        "top_terms": [
+          "sap",
+          "order",
+          "coordinator",
+          "ifs",
+          "masterdata",
+          "får"
+        ],
+        "top_e5_predicted_families": [
+          [
+            "it_management_design",
+            20
+          ],
+          [
+            "it_operations_support",
+            7
+          ]
+        ]
+      },
+      {
+        "cluster_id": 9,
+        "n_ads": 33,
+        "n_employers": 18,
+        "top_terms": [
+          "talanger",
+          "expertis",
+          "personlig",
+          "rådgivare",
+          "kandidat",
+          "konsulttjänster"
+        ],
+        "top_e5_predicted_families": [
+          [
+            "it_operations_support",
+            16
+          ],
+          [
+            "it_management_design",
+            8
+          ]
+        ]
+      },
+      {
+        "cluster_id": 8,
+        "n_ads": 28,
+        "n_employers": 23,
+        "top_terms": [
+          "creative",
+          "feature",
+          "game",
+          "assignment",
+          "video",
+          "looking"
+        ],
+        "top_e5_predicted_families": [
+          [
+            "software_engineering",
+            7
+          ],
+          [
+            "qa_testing",
+            7
+          ]
+        ]
+      },
+      {
+        "cluster_id": 6,
+        "n_ads": 27,
+        "n_employers": 18,
+        "top_terms": [
+          "sap",
+          "logistics",
+          "planning",
+          "assignment",
+          "looking",
+          "procurement"
+        ],
+        "top_e5_predicted_families": [
+          [
+            "it_management_design",
+            14
+          ],
+          [
+            "software_engineering",
+            4
+          ]
+        ]
+      },
+      {
+        "cluster_id": 3,
+        "n_ads": 19,
+        "n_employers": 17,
+        "top_terms": [
+          "analytics",
+          "looking",
+          "networking",
+          "now",
+          "who",
+          "solutions"
+        ],
+        "top_e5_predicted_families": [
+          [
+            "it_management_design",
+            5
+          ],
+          [
+            "it_operations_support",
+            4
+          ]
+        ]
+      },
+      {
+        "cluster_id": 0,
+        "n_ads": 11,
+        "n_employers": 1,
+        "top_terms": [
+          "search",
+          "follow",
+          "nordic",
+          "title",
+          "investin",
+          "judgement"
+        ],
+        "top_e5_predicted_families": [
+          [
+            "security",
+            5
+          ],
+          [
+            "cloud_devops",
+            2
+          ]
+        ]
+      },
+      {
+        "cluster_id": 7,
+        "n_ads": 11,
+        "n_employers": 1,
+        "top_terms": [
+          "veritaz",
+          "track",
+          "successful",
+          "talent",
+          "staffing",
+          "provider"
+        ],
+        "top_e5_predicted_families": [
+          [
+            "qa_testing",
+            4
+          ],
+          [
+            "it_management_design",
+            3
+          ]
+        ]
+      }
+    ]
+  },
+  "visualization_artifact": {
+    "path": "frontend/public/data/platform/occupation-embeddings.json",
+    "schema_version": 1,
+    "n_jobs": 2741,
+    "raw_bytes": 501941,
+    "raw_kb": 490.2,
+    "gzip_bytes": 151477,
+    "gzip_kb": 147.9
+  }
+}

@@ -7,6 +7,7 @@ from helpers.occupation_nlp import (
     LEGACY_ROLE_MAP,
     ROLE_TO_FAMILY,
     classify_occupation,
+    resolve_canonical_occupation,
 )
 
 
@@ -172,3 +173,26 @@ class TestMinimalPairHardNegatives:
                 "it_management_design",
                 "unknown",
             }, f"Unexpected family {fam} for {role_name}"
+
+    def test_swedish_compound_recoveries_and_canonical_resolution(self) -> None:
+        assert classify_occupation("Domänarkitekt IT", "").primary_role == "architecture"
+        assert classify_occupation("Senior mjukvaruarkitekt medicinteknik", "").primary_role == "architecture"
+        assert classify_occupation("System- och mjukvaruingenjör inom C++", "").primary_role == "software"
+        assert classify_occupation("Konsult IT-drift/infrastruktur", "").primary_role == "it_infrastructure"
+        assert classify_occupation("Digitaliseringsledare", "").primary_role == "it_management"
+        assert classify_occupation("Visma-konsult affärssystem", "").primary_role == "enterprise_applications"
+
+        # Canonical evidence aggregation resolves brief-only job_links vs full platsbanken conflict cleanly
+        res, prov = resolve_canonical_occupation([
+            {"source": "job_links", "title": "Konsult inom modern teknik", "brief": "Spännande roll i Stockholm."},
+            {
+                "source": "platsbanken",
+                "title": "Data Engineer — Azure & Databricks",
+                "description": "Bygga skalbara ETL data pipelines i Databricks, PySpark och dbt.",
+                "occupation": "Databasutvecklare och -administratörer m.fl.",
+            },
+        ])
+        assert res.primary_role == "data_engineering"
+        assert prov["had_conflict"] is True
+        assert prov["selected_body_source"] == "platsbanken"
+        assert prov["used_jobtech_prior"] is True
