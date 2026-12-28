@@ -23,3 +23,4 @@ infra/** text eol=lf
 /.git* text eol=lf
 *.png binary
 *.webp binary
+*.gif binary

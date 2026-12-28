@@ -1,0 +1,90 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1120 500" width="1120" height="500">
+  <defs>
+    <style>
+      text { font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; }
+      .mono { font-family: 'IBM Plex Mono', ui-monospace, SFMono-Regular, monospace; }
+    </style>
+    <marker id="a1" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#6ee7b7"/>
+    </marker>
+    <marker id="a2" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#93c5fd"/>
+    </marker>
+    <marker id="a3" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#94a3b8"/>
+    </marker>
+  </defs>
+  <rect width="1120" height="500" rx="10" fill="#141311"/>
+  <rect x="1" y="1" width="1118" height="498" rx="9" fill="none" stroke="#2a2824"/>
+
+  <text x="36" y="40" fill="#f5f3ee" font-size="16" font-weight="600">Delivery Architecture — Scheduled Processing, Public Datasets &amp; Private User State</text>
+  <text x="36" y="61" fill="#9c968c" font-size="12">No always-on warehouse · Public analytical artifacts strictly isolated from authenticated user data</text>
+
+  <!-- Band 1: Scheduled Data Pipeline (GitHub Actions) -->
+  <rect x="36" y="82" width="1048" height="142" rx="8" fill="#1a1916" stroke="#33302b"/>
+  <text x="54" y="106" fill="#6ee7b7" font-size="11" font-weight="600" class="mono">1 · SCHEDULED DATA PIPELINE (GitHub Actions · ephemeral runner every 4h / 6h)</text>
+
+  <rect x="54" y="122" width="190" height="82" rx="6" fill="#141311" stroke="#3a3731"/>
+  <text x="68" y="146" fill="#f5f3ee" font-size="13" font-weight="600">External Sources</text>
+  <text x="68" y="166" fill="#9c968c" font-size="11">Platsbanken, ATS boards,</text>
+  <text x="68" y="182" fill="#9c968c" font-size="11">SCB, Bolagsverket, EU TED</text>
+
+  <rect x="284" y="122" width="190" height="82" rx="6" fill="#141311" stroke="#3a3731"/>
+  <text x="298" y="146" fill="#f5f3ee" font-size="13" font-weight="600">Python Ingestion</text>
+  <text x="298" y="166" fill="#9c968c" font-size="11">Raw contracts, PII redaction,</text>
+  <text x="298" y="182" fill="#9c968c" font-size="11">quarantine &amp; checkpoints</text>
+
+  <rect x="514" y="122" width="230" height="82" rx="6" fill="#141311" stroke="#6ee7b7" stroke-width="1.2"/>
+  <text x="528" y="146" fill="#f5f3ee" font-size="13" font-weight="600">DuckDB + dbt (Ephemeral)</text>
+  <text x="528" y="166" fill="#9c968c" font-size="11">Bronze → Silver → Gold models,</text>
+  <text x="528" y="182" fill="#9c968c" font-size="11">enforced contracts &amp; dbt tests</text>
+
+  <rect x="784" y="122" width="280" height="82" rx="6" fill="#141311" stroke="#3a3731"/>
+  <text x="798" y="146" fill="#f5f3ee" font-size="13" font-weight="600">Release Export &amp; Validation</text>
+  <text x="798" y="166" fill="#9c968c" font-size="11">JSON schemas, SHA-256 manifest,</text>
+  <text x="798" y="182" fill="#9c968c" font-size="11">atomic swap + LKG rollback</text>
+
+  <line x1="244" y1="163" x2="282" y2="163" stroke="#6ee7b7" stroke-width="1.6" marker-end="url(#a1)"/>
+  <line x1="474" y1="163" x2="512" y2="163" stroke="#6ee7b7" stroke-width="1.6" marker-end="url(#a1)"/>
+  <line x1="744" y1="163" x2="782" y2="163" stroke="#6ee7b7" stroke-width="1.6" marker-end="url(#a1)"/>
+
+  <!-- Band 2 Left: Public Analytical Delivery (R2 -> React) -->
+  <rect x="36" y="254" width="510" height="148" rx="8" fill="#1a1916" stroke="#33302b"/>
+  <text x="54" y="278" fill="#6ee7b7" font-size="11" font-weight="600" class="mono">2 · PUBLIC ANALYTICAL DATASETS (Read-only)</text>
+
+  <rect x="54" y="294" width="215" height="90" rx="6" fill="#141311" stroke="#6ee7b7" stroke-width="1.2"/>
+  <text x="68" y="318" fill="#f5f3ee" font-size="13" font-weight="600">Cloudflare R2</text>
+  <text x="68" y="338" fill="#9c968c" font-size="11">Versioned JSON releases,</text>
+  <text x="68" y="354" fill="#9c968c" font-size="11">manifests &amp; catalog.json</text>
+
+  <rect x="311" y="294" width="215" height="90" rx="6" fill="#141311" stroke="#3a3731"/>
+  <text x="325" y="318" fill="#f5f3ee" font-size="13" font-weight="600">React + TypeScript SPA</text>
+  <text x="325" y="338" fill="#9c968c" font-size="11">Static assets, Canvas map,</text>
+  <text x="325" y="354" fill="#9c968c" font-size="11">in-browser CV PDF parsing</text>
+
+  <line x1="269" y1="339" x2="309" y2="339" stroke="#6ee7b7" stroke-width="1.6" marker-end="url(#a1)"/>
+  <!-- Connect Release Export down to R2 -->
+  <path d="M 924 204 L 924 238 L 161 238 L 161 292" fill="none" stroke="#6ee7b7" stroke-width="1.5" marker-end="url(#a1)"/>
+
+  <!-- Band 2 Right: Authenticated Private Application State -->
+  <rect x="574" y="254" width="510" height="148" rx="8" fill="#1a1916" stroke="#33302b"/>
+  <text x="592" y="278" fill="#93c5fd" font-size="11" font-weight="600" class="mono">3 · PRIVATE APPLICATION STATE (Authenticated API · Isolated)</text>
+
+  <rect x="592" y="294" width="215" height="90" rx="6" fill="#141311" stroke="#93c5fd" stroke-width="1.2"/>
+  <text x="606" y="318" fill="#f5f3ee" font-size="13" font-weight="600">Cloudflare Workers</text>
+  <text x="606" y="338" fill="#9c968c" font-size="11">Google OAuth 2.0 (PKCE),</text>
+  <text x="606" y="354" fill="#9c968c" font-size="11">CSRF, rate limits &amp; API</text>
+
+  <rect x="849" y="294" width="215" height="90" rx="6" fill="#141311" stroke="#93c5fd" stroke-width="1.2"/>
+  <text x="863" y="318" fill="#f5f3ee" font-size="13" font-weight="600">Cloudflare D1 (SQLite)</text>
+  <text x="863" y="338" fill="#9c968c" font-size="11">Saved jobs, notes, prefs,</text>
+  <text x="863" y="354" fill="#9c968c" font-size="11">optional CV (never public)</text>
+
+  <line x1="526" y1="339" x2="590" y2="339" stroke="#93c5fd" stroke-width="1.6" marker-end="url(#a2)"/>
+  <line x1="807" y1="339" x2="847" y2="339" stroke="#93c5fd" stroke-width="1.6" marker-end="url(#a2)"/>
+
+  <!-- Band 3: Offline Infrastructure Provisioning -->
+  <rect x="36" y="424" width="1048" height="52" rx="6" fill="#181714" stroke="#33302b" stroke-dasharray="5,4"/>
+  <text x="54" y="454" fill="#94a3b8" font-size="12" class="mono">4 · INFRASTRUCTURE PROVISIONING (Offline / CI Plan &amp; Apply — NOT in runtime path):</text>
+  <text x="678" y="454" fill="#d6d1c7" font-size="12">Terraform (R2 buckets, D1, Workers routes, DNS, branch protection)</text>
+</svg>
