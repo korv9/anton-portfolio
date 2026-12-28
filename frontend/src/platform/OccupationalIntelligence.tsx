@@ -96,15 +96,21 @@ function isValidArtifact(v: unknown): boolean {
   const o = v as Partial<EmbeddingArtifact>
   return (
     o.schema_version === 1 &&
+    typeof o.n_jobs === 'number' &&
     Array.isArray(o.jobs) &&
     Array.isArray(o.families) &&
+    Array.isArray(o.roles) &&
+    Array.isArray(o.methods) &&
+    Array.isArray(o.levels) &&
     o.jobs.length > 0 &&
     o.jobs.every(
       (j) =>
         Array.isArray(j) &&
+        j.length >= 14 &&
         typeof j[0] === 'string' &&
         Number.isFinite(j[1]) &&
-        Number.isFinite(j[2]),
+        Number.isFinite(j[2]) &&
+        Array.isArray(j[13]),
     )
   )
 }
@@ -234,8 +240,16 @@ export function OccupationalIntelligence() {
         ctx.fill()
 
         if (isSel || isNbr) {
+          const isLight =
+            document.documentElement.getAttribute('data-js-theme') === 'light'
           ctx.lineWidth = isSel ? 2 : 1.2
-          ctx.strokeStyle = isSel ? '#ffffff' : '#f5d0a9'
+          ctx.strokeStyle = isSel
+            ? isLight
+              ? '#221e1b'
+              : '#ffffff'
+            : isLight
+              ? '#884c13'
+              : '#f5d0a9'
           ctx.stroke()
         }
       }
