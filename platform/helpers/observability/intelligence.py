@@ -2387,17 +2387,96 @@ def _classification_quality(db) -> dict:
     except Exception:
         occupational_health = None
 
-    # Sprint 3.14.6: Model registry & active ML architecture summary (aggregates & metadata only)
+    # Sprint 3.14.6.1: Operational ML observability (strictly distinguishes configured vs executed/cached/failed)
     ml_registry_summary: dict | None = None
     try:
+        from helpers.ml_cache import load_run_telemetry
         from helpers.model_registry import MODEL_REGISTRY, REGISTRY_VERSION
+        from helpers.search_artifact import validate_search_artifact
 
+        telemetry_roots = [Path("frontend/public/data/job-assistant")]
+        env_tel_dir = os.environ.get("JOBBRICKS_ML_TELEMETRY_DIR", "").strip()
+        if env_tel_dir:
+            telemetry_roots.append(Path(env_tel_dir))
+        executed_runs: dict[str, dict] = {}
+        artifact_status: dict | None = None
+        for root in telemetry_roots:
+            if not root.is_dir():
+                continue
+            for task_key, fname in (
+                ("e5_small_doc_embedding", "ml-telemetry-e5-small.json"),
+                ("bge_m3_occupation_shadow", "ml-telemetry-bge-m3.json"),
+                ("jobbert_profile_shadow", "ml-telemetry-jobbert.json"),
+            ):
+                if task_key not in executed_runs:
+                    t_data = load_run_telemetry(root / fname)
+                    if t_data is not None:
+                        executed_runs[task_key] = {
+                            "status": t_data.get("status", "unknown"),
+                            "model_id": t_data.get("model_id"),
+                            "model_revision": t_data.get("model_revision"),
+                            "executed_at": t_data.get("executed_at"),
+                            "mode": t_data.get("mode"),
+                            "records_considered": t_data.get("records_considered", 0),
+                            "cache_hits": t_data.get("cache_hits", 0),
+                            "cache_misses": t_data.get("cache_misses", 0),
+                            "hit_rate": t_data.get("hit_rate", 0.0),
+                            "records_recomputed": t_data.get("records_recomputed", 0),
+                            "records_failed": t_data.get("records_failed", 0),
+                            "runtime_ms": t_data.get("runtime_ms", 0.0),
+                            "fallback_active": bool(t_data.get("fallback_active", False)),
+                        }
+            if artifact_status is None and (root / "search-index-manifest.json").is_file():
+                rep = validate_search_artifact(root)
+                artifact_status = {
+                    "compatible": rep.compatible,
+                    "document_count": rep.document_count,
+                    "errors": rep.errors,
+                    "model_id": (rep.manifest or {}).get("model_id"),
+                    "model_revision": (rep.manifest or {}).get("model_revision"),
+                    "generated_at": (rep.manifest or {}).get("generated_at"),
+                    "fallback_active": not rep.compatible,
+                }
+
+        platsbanken_open = 0
+        lexical_only_open = 0
+        try:
+            cov_row = db.execute("""
+                SELECT
+                    COUNT(*) FILTER (WHERE canonical_source = 'platsbanken')::BIGINT,
+                    COUNT(*) FILTER (WHERE canonical_source <> 'platsbanken')::BIGINT
+                FROM gold.dim_job
+                WHERE is_data_it = TRUE AND current_status = 'open'
+            """).fetchone()
+            if cov_row:
+                platsbanken_open = int(cov_row[0] or 0)
+                lexical_only_open = int(cov_row[1] or 0)
+        except Exception:
+            pass
+
+        embedded_docs = int((artifact_status or {}).get("document_count") or 0)
         ml_registry_summary = {
             "registry_version": REGISTRY_VERSION,
+            "configured_models": {
+                "production": [m.model_id for m in MODEL_REGISTRY if m.status == "PRODUCTION"],
+                "offline_optional": [m.model_id for m in MODEL_REGISTRY if m.status == "OFFLINE_OPTIONAL"],
+                "shadow_count": sum(1 for m in MODEL_REGISTRY if m.status == "SHADOW"),
+                "licence_rejected_count": sum(1 for m in MODEL_REGISTRY if m.status == "LICENCE_REJECTED"),
+            },
+            # Legacy flat keys preserved for backward compatibility
             "production_models": [m.model_id for m in MODEL_REGISTRY if m.status == "PRODUCTION"],
             "offline_optional_models": [m.model_id for m in MODEL_REGISTRY if m.status == "OFFLINE_OPTIONAL"],
             "shadow_models_count": sum(1 for m in MODEL_REGISTRY if m.status == "SHADOW"),
             "licence_rejected_count": sum(1 for m in MODEL_REGISTRY if m.status == "LICENCE_REJECTED"),
+            # Actual execution observability (never conflated with static registry metadata)
+            "executed_runs": executed_runs,
+            "search_artifact": artifact_status or {"compatible": False, "document_count": 0, "fallback_active": True, "errors": ["not_generated"]},
+            "coverage": {
+                "eligible_platsbanken_ads": platsbanken_open,
+                "lexical_only_ads": lexical_only_open,
+                "embedded_ads": embedded_docs,
+                "embedding_coverage_pct": round(100.0 * embedded_docs / platsbanken_open, 1) if platsbanken_open else 0.0,
+            },
         }
     except Exception:
         ml_registry_summary = None

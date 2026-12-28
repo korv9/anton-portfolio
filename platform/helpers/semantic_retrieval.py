@@ -16,7 +16,8 @@ import numpy as np
 
 RETRIEVAL_VERSION = "3.14.4-ir-v1"
 
-_TOKEN_RE = re.compile(r"(?u)(?<![\w+#.-])[a-zA-ZåäöÅÄÖ0-9+#.-]{2,}(?![\w+#.-])")
+_TOKEN_RE = re.compile(r"(?u)[a-zA-ZåäöÅÄÖ0-9+#.-]+")
+_SINGLE_CHAR_TECH = frozenset({"r", "c"})
 _STOPWORDS = frozenset({
     "och", "att", "med", "till", "för", "som", "inom", "ett", "den", "det", "har", "kan",
     "ska", "vill", "söker", "hos", "vår", "vårt", "våra", "dig", "din", "dina", "från",
@@ -26,7 +27,7 @@ _STOPWORDS = frozenset({
 })
 
 _NEG_SUPPORT_RE = re.compile(
-    r"\b(?:inte\s+(?:användar)?support|ej\s+support|not\s+(?:user\s+|it\s+)?support|no\s+helpdesk)\b",
+    r"\b(?:(?:inte|ej|undvik\w*)\s+(?:användar|it[- ]?)?support|not\s+(?:user\s+|it\s+)?support|avoid\s+(?:it\s+)?support|no\s+helpdesk)\b",
     re.I,
 )
 
@@ -34,8 +35,8 @@ _NEG_SUPPORT_RE = re.compile(
 def tokenize(text: str) -> list[str]:
     out: list[str] = []
     for raw in _TOKEN_RE.findall((text or "").lower()):
-        t = raw.strip(".-") if raw != ".net" else ".net"
-        if len(t) >= 2 and t not in _STOPWORDS:
+        t = ".net" if raw == ".net" else raw.strip(".-")
+        if (len(t) >= 2 or t in _SINGLE_CHAR_TECH) and t not in _STOPWORDS:
             out.append(t)
     return out
 
@@ -53,18 +54,35 @@ def parse_negative_constraints(query: str) -> set[str]:
 class BM25Doc:
     doc_id: str
     title_tokens: list[str]
-    body_tokens: list[str]
+    body_tokens: list[str] = ()  # type: ignore[assignment]
     role_family: str = "unknown"
     primary_role: str = "unknown"
+    skills_tokens: tuple[str, ...] | list[str] = ()
+    occupation_tokens: tuple[str, ...] | list[str] = ()
+    employer_tokens: tuple[str, ...] | list[str] = ()
+    published: str = ""
 
 
 class BM25FIndex:
-    """Exact field-weighted BM25F index (title weight=2.5, body weight=1.0)."""
+    """Exact field-weighted BM25F index aligned 1:1 with `frontend/src/jobs/bm25f.ts`."""
 
-    def __init__(self, k1: float = 1.5, b: float = 0.75, title_weight: float = 2.5) -> None:
+    def __init__(
+        self,
+        k1: float = 1.5,
+        b: float = 0.75,
+        title_weight: float = 2.5,
+        skills_weight: float = 1.8,
+        occupation_weight: float = 1.5,
+        employer_weight: float = 1.0,
+        body_weight: float = 1.0,
+    ) -> None:
         self.k1 = k1
         self.b = b
         self.title_weight = title_weight
+        self.skills_weight = skills_weight
+        self.occupation_weight = occupation_weight
+        self.employer_weight = employer_weight
+        self.body_weight = body_weight
         self.docs: list[BM25Doc] = []
         self.doc_tf: list[Counter[str]] = []
         self.doc_len: list[float] = []
@@ -80,8 +98,14 @@ class BM25FIndex:
             tf: Counter[str] = Counter()
             for t in d.title_tokens:
                 tf[t] += self.title_weight
+            for t in d.skills_tokens:
+                tf[t] += self.skills_weight
+            for t in d.occupation_tokens:
+                tf[t] += self.occupation_weight
+            for t in d.employer_tokens:
+                tf[t] += self.employer_weight
             for t in d.body_tokens:
-                tf[t] += 1.0
+                tf[t] += self.body_weight
             self.doc_tf.append(tf)
             self.doc_len.append(sum(tf.values()) or 1.0)
             for term in tf.keys():
@@ -95,7 +119,8 @@ class BM25FIndex:
         return self
 
     def score_all(self, query: str) -> np.ndarray:
-        q_tokens = tokenize(query)
+        cleaned = _NEG_SUPPORT_RE.sub(" ", query or "")
+        q_tokens = list(dict.fromkeys(tokenize(cleaned)))
         scores = np.zeros(len(self.docs), dtype=np.float32)
         if not q_tokens or not self.docs:
             return scores

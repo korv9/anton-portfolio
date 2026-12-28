@@ -473,7 +473,8 @@ function filtered(all: Row[], q: Query) {
 const scopeFor = (q: Query, list: List): Query =>
   list === 'all' ? q : { ...q, place: ALL_SWEDEN, role: '' }
 
-export function searchWithBM25F(
+/** Apply all explicit non-text filters (place, role, level, skill, org, list, pub) for hybrid/BM25F retrieval. */
+export function filterCandidatePool(
   all: Row[],
   q: Query,
   todayDay = today(),
@@ -483,7 +484,6 @@ export function searchWithBM25F(
       ? openUniqueVacancies(all)
       : all
   const scoped = scopeFor(q, q.list)
-  // Apply all explicit facets (role, place, level, skill, org) strictly before BM25F ranking.
   let pool = base.filter(
     (r) =>
       inList(r, q.list) &&
@@ -495,8 +495,30 @@ export function searchWithBM25F(
       inPublishedWindow(r.ad.published, q.pub, todayDay),
     )
   }
-  if (!q.q.trim()) return pool.sort(byFit(stackOf(q.stack)))
-  return rankByBM25F(pool, q.q).map((x) => x.row)
+  if (q.match === '1') {
+    const stack = stackOf(q.stack)
+    pool = stack.length
+      ? pool.filter((r) => Boolean(isStackMatch(r, stack)))
+      : []
+  }
+  return pool
+}
+
+export function searchWithBM25F(
+  all: Row[],
+  q: Query,
+  todayDay = today(),
+): Row[] {
+  const pool = filterCandidatePool(all, q, todayDay)
+  if (!q.q.trim()) {
+    if (q.sort === 'published') return pool.sort(byPublished)
+    if (q.sort === 'deadline') return pool.sort(byDeadline)
+    return pool.sort(byFit(stackOf(q.stack)))
+  }
+  const ranked = rankByBM25F(pool, q.q).map((x) => x.row)
+  if (q.sort === 'published') return ranked.sort(byPublished)
+  if (q.sort === 'deadline') return ranked.sort(byDeadline)
+  return ranked
 }
 
 export function search(all: Row[], q: Query, todayDay = today()): Row[] {

@@ -1,18 +1,47 @@
-name: ML incremental refresh (optional)
+name: ML incremental refresh (reusable & manual)
 
-# Manual workflow_dispatch only — never blocks or runs automatically in production publication
-# until explicitly scheduled and approved by the repository owner.
+# Supports both `workflow_call` (automatic post-ingestion hook when explicitly enabled)
+# and `workflow_dispatch` (manual recovery). Production activation remains disabled by
+# default (`enable_inference: false`) until explicitly approved by the repository owner.
 on:
+  workflow_call:
+    inputs:
+      mode:
+        description: "Execution mode: dry_run (default), cpu_incremental, or modal_gpu"
+        required: false
+        default: "dry_run"
+        type: string
+      enable_inference:
+        description: "Enable incremental embedding build (false = contract & parity validation only)"
+        required: false
+        default: false
+        type: boolean
+      release_id:
+        description: "Catalog release identifier for artifact compatibility"
+        required: false
+        default: "ci-dry-run"
+        type: string
+    secrets:
+      MODAL_TOKEN_ID:
+        required: false
+      MODAL_TOKEN_SECRET:
+        required: false
   workflow_dispatch:
     inputs:
       mode:
-        description: "Execution mode: cpu_dry_run (default) or modal_gpu"
+        description: "Execution mode: dry_run (default), cpu_incremental, or modal_gpu"
         required: false
-        default: "cpu_dry_run"
+        default: "dry_run"
         type: choice
         options:
-          - cpu_dry_run
+          - dry_run
+          - cpu_incremental
           - modal_gpu
+      enable_inference:
+        description: "Run incremental E5-small inference (requires warehouse snapshot)"
+        required: false
+        default: false
+        type: boolean
 
 permissions:
   contents: read
@@ -32,25 +61,45 @@ jobs:
         with:
           python-version: "3.12"
 
-      - name: Install lightweight Python test & ML cache dependencies
+      - uses: actions/setup-node@53b83947a5a98c8d113130e565377fae1a50d02f # v6.3.0
+        with:
+          node-version: "22"
+
+      - name: Install lightweight Python test & ML contract dependencies
         run: |
           python -m pip install --upgrade pip
           pip install pytest numpy duckdb
 
-      - name: Verify model registry, incremental cache & BM25F parity (CPU)
+      - name: Verify model registry, persistent cache, artifact contracts & BM25F parity
         env:
           PYTHONPATH: platform
         run: |
           pytest platform/tests/job_assistant/test_model_registry.py \
                  platform/tests/job_assistant/test_ml_cache.py \
                  platform/tests/job_assistant/test_occupation_nlp.py \
-                 platform/tests/job_assistant/test_semantic_retrieval.py -v
+                 platform/tests/job_assistant/test_semantic_retrieval.py \
+                 platform/tests/unit/test_embeddings_and_artifacts.py -v
 
-      - name: Optional Modal GPU status check (graceful fallback when unavailable)
-        if: ${{ inputs.mode == 'modal_gpu' }}
+      - name: Optional incremental E5-small inference (graceful CPU fallback when Modal unavailable)
+        if: ${{ inputs.enable_inference == true && inputs.mode != 'dry_run' }}
+        env:
+          PYTHONPATH: platform
+          MODAL_TOKEN_ID: ${{ secrets.MODAL_TOKEN_ID }}
+          MODAL_TOKEN_SECRET: ${{ secrets.MODAL_TOKEN_SECRET }}
         run: |
-          if [ -z "${MODAL_TOKEN_ID:-}" ]; then
-            echo "MODAL_TOKEN_ID not configured — gracefully falling back to CPU-only lexical & deterministic pipeline."
+          if [ "${{ inputs.mode }}" = "modal_gpu" ] && [ -z "${MODAL_TOKEN_ID:-}" ]; then
+            echo "MODAL_TOKEN_ID not configured — gracefully falling back to local CPU lexical/embedding path."
+          fi
+          if [ ! -f "warehouse/portfolio.duckdb" ]; then
+            echo "Warehouse snapshot not present in runner — skipping embedding build safely."
             exit 0
           fi
-          echo "Modal credentials detected; offline embedding refresh eligible."
+          pip install --quiet torch --index-url https://download.pytorch.org/whl/cpu
+          pip install --quiet transformers
+          python -m helpers.embeddings \
+            --warehouse warehouse/portfolio.duckdb \
+            --cache-dir tmp/ml_cache \
+            --r2-cache-prefix ml-cache \
+            --output-dir tmp/search_release \
+            --device cpu \
+            --release-id "${{ inputs.release_id || 'manual-dispatch' }}"

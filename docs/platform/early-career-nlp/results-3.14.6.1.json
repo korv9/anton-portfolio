@@ -1,0 +1,48 @@
+{
+  "sprint": "3.14.6.1",
+  "date": "2026-12-28",
+  "status": "VERIFIED_LOCAL",
+  "architecture_selected": "Architecture D (BM25F primary + optional E5-small hybrid RRF + selective offline BGE-M3 shadow)",
+  "e5_small_real_corpus": {
+    "model_id": "intfloat/multilingual-e5-small",
+    "revision": "614241f622f53c4eeff9890bdc4f31cfecc418b3",
+    "eligible_platsbanken_ads": 2741,
+    "vectors_bytes": 1063508,
+    "ids_bytes": 30153,
+    "cold_full_ms": 64633.29,
+    "warm_independent_subprocess_ms": 177.51,
+    "warm_hit_rate": 1.0,
+    "cross_process_speedup_incl_load": 364.1,
+    "incremental_1_new_ms": 434.9,
+    "incremental_100_changed_ms": 1389.9,
+    "checksum_sha256": "dc22643d4dbcf889e1b93c98df3d291048ba83a5043da080ce9e25851b7d61f8"
+  },
+  "browser_verification": {
+    "browser": "chromium",
+    "mode": "hybrid_rrf",
+    "query_encoder_provider": "local_encoder (pre-warmed localhost E5-small HTTP server; load_ms=0 in browser; standalone browser WASM not executed in Chromium due to production _headers CSP)",
+    "cold_first_visit_ms": 2038,
+    "first_semantic_search_ms": 423,
+    "warm_hybrid_p50_ms": 469,
+    "warm_hybrid_p95_ms": 502,
+    "mobile_4x_throttled_load_ms": 2668,
+    "console_errors": 0,
+    "screenshots_inspected": 6
+  },
+  "modal_shadow_runs": {
+    "app_name": "jobbricks-s31461-shadow",
+    "gpu": "L4",
+    "gpu_seconds": 61.5,
+    "cost_usd": 0.01365,
+    "bge_m3_cv_macro_f1": 0.8442,
+    "bge_m3_unresolved_assigned": 37,
+    "bge_m3_unresolved_abstained": 296,
+    "jobbert_v3_12_profile_p10": 0.8167,
+    "e5_small_12_profile_p10": 0.817,
+    "stack_baseline_12_profile_p10": 0.625
+  },
+  "flags_default_disabled": {
+    "VITE_ENABLE_EARLY_CAREER": false,
+    "VITE_ENABLE_SEMANTIC_SEARCH": false
+  }
+}

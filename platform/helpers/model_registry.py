@@ -66,7 +66,7 @@ MODEL_REGISTRY: tuple[ModelEntry, ...] = (
         status="OFFLINE_OPTIONAL",
         languages=("sv", "en", "multilingual"),
         has_onnx=True,
-        revision="c007d7ef6fd86656326059b28395a7a03a7c5846",
+        revision="614241f622f53c4eeff9890bdc4f31cfecc418b3",
         notes="Pareto-optimal single shared 384-dim encoder (2.4x smaller than E5-base); ONNX & Int8 (~1.0 MB) ready.",
     ),
     ModelEntry(
@@ -190,6 +190,26 @@ PERMISSIVE_LICENCES = frozenset({"MIT", "Apache-2.0", "CC0-1.0", "BSD-3-Clause"}
 
 def approved_models() -> list[ModelEntry]:
     return [m for m in MODEL_REGISTRY if m.status not in ("LICENCE_REJECTED", "NO_GO")]
+
+
+def get_model(model_id: str) -> ModelEntry:
+    """Look up a registered model by exact model_id; raises KeyError if unknown."""
+    for m in MODEL_REGISTRY:
+        if m.model_id == model_id:
+            return m
+    raise KeyError(f"Unregistered model_id: {model_id}")
+
+
+def assert_model_allowed(model_id: str) -> ModelEntry:
+    """Verify model is registered, has permissive licence, and trust_remote_code=False."""
+    entry = get_model(model_id)
+    if entry.status in ("LICENCE_REJECTED", "NO_GO"):
+        raise ValueError(f"Model {model_id} is not permitted for execution (status={entry.status})")
+    if entry.trust_remote_code:
+        raise ValueError(f"Model {model_id} has trust_remote_code=True without approval")
+    if entry.licence not in PERMISSIVE_LICENCES:
+        raise ValueError(f"Model {model_id} has non-permissive licence: {entry.licence}")
+    return entry
 
 
 def validate_registry() -> list[str]:

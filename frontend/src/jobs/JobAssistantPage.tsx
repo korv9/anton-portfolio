@@ -84,7 +84,9 @@ import {
 } from './data'
 import {
   DEFAULT_QUERY,
+  SEMANTIC_SEARCH_ENABLED,
   facetCounts,
+  filterCandidatePool,
   listCounts,
   parseQuery,
   queryParams,
@@ -93,6 +95,12 @@ import {
   type List,
   type Query,
 } from './query'
+import {
+  encodeQueryVector,
+  hybridRankRows,
+  loadSemanticIndex,
+  type HybridDiagnostics,
+} from './semantic'
 import '@fontsource-variable/inter-tight/wght.css'
 import './job-assistant.css'
 import './job-assistant-desk.css'
@@ -292,10 +300,67 @@ export default function JobAssistantPage({ route }: { route: Route }) {
   const isFilterPending = applied !== deferredQuery
   // Overview works out its own numbers, so the map's lists and groups are not made for it.
   const listed = tab === 'overview' ? NO_ROWS : all
-  const filteredRows = useMemo(
+  const lexicalRows = useMemo(
     () => searchRows(listed, deferredQuery, day),
     [listed, deferredQuery, day],
   )
+  const [semanticState, setSemanticState] = useState<{
+    key: string
+    rows: Row[]
+  } | null>(null)
+  const semanticKey = useMemo(
+    () =>
+      SEMANTIC_SEARCH_ENABLED && deferredQuery.q.trim()
+        ? `${listed.length}|${day}|${JSON.stringify(deferredQuery)}`
+        : '',
+    [listed.length, day, deferredQuery],
+  )
+
+  useEffect(() => {
+    if (!SEMANTIC_SEARCH_ENABLED || !semanticKey || !listed.length) return
+    const qText = deferredQuery.q.trim()
+    if (!qText) return
+    const controller = new AbortController()
+    let active = true
+    const run = async () => {
+      const [index, encoded] = await Promise.all([
+        loadSemanticIndex(),
+        encodeQueryVector(qText, { signal: controller.signal }),
+      ])
+      if (!active || controller.signal.aborted) return
+      const pool = filterCandidatePool(listed, deferredQuery, day)
+      const result = hybridRankRows(
+        pool,
+        qText,
+        encoded.ok ? encoded.vector : null,
+        index,
+        {
+          queryEncodeMs: encoded.encodeMs,
+          provider: encoded.ok ? encoded.provider : 'bm25f_fallback',
+          fallbackReason: encoded.ok ? null : encoded.reason,
+        },
+      )
+      if (!active || controller.signal.aborted) return
+      setSemanticState({ key: semanticKey, rows: result.rows })
+      if (typeof window !== 'undefined') {
+        ;(
+          window as unknown as {
+            __JOBBRICKS_SEARCH_DIAGNOSTICS__?: HybridDiagnostics
+          }
+        ).__JOBBRICKS_SEARCH_DIAGNOSTICS__ = result.diagnostics
+      }
+    }
+    void run()
+    return () => {
+      active = false
+      controller.abort()
+    }
+  }, [semanticKey, listed, deferredQuery, day])
+
+  const filteredRows =
+    SEMANTIC_SEARCH_ENABLED && semanticKey && semanticState?.key === semanticKey
+      ? semanticState.rows
+      : lexicalRows
   // Role groups need no employer file, so a phone can show them first.
   const groupDim = resolveGroupDim(
     // A link to an opened group without its dimension means the wide map's own, industry.

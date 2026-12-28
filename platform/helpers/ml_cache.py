@@ -17,8 +17,124 @@ import json
 import os
 import time
 from dataclasses import dataclass
+from datetime import datetime, timezone
 from pathlib import Path
-from typing import Callable, Iterable
+from typing import Callable, Iterable, Protocol, Sequence
+
+
+class CacheStorageAdapter(Protocol):
+    """Persistence boundary allowing caches to survive independent workflow runs."""
+
+    def restore(self, logical_name: str, local_path: Path) -> bool: ...
+
+    def persist(self, logical_name: str, local_path: Path) -> int: ...
+
+
+class LocalFileCacheStore:
+    """Filesystem-backed persistent store (simulates remote object store across processes)."""
+
+    def __init__(self, store_dir: Path) -> None:
+        self.store_dir = Path(store_dir)
+
+    def _remote_path(self, logical_name: str) -> Path:
+        safe = logical_name.replace("\\", "/").lstrip("/")
+        return self.store_dir / safe
+
+    def restore(self, logical_name: str, local_path: Path) -> bool:
+        src = self._remote_path(logical_name)
+        if not src.is_file():
+            return False
+        local_path.parent.mkdir(parents=True, exist_ok=True)
+        tmp = local_path.with_suffix(local_path.suffix + f".restore.{os.getpid()}")
+        tmp.write_bytes(src.read_bytes())
+        os.replace(tmp, local_path)
+        return True
+
+    def persist(self, logical_name: str, local_path: Path) -> int:
+        if not local_path.is_file():
+            return 0
+        dst = self._remote_path(logical_name)
+        dst.parent.mkdir(parents=True, exist_ok=True)
+        data = local_path.read_bytes()
+        tmp = dst.with_suffix(dst.suffix + f".persist.{os.getpid()}")
+        tmp.write_bytes(data)
+        os.replace(tmp, dst)
+        return len(data)
+
+
+class R2CacheStore:
+    """Production-compatible R2 object store adapter (lazy boto3/r2 import; no-op when unconfigured)."""
+
+    def __init__(self, prefix: str = "ml-cache") -> None:
+        self.prefix = prefix.strip("/")
+
+    def _key(self, logical_name: str) -> str:
+        return f"{self.prefix}/{logical_name.lstrip('/')}"
+
+    def is_configured(self) -> bool:
+        return bool(os.environ.get("R2_BUCKET") and os.environ.get("R2_ACCESS_KEY_ID"))
+
+    def restore(self, logical_name: str, local_path: Path) -> bool:
+        if not self.is_configured():
+            return False
+        from helpers.storage import r2  # lazy import to avoid network/credential coupling
+
+        return bool(r2.download_if_exists(self._key(logical_name), local_path))
+
+    def persist(self, logical_name: str, local_path: Path) -> int:
+        if not self.is_configured() or not local_path.is_file():
+            return 0
+        from helpers.storage import r2
+
+        r2.upload_file(local_path, self._key(logical_name))
+        return local_path.stat().st_size
+
+
+def write_run_telemetry(
+    telemetry_path: Path,
+    *,
+    task: str,
+    model_id: str,
+    model_revision: str,
+    stats: "IncrementalRunStats",
+    status: str = "ok",
+    mode: str = "local_cpu",
+    fallback_active: bool = False,
+    error: str | None = None,
+    extra: dict[str, object] | None = None,
+) -> dict[str, object]:
+    """Atomically record executed ML inference telemetry for Data Platform observability."""
+    payload: dict[str, object] = {
+        "task": task,
+        "model_id": model_id,
+        "model_revision": model_revision,
+        "executed_at": datetime.now(timezone.utc).isoformat(),
+        "status": status,
+        "mode": mode,
+        "fallback_active": fallback_active,
+        "error": error,
+        **stats.to_dict(),
+    }
+    if extra:
+        payload.update(extra)
+    telemetry_path = Path(telemetry_path)
+    telemetry_path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = telemetry_path.with_suffix(telemetry_path.suffix + f".tmp.{os.getpid()}")
+    tmp.write_text(json.dumps(payload, indent=2, ensure_ascii=False) + "\n", encoding="utf-8", newline="\n")
+    os.replace(tmp, telemetry_path)
+    return payload
+
+
+def load_run_telemetry(telemetry_path: Path) -> dict[str, object] | None:
+    """Safely load latest executed ML telemetry; returns None if missing or corrupted."""
+    p = Path(telemetry_path)
+    if not p.is_file():
+        return None
+    try:
+        data = json.loads(p.read_text(encoding="utf-8"))
+        return data if isinstance(data, dict) else None
+    except (OSError, ValueError):
+        return None
 
 
 @dataclass(frozen=True)

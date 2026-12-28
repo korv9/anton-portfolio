@@ -1,0 +1,69 @@
+{
+  "description": "Shared Python <-> TypeScript BM25F parity fixture covering Swedish compounds, short/punctuated tech tokens, repeated terms, and negative constraints (Sprint 3.14.6.1 Section 12).",
+  "documents": [
+    {
+      "id": "doc-1",
+      "headline": "Dataingenjör med PySpark och Microsoft Fabric",
+      "features": ["Python", "SQL", "PySpark", "Microsoft Fabric", "Azure DevOps"],
+      "occupation": "Data Engineer",
+      "employer": "Nordic Analytics AB",
+      "published": "2026-12-20",
+      "role_key": "data_engineer"
+    },
+    {
+      "id": "doc-2",
+      "headline": "Backendutvecklare C# .NET och Azure DevOps",
+      "features": ["C#", ".NET", "SQL", "Azure DevOps"],
+      "occupation": "Backend Developer",
+      "employer": "Svenska Systemhus AB",
+      "published": "2026-12-21",
+      "role_key": "backend"
+    },
+    {
+      "id": "doc-3",
+      "headline": "Embedded C++ och C utvecklare",
+      "features": ["C++", "C", "Linux", "Go"],
+      "occupation": "Embedded Developer",
+      "employer": "IndustriTech AB",
+      "published": "2026-12-19",
+      "role_key": "embedded"
+    },
+    {
+      "id": "doc-4",
+      "headline": "BI-utvecklare Power BI och R statistik",
+      "features": ["Power BI", "R", "SQL", "Python"],
+      "occupation": "BI Developer",
+      "employer": "Kundinsikt Sverige AB",
+      "published": "2026-12-22",
+      "role_key": "bi_analytics"
+    },
+    {
+      "id": "doc-5",
+      "headline": "Fullstackutvecklare Node.js Next.js och TypeScript",
+      "features": ["Node.js", "Next.js", "TypeScript", "Go"],
+      "occupation": "Fullstack Developer",
+      "employer": "Webbkraft AB",
+      "published": "2026-12-18",
+      "role_key": "fullstack"
+    },
+    {
+      "id": "doc-6",
+      "headline": "IT-support och Servicedesk med Python",
+      "features": ["Python", "Windows", "Active Directory"],
+      "occupation": "IT Support",
+      "employer": "Driftpartner AB",
+      "published": "2026-12-23",
+      "role_key": "it_support"
+    }
+  ],
+  "queries": [
+    "Dataingenjör PySpark Microsoft Fabric",
+    "C# .NET Azure DevOps",
+    "C++ C Go",
+    "Power BI R SQL",
+    "Node.js Next.js",
+    "Python Python SQL",
+    "Python inte IT support",
+    "Backendutvecklare .NET"
+  ]
+}

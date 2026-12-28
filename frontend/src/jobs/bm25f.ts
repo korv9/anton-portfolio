@@ -40,9 +40,6 @@ const STOPWORDS = new Set([
   'före',
   'bara',
   'jag',
-  'också',
-  'öppen',
-  'men',
   'the',
   'and',
   'for',
@@ -66,18 +63,21 @@ const STOPWORDS = new Set([
   'looking',
 ])
 
+const SINGLE_CHAR_TECH = new Set(['r', 'c'])
+
 const NEG_SUPPORT_RE =
   /\b(?:(?:inte|ej|undvik\w*)\s+(?:användar|it[- ]?)?support|not\s+(?:user\s+|it\s+)?support|avoid\s+(?:it\s+)?support|no\s+helpdesk)\b/i
 
-const TOKEN_RE = /[a-zåäö0-9+#.-]{2,}/gi
+const TOKEN_RE = /[a-zåäö0-9+#.-]+/gi
 
-/** Tokenise Swedish/English technical queries while preserving C#, C++, .NET and Node.js. */
+/** Tokenise Swedish/English technical queries while preserving C#, C++, .NET, R, C and Node.js. */
 export function tokenizeQuery(text: string): string[] {
   const matches = (text || '').toLowerCase().match(TOKEN_RE) ?? []
   const out: string[] = []
   for (const raw of matches) {
     const t = raw === '.net' ? '.net' : raw.replace(/^[.-]+|[.-]+$/g, '')
-    if (t.length >= 2 && !STOPWORDS.has(t)) out.push(t)
+    if ((t.length >= 2 || SINGLE_CHAR_TECH.has(t)) && !STOPWORDS.has(t))
+      out.push(t)
   }
   return out
 }
