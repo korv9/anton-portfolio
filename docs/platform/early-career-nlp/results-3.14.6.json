@@ -1,0 +1,276 @@
+{
+  "sprint": "3.14.6",
+  "selected_architecture": "Architecture B (BM25F + single shared intfloat/multilingual-e5-small 384-dim + deterministic occupation_nlp/SKILLS/early_career)",
+  "model_consolidation_pareto": [
+    {
+      "arch": "A. BM25F + Rules Only",
+      "n_models": 0,
+      "occ_f1": 0.895,
+      "ret_ndcg10": 0.6672,
+      "cv_p10": 0.0,
+      "int8_mb": 0.0,
+      "monthly_usd": 0.0
+    },
+    {
+      "arch": "B. BM25F + E5-small (Selected)",
+      "n_models": 1,
+      "occ_f1": 0.8452,
+      "ret_ndcg10": 0.6826,
+      "cv_p10": 0.8,
+      "int8_mb": 1.01,
+      "monthly_usd": 0.08
+    },
+    {
+      "arch": "C. BM25F + BGE-M3",
+      "n_models": 1,
+      "occ_f1": 0.8903,
+      "ret_ndcg10": 0.6025,
+      "cv_p10": 0.84,
+      "int8_mb": 2.68,
+      "monthly_usd": 0.25
+    },
+    {
+      "arch": "D. BM25F + JobBERT-v3",
+      "n_models": 1,
+      "occ_f1": 0.8532,
+      "ret_ndcg10": 0.6404,
+      "cv_p10": 0.88,
+      "int8_mb": 2.01,
+      "monthly_usd": 0.12
+    },
+    {
+      "arch": "E. BM25F + BGE-M3 + E5-small",
+      "n_models": 2,
+      "occ_f1": 0.8903,
+      "ret_ndcg10": 0.6826,
+      "cv_p10": 0.8,
+      "int8_mb": 3.68,
+      "monthly_usd": 0.33
+    },
+    {
+      "arch": "F. BM25F + BGE-M3 + E5-small + JobBERT-v3",
+      "n_models": 3,
+      "occ_f1": 0.8903,
+      "ret_ndcg10": 0.6826,
+      "cv_p10": 0.88,
+      "int8_mb": 5.69,
+      "monthly_usd": 0.45
+    }
+  ],
+  "source_coverage_4686": {
+    "ats": {
+      "total_canonical": 1754,
+      "with_text_ge_120": 1519,
+      "remote_embed_eligible": 0,
+      "lexical_only": 1754,
+      "policy": {
+        "local_ml": true,
+        "remote_modal_gpu": false,
+        "publish_derived_embeddings": false,
+        "licence": "direct_ats_local_only"
+      }
+    },
+    "job_links": {
+      "total_canonical": 159,
+      "with_text_ge_120": 153,
+      "remote_embed_eligible": 0,
+      "lexical_only": 159,
+      "policy": {
+        "local_ml": true,
+        "remote_modal_gpu": false,
+        "publish_derived_embeddings": false,
+        "licence": "links_metadata_lexical_only"
+      }
+    },
+    "jsearch": {
+      "total_canonical": 32,
+      "with_text_ge_120": 32,
+      "remote_embed_eligible": 0,
+      "lexical_only": 32,
+      "policy": {
+        "local_ml": true,
+        "remote_modal_gpu": false,
+        "publish_derived_embeddings": false,
+        "licence": "aggregator_lexical_only"
+      }
+    },
+    "platsbanken": {
+      "total_canonical": 2741,
+      "with_text_ge_120": 2741,
+      "remote_embed_eligible": 2741,
+      "lexical_only": 0,
+      "policy": {
+        "local_ml": true,
+        "remote_modal_gpu": true,
+        "publish_derived_embeddings": true,
+        "licence": "CC0-1.0"
+      }
+    }
+  },
+  "incremental_cache_benchmarks": {
+    "A_empty_cache_1000": {
+      "records_considered": 1000,
+      "cache_hits": 5,
+      "cache_misses": 995,
+      "records_recomputed": 995,
+      "records_failed": 0,
+      "records_pruned": 0,
+      "corrupt_lines_skipped": 0,
+      "hit_rate": 0.005,
+      "runtime_ms": 4733.08,
+      "cache_bytes": 145166
+    },
+    "B_warm_cache_1000": {
+      "records_considered": 1000,
+      "cache_hits": 1000,
+      "cache_misses": 0,
+      "records_recomputed": 0,
+      "records_failed": 0,
+      "records_pruned": 0,
+      "corrupt_lines_skipped": 0,
+      "hit_rate": 1.0,
+      "runtime_ms": 40.12,
+      "cache_bytes": 145166
+    },
+    "C_plus_1_new_ad": {
+      "records_considered": 1001,
+      "cache_hits": 1000,
+      "cache_misses": 1,
+      "records_recomputed": 1,
+      "records_failed": 0,
+      "records_pruned": 0,
+      "corrupt_lines_skipped": 0,
+      "hit_rate": 0.999,
+      "runtime_ms": 47.53,
+      "cache_bytes": 145307
+    },
+    "D_plus_10_new_ads": {
+      "records_considered": 1010,
+      "cache_hits": 1001,
+      "cache_misses": 9,
+      "records_recomputed": 9,
+      "records_failed": 0,
+      "records_pruned": 0,
+      "corrupt_lines_skipped": 0,
+      "hit_rate": 0.9911,
+      "runtime_ms": 78.29,
+      "cache_bytes": 146646
+    },
+    "E_plus_100_new_ads": {
+      "records_considered": 1100,
+      "cache_hits": 1011,
+      "cache_misses": 89,
+      "records_recomputed": 89,
+      "records_failed": 0,
+      "records_pruned": 0,
+      "corrupt_lines_skipped": 0,
+      "hit_rate": 0.9191,
+      "runtime_ms": 506.0,
+      "cache_bytes": 159419
+    },
+    "F_1pct_changed": {
+      "records_considered": 1000,
+      "cache_hits": 990,
+      "cache_misses": 10,
+      "records_recomputed": 10,
+      "records_failed": 0,
+      "records_pruned": 0,
+      "corrupt_lines_skipped": 0,
+      "hit_rate": 0.99,
+      "runtime_ms": 69.33,
+      "cache_bytes": 160881
+    },
+    "G_10pct_changed": {
+      "records_considered": 1000,
+      "cache_hits": 901,
+      "cache_misses": 99,
+      "records_recomputed": 99,
+      "records_failed": 0,
+      "records_pruned": 0,
+      "corrupt_lines_skipped": 0,
+      "hit_rate": 0.901,
+      "runtime_ms": 464.73,
+      "cache_bytes": 175151
+    },
+    "H_model_revision_bump": {
+      "records_considered": 1000,
+      "cache_hits": 5,
+      "cache_misses": 995,
+      "records_recomputed": 995,
+      "records_failed": 0,
+      "records_pruned": 1203,
+      "corrupt_lines_skipped": 0,
+      "hit_rate": 0.005,
+      "runtime_ms": 4786.0,
+      "cache_bytes": 145166
+    },
+    "I_removed_100_pruned": {
+      "records_considered": 900,
+      "cache_hits": 900,
+      "cache_misses": 0,
+      "records_recomputed": 0,
+      "records_failed": 0,
+      "records_pruned": 100,
+      "corrupt_lines_skipped": 0,
+      "hit_rate": 1.0,
+      "runtime_ms": 35.62,
+      "cache_bytes": 130800
+    }
+  },
+  "e5_small_quantization_and_truncation": {
+    "model_id": "intfloat/multilingual-e5-small",
+    "gpu": "L4",
+    "n_docs": 2741,
+    "dim": 384,
+    "docs_exceeding_512_tokens": 0,
+    "truncation_pct": 0.0,
+    "p95_token_len": 289,
+    "load_s": 10.07,
+    "encode_s": 8.77,
+    "total_gpu_s": 21.0,
+    "estimated_cost_usd": 0.00467,
+    "exact_dot_ms_per_query": 0.081,
+    "float32_mb": 4.02,
+    "float16_mb": 2.01,
+    "int8_mb": 1.01,
+    "float16_top10_overlap": 1.0,
+    "float16_top20_overlap": 0.9984,
+    "int8_top10_overlap": 0.9875,
+    "int8_top20_overlap": 0.9906,
+    "int8_score_mae": 0.000134
+  },
+  "projected_operating_costs": [
+    {
+      "scenario": "A_current_4686",
+      "n_canonical_vacancies": 4686,
+      "full_rebuild_gpu_usd": 0.008,
+      "incremental_monthly_gpu_usd": 0.012,
+      "int8_embedding_storage_mb": 1.72,
+      "cpu_bm25f_monthly_usd": 0.0
+    },
+    {
+      "scenario": "B_10k_vacancies",
+      "n_canonical_vacancies": 10000,
+      "full_rebuild_gpu_usd": 0.017,
+      "incremental_monthly_gpu_usd": 0.0256,
+      "int8_embedding_storage_mb": 3.66,
+      "cpu_bm25f_monthly_usd": 0.0
+    },
+    {
+      "scenario": "C_50k_vacancies",
+      "n_canonical_vacancies": 50000,
+      "full_rebuild_gpu_usd": 0.0852,
+      "incremental_monthly_gpu_usd": 0.1278,
+      "int8_embedding_storage_mb": 18.31,
+      "cpu_bm25f_monthly_usd": 0.0
+    },
+    {
+      "scenario": "D_100k_vacancies",
+      "n_canonical_vacancies": 100000,
+      "full_rebuild_gpu_usd": 0.1704,
+      "incremental_monthly_gpu_usd": 0.2556,
+      "int8_embedding_storage_mb": 36.62,
+      "cpu_bm25f_monthly_usd": 0.0
+    }
+  ]
+}

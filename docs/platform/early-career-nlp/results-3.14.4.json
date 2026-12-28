@@ -1,0 +1,379 @@
+{
+  "sprint": "3.14.4",
+  "evaluation_note": "Graded retrieval metrics use a deterministic provisional rubric (weak supervision) over 32 Swedish/English queries on 2,741 redacted CC0 Platsbanken canonical jobs. Independent human validation requires completing `retrieval_review_80.html`.",
+  "audit_314_3_discrepancies": {
+    "population_discrepancy": {
+      "dim_job_open_it": 4686,
+      "silver_it_true_but_dim_it_false_count": 2,
+      "explanation": "In Sprint 3.14.3, `population_and_conflict_audit.py` filtered `dim_status == 'open'` without re-checking `dim_job.is_data_it = true`; 2 canonical jobs had a secondary Silver listing with `is_data_it=true` while their canonical `dim_job.is_data_it=false`."
+    },
+    "unclassified_sum_audit": {
+      "n_unclassified": 1520,
+      "sum_of_primary_reasons": 1520,
+      "difference": 0,
+      "all_reasons_accounted_for": true,
+      "note": "In `sprint314_3_audit.json`, all 13 mutually exclusive reasons sum to 1,520 (1,520 - 1,520 = 0). The previous prose summary listed only the top categories, omitting 10 ads (`technical_sales_presales_cs: 5` + `gis_geodata: 5`)."
+    },
+    "conflict_517_vs_519_audit": {
+      "sprint314_2_count": 519,
+      "sprint314_3_count": 517,
+      "delta": 2,
+      "cause": "Fixing `it[- ]?support\\w*` in `occupation_nlp.py` resolved 2 Swedish compound conflicts (`it-supportmedarbetare`).",
+      "known_vs_unknown": 308,
+      "known_vs_known": 209,
+      "top15_compatible_granularity_subset": 96,
+      "top15_genuine_disagreement_subset": 13,
+      "consistency_vs_correctness_caveat": "100% deterministic resolution (517/517) proves consistency, NOT independent accuracy; correctness on the 209 known-vs-known conflicts requires human adjudication."
+    },
+    "identical_306_benchmark": {
+      "n_train": 1004,
+      "n_test": 306,
+      "employer_overlap": 0,
+      "models": {
+        "legacy_job_roles_title": {
+          "accuracy": 0.7157,
+          "macro_f1": 0.721,
+          "weighted_f1": 0.7571,
+          "support_leak_count": 0,
+          "support_leak_rate": 0.0
+        },
+        "occupation_nlp_full": {
+          "accuracy": 0.8954,
+          "macro_f1": 0.9106,
+          "weighted_f1": 0.9207,
+          "support_leak_count": 0,
+          "support_leak_rate": 0.0
+        },
+        "occupation_nlp_body_only": {
+          "accuracy": 0.5817,
+          "macro_f1": 0.6133,
+          "weighted_f1": 0.6448,
+          "support_leak_count": 0,
+          "support_leak_rate": 0.0
+        },
+        "tfidf_logreg_full": {
+          "accuracy": 0.8399,
+          "macro_f1": 0.7374,
+          "weighted_f1": 0.8326,
+          "support_leak_count": 1,
+          "support_leak_rate": 0.0286
+        },
+        "tfidf_logreg_body_only": {
+          "accuracy": 0.8072,
+          "macro_f1": 0.6994,
+          "weighted_f1": 0.7986,
+          "support_leak_count": 1,
+          "support_leak_rate": 0.0286
+        },
+        "e5_base_linear_full": {
+          "accuracy": 0.8562,
+          "macro_f1": 0.8383,
+          "weighted_f1": 0.8587,
+          "support_leak_count": 0,
+          "support_leak_rate": 0.0
+        },
+        "e5_base_linear_body_only": {
+          "accuracy": 0.8399,
+          "macro_f1": 0.8066,
+          "weighted_f1": 0.8435,
+          "support_leak_count": 0,
+          "support_leak_rate": 0.0
+        },
+        "e5_base_linear_boilerplate_reduced": {
+          "accuracy": 0.8301,
+          "macro_f1": 0.7991,
+          "weighted_f1": 0.8338,
+          "support_leak_count": 0,
+          "support_leak_rate": 0.0
+        }
+      },
+      "circularity_note": "Labels in this 306-ad employer-disjoint split come from JobTech SSYK priors + title-responsibility consensus. Even in body-only mode, job descriptions correlate with titles, so body-only Macro-F1 is a leakage-reduced proxy—NOT independent human ground truth."
+    }
+  },
+  "modal_compute": {
+    "e5_model": "intfloat/multilingual-e5-base",
+    "reranker_model": "BAAI/bge-reranker-v2-m3",
+    "gpu": "L4",
+    "timings_seconds": {
+      "e5_load": 9.39,
+      "e5_encode_full_and_resp": 35.86,
+      "reranker_load_and_score": 27.83,
+      "total_gpu_seconds": 73.19
+    },
+    "estimated_cost_usd": 0.01626,
+    "n_rerank_pairs": 757
+  },
+  "quantization_and_latency": {
+    "n_docs": 2741,
+    "dim": 768,
+    "float32_mb": 8.03,
+    "float16_mb": 4.02,
+    "int8_mb": 2.01,
+    "float16_top20_overlap": 1.0,
+    "int8_top20_overlap": 0.9891,
+    "float16_score_mae": 1e-05,
+    "int8_score_mae": 0.000219,
+    "exact_dot_ms_per_query": 0.292,
+    "avg_lexical_ms_per_query": 12.24
+  },
+  "retrieval_models": {
+    "A_title_keyword": {
+      "ndcg_at_5": 0.4773,
+      "ndcg_at_10": 0.4367,
+      "p_at_5": 0.575,
+      "p_at_10": 0.525,
+      "mrr": 0.8027,
+      "zero_result_queries": 0,
+      "it_support_contamination_pct": 2.95,
+      "by_lang_ndcg10": {
+        "sv": 0.3943,
+        "en": 0.5452
+      },
+      "by_kind_ndcg10": {
+        "natural_language_no_title": 0.4062,
+        "early_career_nl": 0.5238,
+        "negative_constraint": 0.3052,
+        "explicit_role": 0.5333,
+        "short": 0.4887,
+        "sparse_rare": 0.0,
+        "cross_lingual": 0.1138
+      }
+    },
+    "B_tfidf_cosine": {
+      "ndcg_at_5": 0.6988,
+      "ndcg_at_10": 0.6428,
+      "p_at_5": 0.775,
+      "p_at_10": 0.675,
+      "mrr": 0.9062,
+      "zero_result_queries": 0,
+      "it_support_contamination_pct": 3.46,
+      "by_lang_ndcg10": {
+        "sv": 0.6401,
+        "en": 0.6498
+      },
+      "by_kind_ndcg10": {
+        "natural_language_no_title": 0.7083,
+        "early_career_nl": 0.4984,
+        "negative_constraint": 0.6299,
+        "explicit_role": 0.62,
+        "short": 0.6954,
+        "sparse_rare": 0.3796,
+        "cross_lingual": 0.2831
+      }
+    },
+    "C_bm25_flat": {
+      "ndcg_at_5": 0.7037,
+      "ndcg_at_10": 0.6592,
+      "p_at_5": 0.7812,
+      "p_at_10": 0.7094,
+      "mrr": 0.9635,
+      "zero_result_queries": 0,
+      "it_support_contamination_pct": 3.85,
+      "by_lang_ndcg10": {
+        "sv": 0.6505,
+        "en": 0.6815
+      },
+      "by_kind_ndcg10": {
+        "natural_language_no_title": 0.7118,
+        "early_career_nl": 0.5947,
+        "negative_constraint": 0.5781,
+        "explicit_role": 0.6412,
+        "short": 0.6846,
+        "sparse_rare": 0.2514,
+        "cross_lingual": 0.6161
+      }
+    },
+    "D_bm25f_field": {
+      "ndcg_at_5": 0.7136,
+      "ndcg_at_10": 0.6672,
+      "p_at_5": 0.7875,
+      "p_at_10": 0.7188,
+      "mrr": 0.9844,
+      "zero_result_queries": 0,
+      "it_support_contamination_pct": 3.85,
+      "by_lang_ndcg10": {
+        "sv": 0.6559,
+        "en": 0.696
+      },
+      "by_kind_ndcg10": {
+        "natural_language_no_title": 0.7082,
+        "early_career_nl": 0.6107,
+        "negative_constraint": 0.5819,
+        "explicit_role": 0.6414,
+        "short": 0.7159,
+        "sparse_rare": 0.2458,
+        "cross_lingual": 0.6161
+      }
+    },
+    "E_e5_dense_full_f32": {
+      "ndcg_at_5": 0.6648,
+      "ndcg_at_10": 0.6297,
+      "p_at_5": 0.7563,
+      "p_at_10": 0.7094,
+      "mrr": 0.8906,
+      "zero_result_queries": 0,
+      "it_support_contamination_pct": 5.0,
+      "by_lang_ndcg10": {
+        "sv": 0.6224,
+        "en": 0.6483
+      },
+      "by_kind_ndcg10": {
+        "natural_language_no_title": 0.7044,
+        "early_career_nl": 0.5326,
+        "negative_constraint": 0.0,
+        "explicit_role": 0.6657,
+        "short": 0.6848,
+        "sparse_rare": 0.3862,
+        "cross_lingual": 0.24
+      }
+    },
+    "F_e5_dense_resp": {
+      "ndcg_at_5": 0.6349,
+      "ndcg_at_10": 0.597,
+      "p_at_5": 0.7188,
+      "p_at_10": 0.6719,
+      "mrr": 0.875,
+      "zero_result_queries": 0,
+      "it_support_contamination_pct": 5.38,
+      "by_lang_ndcg10": {
+        "sv": 0.6099,
+        "en": 0.5639
+      },
+      "by_kind_ndcg10": {
+        "natural_language_no_title": 0.6749,
+        "early_career_nl": 0.4409,
+        "negative_constraint": 0.0105,
+        "explicit_role": 0.5806,
+        "short": 0.7151,
+        "sparse_rare": 0.3171,
+        "cross_lingual": 0.1499
+      }
+    },
+    "G_e5_dense_int8": {
+      "ndcg_at_5": 0.6672,
+      "ndcg_at_10": 0.6311,
+      "p_at_5": 0.7563,
+      "p_at_10": 0.7094,
+      "mrr": 0.8906,
+      "zero_result_queries": 0,
+      "it_support_contamination_pct": 5.0,
+      "by_lang_ndcg10": {
+        "sv": 0.6225,
+        "en": 0.653
+      },
+      "by_kind_ndcg10": {
+        "natural_language_no_title": 0.7075,
+        "early_career_nl": 0.5329,
+        "negative_constraint": 0.0,
+        "explicit_role": 0.6657,
+        "short": 0.6852,
+        "sparse_rare": 0.3856,
+        "cross_lingual": 0.2444
+      }
+    },
+    "H_hybrid_bm25f_e5_rrf": {
+      "ndcg_at_5": 0.7033,
+      "ndcg_at_10": 0.6814,
+      "p_at_5": 0.7812,
+      "p_at_10": 0.7344,
+      "mrr": 0.9704,
+      "zero_result_queries": 0,
+      "it_support_contamination_pct": 4.23,
+      "by_lang_ndcg10": {
+        "sv": 0.6679,
+        "en": 0.716
+      },
+      "by_kind_ndcg10": {
+        "natural_language_no_title": 0.7602,
+        "early_career_nl": 0.6372,
+        "negative_constraint": 0.0,
+        "explicit_role": 0.7031,
+        "short": 0.7036,
+        "sparse_rare": 0.3354,
+        "cross_lingual": 0.5892
+      }
+    },
+    "I_hybrid_rrf_plus_occ_constraints": {
+      "ndcg_at_5": 0.7952,
+      "ndcg_at_10": 0.765,
+      "p_at_5": 0.9187,
+      "p_at_10": 0.8531,
+      "mrr": 0.9844,
+      "zero_result_queries": 0,
+      "it_support_contamination_pct": 0.0,
+      "by_lang_ndcg10": {
+        "sv": 0.7635,
+        "en": 0.769
+      },
+      "by_kind_ndcg10": {
+        "natural_language_no_title": 0.816,
+        "early_career_nl": 0.6929,
+        "negative_constraint": 0.482,
+        "explicit_role": 0.7536,
+        "short": 0.8203,
+        "sparse_rare": 0.3674,
+        "cross_lingual": 0.6765
+      }
+    },
+    "J_hybrid_plus_bge_reranker": {
+      "ndcg_at_5": 0.7745,
+      "ndcg_at_10": 0.715,
+      "p_at_5": 0.8625,
+      "p_at_10": 0.7563,
+      "mrr": 0.9531,
+      "zero_result_queries": 0,
+      "it_support_contamination_pct": 3.08,
+      "by_lang_ndcg10": {
+        "sv": 0.7125,
+        "en": 0.7216
+      },
+      "by_kind_ndcg10": {
+        "natural_language_no_title": 0.7599,
+        "early_career_nl": 0.6713,
+        "negative_constraint": 0.5485,
+        "explicit_role": 0.7245,
+        "short": 0.7543,
+        "sparse_rare": 0.225,
+        "cross_lingual": 0.5923
+      }
+    }
+  },
+  "paired_bootstrap_95ci_ndcg10": {
+    "H_hybrid_vs_D_bm25f_ndcg10": [
+      0.0142,
+      -0.0388,
+      0.0579
+    ],
+    "H_hybrid_vs_E_e5_dense_ndcg10": [
+      0.0518,
+      0.0189,
+      0.0911
+    ],
+    "J_reranker_vs_H_hybrid_ndcg10": [
+      0.0336,
+      -0.0043,
+      0.0763
+    ],
+    "D_bm25f_vs_A_title_ndcg10": [
+      0.2305,
+      0.1534,
+      0.3115
+    ],
+    "G_int8_vs_E_f32_ndcg10": [
+      0.0014,
+      -0.0001,
+      0.0041
+    ]
+  },
+  "discovery_vs_loss_top10": {
+    "newly_discovered_vs_title": 157,
+    "newly_discovered_vs_bm25f": 87,
+    "lost_vs_bm25f": 82,
+    "net_gain_vs_bm25f": 5,
+    "unknown_ads_surfaced_top10": 0
+  },
+  "blind_human_review_batch": {
+    "n_pairs": 80,
+    "html_path": "tmp/sprint314_eval/retrieval_review_80.html"
+  }
+}

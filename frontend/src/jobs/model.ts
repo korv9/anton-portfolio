@@ -123,6 +123,12 @@ export type Features = {
   intermediaries?: string[]
 }
 export type WorkMode = 'remote' | 'hybrid' | 'onsite'
+export type EarlyCareerEvidence = {
+  assessment: 'explicitly_accessible' | 'likely_accessible'
+  signals: string[]
+  quote: string
+  model_version: string
+}
 /** What an ad says about the job; false and empty facts are left out of the file. */
 export type Facts = {
   role?: string
@@ -171,6 +177,8 @@ export type Facts = {
   work_mode?: WorkMode
   /** Exact sentence from the ad signalling team-building or hiring expansion. */
   team_signal?: string
+  /** Sprint 3.14: Quote-verified early-career accessibility evidence (experimental, feature-flagged). */
+  early_career?: EarlyCareerEvidence
 }
 export type AdFeatures = Facts
 /** employers.json (features.py): what one legal entity's own Data/IT ads say about it. */
@@ -559,6 +567,13 @@ export function parseFacts(
     ...(raw?.level_reason ? { level_reason: raw.level_reason } : {}),
     ...(raw?.opportunity ? { opportunity: raw.opportunity } : {}),
     ...(raw?.team_signal ? { team_signal: raw.team_signal } : {}),
+    ...(raw?.early_career &&
+    typeof raw.early_career === 'object' &&
+    typeof raw.early_career.quote === 'string' &&
+    Array.isArray(raw.early_career.signals) &&
+    raw.early_career.signals.length > 0
+      ? { early_career: raw.early_career }
+      : {}),
     ...(required ? { required } : {}),
     ...(preferred ? { preferred } : {}),
     ...(languages ? { languages } : {}),

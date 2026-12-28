@@ -1,0 +1,384 @@
+{
+  "sprint": "3.14.2",
+  "human_calibration_48": {
+    "import_validation": {
+      "total_records": 48,
+      "valid_unique": 48,
+      "duplicates": [],
+      "invalid_labels": [],
+      "invalid_timestamps": [],
+      "label_counts": {
+        "probably": 8,
+        "yes": 8,
+        "probably_not": 7,
+        "no": 16,
+        "insufficient_information": 9
+      }
+    },
+    "matched_to_original_calibration_50": 48,
+    "calibration_50_role_distribution": {
+      "other_it": 14,
+      "it_support": 8,
+      "software": 5,
+      "devops_cloud": 5,
+      "it_management": 5,
+      "embedded": 4,
+      "frontend": 3,
+      "security": 2,
+      "fullstack": 2,
+      "ml_engineering": 1,
+      "architecture": 1
+    },
+    "stratum_agreement": {
+      "top_ranked": {
+        "n_labelled": 20,
+        "counts": {
+          "probably": 2,
+          "yes": 6,
+          "probably_not": 4,
+          "no": 5,
+          "insufficient_information": 3
+        },
+        "strict_yes_rate": 0.3,
+        "broad_pos_rate_all": 0.4,
+        "broad_pos_rate_decided": 0.4706,
+        "neg_rate_all": 0.45,
+        "uncertain_rate": 0.15
+      },
+      "borderline": {
+        "n_labelled": 18,
+        "counts": {
+          "no": 5,
+          "insufficient_information": 5,
+          "probably_not": 2,
+          "yes": 2,
+          "probably": 4
+        },
+        "strict_yes_rate": 0.1111,
+        "broad_pos_rate_all": 0.3333,
+        "broad_pos_rate_decided": 0.4615,
+        "neg_rate_all": 0.3889,
+        "uncertain_rate": 0.2778
+      },
+      "rejected": {
+        "n_labelled": 10,
+        "counts": {
+          "no": 6,
+          "probably": 2,
+          "insufficient_information": 1,
+          "probably_not": 1
+        },
+        "strict_yes_rate": 0.0,
+        "broad_pos_rate_all": 0.2,
+        "broad_pos_rate_decided": 0.2222,
+        "neg_rate_all": 0.7,
+        "uncertain_rate": 0.1
+      }
+    },
+    "human_vs_provisional_rubric": {
+      "n_decided": 39,
+      "raw_agreement": 0.641,
+      "cohens_kappa": 0.2438,
+      "confusion_broad_vs_prov": {
+        "human_pos_prov_pos": 8,
+        "human_pos_prov_neg": 8,
+        "human_neg_prov_pos": 6,
+        "human_neg_prov_neg": 17
+      }
+    }
+  },
+  "occupational_coverage": {
+    "n_open_non_dup": 8559,
+    "total_unclassified_before_delivery": 2052,
+    "total_unclassified_before_silver": 1616,
+    "total_unclassified_after": 1529,
+    "cross_source_multi_jobs": 2415,
+    "cross_source_disagree_before": 268,
+    "cross_source_disagree_after": 519,
+    "classification_methods_after": {
+      "title_only": 3929,
+      "title_responsibility": 2069,
+      "abstain": 1529,
+      "responsibility_body": 1025,
+      "taxonomy_fallback": 7
+    },
+    "role_family_distribution_after": {
+      "software_engineering": 2789,
+      "unknown": 1529,
+      "it_management_design": 1226,
+      "it_operations_support": 1059,
+      "cloud_devops": 487,
+      "data_analytics": 451,
+      "security": 419,
+      "qa_testing": 333,
+      "ai_ml": 266
+    }
+  },
+  "employer_disjoint_occupation_benchmark": {
+    "n_total": 1310,
+    "n_train": 1031,
+    "n_test": 279,
+    "n_train_employers": 324,
+    "n_test_employers": 109,
+    "employer_overlap": 0,
+    "valid_families": [
+      "ai_ml",
+      "cloud_devops",
+      "data_analytics",
+      "it_management_design",
+      "it_operations_support",
+      "qa_testing",
+      "security",
+      "software_engineering"
+    ],
+    "models": {
+      "A_legacy_title_rules": {
+        "accuracy": 0.7097,
+        "macro_f1": 0.663,
+        "weighted_f1": 0.7347,
+        "coverage": 0.8781,
+        "support_leak_into_dev_rate": 0.0,
+        "support_leak_count": 0
+      },
+      "B_jobtech_occupation_prior": {
+        "accuracy": 0.2832,
+        "macro_f1": 0.1601,
+        "weighted_f1": 0.3781,
+        "coverage": 0.319,
+        "support_leak_into_dev_rate": 0.0,
+        "support_leak_count": 0
+      },
+      "C_occupation_nlp_no_jobtech": {
+        "accuracy": 0.914,
+        "macro_f1": 0.8997,
+        "weighted_f1": 0.9249,
+        "coverage": 0.9749,
+        "support_leak_into_dev_rate": 0.0,
+        "support_leak_count": 0
+      },
+      "C2_occupation_nlp_body_only": {
+        "accuracy": 0.7133,
+        "macro_f1": 0.6992,
+        "weighted_f1": 0.7479,
+        "coverage": 0.8889,
+        "support_leak_into_dev_rate": 0.0,
+        "support_leak_count": 0
+      },
+      "D_tfidf_logreg_full": {
+        "accuracy": 0.8423,
+        "macro_f1": 0.7414,
+        "weighted_f1": 0.8387,
+        "coverage": 1.0,
+        "support_leak_into_dev_rate": 0.0278,
+        "support_leak_count": 1
+      },
+      "D2_tfidf_logreg_body_only": {
+        "accuracy": 0.7957,
+        "macro_f1": 0.695,
+        "weighted_f1": 0.7949,
+        "coverage": 1.0,
+        "support_leak_into_dev_rate": 0.0278,
+        "support_leak_count": 1
+      },
+      "E_hybrid_occ_nlp_plus_tfidf": {
+        "accuracy": 0.914,
+        "macro_f1": 0.8982,
+        "weighted_f1": 0.9232,
+        "coverage": 0.9785,
+        "support_leak_into_dev_rate": 0.0,
+        "support_leak_count": 0
+      }
+    },
+    "hybrid_confusion_matrix": {
+      "software_engineering": {
+        "software_engineering": 136,
+        "data_analytics": 1,
+        "ai_ml": 2,
+        "security": 1,
+        "cloud_devops": 4,
+        "unknown": 2,
+        "it_management_design": 2,
+        "qa_testing": 1
+      },
+      "cloud_devops": {
+        "cloud_devops": 16
+      },
+      "it_operations_support": {
+        "it_operations_support": 36
+      },
+      "it_management_design": {
+        "it_management_design": 28,
+        "security": 1,
+        "it_operations_support": 5,
+        "software_engineering": 1,
+        "unknown": 4
+      },
+      "qa_testing": {
+        "qa_testing": 14
+      },
+      "ai_ml": {
+        "ai_ml": 4
+      },
+      "security": {
+        "security": 17
+      },
+      "data_analytics": {
+        "data_analytics": 4
+      }
+    }
+  },
+  "modal_e5_benchmark": {
+    "model_id": "intfloat/multilingual-e5-base",
+    "gpu": "L4",
+    "n_train": 1031,
+    "n_test": 279,
+    "model_load_seconds": 11.28,
+    "encode_seconds": 22.42,
+    "total_gpu_seconds": 34.47,
+    "estimated_cost_usd": 0.00766,
+    "models": {
+      "F1_e5_prototype_full": {
+        "accuracy": 0.7778,
+        "macro_f1": 0.6876,
+        "weighted_f1": 0.7871,
+        "support_leak_into_dev_rate": 0.0,
+        "support_leak_count": 0
+      },
+      "F2_e5_prototype_body_only": {
+        "accuracy": 0.7312,
+        "macro_f1": 0.6417,
+        "weighted_f1": 0.7424,
+        "support_leak_into_dev_rate": 0.0,
+        "support_leak_count": 0
+      },
+      "F3_e5_knn_full": {
+        "accuracy": 0.853,
+        "macro_f1": 0.7473,
+        "weighted_f1": 0.8463,
+        "support_leak_into_dev_rate": 0.0278,
+        "support_leak_count": 1
+      },
+      "F4_e5_knn_body_only": {
+        "accuracy": 0.8029,
+        "macro_f1": 0.632,
+        "weighted_f1": 0.7892,
+        "support_leak_into_dev_rate": 0.0833,
+        "support_leak_count": 3
+      },
+      "F5_e5_linear_probe_full": {
+        "accuracy": 0.8638,
+        "macro_f1": 0.7992,
+        "weighted_f1": 0.8666,
+        "support_leak_into_dev_rate": 0.0,
+        "support_leak_count": 0
+      },
+      "F6_e5_linear_probe_body_only": {
+        "accuracy": 0.7957,
+        "macro_f1": 0.7113,
+        "weighted_f1": 0.8002,
+        "support_leak_into_dev_rate": 0.0,
+        "support_leak_count": 0
+      }
+    },
+    "clustering": {
+      "title_only": {
+        "ari": 0.045,
+        "nmi": 0.1683,
+        "purity": 0.5878
+      },
+      "body_only": {
+        "ari": 0.1266,
+        "nmi": 0.2746,
+        "purity": 0.6452
+      },
+      "title_plus_body": {
+        "ari": 0.1831,
+        "nmi": 0.311,
+        "purity": 0.7025
+      }
+    },
+    "pca_explained_variance": [
+      0.1079,
+      0.0489
+    ]
+  },
+  "early_career_recalibration": {
+    "n_test_disjoint": 602,
+    "inversions_fixed": [
+      {
+        "feature": "gradual_responsibility",
+        "raw_coef": -0.0062,
+        "clamped": 0.0
+      },
+      {
+        "feature": "education_accessible",
+        "raw_coef": -0.0401,
+        "clamped": 0.0
+      },
+      {
+        "feature": "basic_knowledge",
+        "raw_coef": -0.0669,
+        "clamped": 0.0
+      },
+      {
+        "feature": "worked_required",
+        "raw_coef": 0.0113,
+        "clamped": 0.0
+      },
+      {
+        "feature": "independent",
+        "raw_coef": 0.0899,
+        "clamped": 0.0
+      }
+    ],
+    "test_metrics_v1_2_old": {
+      "p_at_10": 1.0,
+      "p_at_20": 1.0,
+      "p_at_50": 0.54,
+      "ndcg_at_20": 1.0,
+      "n_saturated_ge_098": 19
+    },
+    "test_metrics_v1_3_calibrated": {
+      "p_at_10": 1.0,
+      "p_at_20": 1.0,
+      "p_at_50": 0.66,
+      "ndcg_at_20": 1.0,
+      "n_saturated_ge_098": 6
+    },
+    "occupation_conditioning_top20": {
+      "unconditioned_top20_families": {
+        "software_engineering": 12,
+        "it_operations_support": 6,
+        "unknown": 1,
+        "it_management_design": 1
+      },
+      "unconditioned_it_support_in_top20": 6,
+      "conditioned_data_ai_sw_top20_families": {
+        "software_engineering": 18,
+        "data_analytics": 2
+      },
+      "conditioned_it_support_in_top20": 0
+    },
+    "heldout_human_48_sensitivity": {
+      "n_decided_human": 39,
+      "n_human_pos": 16,
+      "v1_2_old": {
+        "roc_auc": 0.697,
+        "avg_precision": 0.6704,
+        "p_at_10": 0.6,
+        "p_at_20": 0.55,
+        "max_prob": 0.9999,
+        "n_saturated_ge_098": 13
+      },
+      "v1_3_calibrated": {
+        "roc_auc": 0.7323,
+        "avg_precision": 0.6815,
+        "p_at_10": 0.6,
+        "p_at_20": 0.6,
+        "max_prob": 0.9997,
+        "n_saturated_ge_098": 2
+      }
+    },
+    "runtime_seconds": 25.26
+  }
+}

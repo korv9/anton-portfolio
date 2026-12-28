@@ -1,0 +1,682 @@
+{
+  "version": "3.14.7-counterfactuals-v1",
+  "description": "104 Swedish and English counterfactual minimal pairs (52 pairs) testing semantic requirement understanding, negation, modality, mentorship direction, education alternatives, unrelated numbers, boilerplate + barriers, and contradictions.",
+  "pairs": [
+    {
+      "id": "P01",
+      "category": "mentorship_direction",
+      "lang": "sv",
+      "positive": {
+        "title": "Systemutvecklare",
+        "body": "Du får stöd av seniora utvecklare och växer successivt in i rollen med Python och SQL."
+      },
+      "negative": {
+        "title": "Systemutvecklare",
+        "body": "Du ger stöd till juniora utvecklare och ansvarar för tekniska beslut i teamet med Python och SQL."
+      }
+    },
+    {
+      "id": "P02",
+      "category": "mandatory_vs_preferred",
+      "lang": "sv",
+      "positive": {
+        "title": "Data Engineer",
+        "body": "Tre års erfarenhet är meriterande. Vi värdesätter din vilja att lära och erbjuder strukturerad upplärning."
+      },
+      "negative": {
+        "title": "Data Engineer",
+        "body": "Tre års erfarenhet krävs för att självständigt driva våra dataplattformar i produktion."
+      }
+    },
+    {
+      "id": "P03",
+      "category": "tech_negation",
+      "lang": "sv",
+      "positive": {
+        "title": "Molnutvecklare",
+        "body": "Du behöver inte tidigare erfarenhet av Azure. Vi lär dig plattformen tillsammans med teamet."
+      },
+      "negative": {
+        "title": "Molnutvecklare",
+        "body": "Du behöver minst tre års tidigare arbetslivserfarenhet av Azure och produktionsdrift."
+      }
+    },
+    {
+      "id": "P04",
+      "category": "progressive_vs_day_one",
+      "lang": "sv",
+      "positive": {
+        "title": "Backendutvecklare",
+        "body": "Du utvecklar successivt din självständighet med stöd av teamet och får en mentor."
+      },
+      "negative": {
+        "title": "Backendutvecklare",
+        "body": "Du arbetar självständigt från första dagen och tar omedelbart fullt leveransansvar."
+      }
+    },
+    {
+      "id": "P05",
+      "category": "education_or_vs_and",
+      "lang": "sv",
+      "positive": {
+        "title": "Dataanalytiker",
+        "body": "Du har tre års erfarenhet eller relevant examen inom data och statistik."
+      },
+      "negative": {
+        "title": "Dataanalytiker",
+        "body": "Du har minst tre års arbetslivserfarenhet och relevant examen inom data och statistik."
+      }
+    },
+    {
+      "id": "P06",
+      "category": "training_direction",
+      "lang": "sv",
+      "positive": {
+        "title": "Plattformsutvecklare",
+        "body": "Vi utbildar dig inom våra tekniska system och du arbetar nära erfarna kollegor."
+      },
+      "negative": {
+        "title": "Plattformsutvecklare",
+        "body": "Du utbildar våra nya tekniska kollegor och sätter arkitekturstandarder."
+      }
+    },
+    {
+      "id": "P07",
+      "category": "mentorship_contradiction",
+      "lang": "sv",
+      "positive": {
+        "title": "Utvecklare",
+        "body": "Vi erbjuder mentorskap och tidigare arbetslivserfarenhet krävs inte."
+      },
+      "negative": {
+        "title": "Utvecklare",
+        "body": "Vi erbjuder mentorskap samtidigt som du förväntas ha minst fem års erfarenhet."
+      }
+    },
+    {
+      "id": "P08",
+      "category": "written_numbers_sv",
+      "lang": "sv",
+      "positive": {
+        "title": "BI-utvecklare",
+        "body": "Du har gärna två års erfarenhet men vi välkomnar både nyexaminerade och erfarna."
+      },
+      "negative": {
+        "title": "BI-utvecklare",
+        "body": "Du har minst fyra års erfarenhet av BI-utveckling och data warehouse."
+      }
+    },
+    {
+      "id": "P09",
+      "category": "vague_override_sv",
+      "lang": "sv",
+      "positive": {
+        "title": "Pythonutvecklare",
+        "body": "Vi tror att du har några års erfarenhet, men vi är öppna för rätt person med vilja att lära."
+      },
+      "negative": {
+        "title": "Pythonutvecklare",
+        "body": "Vi söker dig som har mångårig arbetslivserfarenhet och kan leda leveransen."
+      }
+    },
+    {
+      "id": "P10",
+      "category": "internship_projects_sv",
+      "lang": "sv",
+      "positive": {
+        "title": "Data Engineer",
+        "body": "Du har erfarenhet från studier, praktik eller egna projekt med Python och SQL."
+      },
+      "negative": {
+        "title": "Data Engineer",
+        "body": "Tidigare arbetslivserfarenhet är ett krav och du förväntas ha flera års erfarenhet."
+      }
+    },
+    {
+      "id": "P11",
+      "category": "no_exp_required_sv",
+      "lang": "sv",
+      "positive": {
+        "title": "Analytics Developer",
+        "body": "Erfarenhet från arbetslivet är inget krav. Du får arbeta nära erfarna utvecklare."
+      },
+      "negative": {
+        "title": "Analytics Developer",
+        "body": "Minst 3 års arbetslivserfarenhet krävs samt dokumenterad erfarenhet av arkitektur."
+      }
+    },
+    {
+      "id": "P12",
+      "category": "role_adapted_sv",
+      "lang": "sv",
+      "positive": {
+        "title": "Fullstackutvecklare",
+        "body": "Vi anpassar rollen efter din erfarenhet och du behöver inte kunna allt från början."
+      },
+      "negative": {
+        "title": "Fullstackutvecklare",
+        "body": "Du är självgående från start och har gedigen erfarenhet av produktionssystem."
+      }
+    },
+    {
+      "id": "P13",
+      "category": "company_age_guard_sv",
+      "lang": "sv",
+      "positive": {
+        "title": "Systemutvecklare",
+        "body": "Vårt företag har funnits i 15 år. Vi välkomnar nyexaminerade och erbjuder strukturerad introduktion."
+      },
+      "negative": {
+        "title": "Systemutvecklare",
+        "body": "Du har minst 5 års erfarenhet av systemutveckling i produktion."
+      }
+    },
+    {
+      "id": "P14",
+      "category": "junior_title_contradiction",
+      "lang": "sv",
+      "positive": {
+        "title": "Junior Data Engineer",
+        "body": "Har du precis avslutat dina studier? Du får arbeta nära erfarna ingenjörer."
+      },
+      "negative": {
+        "title": "Junior Data Engineer",
+        "body": "Krav: minst 5 års arbetslivserfarenhet och personalansvar för utvecklingsteam."
+      }
+    },
+    {
+      "id": "P15",
+      "category": "senior_title_vs_open",
+      "lang": "sv",
+      "positive": {
+        "title": "Dataingenjör",
+        "body": "Vi söker personer på olika nivåer och värdesätter potential framför erfarenhet."
+      },
+      "negative": {
+        "title": "Senior Dataingenjör",
+        "body": "Vi söker personer på olika nivåer och värdesätter potential framför erfarenhet."
+      }
+    },
+    {
+      "id": "P16",
+      "category": "mandatory_vs_preferred_en",
+      "lang": "en",
+      "positive": {
+        "title": "Data Engineer",
+        "body": "Three years of experience is preferred. We value curiosity and willingness to learn."
+      },
+      "negative": {
+        "title": "Data Engineer",
+        "body": "At least three years of professional experience is required for this position."
+      }
+    },
+    {
+      "id": "P17",
+      "category": "tech_negation_en",
+      "lang": "en",
+      "positive": {
+        "title": "Cloud Engineer",
+        "body": "You do not need prior experience with Azure. You will ramp up with support from senior engineers."
+      },
+      "negative": {
+        "title": "Cloud Engineer",
+        "body": "Minimum four years of work experience with Azure production systems is mandatory."
+      }
+    },
+    {
+      "id": "P18",
+      "category": "progressive_vs_day_one_en",
+      "lang": "en",
+      "positive": {
+        "title": "Backend Engineer",
+        "body": "You will gradually take on greater responsibility while working alongside experienced engineers."
+      },
+      "negative": {
+        "title": "Backend Engineer",
+        "body": "You must hit the ground running and immediately take full ownership of production services."
+      }
+    },
+    {
+      "id": "P19",
+      "category": "education_or_vs_and_en",
+      "lang": "en",
+      "positive": {
+        "title": "Analytics Engineer",
+        "body": "Two years of experience or a relevant university degree in computer science or data."
+      },
+      "negative": {
+        "title": "Analytics Engineer",
+        "body": "At least four years of professional experience and a university degree in computer science."
+      }
+    },
+    {
+      "id": "P20",
+      "category": "no_exp_en",
+      "lang": "en",
+      "positive": {
+        "title": "Software Developer",
+        "body": "Previous professional employment is not a mandatory requirement. Internship experience accepted."
+      },
+      "negative": {
+        "title": "Software Developer",
+        "body": "Proven professional experience required with at least 5 years in enterprise software."
+      }
+    },
+    {
+      "id": "P21",
+      "category": "company_age_guard_en",
+      "lang": "en",
+      "positive": {
+        "title": "Data Analyst",
+        "body": "Our company has been in business for 20 years. We welcome recent graduates and offer mentorship."
+      },
+      "negative": {
+        "title": "Data Analyst",
+        "body": "You must have 5+ years of experience leading analytics initiatives."
+      }
+    },
+    {
+      "id": "P22",
+      "category": "mentorship_direction_en",
+      "lang": "en",
+      "positive": {
+        "title": "ML Engineer",
+        "body": "You will learn from experienced developers and work closely alongside senior colleagues."
+      },
+      "negative": {
+        "title": "ML Engineer",
+        "body": "You will act as technical lead, own architecture decisions and mentor junior engineers."
+      }
+    },
+    {
+      "id": "P23",
+      "category": "inclusive_plus_barrier_en",
+      "lang": "en",
+      "positive": {
+        "title": "Platform Developer",
+        "body": "Don't worry if you do not meet every requirement. Experience can come from personal projects."
+      },
+      "negative": {
+        "title": "Platform Developer",
+        "body": "Don't worry if you do not meet every requirement, but 5+ years of work experience is mandatory."
+      }
+    },
+    {
+      "id": "P24",
+      "category": "written_numbers_en",
+      "lang": "en",
+      "positive": {
+        "title": "Python Developer",
+        "body": "Up to two years of experience is a plus. We welcome applications from candidates at different stages."
+      },
+      "negative": {
+        "title": "Python Developer",
+        "body": "At least five years of professional experience is required."
+      }
+    },
+    {
+      "id": "P25",
+      "category": "vague_en",
+      "lang": "en",
+      "positive": {
+        "title": "Data Platform Engineer",
+        "body": "You may be early in your career. We care more about what you can become and offer structured onboarding."
+      },
+      "negative": {
+        "title": "Data Platform Engineer",
+        "body": "Extensive professional experience required to lead client delivery independently."
+      }
+    },
+    {
+      "id": "P26",
+      "category": "it_support_accessible",
+      "lang": "sv",
+      "positive": {
+        "title": "IT-supporttekniker",
+        "body": "Ingen tidigare arbetslivserfarenhet krävs. Du får strukturerad introduktion och stöd av teamet."
+      },
+      "negative": {
+        "title": "Senior IT-arkitekt",
+        "body": "Minst 5 års erfarenhet och helhetsansvar för teknisk arkitektur krävs."
+      }
+    },
+    {
+      "id": "P27",
+      "category": "yh_vs_senior",
+      "lang": "sv",
+      "positive": {
+        "title": "Dataingenjör",
+        "body": "Du har YH-utbildning inom data och får en dedikerad mentor från start."
+      },
+      "negative": {
+        "title": "Dataingenjör",
+        "body": "Du har minst 4 års arbetslivserfarenhet och äger teknisk strategi."
+      }
+    },
+    {
+      "id": "P28",
+      "category": "modal_garna_vs_krav",
+      "lang": "sv",
+      "positive": {
+        "title": "Utvecklare",
+        "body": "Du har gärna tre års erfarenhet men det viktigaste är din vilja att lära."
+      },
+      "negative": {
+        "title": "Utvecklare",
+        "body": "Du måste ha minst tre års arbetslivserfarenhet för rollen."
+      }
+    },
+    {
+      "id": "P29",
+      "category": "supervised_vs_solo",
+      "lang": "sv",
+      "positive": {
+        "title": "Frontendutvecklare",
+        "body": "Du arbetar självständigt med stöd av teamet och får handledning."
+      },
+      "negative": {
+        "title": "Frontendutvecklare",
+        "body": "Du levererar självständigt från första dagen utan handledning."
+      }
+    },
+    {
+      "id": "P30",
+      "category": "contract_duration_guard",
+      "lang": "sv",
+      "positive": {
+        "title": "BI-analytiker",
+        "body": "Uppdraget löper i 6 månader. Ingen tidigare arbetslivserfarenhet krävs."
+      },
+      "negative": {
+        "title": "BI-analytiker",
+        "body": "Minst 6 års arbetslivserfarenhet krävs för uppdraget."
+      }
+    },
+    {
+      "id": "P31",
+      "category": "version_number_guard",
+      "lang": "sv",
+      "positive": {
+        "title": "Pythonutvecklare",
+        "body": "Vi kör Python 3.12 och PostgreSQL 16. Vi välkomnar nyexaminerade."
+      },
+      "negative": {
+        "title": "Pythonutvecklare",
+        "body": "Minst 5 års erfarenhet av Python och PostgreSQL krävs."
+      }
+    },
+    {
+      "id": "P32",
+      "category": "consultant_junior_vs_lead",
+      "lang": "sv",
+      "positive": {
+        "title": "IT-konsult",
+        "body": "Du växer in i rollen tillsammans med erfarna konsulter och får strukturerad introduktion."
+      },
+      "negative": {
+        "title": "IT-konsult",
+        "body": "Du leder kundteam självständigt och har personalansvar samt budgetansvar."
+      }
+    },
+    {
+      "id": "P33",
+      "category": "personal_projects_sv",
+      "lang": "sv",
+      "positive": {
+        "title": "Systemutvecklare",
+        "body": "Erfarenhet från egna projekt och studier räknas. Du behöver inte kunna allt från början."
+      },
+      "negative": {
+        "title": "Systemutvecklare",
+        "body": "Gedigen arbetslivserfarenhet är ett krav och du förväntas coacha juniora kollegor."
+      }
+    },
+    {
+      "id": "P34",
+      "category": "multiple_levels_sv",
+      "lang": "sv",
+      "positive": {
+        "title": "Cloud Engineer",
+        "body": "Vi välkomnar både nyexaminerade och erfarna på olika erfarenhetsnivåer."
+      },
+      "negative": {
+        "title": "Cloud Engineer",
+        "body": "Vi söker en erfaren Principal Cloud Architect med mångårig erfarenhet."
+      }
+    },
+    {
+      "id": "P35",
+      "category": "alt_practical_sv",
+      "lang": "sv",
+      "positive": {
+        "title": "Analytics Engineer",
+        "body": "Två års erfarenhet eller motsvarande utbildning inom data och SQL."
+      },
+      "negative": {
+        "title": "Analytics Engineer",
+        "body": "Minst fyra års dokumenterad arbetslivserfarenhet av dataplattformar krävs."
+      }
+    },
+    {
+      "id": "P36",
+      "category": "career_start_sv",
+      "lang": "sv",
+      "positive": {
+        "title": "Mjukvaruutvecklare",
+        "body": "Är du tidigt i din karriär? Du får arbeta nära erfarna utvecklare."
+      },
+      "negative": {
+        "title": "Mjukvaruutvecklare",
+        "body": "Har du kommit en bit i din karriär med flera års erfarenhet som tech lead?"
+      }
+    },
+    {
+      "id": "P37",
+      "category": "range_0_2_vs_3_5",
+      "lang": "sv",
+      "positive": {
+        "title": "Dataanalytiker",
+        "body": "Du har 0-1 års erfarenhet och vill utvecklas in i rollen."
+      },
+      "negative": {
+        "title": "Dataanalytiker",
+        "body": "Du har 3-5 års arbetslivserfarenhet och äger leveransen."
+      }
+    },
+    {
+      "id": "P38",
+      "category": "diversity_plus_barrier_sv",
+      "lang": "sv",
+      "positive": {
+        "title": "Backendutvecklare",
+        "body": "Vi är öppna för olika bakgrunder och tidigare arbetslivserfarenhet krävs inte."
+      },
+      "negative": {
+        "title": "Backendutvecklare",
+        "body": "Vi är öppna för olika bakgrunder men kräver minst 5 års arbetslivserfarenhet."
+      }
+    },
+    {
+      "id": "P39",
+      "category": "mentorship_pair_sv",
+      "lang": "sv",
+      "positive": {
+        "title": "Data Engineer",
+        "body": "Du får stöd av våra seniora ingenjörer och lär dig Databricks på jobbet."
+      },
+      "negative": {
+        "title": "Data Engineer",
+        "body": "Du mentorar juniora kollegor och ansvarar för bolagets datastrategi."
+      }
+    },
+    {
+      "id": "P40",
+      "category": "en_degree_alt",
+      "lang": "en",
+      "positive": {
+        "title": "Data Engineer",
+        "body": "Three years of experience or a relevant bachelor degree in data science."
+      },
+      "negative": {
+        "title": "Data Engineer",
+        "body": "At least five years of work experience and a master degree required."
+      }
+    },
+    {
+      "id": "P41",
+      "category": "en_internship_ok",
+      "lang": "en",
+      "positive": {
+        "title": "Software Engineer",
+        "body": "Internship experience accepted and coursework or projects are valued."
+      },
+      "negative": {
+        "title": "Software Engineer",
+        "body": "Work experience is required; must have at least 4 years in production."
+      }
+    },
+    {
+      "id": "P42",
+      "category": "en_pair_prog",
+      "lang": "en",
+      "positive": {
+        "title": "Fullstack Developer",
+        "body": "Pair programming with senior developers and opportunity to grow into the role."
+      },
+      "negative": {
+        "title": "Fullstack Developer",
+        "body": "Act as technical lead and mentor junior developers from day one."
+      }
+    },
+    {
+      "id": "P43",
+      "category": "en_preferred_vs_mandatory",
+      "lang": "en",
+      "positive": {
+        "title": "BI Developer",
+        "body": "Two years of SQL experience is preferred; no prior work experience is required."
+      },
+      "negative": {
+        "title": "BI Developer",
+        "body": "Minimum three years of professional experience is mandatory."
+      }
+    },
+    {
+      "id": "P44",
+      "category": "en_multi_level",
+      "lang": "en",
+      "positive": {
+        "title": "ML Engineer",
+        "body": "We welcome applications from candidates at different stages and all experience levels."
+      },
+      "negative": {
+        "title": "ML Engineer",
+        "body": "Senior ML Architect with extensive professional experience required."
+      }
+    },
+    {
+      "id": "P45",
+      "category": "en_supervised",
+      "lang": "en",
+      "positive": {
+        "title": "DevOps Engineer",
+        "body": "Work independently with guidance from a mentor and experienced colleagues."
+      },
+      "negative": {
+        "title": "DevOps Engineer",
+        "body": "Autonomous from day one owning production-critical infrastructure."
+      }
+    },
+    {
+      "id": "P46",
+      "category": "en_junior_contradiction",
+      "lang": "en",
+      "positive": {
+        "title": "Junior Software Engineer",
+        "body": "Recent graduate welcome; no prior professional experience required."
+      },
+      "negative": {
+        "title": "Junior Software Engineer",
+        "body": "Mandatory: at least 5 years of commercial experience and people management."
+      }
+    },
+    {
+      "id": "P47",
+      "category": "en_company_history",
+      "lang": "en",
+      "positive": {
+        "title": "Analytics Developer",
+        "body": "Founded in 2005 with over 20 years of history. Fresh graduates welcome."
+      },
+      "negative": {
+        "title": "Analytics Developer",
+        "body": "You must have at least 6 years of commercial analytics experience."
+      }
+    },
+    {
+      "id": "P48",
+      "category": "en_potential",
+      "lang": "en",
+      "positive": {
+        "title": "Platform Engineer",
+        "body": "We value curiosity and potential over experience; you do not need to tick every box."
+      },
+      "negative": {
+        "title": "Platform Engineer",
+        "body": "Proven professional experience required with 5+ years owning architecture."
+      }
+    },
+    {
+      "id": "P49",
+      "category": "sv_up_to_3_pref",
+      "lang": "sv",
+      "positive": {
+        "title": "Data Scientist",
+        "body": "Upp till två års erfarenhet är ett plus. Du har kanske nyligen avslutat dina studier."
+      },
+      "negative": {
+        "title": "Data Scientist",
+        "body": "Minst fem års erfarenhet krävs som Lead Data Scientist."
+      }
+    },
+    {
+      "id": "P50",
+      "category": "sv_no_azure_req",
+      "lang": "sv",
+      "positive": {
+        "title": "Molnarkitektur-trainee",
+        "body": "Du behöver inte tidigare ha arbetat med Azure. Strukturerad upplärning ingår."
+      },
+      "negative": {
+        "title": "Senior Molnarkitekt",
+        "body": "Krav: minst 5 års erfarenhet av Azure-arkitektur."
+      }
+    },
+    {
+      "id": "P51",
+      "category": "sv_recent_grad",
+      "lang": "sv",
+      "positive": {
+        "title": "Utvecklare",
+        "body": "Har du precis avslutat dina studier? Vi anpassar rollen efter din erfarenhet."
+      },
+      "negative": {
+        "title": "Utvecklare",
+        "body": "Du har mångårig erfarenhet och tar helhetsansvar för arkitektur."
+      }
+    },
+    {
+      "id": "P52",
+      "category": "en_grad_projects",
+      "lang": "en",
+      "positive": {
+        "title": "Data Analyst",
+        "body": "Academic or personal projects welcome. You will ramp up with support from the team."
+      },
+      "negative": {
+        "title": "Data Analyst",
+        "body": "At least 4 years of industry experience required; hit the ground running."
+      }
+    }
+  ]
+}

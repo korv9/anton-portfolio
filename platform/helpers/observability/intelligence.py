@@ -2293,6 +2293,194 @@ def _classification_quality(db) -> dict:
     except Exception:
         benchmark = None
 
+    # Sprint 3.14.1: Operational distribution monitoring for early-career discovery (strictly separated from accuracy)
+    early_career_ops: dict | None = None
+    try:
+        import time as _time
+        from helpers import early_career
+
+        _t0 = _time.perf_counter()
+        ec_rows = db.execute("""
+            select j.title, f.description, c.experience_level
+            from gold.dim_job as j
+            join gold.fact_job_ad as f using (canonical_job_id)
+            left join silver.int_job_ad_classifications as c using (job_ad_sk)
+            where j.current_status = 'open' and j.is_data_it and f.source = j.canonical_source
+            order by j.canonical_job_id
+            limit 400
+        """).fetchall()
+        ec_eval = len(ec_rows)
+        ec_rec = 0
+        ec_contra = 0
+        ec_hb = 0
+        ec_abs = 0
+        ec_missing = 0
+        ec_bp = 0
+        for t, d, exp_l in ec_rows:
+            d_s = str(d or "")
+            if len(d_s.strip()) < early_career.MIN_TEXT_CHARS:
+                ec_missing += 1
+            res = early_career.assess_rule_baseline(str(t or ""), d_s, profile="B")
+            if res["contradictions"]:
+                ec_contra += 1
+            if res["hard_barriers"]:
+                ec_hb += 1
+            if res["assessment"] == "insufficient_evidence":
+                ec_abs += 1
+            ec_bp += int(res.get("boilerplate_suppressed") or 0)
+            if exp_l != "junior" and early_career.compact_public_summary(str(t or ""), d_s) is not None:
+                ec_rec += 1
+        early_career_ops = {
+            "model_version": early_career.MODEL_VERSION,
+            "extraction_version": early_career.EXTRACTION_VERSION,
+            "note": "operational_distribution_not_accuracy",
+            "sampled_open_it": ec_eval,
+            "missing_descriptions": ec_missing,
+            "recommended_additional": ec_rec,
+            "contradictions_detected": ec_contra,
+            "hard_barriers_blocked": ec_hb,
+            "boilerplate_suppressed": ec_bp,
+            "abstentions": ec_abs,
+            "runtime_ms": round((_time.perf_counter() - _t0) * 1000.0, 1),
+        }
+    except Exception:
+        early_career_ops = None
+
+    # Sprint 3.14.2: Occupational classification health & IT-support leakage monitoring (aggregates only)
+    occupational_health: dict | None = None
+    try:
+        occ_row = db.execute("""
+            select
+                count(*)::bigint as n_open,
+                count(*) filter (where c.role_family is null)::bigint as n_unknown,
+                count(*) filter (where c.role_family = 'it_support')::bigint as n_it_support
+            from silver.int_job_ad as a
+            left join silver.int_job_ad_classifications as c using (job_ad_sk)
+            where a.is_open and a.is_data_it and not a.is_duplicate
+        """).fetchone()
+        cs_row = db.execute("""
+            with grp as (
+                select a.canonical_job_id, count(distinct coalesce(c.role_family, 'NONE')) as n_roles
+                from silver.int_job_ad as a
+                left join silver.int_job_ad_classifications as c using (job_ad_sk)
+                where a.canonical_job_id is not null and a.is_open and a.is_data_it
+                group by 1
+                having count(distinct a.source) > 1
+            )
+            select count(*)::bigint, count(*) filter (where n_roles > 1)::bigint from grp
+        """).fetchone()
+        n_open_it = int(occ_row[0] or 0) if occ_row else 0
+        n_unk = int(occ_row[1] or 0) if occ_row else 0
+        n_sup = int(occ_row[2] or 0) if occ_row else 0
+        n_ms = int(cs_row[0] or 0) if cs_row else 0
+        n_conf = int(cs_row[1] or 0) if cs_row else 0
+        occupational_health = {
+            "open_data_it_ads": n_open_it,
+            "unknown_occupation_count": n_unk,
+            "unknown_occupation_pct": round(100.0 * n_unk / n_open_it, 1) if n_open_it else 0.0,
+            "it_support_count": n_sup,
+            "it_support_share_pct": round(100.0 * n_sup / n_open_it, 1) if n_open_it else 0.0,
+            "multi_source_canonical_jobs": n_ms,
+            "cross_source_role_conflicts": n_conf,
+            "cross_source_conflict_pct": round(100.0 * n_conf / n_ms, 1) if n_ms else 0.0,
+        }
+    except Exception:
+        occupational_health = None
+
+    # Sprint 3.14.6.1: Operational ML observability (strictly distinguishes configured vs executed/cached/failed)
+    ml_registry_summary: dict | None = None
+    try:
+        from helpers.ml_cache import load_run_telemetry
+        from helpers.model_registry import MODEL_REGISTRY, REGISTRY_VERSION
+        from helpers.search_artifact import validate_search_artifact
+
+        telemetry_roots = [Path("frontend/public/data/job-assistant")]
+        env_tel_dir = os.environ.get("JOBBRICKS_ML_TELEMETRY_DIR", "").strip()
+        if env_tel_dir:
+            telemetry_roots.append(Path(env_tel_dir))
+        executed_runs: dict[str, dict] = {}
+        artifact_status: dict | None = None
+        for root in telemetry_roots:
+            if not root.is_dir():
+                continue
+            for task_key, fname in (
+                ("e5_small_doc_embedding", "ml-telemetry-e5-small.json"),
+                ("bge_m3_occupation_shadow", "ml-telemetry-bge-m3.json"),
+                ("jobbert_profile_shadow", "ml-telemetry-jobbert.json"),
+            ):
+                if task_key not in executed_runs:
+                    t_data = load_run_telemetry(root / fname)
+                    if t_data is not None:
+                        executed_runs[task_key] = {
+                            "status": t_data.get("status", "unknown"),
+                            "model_id": t_data.get("model_id"),
+                            "model_revision": t_data.get("model_revision"),
+                            "executed_at": t_data.get("executed_at"),
+                            "mode": t_data.get("mode"),
+                            "records_considered": t_data.get("records_considered", 0),
+                            "cache_hits": t_data.get("cache_hits", 0),
+                            "cache_misses": t_data.get("cache_misses", 0),
+                            "hit_rate": t_data.get("hit_rate", 0.0),
+                            "records_recomputed": t_data.get("records_recomputed", 0),
+                            "records_failed": t_data.get("records_failed", 0),
+                            "runtime_ms": t_data.get("runtime_ms", 0.0),
+                            "fallback_active": bool(t_data.get("fallback_active", False)),
+                        }
+            if artifact_status is None and (root / "search-index-manifest.json").is_file():
+                rep = validate_search_artifact(root)
+                artifact_status = {
+                    "compatible": rep.compatible,
+                    "document_count": rep.document_count,
+                    "errors": rep.errors,
+                    "model_id": (rep.manifest or {}).get("model_id"),
+                    "model_revision": (rep.manifest or {}).get("model_revision"),
+                    "generated_at": (rep.manifest or {}).get("generated_at"),
+                    "fallback_active": not rep.compatible,
+                }
+
+        platsbanken_open = 0
+        lexical_only_open = 0
+        try:
+            cov_row = db.execute("""
+                SELECT
+                    COUNT(*) FILTER (WHERE canonical_source = 'platsbanken')::BIGINT,
+                    COUNT(*) FILTER (WHERE canonical_source <> 'platsbanken')::BIGINT
+                FROM gold.dim_job
+                WHERE is_data_it = TRUE AND current_status = 'open'
+            """).fetchone()
+            if cov_row:
+                platsbanken_open = int(cov_row[0] or 0)
+                lexical_only_open = int(cov_row[1] or 0)
+        except Exception:
+            pass
+
+        embedded_docs = int((artifact_status or {}).get("document_count") or 0)
+        ml_registry_summary = {
+            "registry_version": REGISTRY_VERSION,
+            "configured_models": {
+                "production": [m.model_id for m in MODEL_REGISTRY if m.status == "PRODUCTION"],
+                "offline_optional": [m.model_id for m in MODEL_REGISTRY if m.status == "OFFLINE_OPTIONAL"],
+                "shadow_count": sum(1 for m in MODEL_REGISTRY if m.status == "SHADOW"),
+                "licence_rejected_count": sum(1 for m in MODEL_REGISTRY if m.status == "LICENCE_REJECTED"),
+            },
+            # Legacy flat keys preserved for backward compatibility
+            "production_models": [m.model_id for m in MODEL_REGISTRY if m.status == "PRODUCTION"],
+            "offline_optional_models": [m.model_id for m in MODEL_REGISTRY if m.status == "OFFLINE_OPTIONAL"],
+            "shadow_models_count": sum(1 for m in MODEL_REGISTRY if m.status == "SHADOW"),
+            "licence_rejected_count": sum(1 for m in MODEL_REGISTRY if m.status == "LICENCE_REJECTED"),
+            # Actual execution observability (never conflated with static registry metadata)
+            "executed_runs": executed_runs,
+            "search_artifact": artifact_status or {"compatible": False, "document_count": 0, "fallback_active": True, "errors": ["not_generated"]},
+            "coverage": {
+                "eligible_platsbanken_ads": platsbanken_open,
+                "lexical_only_ads": lexical_only_open,
+                "embedded_ads": embedded_docs,
+                "embedding_coverage_pct": round(100.0 * embedded_docs / platsbanken_open, 1) if platsbanken_open else 0.0,
+            },
+        }
+    except Exception:
+        ml_registry_summary = None
+
     return {
         "classifier_version": classifier_version,
         "taxonomy_skill_count": len(SKILLS),
@@ -2301,6 +2489,9 @@ def _classification_quality(db) -> dict:
         "work_mode_breakdown": work_mode_breakdown,
         "by_source": by_source,
         "benchmark": benchmark,
+        "early_career_discovery": early_career_ops,
+        "occupational_health": occupational_health,
+        "ml_registry": ml_registry_summary,
     }
 
 

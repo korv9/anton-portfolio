@@ -1,0 +1,490 @@
+{
+  "sprint": "3.14.5",
+  "hf_discovery": {
+    "total_unique_models_discovered": 44,
+    "models_benchmarked_on_modal": 11,
+    "licence_rejected": [
+      "qilun-ai/job-level-classifier",
+      "Qwen/Qwen2.5-3B-Instruct"
+    ],
+    "public_datasets_verified": [
+      "jjzha/skillspan",
+      "TechWolf/anonymous-working-histories",
+      "jensjorisdecorte/anonymous-working-histories",
+      "jacob-hugging-face/job-descriptions"
+    ]
+  },
+  "modal_compute": {
+    "gpu": "L4",
+    "total_gpu_seconds": 518.62,
+    "estimated_cost_usd": 0.11525
+  },
+  "encoder_occupation_benchmarks": {
+    "intfloat/multilingual-e5-small": {
+      "status": "BENCHMARK_COMPLETED",
+      "licence": "MIT",
+      "params": "118M",
+      "dim": 384,
+      "load_s": 8.16,
+      "occ_encode_s": 10.64,
+      "corpus_2741_encode_s": 7.57,
+      "occ_linear_full": {
+        "accuracy": 0.8627,
+        "macro_f1": 0.8452,
+        "weighted_f1": 0.8651,
+        "sv_acc": 0.9174,
+        "en_acc": 0.7273,
+        "support_leak_count": 0,
+        "support_leak_rate": 0.0
+      },
+      "occ_linear_body_only": {
+        "accuracy": 0.8464,
+        "macro_f1": 0.8251,
+        "weighted_f1": 0.8496,
+        "sv_acc": 0.9083,
+        "en_acc": 0.6932,
+        "support_leak_count": 0,
+        "support_leak_rate": 0.0
+      },
+      "occ_zero_shot_prototype": {
+        "accuracy": 0.6895,
+        "macro_f1": 0.5753,
+        "weighted_f1": 0.6916,
+        "sv_acc": 0.7431,
+        "en_acc": 0.5568,
+        "support_leak_count": 0,
+        "support_leak_rate": 0.0
+      }
+    },
+    "intfloat/multilingual-e5-base": {
+      "status": "BENCHMARK_COMPLETED",
+      "licence": "MIT",
+      "params": "278M",
+      "dim": 768,
+      "load_s": 9.57,
+      "occ_encode_s": 25.48,
+      "corpus_2741_encode_s": 21.09,
+      "occ_linear_full": {
+        "accuracy": 0.8562,
+        "macro_f1": 0.8383,
+        "weighted_f1": 0.8587,
+        "sv_acc": 0.8853,
+        "en_acc": 0.7841,
+        "support_leak_count": 0,
+        "support_leak_rate": 0.0
+      },
+      "occ_linear_body_only": {
+        "accuracy": 0.8399,
+        "macro_f1": 0.8066,
+        "weighted_f1": 0.8435,
+        "sv_acc": 0.8761,
+        "en_acc": 0.75,
+        "support_leak_count": 0,
+        "support_leak_rate": 0.0
+      },
+      "occ_zero_shot_prototype": {
+        "accuracy": 0.7059,
+        "macro_f1": 0.6223,
+        "weighted_f1": 0.7129,
+        "sv_acc": 0.7523,
+        "en_acc": 0.5909,
+        "support_leak_count": 0,
+        "support_leak_rate": 0.0
+      }
+    },
+    "BAAI/bge-m3": {
+      "status": "BENCHMARK_COMPLETED",
+      "licence": "MIT",
+      "params": "568M",
+      "dim": 1024,
+      "load_s": 14.59,
+      "occ_encode_s": 83.71,
+      "corpus_2741_encode_s": 68.47,
+      "occ_linear_full": {
+        "accuracy": 0.9052,
+        "macro_f1": 0.8903,
+        "weighted_f1": 0.9072,
+        "sv_acc": 0.9541,
+        "en_acc": 0.7841,
+        "support_leak_count": 0,
+        "support_leak_rate": 0.0
+      },
+      "occ_linear_body_only": {
+        "accuracy": 0.8595,
+        "macro_f1": 0.8393,
+        "weighted_f1": 0.8617,
+        "sv_acc": 0.8991,
+        "en_acc": 0.7614,
+        "support_leak_count": 0,
+        "support_leak_rate": 0.0
+      },
+      "occ_zero_shot_prototype": {
+        "accuracy": 0.7712,
+        "macro_f1": 0.7337,
+        "weighted_f1": 0.7775,
+        "sv_acc": 0.8532,
+        "en_acc": 0.5682,
+        "support_leak_count": 0,
+        "support_leak_rate": 0.0
+      }
+    },
+    "sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2": {
+      "status": "BENCHMARK_COMPLETED",
+      "licence": "Apache-2.0",
+      "params": "118M",
+      "dim": 384,
+      "load_s": 6.88,
+      "occ_encode_s": 2.94,
+      "corpus_2741_encode_s": 2.92,
+      "occ_linear_full": {
+        "accuracy": 0.7582,
+        "macro_f1": 0.694,
+        "weighted_f1": 0.764,
+        "sv_acc": 0.7523,
+        "en_acc": 0.7727,
+        "support_leak_count": 0,
+        "support_leak_rate": 0.0
+      },
+      "occ_linear_body_only": {
+        "accuracy": 0.719,
+        "macro_f1": 0.6541,
+        "weighted_f1": 0.7242,
+        "sv_acc": 0.7248,
+        "en_acc": 0.7045,
+        "support_leak_count": 0,
+        "support_leak_rate": 0.0
+      },
+      "occ_zero_shot_prototype": {
+        "accuracy": 0.5327,
+        "macro_f1": 0.543,
+        "weighted_f1": 0.5287,
+        "sv_acc": 0.5367,
+        "en_acc": 0.5227,
+        "support_leak_count": 1,
+        "support_leak_rate": 0.0286
+      }
+    },
+    "TechWolf/JobBERT-v2": {
+      "status": "BENCHMARK_COMPLETED",
+      "licence": "MIT",
+      "params": "110M",
+      "dim": 768,
+      "load_s": 5.95,
+      "occ_encode_s": 51.14,
+      "corpus_2741_encode_s": 44.59,
+      "occ_linear_full": {
+        "accuracy": 0.8562,
+        "macro_f1": 0.8308,
+        "weighted_f1": 0.8606,
+        "sv_acc": 0.8899,
+        "en_acc": 0.7727,
+        "support_leak_count": 0,
+        "support_leak_rate": 0.0
+      },
+      "occ_linear_body_only": {
+        "accuracy": 0.8399,
+        "macro_f1": 0.7977,
+        "weighted_f1": 0.8435,
+        "sv_acc": 0.867,
+        "en_acc": 0.7727,
+        "support_leak_count": 1,
+        "support_leak_rate": 0.0286
+      },
+      "occ_zero_shot_prototype": {
+        "accuracy": 0.7059,
+        "macro_f1": 0.7302,
+        "weighted_f1": 0.7108,
+        "sv_acc": 0.7615,
+        "en_acc": 0.5682,
+        "support_leak_count": 0,
+        "support_leak_rate": 0.0
+      }
+    },
+    "TechWolf/JobBERT-v3": {
+      "status": "BENCHMARK_COMPLETED",
+      "licence": "MIT",
+      "params": "118M",
+      "dim": 768,
+      "load_s": 10.98,
+      "occ_encode_s": 4.46,
+      "corpus_2741_encode_s": 4.6,
+      "occ_linear_full": {
+        "accuracy": 0.8758,
+        "macro_f1": 0.8532,
+        "weighted_f1": 0.8788,
+        "sv_acc": 0.9037,
+        "en_acc": 0.8068,
+        "support_leak_count": 0,
+        "support_leak_rate": 0.0
+      },
+      "occ_linear_body_only": {
+        "accuracy": 0.719,
+        "macro_f1": 0.7019,
+        "weighted_f1": 0.7305,
+        "sv_acc": 0.7248,
+        "en_acc": 0.7045,
+        "support_leak_count": 2,
+        "support_leak_rate": 0.0571
+      },
+      "occ_zero_shot_prototype": {
+        "accuracy": 0.7059,
+        "macro_f1": 0.7059,
+        "weighted_f1": 0.712,
+        "sv_acc": 0.7339,
+        "en_acc": 0.6364,
+        "support_leak_count": 0,
+        "support_leak_rate": 0.0
+      }
+    },
+    "KBLab/sentence-bert-swedish-cased": {
+      "status": "BENCHMARK_COMPLETED",
+      "licence": "Apache-2.0",
+      "params": "124M",
+      "dim": 768,
+      "load_s": 5.38,
+      "occ_encode_s": 27.64,
+      "corpus_2741_encode_s": 28.38,
+      "occ_linear_full": {
+        "accuracy": 0.8529,
+        "macro_f1": 0.8276,
+        "weighted_f1": 0.8576,
+        "sv_acc": 0.8991,
+        "en_acc": 0.7386,
+        "support_leak_count": 0,
+        "support_leak_rate": 0.0
+      },
+      "occ_linear_body_only": {
+        "accuracy": 0.7876,
+        "macro_f1": 0.7552,
+        "weighted_f1": 0.7946,
+        "sv_acc": 0.8624,
+        "en_acc": 0.6023,
+        "support_leak_count": 0,
+        "support_leak_rate": 0.0
+      },
+      "occ_zero_shot_prototype": {
+        "accuracy": 0.5033,
+        "macro_f1": 0.5875,
+        "weighted_f1": 0.4756,
+        "sv_acc": 0.555,
+        "en_acc": 0.375,
+        "support_leak_count": 0,
+        "support_leak_rate": 0.0
+      }
+    }
+  },
+  "retrieval_32q_benchmarks": {
+    "intfloat/multilingual-e5-small": {
+      "ndcg_at_10": 0.6459,
+      "p_at_10": 0.6906,
+      "it_support_contamination_pct": 4.23
+    },
+    "intfloat/multilingual-e5-base": {
+      "ndcg_at_10": 0.6309,
+      "p_at_10": 0.7094,
+      "it_support_contamination_pct": 5.0
+    },
+    "BAAI/bge-m3": {
+      "ndcg_at_10": 0.6025,
+      "p_at_10": 0.6875,
+      "it_support_contamination_pct": 3.46
+    },
+    "sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2": {
+      "ndcg_at_10": 0.4011,
+      "p_at_10": 0.4813,
+      "it_support_contamination_pct": 6.54
+    },
+    "TechWolf/JobBERT-v2": {
+      "ndcg_at_10": 0.549,
+      "p_at_10": 0.6438,
+      "it_support_contamination_pct": 4.23
+    },
+    "TechWolf/JobBERT-v3": {
+      "ndcg_at_10": 0.6404,
+      "p_at_10": 0.7812,
+      "it_support_contamination_pct": 1.15
+    },
+    "KBLab/sentence-bert-swedish-cased": {
+      "ndcg_at_10": 0.5282,
+      "p_at_10": 0.5969,
+      "it_support_contamination_pct": 5.38
+    },
+    "cross-encoder/mmarco-mMiniLMv2-L12-H384-v1": {
+      "ndcg_at_10": 0.6754,
+      "p_at_10": 0.7406,
+      "it_support_contamination_pct": 3.46
+    }
+  },
+  "adaptive_hybrid_rrf": {
+    "dense_backbone": "intfloat/multilingual-e5-small",
+    "fixed_rrf": {
+      "ndcg_at_10": 0.6826,
+      "p_at_10": 0.75,
+      "it_support_contamination_pct": 3.46
+    },
+    "adaptive_query_routed_rrf": {
+      "ndcg_at_10": 0.6661,
+      "p_at_10": 0.725,
+      "it_support_contamination_pct": 3.85
+    }
+  },
+  "lightweight_reranker_meta": {
+    "model_id": "cross-encoder/mmarco-mMiniLMv2-L12-H384-v1",
+    "licence": "Apache-2.0",
+    "load_s": 8.38,
+    "single_query_20pairs_p50_ms": 35.93,
+    "single_query_20pairs_p95_ms": 41.63,
+    "status": "BENCHMARK_COMPLETED"
+  },
+  "synthetic_cv_matching_p10": {
+    "intfloat/multilingual-e5-small": {
+      "role_p_at_10": 0.72,
+      "family_p_at_10": 0.8
+    },
+    "intfloat/multilingual-e5-base": {
+      "role_p_at_10": 0.78,
+      "family_p_at_10": 0.84
+    },
+    "BAAI/bge-m3": {
+      "role_p_at_10": 0.8,
+      "family_p_at_10": 0.84
+    },
+    "sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2": {
+      "role_p_at_10": 0.64,
+      "family_p_at_10": 0.74
+    },
+    "TechWolf/JobBERT-v2": {
+      "role_p_at_10": 0.84,
+      "family_p_at_10": 0.86
+    },
+    "TechWolf/JobBERT-v3": {
+      "role_p_at_10": 0.84,
+      "family_p_at_10": 0.88
+    },
+    "KBLab/sentence-bert-swedish-cased": {
+      "role_p_at_10": 0.62,
+      "family_p_at_10": 0.68
+    }
+  },
+  "skill_extraction_comparison": {
+    "deterministic_job_content_hits_count": 21,
+    "deterministic_hits": [
+      "Python",
+      "SQL",
+      "C#",
+      "C++",
+      "Go",
+      "R",
+      ".NET",
+      "React",
+      "Node.js",
+      "Azure",
+      "Databricks",
+      "Power BI",
+      "PySpark",
+      "Delta Lake",
+      "dbt",
+      "ETL/ELT",
+      "REST API",
+      "Microsoft Fabric",
+      "Azure DevOps",
+      "Next.js",
+      "DevOps"
+    ],
+    "escoxlmr_ner_hits_count": 4,
+    "escoxlmr_ner_hits": [
+      "ETL-pipelines",
+      "bygger",
+      "data",
+      "modellerar"
+    ],
+    "escoxlmr_avg_entities_per_swedish_ad": 7.4,
+    "escoxlmr_ms_per_ad_gpu": 19.61
+  },
+  "hard_swedish_9_sentences_comparison": {
+    "deterministic_early_career_v1_2": {
+      "correct": 8,
+      "total": 9,
+      "details": [
+        {
+          "id": "s1_pref_years",
+          "expected": "preferred_not_mandatory",
+          "assessment": "insufficient_evidence",
+          "hard_barriers": [],
+          "correct": true
+        },
+        {
+          "id": "s2_neg_azure",
+          "expected": "accessible_no_barrier",
+          "assessment": "insufficient_evidence",
+          "hard_barriers": [],
+          "correct": true
+        },
+        {
+          "id": "s3_req_3yrs",
+          "expected": "mandatory_barrier",
+          "assessment": "likely_inaccessible",
+          "hard_barriers": [
+            "years_required>=3"
+          ],
+          "correct": true
+        },
+        {
+          "id": "s4_edu_alt",
+          "expected": "accessible_edu_alt",
+          "assessment": "insufficient_evidence",
+          "hard_barriers": [],
+          "correct": true
+        },
+        {
+          "id": "s5_open_both",
+          "expected": "accessible_open",
+          "assessment": "insufficient_evidence",
+          "hard_barriers": [],
+          "correct": true
+        },
+        {
+          "id": "s6_recv_mentor",
+          "expected": "accessible_mentorship",
+          "assessment": "insufficient_evidence",
+          "hard_barriers": [],
+          "correct": true
+        },
+        {
+          "id": "s7_prov_mentor",
+          "expected": "senior_provides_mentorship",
+          "assessment": "likely_inaccessible",
+          "hard_barriers": [
+            "provides_mentorship"
+          ],
+          "correct": true
+        },
+        {
+          "id": "s8_indep_lead",
+          "expected": "senior_autonomous_lead",
+          "assessment": "insufficient_evidence",
+          "hard_barriers": [],
+          "correct": false
+        },
+        {
+          "id": "s9_intern_merit",
+          "expected": "accessible_internship",
+          "assessment": "insufficient_evidence",
+          "hard_barriers": [],
+          "correct": true
+        }
+      ]
+    },
+    "sentence_nli_mdeberta": {
+      "correct": 6,
+      "total": 9,
+      "runtime_s": 8.6
+    },
+    "slm_qwen2_5_1_5b_instruct": {
+      "correct": 6,
+      "valid_json": 9,
+      "total": 9,
+      "ms_per_sentence_gpu": 898.7
+    }
+  }
+}

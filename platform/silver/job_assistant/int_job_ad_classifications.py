@@ -77,6 +77,7 @@ def model(dbt, session):
     dbt.config(materialized="table")
     sys.path.insert(0, str(Path.cwd()))
     from helpers.job_roles import CLASSIFIER_VERSION, STUDENT, classify_workplace, facts, graduate_welcome, with_ai
+    from helpers.occupation_nlp import classify_occupation
     from helpers.role_ml import RoleMLClassifier
 
     df = dbt.ref("int_job_ad").df()
@@ -122,6 +123,13 @@ def model(dbt, session):
             role_family = ai_role_s
             role_source = "ai_cache"
             role_confidence = 0.85
+
+        if not role_family:
+            occ_res = classify_occupation(title_s, body_s)
+            if occ_res.role_family and occ_res.role_family != "unknown" and occ_res.confidence >= 0.60:
+                role_family = occ_res.role_family
+                role_source = "occupation_nlp"
+                role_confidence = round(float(occ_res.confidence), 3)
 
         opportunity = f.get("opportunity")
         is_student = opportunity in STUDENT

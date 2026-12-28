@@ -12,6 +12,7 @@ Lightweight records for architectural decisions with lasting consequences across
 | [0004](0004-medallion-data-contracts-and-quarantine.md) | Medallion Data Contracts, Safe-Write Validation & Quarantine | `Accepted` |
 | [0005](0005-seniority-rules-before-models.md) | Seniority: Rules First, No Trained Classifier | `Accepted` |
 | [0006](0006-seniority-evidence-in-shadow.md) | Seniority: Weigh Evidence, in Shadow First | `Accepted` |
+| [0007](0007-early-career-accessibility-ranking.md) | Early-Career Accessibility Ranking via Hybrid Evidence Guards & Pairwise LTR | `Accepted` |
 
 ## Compact ADR Format
 
