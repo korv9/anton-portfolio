@@ -20,6 +20,7 @@ import {
   openUniqueVacancies,
 } from './newMatches.ts'
 import { ALL_SWEDEN, isCounty, rowInPlace } from './scope.ts'
+import { parseNaturalQuery, rankByBM25F } from './bm25f.ts'
 import { roleKeyOf, rolesOf } from './roles.ts'
 
 /** The list tabs: every ad in the role and place, and the reader's three marks. */
@@ -114,6 +115,8 @@ export type Query = {
   no_clearance: string
   /** '1' to restrict to ads that say new graduates may apply, whatever their level. */
   graduate: string
+  /** Experimental (Sprint 3.14, feature-flagged): '1' to include junior-friendly non-junior roles. */
+  junior_friendly: string
   /** '1' to restrict to ads whose employer has won a public TED IT contract. */
   has_contract: string
   /** Days back the watch views look: 30, 90 or 365. */
@@ -171,6 +174,7 @@ export const DEFAULT_QUERY: Query = {
   org: '',
   work: '',
   graduate: '',
+  junior_friendly: '',
   no_clearance: '',
   has_contract: '',
   days: '',
@@ -198,6 +202,7 @@ const CLOSED: Partial<Record<keyof Query, readonly string[]>> = {
   source: SOURCES,
   work: WORKS,
   graduate: CLEARANCES,
+  junior_friendly: CLEARANCES,
   no_clearance: CLEARANCES,
   has_contract: CLEARANCES,
   days: PERIODS,
@@ -286,6 +291,7 @@ export const isFiltered = (q: Query) =>
   Boolean(q.has_contract) ||
   Boolean(q.pub) ||
   Boolean(q.match) ||
+  (EARLY_CAREER_ENABLED && Boolean(q.junior_friendly)) ||
   FACETS.some((f) => q[f] !== DEFAULT_QUERY[f])
 
 /** Whole days from a to b, both YYYY-MM-DD at the start; null when either is missing. */
@@ -327,6 +333,24 @@ export function sourceOf(r: Row): SourceKind {
 }
 
 /** Whether a row passes one filter of the query. */
+/** Experimental Sprint 3.14 feature flag — disabled by default in production until approved. */
+export const EARLY_CAREER_ENABLED =
+  import.meta.env?.VITE_ENABLE_EARLY_CAREER === 'true'
+
+/** Independent Sprint 3.14.6 semantic/natural-language BM25F search flag — disabled by default. */
+export const SEMANTIC_SEARCH_ENABLED =
+  import.meta.env?.VITE_ENABLE_SEMANTIC_SEARCH === 'true'
+
+const JUNIOR_LEVEL_SET = new Set([
+  'early_career',
+  'junior',
+  'junior_0_1',
+  'up_to_3',
+])
+
+export const hasJuniorLevelSelected = (levelValue: string) =>
+  levelsOf(levelValue).some((lvl) => JUNIOR_LEVEL_SET.has(lvl))
+
 function passes(r: Row, f: Facet, q: Query): boolean {
   // The place has a default (Stockholms län), so an empty place is a place too.
   if (f === 'place') return rowInPlace(r, q.place)
@@ -346,7 +370,18 @@ function passes(r: Row, f: Facet, q: Query): boolean {
       : picked.every((s) => pool.includes(s))
   }
   if (f === 'hire') return (v === 'intermediary') === Boolean(r.intermediary)
-  return v.split(',').some((level) => passesLevel(r, level))
+  const pickedLevels = v.split(',')
+  if (pickedLevels.some((level) => passesLevel(r, level))) return true
+  if (
+    EARLY_CAREER_ENABLED &&
+    q.junior_friendly === '1' &&
+    pickedLevels.some((level) => JUNIOR_LEVEL_SET.has(level)) &&
+    expTone(r.facts) !== 'student' &&
+    Boolean(r.facts?.early_career)
+  ) {
+    return true
+  }
+  return false
 }
 
 function passesLevel(r: Row, v: string): boolean {
@@ -438,7 +473,62 @@ function filtered(all: Row[], q: Query) {
 const scopeFor = (q: Query, list: List): Query =>
   list === 'all' ? q : { ...q, place: ALL_SWEDEN, role: '' }
 
+/** Apply all explicit non-text filters (place, role, level, skill, org, list, pub) for hybrid/BM25F retrieval. */
+export function filterCandidatePool(
+  all: Row[],
+  q: Query,
+  todayDay = today(),
+): Row[] {
+  const base =
+    q.pub || q.match === '1' || q.list === 'all'
+      ? openUniqueVacancies(all)
+      : all
+  const scoped = scopeFor(q, q.list)
+  let pool = base.filter(
+    (r) =>
+      inList(r, q.list) &&
+      (!scoped.org || r.ad.organisation_number === scoped.org) &&
+      FACETS.every((f) => passesOrOrg(r, f, scoped)),
+  )
+  if (q.pub) {
+    pool = pool.filter((r) =>
+      inPublishedWindow(r.ad.published, q.pub, todayDay),
+    )
+  }
+  if (q.match === '1') {
+    const stack = stackOf(q.stack)
+    pool = stack.length
+      ? pool.filter((r) => Boolean(isStackMatch(r, stack)))
+      : []
+  }
+  return pool
+}
+
+export function searchWithBM25F(
+  all: Row[],
+  q: Query,
+  todayDay = today(),
+): Row[] {
+  const pool = filterCandidatePool(all, q, todayDay)
+  if (!q.q.trim()) {
+    if (q.sort === 'published') return pool.sort(byPublished)
+    if (q.sort === 'deadline') return pool.sort(byDeadline)
+    return pool.sort(byFit(stackOf(q.stack)))
+  }
+  const ranked = rankByBM25F(pool, q.q).map((x) => x.row)
+  if (q.sort === 'published') return ranked.sort(byPublished)
+  if (q.sort === 'deadline') return ranked.sort(byDeadline)
+  return ranked
+}
+
 export function search(all: Row[], q: Query, todayDay = today()): Row[] {
+  if (
+    SEMANTIC_SEARCH_ENABLED &&
+    q.q.trim() &&
+    parseNaturalQuery(q.q).isNaturalLanguage
+  ) {
+    return searchWithBM25F(all, q, todayDay)
+  }
   const base =
     q.pub || q.match === '1' || q.list === 'all'
       ? openUniqueVacancies(all)

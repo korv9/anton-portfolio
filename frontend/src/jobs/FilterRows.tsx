@@ -10,6 +10,8 @@ import { num } from './labels'
 import type { ExpTone } from './model'
 import {
   DEFAULT_QUERY,
+  EARLY_CAREER_ENABLED,
+  hasJuniorLevelSelected,
   LEVELS,
   levelsOf,
   type Facet,
@@ -50,6 +52,7 @@ export const anyFilter = (q: Query) =>
 export const withoutFilters = (q: Query): Query => ({
   ...q,
   ...Object.fromEntries(FILTERS.map((k) => [k, DEFAULT_QUERY[k]])),
+  junior_friendly: '',
   skill_mode: '',
   skill_strength: '',
   groups: '',
@@ -307,6 +310,16 @@ export function MainRows({ query, onQuery, counts, row, every }: Props) {
         >
           {l('Only open to new graduates', 'Bara öppet för nyexade')}
         </Option>
+        {EARLY_CAREER_ENABLED && hasJuniorLevelSelected(query.level) && (
+          <Option
+            on={query.junior_friendly === '1'}
+            onClick={() =>
+              set({ junior_friendly: query.junior_friendly ? '' : '1' })
+            }
+          >
+            {l('Include junior-friendly roles', 'Visa även juniorvänliga jobb')}
+          </Option>
+        )}
       </ChoiceRow>
       <ChoiceRow
         label={l('Location', 'Ort')}
