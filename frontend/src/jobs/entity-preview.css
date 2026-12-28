@@ -1,0 +1,363 @@
+/* Shared EntityPreview dialog (Ads, Employers, Contracts) — desktop card & mobile bottom sheet. */
+
+html:has(dialog.ep-dialog[open]) {
+  overflow: hidden;
+}
+
+dialog.ep-dialog {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  width: min(720px, 94vw);
+  max-width: 94vw;
+  max-height: min(86dvh, 820px);
+  margin: auto;
+  overflow: visible;
+  animation: ep-bloom 200ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+dialog.ep-dialog::backdrop {
+  background: rgba(18, 14, 12, 0.48);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  animation: ep-fade 180ms ease-out both;
+}
+
+@keyframes ep-fade {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes ep-bloom {
+  from {
+    opacity: 0;
+    transform: translateY(8px) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.ep-card {
+  display: flex;
+  flex-direction: column;
+  max-height: min(86dvh, 820px);
+  border-radius: 12px;
+  background: #faf8f5;
+  color: #1c1917;
+  box-shadow: 0 28px 64px -18px rgba(10, 8, 6, 0.36);
+  overflow: hidden;
+}
+
+[data-js-theme='dark'] .ep-card {
+  background: #201a16;
+  color: #f4f2ed;
+  box-shadow: 0 32px 72px -18px rgba(0, 0, 0, 0.72);
+}
+
+.ep-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 24px 28px 14px;
+  flex-shrink: 0;
+}
+
+.ep-titles {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.ep-title {
+  margin: 0;
+  font-size: clamp(1.25rem, 2.2vw, 1.55rem);
+  font-weight: 700;
+  line-height: 1.22;
+  letter-spacing: -0.02em;
+  color: inherit;
+  overflow-wrap: anywhere;
+}
+
+.ep-sub {
+  margin: 0;
+  font-size: 0.95rem;
+  line-height: 1.4;
+  color: #57534e;
+}
+
+[data-js-theme='dark'] .ep-sub {
+  color: #cbc3ba;
+}
+
+.ep-meta {
+  margin: 2px 0 0;
+  font-size: 0.875rem;
+  line-height: 1.45;
+  color: #78716c;
+}
+
+[data-js-theme='dark'] .ep-meta {
+  color: #a8a096;
+}
+
+.ep-meta[data-exp='junior'] {
+  color: #15803d;
+}
+[data-js-theme='dark'] .ep-meta[data-exp='junior'] {
+  color: #8dd6b8;
+}
+.ep-meta[data-exp='mid'] {
+  color: #a16207;
+}
+[data-js-theme='dark'] .ep-meta[data-exp='mid'] {
+  color: #e0a96d;
+}
+.ep-meta[data-exp='senior'] {
+  color: #be123c;
+}
+[data-js-theme='dark'] .ep-meta[data-exp='senior'] {
+  color: #f28b82;
+}
+
+.ep-close {
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 40px;
+  height: 40px;
+  margin: -6px -8px 0 0;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: #78716c;
+  font-size: 1.5rem;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.ep-close:hover {
+  color: #1c1917;
+  background: rgba(28, 25, 23, 0.06);
+}
+
+[data-js-theme='dark'] .ep-close {
+  color: #a8a096;
+}
+
+[data-js-theme='dark'] .ep-close:hover {
+  color: #f4f2ed;
+  background: rgba(244, 242, 237, 0.08);
+}
+
+.ep-skills {
+  padding: 0 28px 12px;
+  flex-shrink: 0;
+}
+
+.ep-skill-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 12px;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.ep-skill {
+  font-family: var(--font-mono);
+  font-size: 0.8rem;
+  color: #57534e;
+}
+
+[data-js-theme='dark'] .ep-skill {
+  color: #cbc3ba;
+}
+
+.ep-skill[data-chosen] {
+  color: #1d4ed8;
+  font-weight: 600;
+}
+
+[data-js-theme='dark'] .ep-skill[data-chosen] {
+  color: #60a5fa;
+}
+
+.ep-body {
+  padding: 4px 28px 18px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  flex: 1 1 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.ep-section {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.ep-section-title {
+  margin: 0;
+  font-size: 0.875rem;
+  font-weight: 600;
+  color: #44403c;
+}
+
+[data-js-theme='dark'] .ep-section-title {
+  color: #d6cfc7;
+}
+
+.ep-row-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.ep-row-item {
+  border-top: 1px solid rgba(28, 25, 23, 0.08);
+}
+
+.ep-row-item:first-child {
+  border-top: 0;
+}
+
+[data-js-theme='dark'] .ep-row-item {
+  border-top-color: rgba(244, 242, 237, 0.08);
+}
+
+.ep-row-btn {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  width: 100%;
+  padding: 9px 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  text-align: left;
+  font: inherit;
+  cursor: pointer;
+}
+
+.ep-row-btn:hover .ep-row-primary {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.ep-row-primary {
+  font-size: 0.95rem;
+  font-weight: 500;
+  min-width: 0;
+}
+
+.ep-row-secondary {
+  font-size: 0.84rem;
+  color: #78716c;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+[data-js-theme='dark'] .ep-row-secondary {
+  color: #a8a096;
+}
+
+.ep-text {
+  margin: 0;
+  font-size: 0.9375rem;
+  line-height: 1.5;
+  color: #44403c;
+  max-width: 64ch;
+}
+
+[data-js-theme='dark'] .ep-text {
+  color: #d6cfc7;
+}
+
+.ep-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 14px;
+  padding: 14px 28px 20px;
+  border-top: 1px solid rgba(28, 25, 23, 0.08);
+  flex-shrink: 0;
+}
+
+[data-js-theme='dark'] .ep-actions {
+  border-top-color: rgba(244, 242, 237, 0.08);
+}
+
+.ep-actions .btn,
+.ep-actions .btn-quiet {
+  min-height: 40px;
+}
+
+/* Mobile bottom sheet */
+@media (max-width: 759px) {
+  dialog.ep-dialog {
+    width: 100vw;
+    max-width: 100vw;
+    max-height: 88dvh;
+    margin: auto 0 0;
+    animation: ep-sheet-up 200ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  }
+
+  @keyframes ep-sheet-up {
+    from {
+      opacity: 0;
+      transform: translateY(20px);
+    }
+    to {
+      opacity: 1;
+      transform: translateY(0);
+    }
+  }
+
+  .ep-card {
+    max-height: 88dvh;
+    border-radius: 16px 16px 0 0;
+  }
+
+  .ep-head {
+    padding: 18px 18px 10px;
+  }
+
+  .ep-close {
+    width: 44px;
+    height: 44px;
+  }
+
+  .ep-skills {
+    padding: 0 18px 10px;
+  }
+
+  .ep-body {
+    padding: 4px 18px 14px;
+  }
+
+  .ep-actions {
+    padding: 12px 18px calc(14px + env(safe-area-inset-bottom));
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  dialog.ep-dialog,
+  dialog.ep-dialog::backdrop {
+    animation: none !important;
+  }
+}

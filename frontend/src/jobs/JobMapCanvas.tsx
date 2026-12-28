@@ -1368,6 +1368,7 @@ export default function JobMapCanvas({
       if (
         e.target instanceof Element &&
         (e.target.closest('.jm-popup-backdrop') ||
+          e.target.closest('dialog.ep-dialog') ||
           e.target.closest('.nm-panel') ||
           e.target.closest('.nm-filters-popover') ||
           e.target.closest('.nm-top-bar'))

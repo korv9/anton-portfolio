@@ -96,7 +96,7 @@ export default function EmployerDossier({
   emp,
   employersFile,
   orgsFile,
-  signal,
+  signal: _signal,
   openAds,
   allRows = [],
   onOpenAd,
@@ -252,7 +252,7 @@ export default function EmployerDossier({
               ← {backLabel ?? l('Back', 'Tillbaka')}
             </button>
           )}
-          <h2 id="ja-dossier-title">{name}</h2>
+          <h2 id="ja-dossier-title">{name.replace(/\s+/g, ' ').trim()}</h2>
           <p className="ja-muted">
             {detail?.business_model === 'consulting'
               ? l('Consulting company', 'Konsultbolag')
@@ -270,14 +270,13 @@ export default function EmployerDossier({
               ` · ${l(`Founded ${org.registered_date.slice(0, 4)}`, `Grundat ${org.registered_date.slice(0, 4)}`)}`}
             {(detail?.primary_municipality ?? org?.hq_city) &&
               ` · ${detail?.primary_municipality ?? org?.hq_city}`}
-            {` · ${orgNumber}`}
           </p>
           <div
             style={{
               display: 'flex',
               flexWrap: 'wrap',
               gap: '0.75rem',
-              marginTop: '0.6rem',
+              marginTop: '0.45rem',
             }}
           >
             <button
@@ -295,10 +294,7 @@ export default function EmployerDossier({
                 className="btn-text"
                 onClick={() => onFilterEmployerAds(orgNumber)}
               >
-                {l(
-                  `View ${openAds.length} open ads on Map →`,
-                  `Visa ${openAds.length} öppna annonser på Kartan →`,
-                )}
+                {l('View on Map →', 'Visa på Kartan →')}
               </button>
             )}
             {detail?.domain && https(`https://${detail.domain}`) && (
@@ -370,97 +366,8 @@ export default function EmployerDossier({
 
       {sub === 'overview' && (
         <div className="ja-dossier-body">
-          {stackMatch.stackSize > 0 && (
-            <div
-              className="ja-dossier-stats"
-              aria-label={l('Your stack relevance', 'Din stackmatchning')}
-            >
-              <div>
-                <div className="ja-stat-val ja-accent-num">
-                  {stackMatch.overlapCount} / {stackMatch.stackSize}
-                </div>
-                <div className="ja-stat-label">
-                  {stackMatch.overlapCount > 0
-                    ? l(
-                        `Stack skills matched: ${stackMatch.matchedSkills.join(', ')}`,
-                        `Matchade tekniker: ${stackMatch.matchedSkills.join(', ')}`,
-                      )
-                    : l(
-                        'No overlap with your current stack observed',
-                        'Ingen överlappning med din valda stack observerad',
-                      )}
-                </div>
-              </div>
-              {detail && detail.junior.junior_ads_12m > 0 && (
-                <div>
-                  <div className="ja-stat-val">
-                    {detail.junior.junior_ads_12m}
-                  </div>
-                  <div className="ja-stat-label">
-                    {l(
-                      `Junior/grad ads past 12m (${detail.junior.open_junior_count} open now)`,
-                      `Junior/nyex-annonser 12 mån (${detail.junior.open_junior_count} öppna nu)`,
-                    )}
-                  </div>
-                </div>
-              )}
-            </div>
-          )}
-
-          {detail &&
-            (detail.junior.junior_ads_total > 0 ||
-              detail.junior.internship_ads_12m > 0) && (
-              <p className="ja-muted" style={{ marginTop: '0.5rem' }}>
-                {l(
-                  `Junior & early-career evidence: advertised ${detail.junior.junior_ads_12m} junior/graduate roles in the past 12 months (${detail.junior.junior_ads_total} historical${detail.junior.graduate_ads_12m > 0 ? `, including ${detail.junior.graduate_ads_12m} graduate/trainee` : ''}${detail.junior.internship_ads_12m > 0 ? `; plus ${detail.junior.internship_ads_12m} separate internship/LIA ads` : ''}).`,
-                  `Junior- & nyexhistorik: annonserade ${detail.junior.junior_ads_12m} junior-/nyexroller senaste 12 månaderna (${detail.junior.junior_ads_total} historiskt${detail.junior.graduate_ads_12m > 0 ? `, varav ${detail.junior.graduate_ads_12m} trainee/nyex` : ''}${detail.junior.internship_ads_12m > 0 ? `; samt ${detail.junior.internship_ads_12m} separata praktik/LIA-annonser` : ''}).`,
-                )}
-                {detail.junior.top_junior_roles.length > 0 &&
-                  ` ${l('Top junior roles:', 'Vanligaste juniorroller:')} ${detail.junior.top_junior_roles.map((r) => `${prettyRole(r.role)} (${r.count})`).join(', ')}.`}
-              </p>
-            )}
-
-          {detail && detail.capabilities && detail.capabilities.length > 0 && (
-            <p className="ja-muted" style={{ marginTop: '0.5rem' }}>
-              <strong>
-                {l('Observed hiring areas:', 'Observerade kompetensområden:')}
-              </strong>{' '}
-              {detail.capabilities
-                .map((c) => {
-                  const lbl: Record<string, [string, string]> = {
-                    software_engineering: [
-                      'Software Engineering',
-                      'Mjukvaruutveckling',
-                    ],
-                    cloud_devops: ['Cloud & DevOps', 'Moln & DevOps'],
-                    ai_ml: ['AI & Machine Learning', 'AI & Maskininlärning'],
-                    cybersecurity: ['Cybersecurity', 'Cybersäkerhet'],
-                    data_bi: ['Data Engineering & BI', 'Data Engineering & BI'],
-                    recurring_junior: [
-                      'Recurring Junior Hiring',
-                      'Återkommande juniorroller',
-                    ],
-                  }
-                  const name = lbl[c.capability]
-                    ? l(...lbl[c.capability])
-                    : c.capability
-                  return `${name} (${c.ads} ${l('ads', 'annonser')})`
-                })
-                .join(' · ')}
-            </p>
-          )}
-
-          {detail && (
-            <p className="ja-muted" style={{ fontSize: '0.82rem' }}>
-              {l(
-                `Data & methodology: updated ${detail.provenance.as_of_date} · observed ads ${detail.provenance.first_ad_date ?? '—'} to ${detail.provenance.last_ad_date ?? '—'} · ${detail.provenance.financial_years_count} Bolagsverket financial year(s)${detail.sni_code ? ` · ${detail.sni_version ?? 'SNI 2025'} ${detail.sni_code}` : ''}${detail.business_model_source && detail.business_model_source !== 'unknown' ? ` · model source: ${detail.business_model_source}` : ''} · figures reflect observed advertisements and public filings, not confirmed hires.`,
-                `Data & metod: uppdaterad ${detail.provenance.as_of_date} · observerade annonser ${detail.provenance.first_ad_date ?? '—'} till ${detail.provenance.last_ad_date ?? '—'} · ${detail.provenance.financial_years_count} årsredovisningar${detail.sni_code ? ` · ${detail.sni_version ?? 'SNI 2025'} ${detail.sni_code}` : ''}${detail.business_model_source && detail.business_model_source !== 'unknown' ? ` · klassificeringskälla: ${detail.business_model_source}` : ''} · siffror avser observerade annonser och offentliga handlingar, inte bekräftade anställningar.`,
-              )}
-            </p>
-          )}
-
           <div className="ja-dossier-stats">
-            <div>
+            <div className="ja-stat-accent">
               <div className="ja-stat-val">
                 {openAds.length + positions.length}
               </div>
@@ -479,24 +386,35 @@ export default function EmployerDossier({
                 </div>
               </div>
             )}
-            {emp?.median_days_up != null && (
+            {detail && detail.junior.junior_ads_12m > 0 ? (
               <div>
-                <div className="ja-stat-val">{emp.median_days_up}d</div>
-                <div className="ja-stat-label">
-                  {l('Median ad duration', 'Median tid annons ligger ute')}
-                </div>
-              </div>
-            )}
-            {signal && (
-              <div>
-                <div className="ja-stat-val ja-accent-num">
-                  {signal.percent}%
+                <div className="ja-stat-val">
+                  {detail.junior.junior_ads_12m}
                 </div>
                 <div className="ja-stat-label">
                   {l(
-                    'Chance of a new ad in 60 days',
-                    'Chans för ny annons inom 60 dagar',
+                    `Junior/grad ads (12m${detail.junior.open_junior_count > 0 ? `, ${detail.junior.open_junior_count} open` : ''})`,
+                    `Junior/nyex-annonser (12 mån${detail.junior.open_junior_count > 0 ? `, ${detail.junior.open_junior_count} öppna` : ''})`,
                   )}
+                </div>
+              </div>
+            ) : (
+              emp?.median_days_up != null && (
+                <div>
+                  <div className="ja-stat-val">{emp.median_days_up}d</div>
+                  <div className="ja-stat-label">
+                    {l('Median ad duration', 'Median annonstid')}
+                  </div>
+                </div>
+              )
+            )}
+            {stackMatch.stackSize > 0 && (
+              <div className="ja-stat-accent">
+                <div className="ja-stat-val ja-accent-num">
+                  {stackMatch.overlapCount} / {stackMatch.stackSize}
+                </div>
+                <div className="ja-stat-label">
+                  {l('Stack skills matched', 'Matchade tekniker')}
                 </div>
               </div>
             )}
@@ -648,28 +566,6 @@ export default function EmployerDossier({
           )}
 
           <dl className="ja-company-facts ja-dossier-facts">
-            {emp?.sni && emp.sni.length > 0 && (
-              <div className="ja-fact-wide">
-                <dt className="ja-label">{l('Industry', 'Bransch')}</dt>
-                <dd lang="sv">
-                  {[
-                    ...new Set(
-                      emp.sni.map((s) => s.text ?? s.code).filter(Boolean),
-                    ),
-                  ]
-                    .slice(0, 2)
-                    .join(' · ')}
-                </dd>
-              </div>
-            )}
-            {org?.business_description && (
-              <div className="ja-fact-wide">
-                <dt className="ja-label">
-                  {l('Registered business', 'Verksamhetsbeskrivning')}
-                </dt>
-                <dd lang="sv">{org.business_description}</dd>
-              </div>
-            )}
             {emp && emp.roles.length > 0 && (
               <div>
                 <dt className="ja-label">
@@ -697,6 +593,63 @@ export default function EmployerDossier({
               </div>
             )}
           </dl>
+
+          <details className="ja-details-fold">
+            <summary>
+              {l(
+                'Company information and sources',
+                'Företagsinformation och källor',
+              )}
+            </summary>
+            <dl className="ja-company-facts ja-dossier-facts">
+              <div>
+                <dt className="ja-label">
+                  {l('Organisation number', 'Org.nr')}
+                </dt>
+                <dd>{orgNumber}</dd>
+              </div>
+              {emp?.sni && emp.sni.length > 0 && (
+                <div>
+                  <dt className="ja-label">
+                    {l('Registered industry', 'SNI-bransch')}
+                  </dt>
+                  <dd lang="sv">
+                    {[
+                      ...new Set(
+                        emp.sni.map((s) => s.text ?? s.code).filter(Boolean),
+                      ),
+                    ]
+                      .slice(0, 2)
+                      .join(' · ')}
+                  </dd>
+                </div>
+              )}
+              {org?.business_description && (
+                <div className="ja-fact-wide">
+                  <dt className="ja-label">
+                    {l('Registered business', 'Verksamhetsbeskrivning')}
+                  </dt>
+                  <dd lang="sv">{org.business_description}</dd>
+                </div>
+              )}
+              {detail && (
+                <div className="ja-fact-wide">
+                  <dt className="ja-label">
+                    {l(
+                      'Observation period & sources',
+                      'Observationsperiod & källor',
+                    )}
+                  </dt>
+                  <dd>
+                    {l(
+                      `Updated ${detail.provenance.as_of_date} · observed ads ${detail.provenance.first_ad_date ?? '—'} to ${detail.provenance.last_ad_date ?? '—'} · ${detail.provenance.financial_years_count} Bolagsverket financial year(s)${detail.sni_code ? ` · ${detail.sni_version ?? 'SNI 2025'} ${detail.sni_code}` : ''}. Figures reflect observed advertisements and public filings, not confirmed hires.`,
+                      `Uppdaterad ${detail.provenance.as_of_date} · observerade annonser ${detail.provenance.first_ad_date ?? '—'} till ${detail.provenance.last_ad_date ?? '—'} · ${detail.provenance.financial_years_count} årsredovisningar${detail.sni_code ? ` · ${detail.sni_version ?? 'SNI 2025'} ${detail.sni_code}` : ''}. Siffror avser observerade annonser och offentliga handlingar, inte bekräftade anställningar.`,
+                    )}
+                  </dd>
+                </div>
+              )}
+            </dl>
+          </details>
 
           {/* Internal tech team vs. Consultants signal */}
           <section

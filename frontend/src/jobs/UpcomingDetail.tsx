@@ -121,6 +121,21 @@ export default function UpcomingDetail({
           ? l('Strong indicator', 'Stark indikator')
           : l('Weak indicator', 'Svag indikator')
 
+    const coSuppliers = Object.entries(orgs.organisations)
+      .filter(([, o]) => o.awards.some((a) => a.publication_number === pubNum))
+      .map(([id, o]) => ({
+        id,
+        name: o.name,
+        openAds: o.open.ads + (o.open.career_board ?? 0),
+      }))
+      .sort(
+        (a, b) =>
+          (a.id === orgId ? -1 : b.id === orgId ? 1 : 0) ||
+          b.openAds - a.openAds ||
+          a.name.localeCompare(b.name, 'sv'),
+      )
+    const uniqueRoleLabels = [...new Set(roleLabels.map((r) => r.role))]
+
     return (
       <article
         className="ja-detail ja-upcoming-detail"
@@ -130,56 +145,71 @@ export default function UpcomingDetail({
           ← {backLabel ?? l('Back to Upcoming', 'Tillbaka till Kommande')}
         </button>
 
+        <header className="ja-detail-head">
+          <h2 id="ja-upcoming-detail-title">
+            {award.title ??
+              l('Public IT procurement award', 'Offentlig IT-upphandling')}
+          </h2>
+          <div className="ja-employer-row">
+            <p className="ja-employer">
+              <strong>{org.name}</strong>
+              {coSuppliers.length > 1 &&
+                ` (+${coSuppliers.length - 1} ${l('other suppliers', 'andra leverantörer')})`}
+              {award.buyer && ` · ${l('Buyer', 'Köpare')}: ${award.buyer}`}
+              {` · ${formatPlace(award)}`}
+            </p>
+          </div>
+          <ul
+            className="ja-meta-badges"
+            aria-label={l('Contract classification', 'Kontraktsklassificering')}
+          >
+            <li className="ja-badge">
+              {award.kind === 'framework'
+                ? l('Framework agreement', 'Ramavtal')
+                : award.kind === 'signed'
+                  ? l('Signed contract', 'Signerat kontrakt')
+                  : l('Award notice', 'Tilldelningsbeslut')}
+            </li>
+            {award.winners != null && (
+              <li className="ja-badge">
+                {award.winners === 1
+                  ? l('Single awarded supplier', 'Ensam leverantör')
+                  : l(
+                      `${award.winners} awarded suppliers`,
+                      `${award.winners} tilldelade leverantörer`,
+                    )}
+              </li>
+            )}
+            {money && <li className="ja-badge">{money}</li>}
+          </ul>
+        </header>
+
         <div className="ja-detail-main">
-          <header className="ja-detail-head">
-            <h2 id="ja-upcoming-detail-title">
-              {award.title ??
-                l('Public IT procurement award', 'Offentlig IT-upphandling')}
-            </h2>
-            <div className="ja-employer-row">
-              <p className="ja-employer">
-                <strong>{org.name}</strong>
-                {award.buyer && ` · ${l('Buyer', 'Köpare')}: ${award.buyer}`}
-                {` · ${formatPlace(award)}`}
-              </p>
-              <button
-                type="button"
-                className="ja-view-employer"
-                onClick={() => onEmployer(orgId)}
-              >
-                {l('View employer →', 'Visa arbetsgivare →')}
-              </button>
-            </div>
-            <ul
-              className="ja-meta-badges"
-              aria-label={l(
-                'Contract classification',
-                'Kontraktsklassificering',
-              )}
-            >
-              <li className="ja-badge">
-                {award.kind === 'framework'
-                  ? l('Framework agreement', 'Ramavtal')
-                  : award.kind === 'signed'
-                    ? l('Signed contract', 'Signerat kontrakt')
-                    : l('Award notice', 'Tilldelningsbeslut')}
-              </li>
-              {award.winners != null && (
-                <li className="ja-badge">
-                  {award.winners === 1
-                    ? l('Single awarded supplier', 'Ensam leverantör')
-                    : l(
-                        `${award.winners} awarded suppliers`,
-                        `${award.winners} tilldelade leverantörer`,
-                      )}
-                </li>
-              )}
-              {money && <li className="ja-badge">{money}</li>}
-              <li className="ja-badge">
-                {l('Verified TED notice', 'Verifierad TED-annons')}
-              </li>
-            </ul>
-          </header>
+          {coSuppliers.length > 1 && (
+            <section className="ja-section">
+              <h3>
+                {l(
+                  `Awarded suppliers (${Math.max(award.winners ?? 0, coSuppliers.length)})`,
+                  `Tilldelade leverantörer (${Math.max(award.winners ?? 0, coSuppliers.length)})`,
+                )}
+              </h3>
+              <ul className="ja-tags">
+                {coSuppliers.slice(0, 12).map((sup) => (
+                  <li key={sup.id}>
+                    <button
+                      type="button"
+                      className="btn-text"
+                      style={{ minHeight: 'auto', padding: '2px 0' }}
+                      onClick={() => onEmployer(sup.id)}
+                    >
+                      {sup.name}
+                      {sup.openAds > 0 ? ` (${sup.openAds})` : ''}
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          )}
 
           {award.lot_titles && award.lot_titles.some((lt) => lt.title) && (
             <section className="ja-section">
@@ -196,21 +226,18 @@ export default function UpcomingDetail({
           )}
 
           {(noticeSkills.length > 0 ||
-            roleLabels.length > 0 ||
+            uniqueRoleLabels.length > 0 ||
             orgSkills.length > 0) && (
             <section className="ja-section">
               <h3>
-                {l(
-                  'Technologies & inferred roles',
-                  'Tekniker & härledda roller',
-                )}
+                {l('Work areas & technologies', 'Arbetsområden & tekniker')}
               </h3>
               {noticeSkills.length > 0 && (
                 <div className="ja-skill-group">
                   <p className="ja-label">
                     {l(
-                      'Mentioned in procurement notice',
-                      'Nämnt i upphandlingsannonsen',
+                      'Explicitly mentioned in contract notice',
+                      'Uttryckligen nämnt i upphandlingsannonsen',
                     )}
                   </p>
                   <ul className="ja-tags">
@@ -222,20 +249,18 @@ export default function UpcomingDetail({
                   </ul>
                 </div>
               )}
-              {roleLabels.length > 0 && (
+              {uniqueRoleLabels.length > 0 && (
                 <div className="ja-skill-group">
                   <p className="ja-label">
                     {l(
-                      'Related occupations (inferred from notice text / CPV)',
-                      'Relaterade roller (härlett från text / CPV)',
+                      'Inferred occupational relevance',
+                      'Härledda yrkesområden',
                     )}
                   </p>
                   <ul className="ja-tags">
-                    {roleLabels.map((r) => (
-                      <li key={`${r.role}-${r.evidence}`}>
-                        <span>
-                          {r.role} ({r.evidence})
-                        </span>
+                    {uniqueRoleLabels.map((role) => (
+                      <li key={role}>
+                        <span>{role}</span>
                       </li>
                     ))}
                   </ul>
@@ -245,8 +270,8 @@ export default function UpcomingDetail({
                 <div className="ja-skill-group">
                   <p className="ja-label">
                     {l(
-                      'Historically requested in supplier job ads',
-                      'Historiskt efterfrågat i leverantörens jobbannonser',
+                      `Historically requested by ${org.name}`,
+                      `Historiskt efterfrågat av ${org.name}`,
                     )}
                   </p>
                   <ul className="ja-tags">
@@ -406,98 +431,98 @@ export default function UpcomingDetail({
           </section>
         </div>
 
-        <aside
-          className="ja-facts"
-          aria-label={l('Contract facts', 'Kontraktsfakta')}
-        >
-          <dl>
-            <div>
-              <dt className="ja-label">{l('Supplier', 'Leverantör')}</dt>
-              <dd>
-                {org.name} ({orgId})
-              </dd>
+        <div className="ja-detail-rail">
+          <aside
+            className="ja-facts"
+            aria-label={l('Contract facts', 'Kontraktsfakta')}
+          >
+            <dl>
+              <div>
+                <dt className="ja-label">{l('Published', 'Publicerad')}</dt>
+                <dd>{award.published}</dd>
+              </div>
+              {money && (
+                <div>
+                  <dt className="ja-label">
+                    {l('Awarded value', 'Tilldelat värde')}
+                  </dt>
+                  <dd>{money}</dd>
+                </div>
+              )}
+              {emp && (
+                <div>
+                  <dt className="ja-label">
+                    {l(
+                      'Supplier IT ads (12m)',
+                      'Leverantörens IT-annonser (12 mån)',
+                    )}
+                  </dt>
+                  <dd>{emp.ads}</dd>
+                </div>
+              )}
+            </dl>
+            <div className="ja-actions">
+              <button
+                type="button"
+                className="btn"
+                onClick={() => onEmployer(orgId)}
+              >
+                {l('View employer →', 'Visa arbetsgivare →')}
+              </button>
+              <button
+                type="button"
+                className="btn-quiet"
+                onClick={() => onExploreJobs(orgId)}
+              >
+                {l('Related jobs →', 'Relaterade jobb →')}
+              </button>
+              <a
+                className="btn-text"
+                href={tedUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+              >
+                {l('Original notice ↗', 'Originalannons ↗')}
+              </a>
             </div>
-            {award.buyer && (
-              <div>
-                <dt className="ja-label">{l('Buyer', 'Köpare')}</dt>
-                <dd>{award.buyer}</dd>
-              </div>
-            )}
-            <div>
-              <dt className="ja-label">
-                {l('Published in TED', 'Publicerad i TED')}
-              </dt>
-              <dd>{award.published}</dd>
-            </div>
-            {award.decided && (
-              <div>
-                <dt className="ja-label">
-                  {l('Award decision', 'Tilldelningsbeslut')}
-                </dt>
-                <dd>{award.decided}</dd>
-              </div>
-            )}
-            {award.signed && (
-              <div>
-                <dt className="ja-label">
-                  {l('Contract signed', 'Avtal signerat')}
-                </dt>
-                <dd>{award.signed}</dd>
-              </div>
-            )}
-            {money && (
-              <div>
-                <dt className="ja-label">
-                  {l('Awarded value', 'Tilldelat värde')}
-                </dt>
-                <dd>{money}</dd>
-              </div>
-            )}
-            <div>
-              <dt className="ja-label">{l('Geography', 'Geografi')}</dt>
-              <dd>{formatPlace(award)}</dd>
-            </div>
-            {emp && (
-              <div>
-                <dt className="ja-label">
-                  {l(
-                    'Historical IT ads (12m)',
-                    'Historiska IT-annonser (12 mån)',
-                  )}
-                </dt>
-                <dd>{emp.ads}</dd>
-              </div>
-            )}
-            <div>
-              <dt className="ja-label">{l('TED notice', 'TED-referens')}</dt>
-              <dd>{award.publication_number}</dd>
-            </div>
-          </dl>
-          <div className="ja-actions">
-            <button
-              type="button"
-              className="btn"
-              onClick={() => onEmployer(orgId)}
-            >
-              {l('View employer →', 'Visa arbetsgivare →')}
-            </button>
-            <button
-              type="button"
-              className="btn-quiet"
-              onClick={() => onExploreJobs(orgId)}
-            >
-              {l('Explore related jobs →', 'Utforska relaterade jobb →')}
-            </button>
-            <a
-              className="btn-text"
-              href={tedUrl}
-              target="_blank"
-              rel="noopener noreferrer"
-            >
-              {l('View original source ↗', 'Visa ursprungskälla ↗')}
-            </a>
-          </div>
-        </aside>
+            <details className="ja-details-fold">
+              <summary>
+                {l(
+                  'Source & procurement metadata',
+                  'Källa & upphandlingsmetadata',
+                )}
+              </summary>
+              <dl>
+                <div>
+                  <dt className="ja-label">
+                    {l('TED notice', 'TED-referens')}
+                  </dt>
+                  <dd>{award.publication_number}</dd>
+                </div>
+                <div>
+                  <dt className="ja-label">{l('Org. number', 'Org.nr')}</dt>
+                  <dd>{orgId}</dd>
+                </div>
+                {award.decided && (
+                  <div>
+                    <dt className="ja-label">
+                      {l('Award decision', 'Tilldelningsbeslut')}
+                    </dt>
+                    <dd>{award.decided}</dd>
+                  </div>
+                )}
+                {award.signed && (
+                  <div>
+                    <dt className="ja-label">
+                      {l('Contract signed', 'Avtal signerat')}
+                    </dt>
+                    <dd>{award.signed}</dd>
+                  </div>
+                )}
+              </dl>
+            </details>
+          </aside>
+        </div>
       </article>
     )
   }
@@ -543,39 +568,30 @@ export default function UpcomingDetail({
           ← {backLabel ?? l('Back to Upcoming', 'Tillbaka till Kommande')}
         </button>
 
-        <div className="ja-detail-main">
-          <header className="ja-detail-head">
-            <h2 id="ja-upcoming-detail-title">{pos.title}</h2>
-            <div className="ja-employer-row">
-              <p className="ja-employer">
-                <strong>{org.name}</strong> · {place}
-              </p>
-              <button
-                type="button"
-                className="ja-view-employer"
-                onClick={() => onEmployer(orgId)}
-              >
-                {l('View employer →', 'Visa arbetsgivare →')}
-              </button>
-            </div>
-            <ul className="ja-meta-badges">
+        <header className="ja-detail-head">
+          <h2 id="ja-upcoming-detail-title">{pos.title}</h2>
+          <div className="ja-employer-row">
+            <p className="ja-employer">
+              <strong>{org.name}</strong> · {place}
+            </p>
+          </div>
+          <ul className="ja-meta-badges">
+            <li className="ja-badge">
+              {l('Direct career page', 'Direkt karriärsida')}
+            </li>
+            {pos.role && <li className="ja-badge">{prettyRole(pos.role)}</li>}
+            {pos.first_seen && (
               <li className="ja-badge">
-                {l('Direct career page', 'Direkt karriärsida')}
+                {l(
+                  `First seen ${pos.first_seen}`,
+                  `Först sedd ${pos.first_seen}`,
+                )}
               </li>
-              {pos.role && (
-                <li className="ja-badge">{pos.role.replace(/_/g, ' ')}</li>
-              )}
-              {pos.first_seen && (
-                <li className="ja-badge">
-                  {l(
-                    `First seen ${pos.first_seen}`,
-                    `Först sedd ${pos.first_seen}`,
-                  )}
-                </li>
-              )}
-            </ul>
-          </header>
+            )}
+          </ul>
+        </header>
 
+        <div className="ja-detail-main">
           {orgSkills.length > 0 && (
             <section className="ja-section">
               <h3>
@@ -630,75 +646,70 @@ export default function UpcomingDetail({
           )}
         </div>
 
-        <aside
-          className="ja-facts"
-          aria-label={l('Position facts', 'Tjänstefakta')}
-        >
-          <dl>
-            <div>
-              <dt className="ja-label">{l('Employer', 'Arbetsgivare')}</dt>
-              <dd>
-                {org.name} ({orgId})
-              </dd>
-            </div>
-            <div>
-              <dt className="ja-label">{l('Location', 'Plats')}</dt>
-              <dd>{place}</dd>
-            </div>
-            {pos.first_seen && (
+        <div className="ja-detail-rail">
+          <aside
+            className="ja-facts"
+            aria-label={l('Position facts', 'Tjänstefakta')}
+          >
+            <dl>
               <div>
-                <dt className="ja-label">
-                  {l('First observed', 'Först observerad')}
-                </dt>
-                <dd>{pos.first_seen}</dd>
+                <dt className="ja-label">{l('Location', 'Plats')}</dt>
+                <dd>{place}</dd>
               </div>
-            )}
-            {emp && (
-              <div>
-                <dt className="ja-label">
-                  {l(
-                    'Historical IT ads (12m)',
-                    'Historiska IT-annonser (12 mån)',
-                  )}
-                </dt>
-                <dd>{emp.ads}</dd>
-              </div>
-            )}
-          </dl>
-          <div className="ja-actions">
-            <button
-              type="button"
-              className="btn"
-              onClick={() => onEmployer(orgId)}
-            >
-              {l('View employer →', 'Visa arbetsgivare →')}
-            </button>
-            <button
-              type="button"
-              className="btn-quiet"
-              onClick={() => onExploreJobs(orgId)}
-            >
-              {l('Explore related jobs →', 'Utforska relaterade jobb →')}
-            </button>
-            {sourceUrl && (
-              <a
-                className="btn-text"
-                href={sourceUrl}
-                target="_blank"
-                rel="noopener noreferrer"
+              {pos.first_seen && (
+                <div>
+                  <dt className="ja-label">
+                    {l('First observed', 'Först observerad')}
+                  </dt>
+                  <dd>{pos.first_seen}</dd>
+                </div>
+              )}
+              {emp && (
+                <div>
+                  <dt className="ja-label">
+                    {l(
+                      'Historical IT ads (12m)',
+                      'Historiska IT-annonser (12 mån)',
+                    )}
+                  </dt>
+                  <dd>{emp.ads}</dd>
+                </div>
+              )}
+            </dl>
+            <div className="ja-actions">
+              <button
+                type="button"
+                className="btn"
+                onClick={() => onEmployer(orgId)}
               >
-                {l('View original source ↗', 'Visa ursprungskälla ↗')}
-              </a>
-            )}
-          </div>
-        </aside>
+                {l('View employer →', 'Visa arbetsgivare →')}
+              </button>
+              <button
+                type="button"
+                className="btn-quiet"
+                onClick={() => onExploreJobs(orgId)}
+              >
+                {l('Related jobs →', 'Relaterade jobb →')}
+              </button>
+              {sourceUrl && (
+                <a
+                  className="btn-text"
+                  href={sourceUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                >
+                  {l('Original source ↗', 'Originalkälla ↗')}
+                </a>
+              )}
+            </div>
+          </aside>
+        </div>
       </article>
     )
   }
 
   if (kind === 'signal' && parts.length >= 2) {
     const orgId = parts[1]
-    const org = orgs.organisations[orgId]
     const sig = signals?.employers[orgId]
     const emp = employers?.employers[orgId]
     if (!sig) {
@@ -724,25 +735,18 @@ export default function UpcomingDetail({
         <button type="button" className="btn-text ja-back" onClick={onBack}>
           ← {backLabel ?? l('Back to Upcoming', 'Tillbaka till Kommande')}
         </button>
+        <header className="ja-detail-head">
+          <h2 id="ja-upcoming-detail-title">{sig.name}</h2>
+          <div className="ja-employer-row">
+            <p className="ja-employer">
+              {l(
+                `Historical advertising cadence signal (${sig.open} open roles now)`,
+                `Historisk annonseringssignal (${sig.open} öppna roller nu)`,
+              )}
+            </p>
+          </div>
+        </header>
         <div className="ja-detail-main">
-          <header className="ja-detail-head">
-            <h2 id="ja-upcoming-detail-title">{sig.name}</h2>
-            <div className="ja-employer-row">
-              <p className="ja-employer">
-                {l(
-                  `60-day advertising activity signal: ${sig.percent}%`,
-                  `60-dagars annonseringssignal: ${sig.percent}%`,
-                )}
-              </p>
-              <button
-                type="button"
-                className="ja-view-employer"
-                onClick={() => onEmployer(orgId)}
-              >
-                {l('View employer →', 'Visa arbetsgivare →')}
-              </button>
-            </div>
-          </header>
           <section className="ja-section">
             <h3>
               {l(
@@ -799,49 +803,45 @@ export default function UpcomingDetail({
             </section>
           )}
         </div>
-        <aside className="ja-facts">
-          <dl>
-            <div>
-              <dt className="ja-label">{l('Employer', 'Arbetsgivare')}</dt>
-              <dd>
-                {org?.name ?? sig.name} ({orgId})
-              </dd>
-            </div>
-            <div>
-              <dt className="ja-label">
-                {l('Open roles now', 'Öppna roller nu')}
-              </dt>
-              <dd>{sig.open}</dd>
-            </div>
-            {emp && (
+        <div className="ja-detail-rail">
+          <aside className="ja-facts">
+            <dl>
               <div>
                 <dt className="ja-label">
-                  {l(
-                    'Historical IT ads (12m)',
-                    'Historiska IT-annonser (12 mån)',
-                  )}
+                  {l('Open roles now', 'Öppna roller nu')}
                 </dt>
-                <dd>{emp.ads}</dd>
+                <dd>{sig.open}</dd>
               </div>
-            )}
-          </dl>
-          <div className="ja-actions">
-            <button
-              type="button"
-              className="btn"
-              onClick={() => onEmployer(orgId)}
-            >
-              {l('View employer →', 'Visa arbetsgivare →')}
-            </button>
-            <button
-              type="button"
-              className="btn-quiet"
-              onClick={() => onExploreJobs(orgId)}
-            >
-              {l('Explore related jobs →', 'Utforska relaterade jobb →')}
-            </button>
-          </div>
-        </aside>
+              {emp && (
+                <div>
+                  <dt className="ja-label">
+                    {l(
+                      'Historical IT ads (12m)',
+                      'Historiska IT-annonser (12 mån)',
+                    )}
+                  </dt>
+                  <dd>{emp.ads}</dd>
+                </div>
+              )}
+            </dl>
+            <div className="ja-actions">
+              <button
+                type="button"
+                className="btn"
+                onClick={() => onEmployer(orgId)}
+              >
+                {l('View employer →', 'Visa arbetsgivare →')}
+              </button>
+              <button
+                type="button"
+                className="btn-quiet"
+                onClick={() => onExploreJobs(orgId)}
+              >
+                {l('Related jobs →', 'Relaterade jobb →')}
+              </button>
+            </div>
+          </aside>
+        </div>
       </article>
     )
   }

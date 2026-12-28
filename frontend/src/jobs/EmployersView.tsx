@@ -8,6 +8,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { l } from '../i18n'
 import { loaded, useJson } from '../useJson'
 import BrickSurface, { useIsMobile } from './BrickSurface'
+import { EmployerPreview } from './BrickLightbox'
 import EmployerList from './EmployerList'
 import type { Row } from './data'
 import {
@@ -215,6 +216,7 @@ export default function EmployersView({
 
   const initial = useMemo(readEmpState, [])
   const [q, setQ] = useState(initial.q ?? '')
+  const [previewOrg, setPreviewOrg] = useState<string | null>(null)
   const [groupBy, setGroupBy] = useState<EmpGroup>(
     initial.groupBy ?? 'activity',
   )
@@ -657,15 +659,9 @@ export default function EmployersView({
       items: bucket.items.map((item) => {
         const tone: ExpTone = item.insolvency
           ? 'senior'
-          : item.open >= 3 ||
-              item.juniorOpen > 0 ||
-              item.stackMatch.overlapCount >= 3
+          : item.open > 0
             ? 'junior'
-            : item.awards > 0 ||
-                item.businessModel === 'consulting' ||
-                item.isWorkforceGrowing
-              ? 'mid'
-              : 'none'
+            : 'none'
         const badge =
           sortBy === 'stack' && item.stackMatch.overlapCount > 0
             ? {
@@ -682,7 +678,7 @@ export default function EmployersView({
                   : sortBy === 'employees' && item.employees != null
                     ? { num: fmtEmployees(item.employees), unit: 'emp' }
                     : sortBy === 'contracts' && item.awards > 0
-                      ? { num: String(item.awards), unit: 'ted' }
+                      ? { num: String(item.awards), unit: l('con', 'kon') }
                       : sortBy === 'ads12m' && item.ads12m > 0
                         ? { num: String(item.ads12m), unit: '12m' }
                         : item.open > 0
@@ -699,12 +695,10 @@ export default function EmployersView({
           item.city,
           item.industryLabel ||
             l(...(BIZ_LABELS[item.businessModel] ?? BIZ_LABELS.unknown)),
-          item.junior12m > 0
-            ? l(`${item.junior12m} jr/12m`, `${item.junior12m} jr/12m`)
-            : null,
         ]
           .filter(Boolean)
           .join(' · ')
+        const cleanName = item.name.replace(/\s+/g, ' ').trim()
         // Order user-matched skills first so #60a5fa sky-blue highlights appear immediately
         const orderedSkills = [...item.skills].sort((a, b) => {
           const am =
@@ -715,7 +709,7 @@ export default function EmployersView({
         })
         return {
           id: item.num,
-          title: item.name,
+          title: cleanName,
           subtitle: sub,
           tone,
           skills: orderedSkills.slice(0, 3).map((s, i) => ({
@@ -826,28 +820,15 @@ export default function EmployersView({
             items={[
               {
                 tone: 'junior',
-                label: l(
-                  '3+ open / junior open / 3+ stack match',
-                  '3+ öppna / junior öppen / 3+ stackträff',
-                ),
+                label: l('Currently hiring', 'Rekryterar nu'),
               },
               {
-                tone: 'mid',
-                label: l(
-                  'Growing / Consultancy / TED contracts',
-                  'Växande / Konsult / TED-kontrakt',
-                ),
+                tone: 'none',
+                label: l('No current vacancies', 'Inga öppna tjänster'),
               },
               {
                 tone: 'senior',
                 label: l('Insolvency warning', 'Obeståndsvarning'),
-              },
-              {
-                tone: 'none',
-                label: l(
-                  'Historically active / other',
-                  'Historiskt aktiv / övriga',
-                ),
               },
             ]}
           />
@@ -1159,12 +1140,37 @@ export default function EmployersView({
           brickGroups={brickGroups}
           chosenSet={chosenSkillSet}
           focusedGroupKey={focusedGroup}
-          onOpenCard={(orgNum) => onSelectOrg(orgNum)}
+          onOpenCard={(orgNum) => {
+            if (indexFile?.employers.some((e) => e.org === orgNum)) {
+              setPreviewOrg(orgNum)
+            } else {
+              onSelectOrg(orgNum)
+            }
+          }}
           onCloseCard={() => setFocusedGroup(null)}
           onFocusGroup={(k) => setFocusedGroup((cur) => (cur === k ? null : k))}
           empty={empty}
         />
       )}
+      {previewOrg &&
+        (() => {
+          const item = indexFile?.employers.find((e) => e.org === previewOrg)
+          if (!item) return null
+          const empOpenRows = rows.filter(
+            (r) => !r.ad.removed_at && r.ad.organisation_number === previewOrg,
+          )
+          return (
+            <EmployerPreview
+              employer={item}
+              openRows={empOpenRows}
+              chosenSet={chosenSkillSet}
+              onClose={() => setPreviewOrg(null)}
+              onOpenProfile={(orgNum) => onSelectOrg(orgNum)}
+              onOpenAd={(adId) => onOpenAd(adId)}
+              onFilterEmployerAds={onFilterEmployerAds}
+            />
+          )
+        })()}
     </div>
   )
 }

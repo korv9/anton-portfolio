@@ -154,6 +154,13 @@ export default function PlatformPage({ route }: { route: Route }) {
               {v}
             </RailOption>
           ))}
+          <RailOption
+            large
+            active={view === 'inspect'}
+            onClick={() => go({ view: 'inspect' })}
+          >
+            {l('Record inspector', 'Postgranskning')}
+          </RailOption>
         </div>
         <RailSection title="jobBricks">
           <input
@@ -232,13 +239,6 @@ export default function PlatformPage({ route }: { route: Route }) {
             </>
           )}
         </RailSection>
-        <RailOption
-          large
-          active={view === 'inspect'}
-          onClick={() => go({ view: 'inspect' })}
-        >
-          {l('Record inspector', 'Postgranskning')}
-        </RailOption>
       </EditorialRail>
       <article className="dp-main" key={view + get('table') + get('tab')}>
         {cat && !current && (

@@ -1,3 +1,4 @@
+import { useState } from 'react'
 import { l } from '../i18n'
 import { parseTimestamp, syncAge } from '../jobs/query'
 import { Badge, Facts, Inspect, Models, Missing } from './parts'
@@ -5,7 +6,6 @@ import {
   date,
   fmt,
   problem,
-  quality,
   related,
   unknown,
   useFile,
@@ -512,10 +512,19 @@ export function Sources(
   )
 }
 
+type PipelineStageId =
+  'sources' | 'bronze' | 'silver' | 'gold' | 'publication' | 'jobbricks'
+
 export function Overview(
-  props: Ops & { published?: string; cursor?: string | null; now: Date },
+  props: Ops & {
+    published?: string
+    cursor?: string | null
+    now: Date
+  },
 ) {
   const { cat, go, ingest, now } = props
+  const [stage, setStage] = useState<PipelineStageId>('sources')
+  const [traceId, setTraceId] = useState('')
   const c = cat?.coverage
   const subjects = ingest?.subjects
   const clocks: [string, string | undefined | null, number][] = [
@@ -524,10 +533,11 @@ export function Overview(
       subjects?.job_assistant?.last_success_at ??
         (subjects?.job_assistant?.outcome === 'success'
           ? subjects.job_assistant.recorded_at
-          : undefined),
+          : undefined) ??
+        cat?.source_log?.job_assistant?.completed_at,
       8,
     ],
-    [l('Publication', 'Publicering'), props.published, 8],
+    [l('Publication', 'Publicering'), props.published ?? cat?.generated_at, 8],
     ['JobStream', props.cursor, 8],
     [
       l('Enrichment', 'Berikning'),
@@ -539,6 +549,58 @@ export function Overview(
   const prev = cat?.history?.[0]
   const prior = prev?.coverage?.open_jobs
   const checks = cat?.tests ?? []
+  const passCount = checks.filter((t) => t.status === 'pass').length
+  const failedChecks = checks.length - passCount
+
+  const bronzeTables = (cat?.tables ?? []).filter((t) => t.layer === 'bronze')
+  const silverTables = (cat?.tables ?? []).filter((t) => t.layer === 'silver')
+  const goldTables = (cat?.tables ?? []).filter((t) => t.layer === 'gold')
+  const pubTables = (cat?.tables ?? []).filter((t) => t.layer === 'published')
+  const canonicalTable = silverTables.find(
+    (t) => t.name === 'int_canonical_jobs',
+  )
+  const dimOrgTable = goldTables.find((t) => t.name === 'dim_organisation')
+  const dimJobTable = goldTables.find((t) => t.name === 'dim_job')
+
+  const stages: {
+    id: PipelineStageId
+    label: string
+    metric: string
+  }[] = [
+    {
+      id: 'sources',
+      label: l('Sources', 'Källor'),
+      metric: c ? `${c.sources.length} ${l('feeds', 'flöden')}` : unknown(),
+    },
+    {
+      id: 'bronze',
+      label: 'Bronze',
+      metric: `${bronzeTables.length} ${l('models', 'modeller')}`,
+    },
+    {
+      id: 'silver',
+      label: 'Silver',
+      metric: `${silverTables.length} ${l('models', 'modeller')}`,
+    },
+    {
+      id: 'gold',
+      label: 'Gold',
+      metric: `${goldTables.length} ${l('models', 'modeller')}`,
+    },
+    {
+      id: 'publication',
+      label: l('Publication', 'Publicering'),
+      metric: `${pubTables.length} ${l('contracts', 'kontrakt')}`,
+    },
+    {
+      id: 'jobbricks',
+      label: 'jobBricks',
+      metric: c ? `${fmt(c.open_jobs)} ${l('open', 'öppna')}` : unknown(),
+    },
+  ]
+
+  const attentionCount = issues.length + (c?.ats.failed ? 1 : 0)
+
   return (
     <>
       <h1>
@@ -547,48 +609,352 @@ export function Overview(
           'Utforska datan bakom jobBricks',
         )}
       </h1>
-      <p>
+      <p className="dp-lead">
         {l(
-          'Follow a vacancy from the original source through matching and quality checks to publication.',
-          'Följ en annons från källan genom matchning och kvalitetskontroller till publicering.',
+          'Select a pipeline stage to inspect models, row counts, and quality checks from raw ingestion to published vacancies.',
+          'Välj ett steg i pipelinen för att granska modeller, radantal och kvalitetskontroller från rådata till publicerade jobb.',
         )}
       </p>
-      <nav className="dp-flow">
-        {[
-          l('Sources', 'Källor'),
-          'Bronze',
-          'Silver',
-          'Gold',
-          l('Publication', 'Publicering'),
-          'jobBricks',
-        ].map((n, i) => (
-          <span key={n}>
-            {i > 0 && ' → '}
-            {i === 5 ? (
-              <a href="#jobbricks">{n}</a>
-            ) : (
-              <button
-                onClick={() =>
-                  go(
-                    i === 0
-                      ? { view: 'sources' }
-                      : {
-                          view: 'catalog',
-                          layer: i === 4 ? 'published' : n.toLowerCase(),
-                          table: '',
-                          q: '',
-                          filterSource: '',
-                          quality: '',
-                        },
-                  )
-                }
-              >
-                {n}
-              </button>
+
+      <div
+        className="dp-kpi-strip"
+        aria-label={l('Key operational indicators', 'Viktiga nyckeltal')}
+      >
+        <div className="dp-kpi">
+          <span className="dp-kpi-val">{c ? fmt(c.open_jobs) : unknown()}</span>
+          <span className="dp-kpi-label">
+            {l('Unique open IT jobs', 'Unika öppna IT-jobb')}
+            {prior != null && c && (
+              <small>
+                {c.open_jobs >= prior ? '+' : ''}
+                {fmt(c.open_jobs - prior)} {l('since prev', 'sedan föreg')}
+              </small>
             )}
           </span>
-        ))}
-      </nav>
+        </div>
+        <div className="dp-kpi">
+          <span className="dp-kpi-val">{c ? fmt(c.employers) : unknown()}</span>
+          <span className="dp-kpi-label">
+            {l('Identified employers', 'Identifierade arbetsgivare')}
+            {c && (
+              <small>
+                {c.sources.length}{' '}
+                {l('active job sources', 'aktiva jobbkällor')}
+              </small>
+            )}
+          </span>
+        </div>
+        <div className="dp-kpi">
+          <span
+            className={failedChecks > 0 ? 'dp-kpi-val dp-bad' : 'dp-kpi-val'}
+          >
+            {checks.length ? `${passCount} / ${checks.length}` : unknown()}
+          </span>
+          <span className="dp-kpi-label">
+            {l('dbt quality checks', 'dbt-kvalitetskontroller')}
+            <small>
+              <button onClick={() => go({ view: 'quality' })}>
+                {failedChecks > 0
+                  ? l(`${failedChecks} failing →`, `${failedChecks} fel →`)
+                  : l('View checks →', 'Visa kontroller →')}
+              </button>
+            </small>
+          </span>
+        </div>
+        <div className="dp-kpi">
+          <span
+            className={attentionCount > 0 ? 'dp-kpi-val dp-bad' : 'dp-kpi-val'}
+          >
+            {c?.ats.failed
+              ? `${fmt(c.ats.failed)} ${l('ATS', 'ATS')}`
+              : issues.length > 0
+                ? String(issues.length)
+                : l('0', '0')}
+          </span>
+          <span className="dp-kpi-label">
+            {l('Sources needing attention', 'Källor som kräver åtgärd')}
+            <small>
+              <button onClick={() => go({ view: 'sources' })}>
+                {c?.ats.failed
+                  ? l(
+                      `${fmt(c.ats.verified)} OK · ${fmt(c.ats.failed)} failed →`,
+                      `${fmt(c.ats.verified)} OK · ${fmt(c.ats.failed)} fel →`,
+                    )
+                  : l('Inspect sources →', 'Granska källor →')}
+              </button>
+            </small>
+          </span>
+        </div>
+      </div>
+
+      <section
+        className="dp-pipeline"
+        aria-label={l('Interactive data pipeline', 'Interaktiv datapipeline')}
+      >
+        <div className="dp-pipe-bar" role="tablist">
+          {stages.map((st) => (
+            <button
+              key={st.id}
+              type="button"
+              role="tab"
+              aria-selected={stage === st.id}
+              className={
+                stage === st.id ? 'dp-pipe-stage is-active' : 'dp-pipe-stage'
+              }
+              onClick={() => setStage(st.id)}
+            >
+              <span className="dp-pipe-name">{st.label}</span>
+              <span className="dp-pipe-metric">{st.metric}</span>
+            </button>
+          ))}
+        </div>
+
+        <div className="dp-pipe-panel" role="tabpanel">
+          {stage === 'sources' && (
+            <>
+              <div className="dp-pipe-copy">
+                <h3>{l('Source ingestion', 'Källinläsning')}</h3>
+                <p>
+                  {l(
+                    'Scheduled GitHub Actions workflows collect Swedish Data/IT vacancies from Platsbanken JobStream, direct employer ATS boards, JobAd Links, and JSearch, alongside EU TED procurement awards and Bolagsverket/SCB company filings.',
+                    'Schemalagda GitHub Actions-flöden samlar svenska Data/IT-annonser från Platsbanken JobStream, arbetsgivares karriärsidor (ATS), JobAd Links och JSearch tillsammans med offentliga upphandlingar och bolagsdata.',
+                  )}
+                </p>
+                {c && (
+                  <p className="dp-pipe-stats">
+                    {c.sources
+                      .map((s) => `${s.name}: ${fmt(s.jobs)}`)
+                      .join(' · ')}
+                  </p>
+                )}
+              </div>
+              <div className="dp-pipe-actions">
+                <button onClick={() => go({ view: 'sources' })}>
+                  {l(
+                    'Inspect sources & ATS health →',
+                    'Granska källor & ATS-status →',
+                  )}
+                </button>
+                <button onClick={() => go({ view: 'coverage' })}>
+                  {l('Source coverage →', 'Källtäckning →')}
+                </button>
+              </div>
+            </>
+          )}
+
+          {stage === 'bronze' && (
+            <>
+              <div className="dp-pipe-copy">
+                <h3>
+                  Bronze · {bronzeTables.length}{' '}
+                  {l('staging models', 'staging-modeller')}
+                </h3>
+                <p>
+                  {l(
+                    'Raw source snapshots are validated against pre-write raw contracts (invalid payloads are quarantined rather than overwriting last-known-good snapshots) and exposed as typed DuckDB staging models.',
+                    'Råa källfiler valideras mot rådatakontrakt (felaktiga filer sätts i karantän istället för att skriva över senaste fungerande snapshot) och exponeras som typade staging-modeller i DuckDB.',
+                  )}
+                </p>
+                <div className="dp-pipe-models">
+                  {bronzeTables.slice(0, 6).map((t) => (
+                    <button
+                      key={t.name}
+                      onClick={() => go({ view: 'catalog', table: t.name })}
+                    >
+                      <code>{t.name}</code>
+                    </button>
+                  ))}
+                </div>
+              </div>
+              <div className="dp-pipe-actions">
+                <button
+                  onClick={() =>
+                    go({ view: 'catalog', layer: 'bronze', table: '' })
+                  }
+                >
+                  {l(
+                    'Browse all Bronze models →',
+                    'Visa alla Bronze-modeller →',
+                  )}
+                </button>
+              </div>
+            </>
+          )}
+
+          {stage === 'silver' && (
+            <>
+              <div className="dp-pipe-copy">
+                <h3>
+                  Silver · {silverTables.length}{' '}
+                  {l('intermediate models', 'mellanmodeller')}
+                </h3>
+                <p>
+                  {l(
+                    'Standardises locations, resolves employers to Swedish organisation numbers, deduplicates cross-source listings into canonical vacancies, and extracts occupations, seniority, and technologies.',
+                    'Standardiserar orter, knyter arbetsgivare till organisationsnummer, deduplicerar annonser över källor till kanoniska jobb och extraherar yrkesroller, erfarenhetsnivå och tekniker.',
+                  )}
+                </p>
+                {canonicalTable?.rows != null && (
+                  <p className="dp-pipe-stats">
+                    <code>int_canonical_jobs</code>: {fmt(canonicalTable.rows)}{' '}
+                    {l(
+                      'canonical historical & active vacancies',
+                      'kanoniska historiska & aktiva jobb',
+                    )}
+                  </p>
+                )}
+                <div className="dp-pipe-models">
+                  {silverTables.slice(0, 6).map((t) => (
+                    <button
+                      key={t.name}
+                      onClick={() => go({ view: 'catalog', table: t.name })}
+                    >
+                      <code>{t.name}</code>
+                    </button>
+                  ))}
+                </div>
+              </div>
+              <div className="dp-pipe-actions">
+                <button
+                  onClick={() =>
+                    go({ view: 'catalog', layer: 'silver', table: '' })
+                  }
+                >
+                  {l('Browse Silver models →', 'Visa Silver-modeller →')}
+                </button>
+                <button
+                  onClick={() =>
+                    go({ view: 'lineage', table: 'int_canonical_jobs' })
+                  }
+                >
+                  {l('View canonical lineage →', 'Visa härkomst →')}
+                </button>
+              </div>
+            </>
+          )}
+
+          {stage === 'gold' && (
+            <>
+              <div className="dp-pipe-copy">
+                <h3>
+                  Gold · {goldTables.length}{' '}
+                  {l(
+                    'dimensional & analytical models',
+                    'dimensionella & analytiska modeller',
+                  )}
+                </h3>
+                <p>
+                  {l(
+                    'Enforced dbt model contracts materialise canonical vacancy dimensions, employer profiles, lifecycle events, public procurement awards, and contract-to-job matches.',
+                    'Framtvingade dbt-kontrakt materialiserar kanoniska jobbdimensioner, arbetsgivarprofiler, livscykelhändelser, upphandlingar och kontraktsmatchningar.',
+                  )}
+                </p>
+                <p className="dp-pipe-stats">
+                  {dimJobTable?.rows != null && (
+                    <>
+                      <code>dim_job</code>: {fmt(dimJobTable.rows)}
+                    </>
+                  )}
+                  {dimOrgTable?.rows != null && (
+                    <>
+                      {' · '}
+                      <code>dim_organisation</code>: {fmt(dimOrgTable.rows)}
+                    </>
+                  )}
+                  {checks.length > 0 && (
+                    <>
+                      {' · '}
+                      dbt: {passCount} / {checks.length} {l('pass', 'godkända')}
+                    </>
+                  )}
+                </p>
+              </div>
+              <div className="dp-pipe-actions">
+                <button
+                  onClick={() =>
+                    go({ view: 'catalog', layer: 'gold', table: '' })
+                  }
+                >
+                  {l('Browse Gold models →', 'Visa Gold-modeller →')}
+                </button>
+                <button onClick={() => go({ view: 'quality' })}>
+                  {l('Inspect dbt tests →', 'Granska dbt-tester →')}
+                </button>
+              </div>
+            </>
+          )}
+
+          {stage === 'publication' && (
+            <>
+              <div className="dp-pipe-copy">
+                <h3>
+                  {l('Publication', 'Publicering')} · {pubTables.length}{' '}
+                  {l('delivery contracts', 'leveranskontrakt')}
+                </h3>
+                <p>
+                  {l(
+                    'Validated static JSON artifacts are PII-checked, versioned, and published to Cloudflare R2 as read-only delivery snapshots. Private user data stays isolated in Cloudflare Workers + D1.',
+                    'Validerade statiska JSON-artefakter PII-kontrolleras, versioneras och publiceras till Cloudflare R2 som skrivskyddade leveranssnapshots. Privat användardata hålls isolerad i Workers + D1.',
+                  )}
+                </p>
+                <div className="dp-pipe-models">
+                  {pubTables.map((t) => (
+                    <button
+                      key={t.name}
+                      onClick={() => go({ view: 'catalog', table: t.name })}
+                    >
+                      <code>{t.name}</code>
+                    </button>
+                  ))}
+                </div>
+              </div>
+              <div className="dp-pipe-actions">
+                <button
+                  onClick={() =>
+                    go({ view: 'catalog', layer: 'published', table: '' })
+                  }
+                >
+                  {l('Browse delivery contracts →', 'Visa leveranskontrakt →')}
+                </button>
+                <button onClick={() => go({ view: 'runs' })}>
+                  {l('Pipeline runs →', 'Körhistorik →')}
+                </button>
+              </div>
+            </>
+          )}
+
+          {stage === 'jobbricks' && (
+            <>
+              <div className="dp-pipe-copy">
+                <h3>jobBricks</h3>
+                <p>
+                  {l(
+                    'The public React application reads published R2 snapshots directly in the browser to power the interactive brick map, employer profiles, procurement tracking, and in-browser CV matching.',
+                    'Den publika React-applikationen läser publicerade R2-snapshots direkt i webbläsaren för den interaktiva kartan, arbetsgivarprofiler, upphandlingar och CV-matchning lokalt i webbläsaren.',
+                  )}
+                </p>
+                {c && (
+                  <p className="dp-pipe-stats">
+                    {fmt(c.open_jobs)} {l('open vacancies', 'öppna jobb')} ·{' '}
+                    {fmt(c.employers)} {l('employers', 'arbetsgivare')} ·{' '}
+                    {l('Latest observation', 'Senaste observation')}:{' '}
+                    {date(cat?.last_ad_seen)}
+                  </p>
+                )}
+              </div>
+              <div className="dp-pipe-actions">
+                <a href="#jobbricks">
+                  {l('Open jobBricks →', 'Öppna jobBricks →')}
+                </a>
+                <button onClick={() => go({ view: 'occupations' })}>
+                  {l('Occupational intelligence →', 'Yrkeskarta (ML) →')}
+                </button>
+              </div>
+            </>
+          )}
+        </div>
+      </section>
+
       <div className="dp-columns">
         <section>
           <h2>{l('Freshness', 'Aktualitet')}</h2>
@@ -626,40 +992,60 @@ export function Overview(
             {l('Pipeline runs', 'Körningar')} →
           </button>
         </section>
+
         <section>
-          <h2>{l('Catalog snapshot', 'Katalogbild')}</h2>
-          <Facts
-            items={{
-              [l('Unique open Data/IT jobs', 'Unika öppna Data/IT-jobb')]:
-                c?.open_jobs,
-              [l('Latest first observation', 'Senast upptäckta annons')]: date(
-                cat?.last_ad_seen,
-              ),
-              [l('Identified employers', 'Identifierade arbetsgivare')]:
-                c?.employers,
-              [l('Contributing sources', 'Bidragande källor')]:
-                c?.sources.length,
-              [l('ATS boards reporting OK', 'ATS-sidor med status OK')]:
-                c?.ats.verified,
-              [l('ATS boards failed', 'ATS-sidor med fel')]: c?.ats.failed,
-              [l('Models and contracts', 'Modeller och kontrakt')]:
-                cat?.tables.length,
+          <h2>{l('Follow a vacancy', 'Följ en annons')}</h2>
+          <p className="dp-follow-desc">
+            {l(
+              'Trace an advertisement from its observed source records through cross-source deduplication, skill extraction, and published delivery.',
+              'Spåra en jobbannons från observerade källposter genom deduplicering, teknikextraktion och publicerad leverans.',
+            )}
+          </p>
+          <form
+            className="dp-follow-form"
+            onSubmit={(e) => {
+              e.preventDefault()
+              const clean = traceId.trim()
+              go(clean ? { view: 'inspect', id: clean } : { view: 'inspect' })
             }}
-          />
-          <button onClick={() => go({ view: 'quality' })}>
-            dbt ·{' '}
-            {checks.length
-              ? checks.filter((t) => t.status === 'pass').length +
-                ' / ' +
-                checks.length
-              : unknown()}{' '}
-            <Badge value={quality(checks)} /> →
-          </button>
+          >
+            <input
+              type="search"
+              aria-label={l('Job advertisement ID', 'Annons-ID')}
+              placeholder={l(
+                'Enter job ID (e.g. 31856567)…',
+                'Ange annons-ID (t.ex. 31856567)…',
+              )}
+              value={traceId}
+              onChange={(e) => setTraceId(e.target.value)}
+            />
+            <button type="submit">
+              {l('Trace vacancy →', 'Spåra annons →')}
+            </button>
+          </form>
+          <div className="dp-follow-examples">
+            <button onClick={() => go({ view: 'inspect' })}>
+              {l('Open Record inspector →', 'Öppna Postgranskning →')}
+            </button>
+            <button
+              onClick={() =>
+                go({ view: 'lineage', table: 'int_canonical_jobs' })
+              }
+            >
+              {l('Inspect model lineage →', 'Granska modellhärkomst →')}
+            </button>
+          </div>
+          <p className="dp-follow-note">
+            {l(
+              'Provenance is reconstructed from published delivery artifacts and canonical match evidence; raw Bronze JSON payloads are not published publicly.',
+              'Härkomst rekonstrueras från publicerade leveransartefakter och matchningsbevis; råa Bronze-JSON-filer publiceras inte öppet.',
+            )}
+          </p>
         </section>
       </div>
       {issues.length > 0 && (
-        <>
-          <h2>{l('Investigate', 'Undersök')}</h2>
+        <section className="dp-issues">
+          <h2>{l('Needs attention', 'Kräver uppmärksamhet')}</h2>
           {issues.map((s) => (
             <div key={s.key} className="dp-line">
               <button onClick={() => go({ view: 'sources', source: s.key })}>
@@ -681,10 +1067,10 @@ export function Overview(
               )}
             </div>
           ))}
-        </>
+        </section>
       )}
       {cat && prev && (
-        <>
+        <section className="dp-changes">
           <h2>
             {l('Changes since', 'Ändringar sedan')} {date(prev.at)}
           </h2>
@@ -694,11 +1080,7 @@ export function Overview(
                 prior >= 100 && c.open_jobs < prior * 0.7 ? 'dp-bad' : ''
               }
             >
-              {l('Open jobs', 'Öppna jobb')} {fmt(prior)} → {fmt(c.open_jobs)} ·{' '}
-              {l(
-                'Alert above 30% loss from at least 100',
-                'Varning vid mer än 30 % tapp från minst 100',
-              )}
+              {l('Open jobs', 'Öppna jobb')} {fmt(prior)} → {fmt(c.open_jobs)}
             </p>
           )}
           {prev.changes.map(([n, k, a, b]) => (
@@ -737,12 +1119,8 @@ export function Overview(
               ) : null
             }),
           )}
-        </>
+        </section>
       )}
-      <h2>{l('Record inspector', 'Postgranskning')}</h2>
-      <button onClick={() => go({ view: 'inspect' })}>
-        {l('Look up a job ID', 'Sök efter annons-ID')} →
-      </button>
     </>
   )
 }

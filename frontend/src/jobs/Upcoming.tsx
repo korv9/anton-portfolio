@@ -3,10 +3,12 @@
  * grouped jobBricks walls on the right for Career boards, Hiring signals, New contracts,
  * and Team building.
  */
-import { useMemo } from 'react'
+import { useMemo, useState } from 'react'
 import { l } from '../i18n'
 import { loaded, useJson } from '../useJson'
 import AwardsFeed from './AwardsFeed'
+import { ContractPreview, EmployerPreview } from './BrickLightbox'
+import { useEmployerIndex } from './useEmployerIndex'
 import {
   EditorialRail,
   RailField,
@@ -70,6 +72,16 @@ export default function Upcoming({
   const signalsFile = useJson<Signals>('job-assistant/signals.json')
   const signals = loaded(signalsFile)
   const employers = loaded(useJson<Employers>('job-assistant/employers.json'))
+  const { index: employerIndex } = useEmployerIndex()
+  const [preview, setPreview] = useState<
+    | { kind: 'contract'; pubNum: string; orgId: string }
+    | { kind: 'employer'; orgId: string }
+    | null
+  >(null)
+  const chosenStack = useMemo(
+    () => new Set(stackOf(query.stack)),
+    [query.stack],
+  )
 
   const topPlaces = useMemo(() => {
     const uniqueCounties = [...new Set(counties.values())].sort((a, b) =>
@@ -133,13 +145,18 @@ export default function Upcoming({
           ? [
               {
                 tone: 'junior',
-                label: l('Matches your stack', 'Matchar din stack'),
+                label: l(
+                  'Single-winner contract',
+                  'Direktkontrakt (ensam vinnare)',
+                ),
               },
               {
                 tone: 'mid',
-                label: l('Recent TED award', 'Nytt TED-kontrakt'),
+                label: l(
+                  'Framework & multi-winner',
+                  'Ramavtal & flera leverantörer',
+                ),
               },
-              { tone: 'none', label: l('Other award', 'Övrigt kontrakt') },
             ]
           : [
               {
@@ -306,8 +323,73 @@ export default function Upcoming({
           counties={counties}
           since={since}
           onOpenItem={onOpenItem}
+          onPreviewContract={(pubNum, orgId) =>
+            setPreview({ kind: 'contract', pubNum, orgId })
+          }
         />
       )}
+      {preview?.kind === 'contract' &&
+        (() => {
+          const primaryOrg = orgs.organisations[preview.orgId]
+          const award = primaryOrg?.awards.find(
+            (a) => a.publication_number === preview.pubNum,
+          )
+          if (!award) return null
+          const suppliers = Object.entries(orgs.organisations)
+            .filter(([, o]) =>
+              o.awards.some((a) => a.publication_number === preview.pubNum),
+            )
+            .map(([id, o]) => ({
+              orgId: id,
+              name: o.name,
+              openAds: o.open.ads + (o.open.career_board ?? 0),
+            }))
+            .sort(
+              (a, b) =>
+                b.openAds - a.openAds || a.name.localeCompare(b.name, 'sv'),
+            )
+          return (
+            <ContractPreview
+              award={award}
+              primaryOrgId={preview.orgId}
+              primaryOrg={primaryOrg}
+              suppliers={suppliers}
+              chosenSet={chosenStack}
+              onClose={() => setPreview(null)}
+              onOpenDetails={(itemId) => onOpenItem(itemId)}
+              onOpenEmployer={(orgId) => {
+                if (employerIndex?.employers.some((e) => e.org === orgId)) {
+                  setPreview({ kind: 'employer', orgId })
+                } else {
+                  setPreview(null)
+                  onEmployer(orgId)
+                }
+              }}
+            />
+          )
+        })()}
+      {preview?.kind === 'employer' &&
+        (() => {
+          const item = employerIndex?.employers.find(
+            (e) => e.org === preview.orgId,
+          )
+          if (!item) return null
+          const empOpenRows = rows.filter(
+            (r) =>
+              !r.ad.removed_at && r.ad.organisation_number === preview.orgId,
+          )
+          return (
+            <EmployerPreview
+              employer={item}
+              openRows={empOpenRows}
+              chosenSet={chosenStack}
+              onClose={() => setPreview(null)}
+              onOpenProfile={(orgId) => onEmployer(orgId)}
+              onOpenAd={(adId) => onOpenAd(adId)}
+              onFilterEmployerAds={(orgId) => onExploreJobs(orgId)}
+            />
+          )
+        })()}
     </section>
   )
 }
