@@ -1,0 +1,54 @@
+{
+  "sprint": "3.14.7",
+  "date": "2026-12-28",
+  "status": "VERIFIED_LOCAL",
+  "selected_model": "early-career-v2.0 (shortcut-free multidimensional semantic rules)",
+  "corpus_baseline": {
+    "canonical_open_data_it": 4686,
+    "full_text_ge_120": 4445,
+    "swedish_est": 3149,
+    "english_est": 1302,
+    "unspecified_seniority": 1430,
+    "explicit_junior_titles": 112
+  },
+  "counterfactual_robustness": {
+    "pairs_passed": 52,
+    "pairs_total": 52,
+    "items_total": 104
+  },
+  "modal_l4_teacher_eval": {
+    "app_name": "jobbricks-s3147-teacher",
+    "ads_evaluated": 200,
+    "total_spend_usd_incl_failed": 0.19692,
+    "qwen_7b_json_valid": 173,
+    "qwen_7b_quote_verified": 126,
+    "mdeberta_v3_roc_auc": 0.3206,
+    "v20_rules_vs_teacher_roc_auc": 0.8406,
+    "frozen_e5_cv_roc_auc": 0.7394
+  },
+  "human_48_independent_eval": {
+    "non_uncertain_n": 39,
+    "v12_weights_roc_auc_broad": 0.663,
+    "v20_rules_roc_auc_broad": 0.7649,
+    "v20_rules_pr_auc_broad": 0.6831,
+    "v20_rules_p10_broad": 0.7,
+    "v20_rules_brier_broad": 0.2069,
+    "v20_shortcut_free_student_roc_auc_broad": 0.6916,
+    "v20_shortcut_free_student_p10": 0.7,
+    "v20_length_confounded_student_roc_auc_broad_rejected": 0.7812
+  },
+  "full_corpus_profile_b": {
+    "EXPLICIT_JUNIOR": 195,
+    "JUNIOR_FRIENDLY": 145,
+    "POTENTIALLY_ACCESSIBLE": 243,
+    "EXPERIENCED_REQUIRED": 3260,
+    "INSUFFICIENT_EVIDENCE": 843,
+    "hard_barrier_violations": 0,
+    "stockholm_explicit_junior": 73,
+    "stockholm_junior_friendly": 52
+  },
+  "flags_default_disabled": {
+    "VITE_ENABLE_EARLY_CAREER": false,
+    "VITE_ENABLE_SEMANTIC_SEARCH": false
+  }
+}

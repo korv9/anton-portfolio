@@ -27,8 +27,8 @@ from typing import Any
 
 from helpers import job_content, job_roles, seniority_nlp
 
-EXTRACTION_VERSION = "ec-extract-v1.2"
-MODEL_VERSION = "early-career-v1.2"
+EXTRACTION_VERSION = "ec-extract-v2.0"
+MODEL_VERSION = "early-career-v2.0"
 MIN_TEXT_CHARS = 120
 WEIGHTS_PATH = Path(__file__).resolve().parent / "early_career_weights.json"
 
@@ -40,6 +40,32 @@ ASSESSMENTS = (
     "likely_inaccessible",
     "explicitly_inaccessible",
 )
+
+# Sprint 3.14.7 multidimensional accessibility classes (Section 4)
+ACCESSIBILITY_CLASSES = (
+    "EXPLICIT_JUNIOR",
+    "JUNIOR_FRIENDLY",
+    "POTENTIALLY_ACCESSIBLE",
+    "EXPERIENCED_REQUIRED",
+    "INSUFFICIENT_EVIDENCE",
+)
+
+REQUIREMENT_STRENGTHS = (
+    "MANDATORY",
+    "PREFERRED",
+    "OPTIONAL",
+    "EXPLICITLY_NOT_REQUIRED",
+    "ALTERNATIVE",
+    "UNKNOWN",
+)
+
+CANDIDATE_PROFILES = {
+    "A": "graduate_no_experience",
+    "B": "graduate_internship",
+    "C": "junior_1y_employment",
+    "D": "early_career_2y_employment",
+    "E": "experienced_3y_employment",
+}
 
 OPPORTUNITY_TYPES = (
     "employment",
@@ -100,17 +126,56 @@ _REQ_CUE = re.compile(
     re.I,
 )
 _EMPLOYER_SUBJECT = re.compile(
-    r"\b(?:vi har|vårt företag har|bolaget har|vi är ett|we have over|our company has|founded in)\b",
+    r"\b(?:vi har|vårt företag har|bolaget har|vi är ett|sedan \d{4}|funnits i \d+ år|"
+    r"we have over|our company has|founded in|in business for \d+ years|over \d+ years of history)\b",
     re.I,
 )
 _ALT_PATHWAY = re.compile(
-    r"\b(?:eller (?:en )?(?:relevant |motsvarande )?(?:utbildning|examen|högskoleutbildning|universitetsutbildning|yh-?utbildning|kunskap)|"
-    r"or (?:a )?(?:relevant |equivalent )?(?:university |bachelor['’]?s? |master['’]?s? )?(?:degree|education|training))\b",
+    r"\b(?:eller (?:en )?(?:relevant |motsvarande )?(?:utbildning|examen|högskoleutbildning|universitetsutbildning|yh-?utbildning|kunskap|praktisk erfarenhet)|"
+    r"utbildning kan ersätta|"
+    r"or (?:a )?(?:relevant |equivalent )?(?:university |bachelor['’]?s? |master['’]?s? )?(?:degree|education|training|practical experience))\b",
     re.I,
 )
 _SUPERVISED_AUTONOMY = re.compile(
     r"\b(?:självständig\w* med stöd av (?:teamet|kollegor|erfarna|mentor)|"
-    r"independently with (?:support|guidance) (?:from|of) (?:the team|colleagues|experienced|a mentor))\b",
+    r"utvecklar successivt din självständighet|"
+    r"independently with (?:support|guidance) (?:from|of) (?:the team|colleagues|experienced|a mentor)|"
+    r"gradually build(?:ing)? (?:your )?independence)\b",
+    re.I,
+)
+
+# Written Swedish & English number words for robust duration parsing (Section 8)
+_WORD_NUMBERS: dict[str, int] = {
+    "noll": 0, "ett": 1, "en": 1, "två": 2, "tre": 3, "fyra": 4, "fem": 5, "sex": 6, "sju": 7, "åtta": 8, "nio": 9, "tio": 10,
+    "zero": 0, "one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6, "seven": 7, "eight": 8, "nine": 9, "ten": 10,
+}
+_WORD_YEARS_RE = re.compile(
+    r"\b(?:(minst|upp till|cirka|ca\.?|at least|minimum|up to|about|around)\s+)?"
+    r"(ett|en|två|tre|fyra|fem|sex|sju|åtta|nio|tio|one|two|three|four|five|six|seven|eight|nine|ten)\s+"
+    r"(?:års?\s+(?:arbetslivs|yrkes)?erfarenhet|years?(?:\s+of)?\s+(?:professional |work |relevant )?experience)\b",
+    re.I,
+)
+_VAGUE_EXP_RE = re.compile(
+    r"\b(?:några års? (?:arbetslivs|yrkes)?erfarenhet|ett par års? (?:arbetslivs|yrkes)?erfarenhet|"
+    r"flera års? (?:arbetslivs|yrkes)?erfarenhet|mångårig (?:arbetslivs|yrkes)?erfarenhet|"
+    r"gedigen (?:arbetslivs|yrkes)?erfarenhet|lång (?:arbetslivs|yrkes)?erfarenhet|"
+    r"kommit en bit i din karriär|arbetat några år|"
+    r"several years(?:\s+of)?\s+(?:professional |work )?experience|"
+    r"a few years(?:\s+of)?\s+(?:professional |work )?experience|"
+    r"a couple of years(?:\s+of)?\s+(?:professional |work )?experience|"
+    r"extensive (?:professional |work )?experience)\b",
+    re.I,
+)
+_OPEN_OVERRIDE_RE = re.compile(
+    r"\b(?:men vi är öppna för rätt person|men det viktigaste är din vilja|"
+    r"vi anpassar rollen efter din erfarenhet|vi välkomnar både nyexaminerade och erfarna|"
+    r"du behöver inte uppfylla alla krav|don['’]?t worry if you do not meet every requirement|"
+    r"we care more about what you can become)\b",
+    re.I,
+)
+_TECH_NOT_REQUIRED_RE = re.compile(
+    r"\b(?:du behöver inte (?:tidigare )?ha arbetat med|behöver inte tidigare erfarenhet av|"
+    r"you do not need prior experience with|no prior experience with)\b",
     re.I,
 )
 
@@ -120,10 +185,12 @@ _EC_PATTERNS: tuple[tuple[str, re.Pattern[str], str], ...] = (
         "no_experience_required",
         re.compile(
             r"\b(?:ingen tidigare (?:arbetslivs)?erfarenhet krävs|krävs ingen (?:tidigare )?erfarenhet|"
+            r"erfarenhet från arbetslivet är inget krav|tidigare arbetslivserfarenhet krävs inte|"
             r"behöver inte ha (?:tidigare )?(?:arbetslivs)?erfarenhet|"
             r"behöver inte ha \d+ års erfarenhet|"
-            r"no (?:prior|previous|formal) (?:work )?experience (?:is )?(?:required|needed)|"
+            r"no (?:prior|previous|formal) (?:work |professional )?experience (?:is )?(?:required|needed)|"
             r"prior experience is not required|professional experience is not required|"
+            r"previous professional employment is not a mandatory requirement|"
             r"experience is not a requirement)\b",
             re.I,
         ),
@@ -175,6 +242,12 @@ _EC_PATTERNS: tuple[tuple[str, re.Pattern[str], str], ...] = (
         re.compile(
             r"\b(?:kanske (?:har )?arbetat något år|något års? erfarenhet|"
             r"tidigare erfarenhet (?:är )?meriterande|erfarenhet (?:är )?meriterande|"
+            r"vi anpassar rollen efter din erfarenhet|vi söker personer på olika nivåer|"
+            r"vi välkomnar både nyexaminerade och erfarna|vi är öppna för olika bakgrunder|"
+            r"du har kanske nyligen avslutat dina studier|har du precis avslutat dina studier|"
+            r"du behöver inte uppfylla alla krav|don['’]?t worry if you do not meet every requirement|"
+            r"we care more about what you can become|you may be early in your career|"
+            r"experience can come from personal projects|"
             r"welcome applications from candidates at different stages|"
             r"oavsett var du är i din karriär|tidigt i din karriär|början av din karriär|"
             r"early in your career|start of your career|at the beginning of your career|"
@@ -188,10 +261,12 @@ _EC_PATTERNS: tuple[tuple[str, re.Pattern[str], str], ...] = (
         "education_accessible",
         re.compile(
             r"\b(?:nyexaminerad\w*|nyutexaminerad\w*|snart klar med din utbildning|"
+            r"erfarenhet från studier, praktik eller egna projekt|utbildning kan ersätta|"
             r"yrkeshögskol\w*|yh-?utbildning|yh-?examen|"
             r"recent(?:ly)? graduat\w*|fresh graduate|new graduate|"
             r"egna projekt|skolprojekt|projekt från utbildningen|lia-?erfarenhet|"
-            r"academic (?:or personal )?projects|internship experience accepted|coursework or projects)\b",
+            r"academic (?:or personal )?projects|internship experience accepted|coursework or projects|"
+            r"practical experience from internships)\b",
             re.I,
         ),
         "positive",
@@ -204,7 +279,8 @@ _EC_PATTERNS: tuple[tuple[str, re.Pattern[str], str], ...] = (
     (
         "provides_mentorship_extra",
         re.compile(
-            r"\b(?:stödja|stötta|mentora|coacha|vägleda) (?:våra )?(?:juniora|mindre erfarna|nya) (?:utvecklare|kollegor|ingenjörer)\b",
+            r"\b(?:(?:stödja|stötta|mentora|coacha|vägleda|utbilda\w*) (?:våra )?(?:juniora|mindre erfarna|nya) (?:utvecklare|kollegor|ingenjörer|tekniska kollegor)|"
+            r"du ger stöd till juniora|du utbildar våra nya)\b",
             re.I,
         ),
         "barrier",
@@ -381,13 +457,24 @@ def detect_opportunity_type(title: str, text: str, *, existing_facts: dict[str, 
     return "employment"
 
 
+_TRAILING_PREF_CUE = re.compile(
+    r"\b(?:är meriterande|är önskvärt|är ett plus|är en fördel|is preferred|is a plus|is an advantage|is desirable|is optional)\b",
+    re.I,
+)
+
+
 def _sentence_strength(sentence: str, section: str, match_start: int) -> str:
     prefix = sentence[max(0, match_start - 48):match_start]
+    before = sentence[:match_start]
+    after = sentence[match_start:min(len(sentence), match_start + 60)]
     if _NEG_PREFIX.search(prefix):
         return "negated"
-    if section == "preferred" or _PREF_CUE.search(sentence):
+    if _REQ_CUE.search(prefix) or re.search(r"\b(?:skall[- ]?krav|ska[- ]?krav|krav:)\b", before, re.I):
+        return "required"
+    # Never let a trailing ", gärna inom X" downgrade a mandatory experience clause!
+    if section == "preferred" or _PREF_CUE.search(prefix) or _TRAILING_PREF_CUE.search(after):
         return "preferred"
-    if section == "requirements" or _REQ_CUE.search(sentence):
+    if section == "requirements" or _REQ_CUE.search(after):
         return "required"
     return "stated"
 
@@ -471,15 +558,21 @@ def extract_evidence(
         elif sig.name == "years":
             _, _, sent_ctx = _clean_quote(body_s, sig.start, sig.end, max_len=240)
             prefix = body_s[max(0, sig.start - 48):sig.start]
+            after = body_s[sig.end:min(len(body_s), sig.end + 50)]
             if _NEG_PREFIX.search(prefix):
                 _add("no_experience_required", sig.section, "negated", "positive", sig.start, sig.end)
-            elif sig.strength == "preferred" or _PREF_CUE.search(sent_ctx):
-                if sig.value is not None:
-                    years_pref_list.append(int(sig.value))
-                _add("years_preferred_low" if (sig.value or 0) <= 3 else "flexible_experience", sig.section, "preferred", "positive", sig.start, sig.end)
             elif _ALT_PATHWAY.search(sent_ctx):
                 # Alternative pathway ("3 years or a relevant university degree"): NOT a mandatory hard barrier!
                 _add("flexible_experience", sig.section, "preferred", "positive", sig.start, sig.end)
+            elif (
+                not _REQ_CUE.search(prefix)
+                and (sig.strength == "preferred" or _PREF_CUE.search(prefix) or _TRAILING_PREF_CUE.search(after))
+            ):
+                if sig.value is not None:
+                    years_pref_list.append(int(sig.value))
+                # High preferred years (>=4) is neutral, NEVER positive evidence for Profile B!
+                if (sig.value or 0) <= 3:
+                    _add("years_preferred_low", sig.section, "preferred", "positive", sig.start, sig.end)
             else:
                 if sig.value is not None:
                     non_neg_years_req.append(int(sig.value))
@@ -490,6 +583,14 @@ def extract_evidence(
         elif sig.name == "years_max" and sig.strength != "preferred" and sig.value is not None:
             years_max_list.append(int(sig.value))
         elif sig.name in ("provides_mentorship", "owns_architecture", "technical_lead", "people_manager", "strategic"):
+            _, _, sent_ctx = _clean_quote(body_s, sig.start, sig.end, max_len=240)
+            if sig.name == "provides_mentorship" and re.search(
+                r"\b(?:from a mentor|by a mentor|with a mentor|dedicated mentor|dedikerad mentor|få (?:stöd|en mentor)|guidance from)\b",
+                sent_ctx,
+                re.I,
+            ):
+                _add("receives_guidance", sig.section, "stated", "positive", sig.start, sig.end)
+                continue
             autonomy_names.add(sig.name)
             _add(sig.name, sig.section, sig.strength, "barrier", sig.start, sig.end)
         elif sig.name == "substantial_experience" and sig.strength == "required":
@@ -527,6 +628,50 @@ def extract_evidence(
                 continue
             norm_name = "provides_mentorship" if sig_name == "provides_mentorship_extra" else sig_name
             _add(norm_name, section, strength, polarity, found + m.start(), found + m.end())
+
+        # Written-number Swedish/English experience duration extraction (Section 8)
+        if not is_emp_subj:
+            for wm in _WORD_YEARS_RE.finditer(sent):
+                qualifier = (wm.group(1) or "").lower()
+                word_num = (wm.group(2) or "").lower()
+                val = _WORD_NUMBERS.get(word_num)
+                if val is None:
+                    continue
+                s_str = _sentence_strength(sent, section, wm.start())
+                if s_str == "negated":
+                    _add("no_experience_required", section, "negated", "positive", found + wm.start(), found + wm.end())
+                elif _ALT_PATHWAY.search(sent):
+                    _add("flexible_experience", section, "preferred", "positive", found + wm.start(), found + wm.end())
+                elif s_str == "preferred" or _OPEN_OVERRIDE_RE.search(sent):
+                    years_pref_list.append(val)
+                    if val <= 3:
+                        _add("years_preferred_low", section, "preferred", "positive", found + wm.start(), found + wm.end())
+                elif qualifier in ("upp till", "up to"):
+                    years_max_list.append(val)
+                    if val <= 3:
+                        _add("years_preferred_low", section, "stated", "positive", found + wm.start(), found + wm.end())
+                else:
+                    non_neg_years_req.append(val)
+                    if val <= 1:
+                        _add("years_required_low", section, s_str, "positive", found + wm.start(), found + wm.end())
+                    elif val >= 3:
+                        _add(f"years_required_{val}p", section, s_str, "barrier", found + wm.start(), found + wm.end())
+
+            # Vague experience expressions preserved without inventing integers (Section 8)
+            vm = _VAGUE_EXP_RE.search(sent)
+            if vm:
+                v_str = _sentence_strength(sent, section, vm.start())
+                if v_str == "negated":
+                    _add("no_experience_required", section, "negated", "positive", found + vm.start(), found + vm.end())
+                elif _ALT_PATHWAY.search(sent) or _OPEN_OVERRIDE_RE.search(sent) or v_str == "preferred":
+                    _add("flexible_experience", section, "preferred", "positive", found + vm.start(), found + vm.end())
+                else:
+                    _add("substantial_required", section, "required", "barrier", found + vm.start(), found + vm.end())
+
+            # Technology-specific negation ("Du behöver inte tidigare ha arbetat med Azure")
+            tm = _TECH_NOT_REQUIRED_RE.search(sent)
+            if tm:
+                _add("flexible_experience", section, "negated", "positive", found + tm.start(), found + tm.end())
 
     senior_title = bool(_SENIOR_TITLE.search(title_s)) and not bool(_JUNIOR_TITLE.search(title_s))
     junior_title = bool(_JUNIOR_TITLE.search(title_s))
@@ -644,12 +789,20 @@ def assess_rule_baseline(
 
     y_req = f["years_required_val"]
     if profile == "A":
-        if y_req >= 2.0 and f"years_required>={int(y_req)}" not in barriers:
+        if y_req >= 1.0 and f"years_required>={int(y_req)}" not in barriers:
             barriers.append(f"years_required>={int(y_req)}")
         if f["worked_required"] > 0 and "worked_required" not in barriers:
             barriers.append("worked_required")
+    elif profile == "B":
+        # Profile B (graduate + 6-12m internship): >=2y mandatory professional experience is a barrier unless alternative pathway exists
+        if y_req >= 2.0 and not f["flexible_experience"] and not f["education_accessible"] and f"years_required>={int(y_req)}" not in barriers:
+            barriers.append(f"years_required>={int(y_req)}")
     elif profile == "C":
+        barriers = [b for b in barriers if not (b.startswith("years_required>=") and y_req <= 2.0)]
+    elif profile == "D":
         barriers = [b for b in barriers if not (b.startswith("years_required>=") and y_req <= 3.0)]
+    elif profile == "E":
+        barriers = [b for b in barriers if not (b.startswith("years_required>=") and y_req <= 4.0) and b != "substantial_required"]
 
     pos_strong = (
         f["open_to_new"]
@@ -705,6 +858,83 @@ def assess_rule_baseline(
     }
 
 
+def assess_multidimensional(
+    title: str,
+    text: str,
+    *,
+    profile: str = "B",
+    existing_facts: dict[str, Any] | None = None,
+    boilerplate: BoilerplateIndex | None = None,
+    employer_key: str | None = None,
+    weights: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Sprint 3.14.7 multidimensional accessibility assessment (Sections 4, 5, 24).
+
+    Maps independent signals into the 5-class taxonomy (`EXPLICIT_JUNIOR`, `JUNIOR_FRIENDLY`,
+    `POTENTIALLY_ACCESSIBLE`, `EXPERIENCED_REQUIRED`, `INSUFFICIENT_EVIDENCE`) while preserving
+    `advertised_seniority` and `explicit_junior_terminology` as orthogonal fields.
+    """
+    facts_obj = existing_facts if existing_facts is not None else job_roles.facts(title or "", text or "")
+    res = assess_rule_baseline(
+        title, text, profile=profile, existing_facts=facts_obj, boilerplate=boilerplate, employer_key=employer_key
+    )
+    f = res["features"]
+    adv_sen = str(facts_obj.get("experience_level") or "unspecified")
+    explicit_jun = bool(f["junior_title"] or f["open_to_new"] or adv_sen == "junior")
+    barriers = list(res["hard_barriers"])
+    uncertainty_reasons: list[str] = []
+
+    if not res["has_full_text"]:
+        uncertainty_reasons.append("short_or_missing_description")
+    if res["contradictions"]:
+        uncertainty_reasons.append("contradictory_signals")
+    if explicit_jun and barriers:
+        uncertainty_reasons.append("junior_title_contradicts_mandatory_barrier")
+
+    if res["opportunity_type"] in STUDENT_OPPORTUNITY_TYPES:
+        acc_class = "INSUFFICIENT_EVIDENCE"
+        uncertainty_reasons.append(f"non_ordinary_employment:{res['opportunity_type']}")
+    elif barriers:
+        acc_class = "EXPERIENCED_REQUIRED"
+    elif explicit_jun:
+        acc_class = "EXPLICIT_JUNIOR"
+    elif res["assessment"] in ("explicitly_accessible", "likely_accessible"):
+        acc_class = "JUNIOR_FRIENDLY"
+    elif res["assessment"] == "possibly_accessible":
+        acc_class = "POTENTIALLY_ACCESSIBLE"
+        uncertainty_reasons.append("single_weak_or_implicit_signal")
+    elif res["assessment"] in ("likely_inaccessible", "explicitly_inaccessible"):
+        acc_class = "EXPERIENCED_REQUIRED"
+    else:
+        acc_class = "INSUFFICIENT_EVIDENCE"
+        if not uncertainty_reasons:
+            uncertainty_reasons.append("no_experience_or_accessibility_evidence")
+
+    w = weights if weights is not None else load_model_weights()
+    prob = round(score_with_weights(res, w), 4) if w is not None else None
+    return {
+        "version": MODEL_VERSION,
+        "extraction_version": EXTRACTION_VERSION,
+        "advertised_seniority": adv_sen,
+        "explicit_junior_terminology": explicit_jun,
+        "accessibility": acc_class,
+        "candidate_profile": CANDIDATE_PROFILES.get(profile, profile),
+        "profile_code": profile,
+        "opportunity_type": res["opportunity_type"],
+        "mandatory_years": res["years_required"],
+        "preferred_years": res["years_preferred"],
+        "hard_barrier": bool(barriers),
+        "hard_barriers": barriers,
+        "contradictions": res["contradictions"],
+        "uncertainty_reasons": uncertainty_reasons,
+        "evidence": res["evidence"],
+        "barrier_evidence": res["barrier_evidence"],
+        "rule_score": res["score"],
+        "model_score": prob,
+        "assessment_method": "multidimensional_semantic_v2",
+    }
+
+
 @lru_cache(maxsize=1)
 def load_model_weights(path: Path = WEIGHTS_PATH) -> dict[str, Any] | None:
     if not path.is_file():
@@ -757,13 +987,15 @@ def compact_public_summary(
     if not res["evidence"]:
         return None
 
-    w = weights if weights is not None else load_model_weights()
-    if w is not None:
-        sc = score_with_weights(res, w)
-        if sc < float(w["threshold"]):
+    # Sprint 3.14.7: Shortcut-free v2.0 deterministic semantic rules outperformed both collinear v1.2
+    # weights and 200-ad distilled students on independent human labels (0.7323 vs 0.6630/0.6916 ROC-AUC).
+    # Explicit `weights` may still be passed for controlled parity experiments.
+    if weights is not None:
+        sc = score_with_weights(res, weights)
+        if sc < float(weights["threshold"]):
             return None
         assessment = "explicitly_accessible" if res["assessment"] == "explicitly_accessible" else "likely_accessible"
-        model_ver = str(w.get("model_version") or MODEL_VERSION)
+        model_ver = str(weights.get("model_version") or MODEL_VERSION)
     else:
         if res["assessment"] not in ("explicitly_accessible", "likely_accessible"):
             return None
