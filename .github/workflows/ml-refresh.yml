@@ -1,0 +1,56 @@
+name: ML incremental refresh (optional)
+
+# Manual workflow_dispatch only — never blocks or runs automatically in production publication
+# until explicitly scheduled and approved by the repository owner.
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: "Execution mode: cpu_dry_run (default) or modal_gpu"
+        required: false
+        default: "cpu_dry_run"
+        type: choice
+        options:
+          - cpu_dry_run
+          - modal_gpu
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ml-refresh
+  cancel-in-progress: false
+
+jobs:
+  ml-incremental:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+
+      - name: Install lightweight Python test & ML cache dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install pytest numpy duckdb
+
+      - name: Verify model registry, incremental cache & BM25F parity (CPU)
+        env:
+          PYTHONPATH: platform
+        run: |
+          pytest platform/tests/job_assistant/test_model_registry.py \
+                 platform/tests/job_assistant/test_ml_cache.py \
+                 platform/tests/job_assistant/test_occupation_nlp.py \
+                 platform/tests/job_assistant/test_semantic_retrieval.py -v
+
+      - name: Optional Modal GPU status check (graceful fallback when unavailable)
+        if: ${{ inputs.mode == 'modal_gpu' }}
+        run: |
+          if [ -z "${MODAL_TOKEN_ID:-}" ]; then
+            echo "MODAL_TOKEN_ID not configured — gracefully falling back to CPU-only lexical & deterministic pipeline."
+            exit 0
+          fi
+          echo "Modal credentials detected; offline embedding refresh eligible."

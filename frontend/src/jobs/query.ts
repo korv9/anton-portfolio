@@ -20,6 +20,7 @@ import {
   openUniqueVacancies,
 } from './newMatches.ts'
 import { ALL_SWEDEN, isCounty, rowInPlace } from './scope.ts'
+import { parseNaturalQuery, rankByBM25F } from './bm25f.ts'
 import { roleKeyOf, rolesOf } from './roles.ts'
 
 /** The list tabs: every ad in the role and place, and the reader's three marks. */
@@ -336,6 +337,10 @@ export function sourceOf(r: Row): SourceKind {
 export const EARLY_CAREER_ENABLED =
   import.meta.env?.VITE_ENABLE_EARLY_CAREER === 'true'
 
+/** Independent Sprint 3.14.6 semantic/natural-language BM25F search flag — disabled by default. */
+export const SEMANTIC_SEARCH_ENABLED =
+  import.meta.env?.VITE_ENABLE_SEMANTIC_SEARCH === 'true'
+
 const JUNIOR_LEVEL_SET = new Set([
   'early_career',
   'junior',
@@ -468,7 +473,40 @@ function filtered(all: Row[], q: Query) {
 const scopeFor = (q: Query, list: List): Query =>
   list === 'all' ? q : { ...q, place: ALL_SWEDEN, role: '' }
 
+export function searchWithBM25F(
+  all: Row[],
+  q: Query,
+  todayDay = today(),
+): Row[] {
+  const base =
+    q.pub || q.match === '1' || q.list === 'all'
+      ? openUniqueVacancies(all)
+      : all
+  const scoped = scopeFor(q, q.list)
+  // Apply all explicit facets (role, place, level, skill, org) strictly before BM25F ranking.
+  let pool = base.filter(
+    (r) =>
+      inList(r, q.list) &&
+      (!scoped.org || r.ad.organisation_number === scoped.org) &&
+      FACETS.every((f) => passesOrOrg(r, f, scoped)),
+  )
+  if (q.pub) {
+    pool = pool.filter((r) =>
+      inPublishedWindow(r.ad.published, q.pub, todayDay),
+    )
+  }
+  if (!q.q.trim()) return pool.sort(byFit(stackOf(q.stack)))
+  return rankByBM25F(pool, q.q).map((x) => x.row)
+}
+
 export function search(all: Row[], q: Query, todayDay = today()): Row[] {
+  if (
+    SEMANTIC_SEARCH_ENABLED &&
+    q.q.trim() &&
+    parseNaturalQuery(q.q).isNaturalLanguage
+  ) {
+    return searchWithBM25F(all, q, todayDay)
+  }
   const base =
     q.pub || q.match === '1' || q.list === 'all'
       ? openUniqueVacancies(all)

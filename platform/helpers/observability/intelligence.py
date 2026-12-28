@@ -2387,6 +2387,21 @@ def _classification_quality(db) -> dict:
     except Exception:
         occupational_health = None
 
+    # Sprint 3.14.6: Model registry & active ML architecture summary (aggregates & metadata only)
+    ml_registry_summary: dict | None = None
+    try:
+        from helpers.model_registry import MODEL_REGISTRY, REGISTRY_VERSION
+
+        ml_registry_summary = {
+            "registry_version": REGISTRY_VERSION,
+            "production_models": [m.model_id for m in MODEL_REGISTRY if m.status == "PRODUCTION"],
+            "offline_optional_models": [m.model_id for m in MODEL_REGISTRY if m.status == "OFFLINE_OPTIONAL"],
+            "shadow_models_count": sum(1 for m in MODEL_REGISTRY if m.status == "SHADOW"),
+            "licence_rejected_count": sum(1 for m in MODEL_REGISTRY if m.status == "LICENCE_REJECTED"),
+        }
+    except Exception:
+        ml_registry_summary = None
+
     return {
         "classifier_version": classifier_version,
         "taxonomy_skill_count": len(SKILLS),
@@ -2397,6 +2412,7 @@ def _classification_quality(db) -> dict:
         "benchmark": benchmark,
         "early_career_discovery": early_career_ops,
         "occupational_health": occupational_health,
+        "ml_registry": ml_registry_summary,
     }
 
 

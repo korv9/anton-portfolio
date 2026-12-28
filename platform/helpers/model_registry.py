@@ -66,7 +66,8 @@ MODEL_REGISTRY: tuple[ModelEntry, ...] = (
         status="OFFLINE_OPTIONAL",
         languages=("sv", "en", "multilingual"),
         has_onnx=True,
-        notes="Compact 384-dim multilingual encoder (2.4x smaller than E5-base); ONNX-ready.",
+        revision="c007d7ef6fd86656326059b28395a7a03a7c5846",
+        notes="Pareto-optimal single shared 384-dim encoder (2.4x smaller than E5-base); ONNX & Int8 (~1.0 MB) ready.",
     ),
     ModelEntry(
         model_id="intfloat/multilingual-e5-base",
