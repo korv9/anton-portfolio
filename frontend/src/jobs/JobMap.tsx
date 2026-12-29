@@ -216,6 +216,14 @@ export default function JobMap({
             onOpenInList(id)
           }}
           onMark={onMark}
+          onEmployer={
+            onEmployer
+              ? (orgNum) => {
+                  setPreviewId(null)
+                  onEmployer(orgNum)
+                }
+              : undefined
+          }
         />
       )}
       {previewBrick && (

@@ -206,7 +206,12 @@ test('filtered Map -> Ad -> Employer Brick -> Employer Profile -> Back -> Ad -> 
 
   await expect(page.locator('#ja-detail-title')).toBeVisible()
 
-  // Contextual Employer Brick renders exact org match with zero nested buttons
+  // Contextual Employer Brick sits inside the collapsed About the employer fold below the ad
+  await page
+    .locator('.ja-ad-secondary details.ja-fold summary', {
+      hasText: /About the employer/i,
+    })
+    .click()
   const brick = page.locator('.ja-employer-brick')
   await expect(brick).toBeVisible()
   await expect(brick).toHaveAttribute('data-employer-org', '5560000001')

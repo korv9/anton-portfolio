@@ -1,15 +1,27 @@
 /**
  * Contextual advertisement preview rendered inside the shared EntityPreview dialog.
- * Displays role title, employer, location, experience level, tech stack, structured description
- * sections, and primary/secondary actions (Apply, Save, Open full details).
+ * Follows the exact ad-first hierarchy:
+ *   1. Job title
+ *   2. Employer name (clickable)
+ *   3. Location, experience and work arrangement in one compact line
+ *   4. Application deadline
+ *   5. Actual original advertisement description (or excerpt + direct link)
+ *   6. Compact actions (Apply, Save, Mark as applied, Open full ad)
+ *   7. Extracted technologies & processing link collapsed below the description.
  */
 import { useMemo } from 'react'
 import { l } from '../i18n'
 import { parseAdSections } from './adSections'
-import { https, type Mine, type Row } from './data'
+import { https, workModeOf, type Mine, type Row, type WorkMode } from './data'
 import EntityPreview from './EntityPreview'
-import { expLabel, expTone } from './labels'
+import { day, expLabel, expTone } from './labels'
 import { useAdText } from './useJobData'
+
+const WORK_MODE_LABEL: Record<WorkMode, [string, string]> = {
+  remote: ['Remote', 'Distans'],
+  hybrid: ['Hybrid', 'Hybrid'],
+  onsite: ['On-site', 'På plats'],
+}
 
 type Props = {
   row: Row
@@ -32,11 +44,22 @@ export default function JobMapLightbox({
   const { text, loading } = useAdText(ad.id, !row.external)
   const tone = expTone(facts)
   const place = ad.municipality ?? ad.region ?? ''
+  const exp = expLabel(facts)
+  const workMode = row.work_mode ?? workModeOf(facts, ad.workplace_model)
   const apply = https(ad.application_url) ?? https(ad.source_url)
   const skills = row.features ?? []
   const saved = mine === 'saved'
+  const applied = mine === 'applied'
   const sections = useMemo(() => (text ? parseAdSections(text) : []), [text])
   const orgNum = ad.organisation_number
+
+  const metaLine = [place, exp, workMode ? l(...WORK_MODE_LABEL[workMode]) : '']
+    .filter(Boolean)
+    .join(' · ')
+
+  const deadline = ad.application_deadline
+    ? `${l('Apply by', 'Sök senast')} ${day(ad.application_deadline)}`
+    : null
 
   return (
     <EntityPreview
@@ -61,42 +84,22 @@ export default function JobMapLightbox({
             ) : (
               ad.employer
             )}
-            {place ? ` · ${place}` : ''}
           </p>
-          <p className="ep-meta" data-exp={tone}>
-            {expLabel(facts)}
-          </p>
+          {metaLine && (
+            <p className="ep-meta" data-exp={tone}>
+              {metaLine}
+            </p>
+          )}
+          {deadline && <p className="ep-meta">{deadline}</p>}
         </>
-      }
-      skills={
-        skills.length > 0 ? (
-          <ul className="ep-skill-list">
-            {skills.slice(0, 14).map((s) => (
-              <li
-                key={s}
-                className="ep-skill"
-                data-chosen={chosenSet.has(s) || undefined}
-              >
-                {s}
-              </li>
-            ))}
-          </ul>
-        ) : undefined
       }
       actions={
         <>
           {apply && (
             <a className="btn" href={apply} target="_blank" rel="noreferrer">
-              {l('Apply / Original ad ↗', 'Ansök / Originalannons ↗')}
+              {l('Apply', 'Ansök')} ↗
             </a>
           )}
-          <button
-            type="button"
-            className="btn-quiet"
-            onClick={() => onOpenInList(ad.id)}
-          >
-            {l('Open full ad →', 'Öppna hela annonsen →')}
-          </button>
           <button
             type="button"
             className="btn-quiet"
@@ -105,23 +108,37 @@ export default function JobMapLightbox({
           >
             {saved ? l('Saved', 'Sparad') : l('Save', 'Spara')}
           </button>
-          <a
-            className="btn-text"
-            href={'#platform?view=inspect&id=' + encodeURIComponent(ad.id)}
+          <button
+            type="button"
+            className="btn-quiet"
+            aria-pressed={applied}
+            onClick={() => onMark(ad.id, applied ? undefined : 'applied')}
           >
-            {l('Inspect in Data Platform →', 'Granska i Data Platform →')}
-          </a>
+            {applied
+              ? l('Applied', 'Sökt')
+              : l('Mark as applied', 'Markera som sökt')}
+          </button>
+          <button
+            type="button"
+            className="btn-text"
+            onClick={() => onOpenInList(ad.id)}
+          >
+            {l('Open full ad', 'Öppna hela annonsen')}
+          </button>
         </>
       }
     >
       {row.external ? (
-        <p className="ep-text">
-          {row.brief ||
-            l(
-              'External listing — open the original link to read the full description.',
-              'Extern annons — öppna originallänken för att läsa hela beskrivningen.',
-            )}
-        </p>
+        <div className="ep-section">
+          {row.brief && <p className="ep-text">{row.brief}</p>}
+          {apply && (
+            <p className="ep-text">
+              <a href={apply} target="_blank" rel="noreferrer">
+                {l('Read original advertisement', 'Läs originalannonsen')} ↗
+              </a>
+            </p>
+          )}
+        </div>
       ) : loading ? (
         <p className="ep-meta">
           {l('Loading description…', 'Laddar beskrivning…')}
@@ -154,6 +171,36 @@ export default function JobMapLightbox({
             'Hela beskrivningen finns på originalannonsen.',
           )}
         </p>
+      )}
+
+      {(skills.length > 0 || ad.id) && (
+        <details className="ja-details-fold">
+          <summary>
+            {l(
+              'Technologies & processing details',
+              'Tekniker & bearbetningsdetaljer',
+            )}
+          </summary>
+          {skills.length > 0 && (
+            <ul className="ep-skill-list" style={{ marginBottom: '10px' }}>
+              {skills.slice(0, 14).map((s) => (
+                <li
+                  key={s}
+                  className="ep-skill"
+                  data-chosen={chosenSet.has(s) || undefined}
+                >
+                  {s}
+                </li>
+              ))}
+            </ul>
+          )}
+          <a
+            className="btn-text"
+            href={'#platform?view=inspect&id=' + encodeURIComponent(ad.id)}
+          >
+            {l('How was this job processed?', 'Hur behandlades annonsen?')}
+          </a>
+        </details>
       )}
     </EntityPreview>
   )

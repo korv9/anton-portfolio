@@ -57,13 +57,16 @@ test('a required technology filters the map, and an opened ad says which chosen 
   await expect(page).toHaveURL(/skill=SQL/)
   await expect(rail(page).locator('.jm-ed-count')).toContainText('15 ads')
 
-  // An ad opened from its link: the detail over the map, the chosen technology marked.
+  // An ad opened from its link: the ad text is immediate, and extracted technologies fold below.
   await page.goto('/#jobbricks?place=sverige&stack=dbt&ad=1000')
   await expect(page.locator('#ja-detail-title')).toHaveText('Data Engineer 1')
-  await expect(page.locator('section:has(#ja-asks) li[data-have]')).toHaveCount(
-    1,
-  )
   await expect(page.locator('.ja-lead')).toHaveText('Vi söker en dataingenjör.')
+  await page
+    .locator('.ja-ad-secondary details.ja-fold summary', {
+      hasText: /Extracted technologies/i,
+    })
+    .click()
+  await expect(page.locator('.ja-ad-secondary li[data-have]')).toHaveCount(1)
   await page.goBack()
   await expect(page).not.toHaveURL(/ad=/)
   await expect(page.locator('.jm-ed-count')).toBeVisible()

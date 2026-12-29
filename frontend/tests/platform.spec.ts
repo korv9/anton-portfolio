@@ -221,6 +221,11 @@ test('an ad opens its record inspector and survives reload', async ({
   page,
 }) => {
   await board(page, '#jobbricks?place=sverige&ad=1000')
+  await page
+    .locator('.ja-ad-secondary details.ja-fold summary', {
+      hasText: /Employment details/i,
+    })
+    .click()
   await page.getByRole('link', { name: 'How was this job processed?' }).click()
   await expect(page).toHaveURL(/#platform\?view=inspect&id=1000/)
   await page.reload()
