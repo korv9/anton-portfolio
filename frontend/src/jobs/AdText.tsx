@@ -1,7 +1,8 @@
 /**
  * The ad itself, the whole text as soon as it is there: the lead (first paragraph) and the rest.
- * The text is texts-remaining.json's, fetched only when the reader opens the ad, or asks for it with "Read the whole ad" on the ad shown first (useAdText).
- * Line breaks and bullets are kept as written.
+ * The text is texts-remaining.json's, fetched only when the reader opens the ad, or asks for it
+ * with "Read the whole ad" on the ad shown first (useAdText). Line breaks and bullets are kept
+ * verbatim as written — no unnecessary "The ad" heading above the text.
  */
 import { useState } from 'react'
 import { l } from '../i18n'
@@ -23,13 +24,15 @@ export default function AdText({ id, opened, source }: Props) {
   const [lead, rest] = text ? splitLead(text) : ['', '']
   const fallback = source && (
     <a href={https(source)} target="_blank" rel="noreferrer">
-      {l('Read it on Platsbanken', 'Läs den på Platsbanken')}
+      {l('Read original advertisement', 'Läs originalannonsen')}
     </a>
   )
 
   return (
-    <section aria-labelledby="ja-ad">
-      <h3 id="ja-ad">{l('The ad', 'Annonsen')}</h3>
+    <section
+      className="ja-ad-body"
+      aria-label={l('Job advertisement', 'Jobbannons')}
+    >
       {lead && <p className="ja-lead">{lead}</p>}
       {rest && <p className="ja-rest">{rest}</p>}
       {loading && (

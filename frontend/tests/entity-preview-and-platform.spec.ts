@@ -114,4 +114,45 @@ test.describe('Shared EntityPreview, redesigned detail views & Data Platform pip
     )
     expect(overflow).toBe(false)
   })
+
+  test('Ad detail puts original advertisement in first 390px mobile viewport and folds secondary info below', async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 390, height: 844 })
+    await page.goto('/#jobbricks?tab=ads&place=sverige&ad=31740564', {
+      waitUntil: 'networkidle',
+    })
+    const lead = page.locator('.ja-ad-body .ja-lead')
+    await expect(lead).toBeVisible()
+    const box = await lead.boundingBox()
+    expect(box).not.toBeNull()
+    expect(box!.y).toBeLessThan(340)
+
+    // No unnecessary headings or generic filler copy
+    await expect(page.getByRole('heading', { name: /^The ad$/i })).toHaveCount(
+      0,
+    )
+    await expect(
+      page.getByText(/The ad does not separate required from nice to have/i),
+    ).toHaveCount(0)
+
+    // Secondary sections sit below the ad and are collapsed by default
+    const folds = page.locator('.ja-ad-secondary details.ja-fold')
+    const foldCount = await folds.count()
+    expect(foldCount).toBeGreaterThan(0)
+    for (let i = 0; i < foldCount; i++) {
+      await expect(folds.nth(i)).not.toHaveAttribute('open', '')
+    }
+
+    // Actions remain accessible and toggle cleanly
+    const saveBtn = page.getByRole('button', { name: /^Save$/i })
+    await expect(saveBtn).toBeVisible()
+    await saveBtn.click()
+    await expect(saveBtn).toHaveAttribute('aria-pressed', 'true')
+
+    const overflow = await page.evaluate(
+      () => document.documentElement.scrollWidth > window.innerWidth,
+    )
+    expect(overflow).toBe(false)
+  })
 })

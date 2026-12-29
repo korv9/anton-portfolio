@@ -1,8 +1,13 @@
 /**
- * One ad on the desk: title, employer and place, what the ad asks for (skills as tags, grouped
- * as the ad grades them), the ad itself, and an aside of quick facts with the reader's marks
- * (save, applied, close) and the way to apply, and below it the employer (Company). Every
- * technology is a button that filters the board on it.
+ * Advertisement detail view prioritising the actual job advertisement:
+ *   1. Job title
+ *   2. Employer name (clickable)
+ *   3. Location, experience and work arrangement in one compact line
+ *   4. Application deadline
+ *   5. Actual original advertisement description (or excerpt + direct link)
+ *   6. Application link and compact actions (Apply, Save, Mark as applied, Close)
+ *   7. Optional secondary information (technologies, stack/CV match, metadata,
+ *      employer info, similar ads) collapsed below the advertisement.
  */
 import type { ReactNode } from 'react'
 import { l } from '../i18n'
@@ -15,9 +20,9 @@ import EmployerBrick from './EmployerBrick'
 import { day, expLabel, expTone, levelWhy, left } from './labels'
 import { daysBetween, EARLY_CAREER_ENABLED } from './query'
 import { stackFit } from './stack'
-import { useIsMobile } from './BrickSurface'
-import { Chevron, ToneMark } from './BrickMarks'
+import { Chevron } from './BrickMarks'
 import { canonicalSkill, evaluateTechnicalFit } from './techMatch'
+import { useAdText } from './useJobData'
 
 const EC_SIGNAL_TEXT: Record<string, [string, string]> = {
   open_to_new: [
@@ -69,80 +74,47 @@ const EC_SIGNAL_TEXT: Record<string, [string, string]> = {
     'Lågt erfarenhetskrav (0–1 år).',
   ],
 }
-import { useAdText } from './useJobData'
 
 type Props = {
   row: Row
   opened: boolean
-  /** Sets or clears a mark; a pressed button clears its own. */
   onMark: (id: string, mark: Mine | undefined) => void
-  /** Where the marks are kept, said quietly under the buttons. */
   kept: string
   today: string
-  /** The reader's stack (stack.ts); the fit and the tags follow it when it is not empty. */
   stack: string[]
   onBack: () => void
-  /** Open ads with the most technologies in common (similar.ts), and their addresses. */
   similar: Row[]
   href: (id: string) => string
-  /** Opens another ad internally (preserving history depth and return label). */
   onOpenAd?: (id: string) => void
-  /** Filters the board on a technology (features.json). */
   onSkill: (name: string) => void
-  /** Opens the employer profile for this organisation number. */
   onEmployer: (number: string) => void
-  /** Opens an internal contract detail view for a potentially related TED award. */
   onOpenContract?: (publicationNumber: string, orgNumber: string) => void
-  /** Skill name -> kind (cloud, platform, language, database, framework, practice). */
   featureKinds?: Map<string, string>
-  /** Optional custom label for the back button (e.g., when opened from Map view). */
   backLabel?: string
-  /** Optional explainable client-side CV match breakdown. */
   cvMatch?: CvMatchResult | null
 }
 
-const FIT_WORD: Record<string, [string, string]> = {
-  strong: ['Strong', 'Stark'],
-  possible: ['Possible', 'Möjlig'],
-  stretch: ['Stretch', 'Utmaning'],
-  outside: ['Outside', 'Utanför'],
-}
 const MARKS: [Mine, [string, string]][] = [
   ['saved', ['Save', 'Spara']],
   ['applied', ['Mark as applied', 'Markera som sökt']],
   ['closed', ['Close', 'Stäng']],
 ]
+
 const WORK_MODE_LABEL: Record<WorkMode, [string, string]> = {
   remote: ['Remote', 'Distans'],
   hybrid: ['Hybrid', 'Hybrid'],
   onsite: ['On-site', 'På plats'],
 }
 
-/** A section that a phone shows folded, so the ad itself comes first. */
-function Fold({
-  id,
-  title,
-  folded,
-  children,
-}: {
-  id: string
-  title: string
-  folded: boolean
-  children: ReactNode
-}) {
-  return folded ? (
+function Fold({ title, children }: { title: string; children: ReactNode }) {
+  return (
     <details className="ja-fold">
       <summary>
-        <h3>{title}</h3>
+        <span>{title}</span>
         <Chevron />
       </summary>
-      {children}
+      <div className="ja-fold-body">{children}</div>
     </details>
-  ) : (
-    <section aria-labelledby={id}>
-      <h3 id={id}>{title}</h3>
-      {children}
-    </section>
   )
 }
 
@@ -160,12 +132,10 @@ export default function AdDetail({
   onSkill,
   onEmployer,
   onOpenContract,
-  featureKinds,
   backLabel,
   cvMatch,
 }: Props) {
   const { ad, mine } = row
-  const isMobile = useIsMobile()
   const orgNum = ad.organisation_number ?? undefined
   const contractMatchesFile = loaded(
     useJson<ContractMatchesFile>('job-assistant/contract-matches.json'),
@@ -175,17 +145,29 @@ export default function AdDetail({
   const relatedContracts = contractMatchesFile?.by_job[jobMatchKey] ?? []
   const source = https(ad.source_url)
   const apply = https(ad.application_url) ?? source
-  const place = [ad.municipality, ad.region].filter(Boolean).join(', ')
+  const place = ad.municipality ?? ad.region ?? ''
   const exp = expLabel(row.facts)
+  const tone = expTone(row.facts)
+  const why = levelWhy(row.facts)
+  const days = daysBetween(today, ad.application_deadline)
+  const workMode =
+    row.work_mode ?? workModeOf(row.facts, row.ad.workplace_model)
+  const languages = row.languages ?? row.facts?.languages ?? []
+  const clearance = Boolean(row.clearance ?? row.facts?.clearance)
+
   const { text: adFullText } = useAdText(
     ad.id,
     !row.external && stack.length > 0,
   )
   const techEval =
     stack.length > 0 ? evaluateTechnicalFit(row, stack, adFullText) : null
-  const tone = expTone(row.facts)
-  const why = levelWhy(row.facts)
-  const days = daysBetween(today, ad.application_deadline)
+  const own = stackFit(row, stack)
+  const inStack = new Set(
+    stack.map((s) => canonicalSkill(s).toLowerCase()).filter(Boolean),
+  )
+  const hasInStack = (skill: string) =>
+    inStack.has(canonicalSkill(skill).toLowerCase())
+
   const skills = row.features ?? []
   const reqSkills = row.required ?? row.facts?.required ?? []
   const reqSet = new Set(reqSkills)
@@ -195,21 +177,7 @@ export default function AdDetail({
   const prefSet = new Set(prefSkills)
   const otherSkills = skills.filter((s) => !reqSet.has(s) && !prefSet.has(s))
   const hasStrengths = reqSkills.length > 0 || prefSkills.length > 0
-  const workMode =
-    row.work_mode ?? workModeOf(row.facts, row.ad.workplace_model)
-  const languages = row.languages ?? row.facts?.languages ?? []
-  const clearance = Boolean(row.clearance ?? row.facts?.clearance)
-  const own = stackFit(row, stack)
-  const inStack = new Set(
-    stack.map((s) => canonicalSkill(s).toLowerCase()).filter(Boolean),
-  )
-  const hasInStack = (skill: string) =>
-    inStack.has(canonicalSkill(skill).toLowerCase())
-  const fitClass = techEval?.fitClass ?? own?.class
-  const platforms = skills.filter((s) => {
-    const kind = featureKinds?.get(s)
-    return kind === 'cloud' || kind === 'platform'
-  })
+
   const renderSkills = (
     list: string[],
     strength: 'required' | 'preferred' | 'ambiguous',
@@ -225,172 +193,42 @@ export default function AdDetail({
     </ul>
   )
 
-  const asks = skills.length > 0 && (
-    <section aria-labelledby="ja-asks">
-      <h3 id="ja-asks">
-        {l('What the ad asks for', 'Vad annonsen efterfrågar')}
-      </h3>
-      {hasStrengths ? (
-        <div className="ja-skill-groups">
-          {reqSkills.length > 0 && (
-            <div className="ja-skill-group">
-              <p className="ja-label">{l('Required', 'Krav')}</p>
-              {renderSkills(reqSkills, 'required')}
-            </div>
-          )}
-          {prefSkills.length > 0 && (
-            <div className="ja-skill-group">
-              <p className="ja-label">{l('Nice to have', 'Meriterande')}</p>
-              {renderSkills(prefSkills, 'preferred')}
-            </div>
-          )}
-          {otherSkills.length > 0 && (
-            <div className="ja-skill-group">
-              <p className="ja-label">{l('Also mentioned', 'Nämns även')}</p>
-              {renderSkills(otherSkills, 'ambiguous')}
-            </div>
-          )}
-        </div>
-      ) : (
-        <>
-          {renderSkills(skills, 'ambiguous')}
-          <p className="ja-label">
-            {l(
-              'The ad does not separate required from nice to have',
-              'Annonsen skiljer inte på krav och meriterande',
-            )}
-          </p>
-        </>
-      )}
-    </section>
-  )
-  const brick = (
-    <EmployerBrick
-      orgNumber={orgNum}
-      userStack={stack}
-      onOpenEmployer={onEmployer}
-    />
-  )
-  const facts = (
-    <aside className="ja-facts" aria-label={l('Quick facts', 'Snabbfakta')}>
-      <dl>
-        <div>
-          <dt className="ja-label">{l('Apply by', 'Sök senast')}</dt>
-          <dd>
-            {day(ad.application_deadline)}
-            {days != null && ` · ${left(days)}`}
-          </dd>
-        </div>
-        {(ad.employment_type || ad.working_hours) && (
-          <div>
-            <dt className="ja-label">{l('Employment', 'Anställning')}</dt>
-            <dd lang="sv">
-              {[ad.employment_type, ad.working_hours]
-                .filter(Boolean)
-                .join(', ')}
-            </dd>
-          </div>
-        )}
-        <div>
-          <dt className="ja-label">{l('Published', 'Publicerad')}</dt>
-          <dd>{day(ad.published)}</dd>
-        </div>
-        {!isMobile && exp && (
-          <div>
-            <dt className="ja-label">{l('Experience', 'Erfarenhet')}</dt>
-            <dd>
-              <span className="ja-exp-tag" data-exp={tone}>
-                {exp}
-              </span>
-            </dd>
-          </div>
-        )}
-        {!isMobile && platforms.length > 0 && (
-          <div>
-            <dt className="ja-label">
-              {l('Platform & cloud', 'Plattform & moln')}
-            </dt>
-            <dd>{platforms.join(' · ')}</dd>
-          </div>
-        )}
-        {!isMobile && skills.length > 0 && (
-          <div className="ja-facts-stack">
-            <dt className="ja-label">{l('Full stack', 'Fullständig stack')}</dt>
-            <dd>
-              <ul className="ja-tags ja-facts-tags">
-                {skills.map((skill) => (
-                  <li
-                    key={skill}
-                    data-have={(own && hasInStack(skill)) || undefined}
-                  >
-                    <button type="button" onClick={() => onSkill(skill)}>
-                      {skill}
-                    </button>
-                  </li>
-                ))}
-              </ul>
-            </dd>
-          </div>
-        )}
-        {own && fitClass && (
-          <div>
-            <dt className="ja-label">{l('Fit', 'Passform')}</dt>
-            <dd>
-              {l(
-                `${FIT_WORD[fitClass][0]}: ${own.have.length} of ${own.have.length + own.missing.length} technologies in your stack`,
-                `${FIT_WORD[fitClass][1]}: ${own.have.length} av ${own.have.length + own.missing.length} tekniker i din stack`,
-              )}
-            </dd>
-          </div>
-        )}
-        {ad.removed_at && (
-          <div>
-            <dt className="ja-label">{l('Removed', 'Borttagen')}</dt>
-            <dd>{day(ad.removed_at)}</dd>
-          </div>
-        )}
-      </dl>
-      <div className="ja-actions">
-        {MARKS.map(([mark, name]) => (
-          <button
-            key={mark}
-            type="button"
-            className="btn-quiet"
-            aria-pressed={mine === mark}
-            onClick={() => onMark(ad.id, mine === mark ? undefined : mark)}
-          >
-            {l(...name)}
-          </button>
-        ))}
-        {(!isMobile || mine) && (
-          <p className="ja-label ja-kept" key={mine ?? 'none'}>
-            {kept}
-          </p>
-        )}
-        {apply && (
-          <a
-            className="btn ja-apply"
-            href={apply}
-            target="_blank"
-            rel="noreferrer"
-          >
-            {l('Apply at the employer', 'Sök hos arbetsgivaren')}
-            <svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true">
-              <path
-                d="M7 17L17 7M9 7h8v8"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="2"
-              />
-            </svg>
-          </a>
-        )}
-      </div>
-    </aside>
+  const metaParts: ReactNode[] = []
+  if (place) metaParts.push(<span key="place">{place}</span>)
+  if (exp) {
+    metaParts.push(
+      <span key="exp" className="ja-exp-inline" data-exp={tone}>
+        {exp}
+      </span>,
+    )
+  }
+  if (workMode) {
+    metaParts.push(<span key="work">{l(...WORK_MODE_LABEL[workMode])}</span>)
+  }
+
+  const deadlineText = ad.application_deadline
+    ? `${l('Apply by', 'Sök senast')} ${day(ad.application_deadline)}${days != null ? ` (${left(days)})` : ''}`
+    : null
+
+  const hasEmploymentMeta = Boolean(
+    ad.employment_type ||
+    ad.working_hours ||
+    ad.published ||
+    ad.removed_at ||
+    languages.length > 0 ||
+    clearance ||
+    why ||
+    (EARLY_CAREER_ENABLED && row.facts?.early_career),
   )
 
+  const inspectHref =
+    '#platform?view=inspect&id=' + encodeURIComponent(jobMatchKey)
+
   return (
-    <article className="ja-detail" aria-labelledby="ja-detail-title">
+    <article
+      className="ja-detail ja-detail-clean"
+      aria-labelledby="ja-detail-title"
+    >
       <button type="button" className="btn-text ja-back" onClick={onBack}>
         <svg viewBox="0 0 12 12" width="12" height="12" aria-hidden="true">
           <path
@@ -402,150 +240,63 @@ export default function AdDetail({
         </svg>
         {backLabel ?? l('Back to the list', 'Tillbaka till listan')}
       </button>
-      <div className="ja-detail-head">
+
+      <header className="ja-detail-head ja-ad-head">
         <h2 id="ja-detail-title">{ad.headline}</h2>
-        <div className="ja-employer-row">
-          <p className="ja-employer">
-            <strong>{ad.employer}</strong>
-            {place ? ` · ${place}` : isMobile && ` · ${l('Sweden', 'Sverige')}`}
-            {' · '}
-            <span className="ja-exp-tag" data-exp={tone}>
-              {isMobile && <ToneMark tone={tone} />}
-              {exp}
-            </span>
-          </p>
-          {why && (
-            <details className="ja-why">
-              <summary>{l('Why this level?', 'Varför denna nivå?')}</summary>
-              <p>{why}</p>
-            </details>
-          )}
-          {EARLY_CAREER_ENABLED && row.facts?.early_career && (
-            <details className="ja-why">
-              <summary>
-                {l('Potentially junior-friendly', 'Potentiellt juniorvänlig')}
-              </summary>
-              <p>
-                {row.facts.early_career.signals
-                  .map((s) => (EC_SIGNAL_TEXT[s] ? l(...EC_SIGNAL_TEXT[s]) : s))
-                  .join(' ')}
-              </p>
-              <p>
-                <em>&ldquo;{row.facts.early_career.quote}&rdquo;</em>
-              </p>
-            </details>
-          )}
-          {ad.organisation_number && (
+        <p className="ja-ad-employer-line">
+          {orgNum ? (
             <button
               type="button"
-              className="ja-view-employer"
-              onClick={() => onEmployer(ad.organisation_number!)}
+              className="ja-ad-employer-btn"
+              onClick={() => onEmployer(orgNum)}
             >
-              {l('View employer →', 'Visa arbetsgivare →')}
+              {ad.employer}
             </button>
+          ) : (
+            <span className="ja-ad-employer-name">{ad.employer}</span>
           )}
-        </div>
-        {(workMode || languages.length > 0 || clearance) && (
-          <ul
-            className="ja-meta-badges"
-            aria-label={l('Work conditions', 'Villkor')}
-          >
-            {workMode && (
-              <li className="ja-badge">{l(...WORK_MODE_LABEL[workMode])}</li>
-            )}
-            {languages.includes('sv') && (
-              <li className="ja-badge">
-                {l('Swedish required', 'Svenska krävs')}
-              </li>
-            )}
-            {languages.includes('en') && (
-              <li className="ja-badge">
-                {l('English required', 'Engelska krävs')}
-              </li>
-            )}
-            {clearance && (
-              <li className="ja-badge">
-                {l('Security clearance', 'Säkerhetsprövning')}
-              </li>
-            )}
-          </ul>
-        )}
-      </div>
-
-      {isMobile && facts}
-      <div className="ja-detail-main">
-        {isMobile && asks}
-        {cvMatch && (
-          <section
-            className="ja-fit-evidence ja-cv-match-card"
-            aria-labelledby="ja-cv-match-heading"
-          >
-            <div className="ja-cv-match-head">
-              <h3 id="ja-cv-match-heading">{l('CV match', 'CV-matchning')}</h3>
-              <span className="ja-cv-match-pct">{cvMatch.score}%</span>
-            </div>
-            {cvMatch.reasons.length > 0 && (
-              <p className="ja-fit-summary">{cvMatch.reasons.join(' · ')}</p>
-            )}
-            {(cvMatch.matchedRequired.length > 0 ||
-              cvMatch.matchedPreferred.length > 0) && (
-              <p className="ja-cv-match-line">
-                <strong>{l('Matched from CV', 'Matchar ditt CV')}:</strong>{' '}
-                {[...cvMatch.matchedRequired, ...cvMatch.matchedPreferred].join(
-                  ', ',
+        </p>
+        {metaParts.length > 0 && (
+          <p className="ja-ad-meta-line">
+            {metaParts.map((part, idx) => (
+              <span key={idx} className="ja-ad-meta-seg">
+                {idx > 0 && (
+                  <span className="ja-ad-sep" aria-hidden="true">
+                    ·
+                  </span>
                 )}
-              </p>
-            )}
-            {cvMatch.missingRequired.length > 0 && (
-              <p className="ja-cv-match-line ja-cv-match-gaps">
-                <strong>
-                  {l('Missing key requirements', 'Saknade nyckelkrav')}:
-                </strong>{' '}
-                {cvMatch.missingRequired.join(', ')}
-              </p>
-            )}
-          </section>
+                {part}
+              </span>
+            ))}
+          </p>
         )}
+        {deadlineText && <p className="ja-ad-deadline">{deadlineText}</p>}
+      </header>
 
-        {techEval && techEval.explanation && (
-          <div className="ja-fit-evidence" data-tier={techEval.tier}>
-            <Fold
-              id="ja-fit-heading"
-              title={l(
-                'Why this matches your stack',
-                'Varför detta matchar din stack',
-              )}
-              folded={isMobile}
-            >
-              <p className="ja-fit-summary">{techEval.explanation}</p>
-              {techEval.evidence.length > 0 && (
-                <ul className="ja-fit-quotes">
-                  {techEval.evidence.slice(0, 4).map((q, i) => (
-                    <li key={`${q.skill}-${i}`}>
-                      <span className="ja-fit-kind" data-kind={q.kind}>
-                        {q.skill}
-                      </span>{' '}
-                      <span>“{q.snippet}”</span>
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </Fold>
-          </div>
-        )}
-
+      <div className="ja-detail-main">
         {row.external ? (
-          <section aria-labelledby="ja-external">
-            {row.brief && <p className="ja-brief">{row.brief}</p>}
-            <h3 id="ja-external">{l('The ad is on', 'Annonsen finns på')}</h3>
-            <ul className="ja-similar">
+          <section
+            className="ja-ad-body"
+            aria-label={l('Job advertisement', 'Jobbannons')}
+          >
+            {row.brief && <p className="ja-lead">{row.brief}</p>}
+            <ul className="ja-external-links">
               {row.external.map((x) => {
                 const url = https(x.url)
                 return (
                   <li key={x.url}>
                     {url ? (
-                      <a href={url} target="_blank" rel="noreferrer">
-                        {x.site} ↗
+                      <a
+                        className="btn-text"
+                        href={url}
+                        target="_blank"
+                        rel="noreferrer"
+                      >
+                        {l(
+                          `Read original advertisement on ${x.site}`,
+                          `Läs originalannonsen på ${x.site}`,
+                        )}{' '}
+                        ↗
                       </a>
                     ) : (
                       <span>{x.site}</span>
@@ -559,141 +310,322 @@ export default function AdDetail({
           <AdText id={ad.id} opened={opened} source={source} />
         )}
 
-        <a
-          className="btn-quiet"
-          href={
-            '#platform?view=inspect&id=' +
-            encodeURIComponent(
-              row.canonical_id ??
-                ad.id.replace(/^links-(?=(?:ats|jsearch)-)/, ''),
-            )
-          }
-        >
-          {l('How was this job processed?', 'Hur behandlades annonsen?')}
-        </a>
-        {row.sources && row.sources.length > 1 && (
-          <Fold
-            id="ja-sources"
-            title={l('Found on multiple sources', 'Hittad på flera källor')}
-            folded={isMobile}
-          >
-            <ul className="ja-similar">
-              {row.sources.map((s) => {
-                const u = https(s.url)
-                return (
-                  <li key={`${s.source}-${s.source_id}`}>
-                    {u ? (
-                      <a href={u} target="_blank" rel="noreferrer">
-                        {s.label} ↗
-                      </a>
-                    ) : (
-                      <span>{s.label}</span>
-                    )}
-                  </li>
-                )
-              })}
-            </ul>
-          </Fold>
-        )}
-
-        {!isMobile && asks}
-        {relatedContracts.length > 0 && (
-          <Fold
-            id="ja-related-contracts"
-            title={l(
-              'Potentially related public contracts (inferred)',
-              'Potentiellt relaterade offentliga kontrakt (indikator)',
-            )}
-            folded={isMobile}
-          >
-            <p className="ja-muted">
-              {l(
-                'Same verified employer within 90 days of TED publication with matching technology or direct-award evidence. Temporal/skill overlap only — not confirmed contract staffing.',
-                'Samma verifierade arbetsgivare inom 90 dagar från TED-publicering med matchande tekniker eller direkt tilldelning. Endast tids-/tekniköverlapp — inte bekräftad bemanning.',
-              )}
-            </p>
-            <ul className="ja-similar">
-              {relatedContracts.slice(0, 3).map((c) => (
-                <li key={`${c.publication_number}::${c.organisation_number}`}>
-                  {onOpenContract ? (
-                    <button
-                      type="button"
-                      className="btn-text"
-                      onClick={() =>
-                        onOpenContract(
-                          c.publication_number,
-                          c.organisation_number,
-                        )
-                      }
-                    >
-                      {c.title ?? c.publication_number}
-                    </button>
-                  ) : (
-                    <span>{c.title ?? c.publication_number}</span>
-                  )}
-                  <span className="ja-muted">
-                    {' · '}+{c.days_after_award}d
-                    {c.buyer ? ` · ${c.buyer}` : ''}
-                    {c.matched_skills.length > 0
-                      ? ` · ${c.matched_skills.join(', ')}`
-                      : ''}
-                  </span>
-                </li>
-              ))}
-            </ul>
-          </Fold>
-        )}
-
-        {similar.length > 0 && (
-          <Fold
-            id="ja-similar"
-            title={l('Similar ads', 'Liknande annonser')}
-            folded={isMobile}
-          >
-            <ul className="ja-similar">
-              {similar.map((r) => (
-                <li key={r.ad.id}>
-                  <a
-                    href={href(r.ad.id)}
-                    onClick={(e) => {
-                      if (
-                        onOpenAd &&
-                        !e.metaKey &&
-                        !e.ctrlKey &&
-                        !e.shiftKey &&
-                        !e.altKey &&
-                        e.button === 0
-                      ) {
-                        e.preventDefault()
-                        onOpenAd(r.ad.id)
-                      }
-                    }}
-                  >
-                    {r.ad.headline}
-                  </a>
-                  <span className="ja-muted"> · {r.ad.employer}</span>
-                </li>
-              ))}
-            </ul>
-          </Fold>
-        )}
-      </div>
-
-      <div className="ja-detail-rail">
-        <div className="ja-detail-employer-slot">
-          {isMobile && orgNum ? (
-            <Fold
-              id="ja-about-employer"
-              title={l('About the employer', 'Om arbetsgivaren')}
-              folded
+        <div className="ja-ad-action-bar">
+          {apply && (
+            <a
+              className="btn ja-ad-apply-btn"
+              href={apply}
+              target="_blank"
+              rel="noreferrer"
             >
-              {brick}
-            </Fold>
-          ) : (
-            brick
+              {l('Apply at the employer', 'Sök hos arbetsgivaren')} ↗
+            </a>
+          )}
+          <div className="ja-ad-mark-group">
+            {MARKS.map(([mark, name]) => (
+              <button
+                key={mark}
+                type="button"
+                className="btn-quiet ja-ad-mark-btn"
+                aria-pressed={mine === mark}
+                onClick={() => onMark(ad.id, mine === mark ? undefined : mark)}
+              >
+                {l(...name)}
+              </button>
+            ))}
+          </div>
+          {mine && (
+            <p className="ja-label ja-kept" key={mine}>
+              {kept}
+            </p>
           )}
         </div>
-        {!isMobile && facts}
+
+        <div className="ja-ad-secondary">
+          {skills.length > 0 && (
+            <Fold
+              title={l(
+                `Extracted technologies (${skills.length})`,
+                `Extraherade tekniker (${skills.length})`,
+              )}
+            >
+              {hasStrengths ? (
+                <div className="ja-skill-groups">
+                  {reqSkills.length > 0 && (
+                    <div className="ja-skill-group">
+                      <p className="ja-label">{l('Required', 'Krav')}</p>
+                      {renderSkills(reqSkills, 'required')}
+                    </div>
+                  )}
+                  {prefSkills.length > 0 && (
+                    <div className="ja-skill-group">
+                      <p className="ja-label">
+                        {l('Nice to have', 'Meriterande')}
+                      </p>
+                      {renderSkills(prefSkills, 'preferred')}
+                    </div>
+                  )}
+                  {otherSkills.length > 0 && (
+                    <div className="ja-skill-group">
+                      <p className="ja-label">
+                        {l('Also mentioned', 'Nämns även')}
+                      </p>
+                      {renderSkills(otherSkills, 'ambiguous')}
+                    </div>
+                  )}
+                </div>
+              ) : (
+                renderSkills(skills, 'ambiguous')
+              )}
+            </Fold>
+          )}
+
+          {(cvMatch || (techEval && techEval.explanation)) && (
+            <Fold
+              title={l(
+                'Why this matches your stack',
+                'Varför detta matchar din stack',
+              )}
+            >
+              {cvMatch && (
+                <div className="ja-cv-match-inline">
+                  {cvMatch.reasons.length > 0 && (
+                    <p className="ja-fit-summary">
+                      {cvMatch.reasons.join(' · ')}
+                    </p>
+                  )}
+                  {(cvMatch.matchedRequired.length > 0 ||
+                    cvMatch.matchedPreferred.length > 0) && (
+                    <p className="ja-cv-match-line">
+                      <strong>
+                        {l('Matched from CV', 'Matchar ditt CV')}:
+                      </strong>{' '}
+                      {[
+                        ...cvMatch.matchedRequired,
+                        ...cvMatch.matchedPreferred,
+                      ].join(', ')}
+                    </p>
+                  )}
+                  {cvMatch.missingRequired.length > 0 && (
+                    <p className="ja-cv-match-line ja-cv-match-gaps">
+                      <strong>
+                        {l('Missing requirements', 'Saknade krav')}:
+                      </strong>{' '}
+                      {cvMatch.missingRequired.join(', ')}
+                    </p>
+                  )}
+                </div>
+              )}
+              {techEval && techEval.explanation && (
+                <>
+                  <p className="ja-fit-summary">{techEval.explanation}</p>
+                  {techEval.evidence.length > 0 && (
+                    <ul className="ja-fit-quotes">
+                      {techEval.evidence.slice(0, 4).map((q, i) => (
+                        <li key={`${q.skill}-${i}`}>
+                          <span className="ja-fit-kind" data-kind={q.kind}>
+                            {q.skill}
+                          </span>{' '}
+                          <span>“{q.snippet}”</span>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </>
+              )}
+            </Fold>
+          )}
+
+          {hasEmploymentMeta && (
+            <Fold
+              title={l(
+                'Employment details & metadata',
+                'Anställningsdetaljer & metadata',
+              )}
+            >
+              <dl className="ja-meta-dl">
+                {(ad.employment_type || ad.working_hours) && (
+                  <div>
+                    <dt className="ja-label">
+                      {l('Employment', 'Anställning')}
+                    </dt>
+                    <dd lang="sv">
+                      {[ad.employment_type, ad.working_hours]
+                        .filter(Boolean)
+                        .join(', ')}
+                    </dd>
+                  </div>
+                )}
+                {ad.published && (
+                  <div>
+                    <dt className="ja-label">{l('Published', 'Publicerad')}</dt>
+                    <dd>{day(ad.published)}</dd>
+                  </div>
+                )}
+                {ad.removed_at && (
+                  <div>
+                    <dt className="ja-label">{l('Removed', 'Borttagen')}</dt>
+                    <dd>{day(ad.removed_at)}</dd>
+                  </div>
+                )}
+                {languages.length > 0 && (
+                  <div>
+                    <dt className="ja-label">{l('Languages', 'Språk')}</dt>
+                    <dd>
+                      {[
+                        languages.includes('sv') &&
+                          l('Swedish required', 'Svenska krävs'),
+                        languages.includes('en') &&
+                          l('English required', 'Engelska krävs'),
+                      ]
+                        .filter(Boolean)
+                        .join(' · ')}
+                    </dd>
+                  </div>
+                )}
+                {clearance && (
+                  <div>
+                    <dt className="ja-label">{l('Clearance', 'Säkerhet')}</dt>
+                    <dd>{l('Security clearance', 'Säkerhetsprövning')}</dd>
+                  </div>
+                )}
+                {why && (
+                  <div>
+                    <dt className="ja-label">
+                      {l('Experience level basis', 'Grund för erfarenhetsnivå')}
+                    </dt>
+                    <dd>{why}</dd>
+                  </div>
+                )}
+                {EARLY_CAREER_ENABLED && row.facts?.early_career && (
+                  <div>
+                    <dt className="ja-label">
+                      {l(
+                        'Potentially junior-friendly',
+                        'Potentiellt juniorvänlig',
+                      )}
+                    </dt>
+                    <dd>
+                      {row.facts.early_career.signals
+                        .map((s) =>
+                          EC_SIGNAL_TEXT[s] ? l(...EC_SIGNAL_TEXT[s]) : s,
+                        )
+                        .join(' ')}{' '}
+                      <em>&ldquo;{row.facts.early_career.quote}&rdquo;</em>
+                    </dd>
+                  </div>
+                )}
+              </dl>
+              {row.sources && row.sources.length > 1 && (
+                <div className="ja-meta-sub">
+                  <p className="ja-label">
+                    {l('Found on multiple sources', 'Hittad på flera källor')}
+                  </p>
+                  <ul className="ja-similar">
+                    {row.sources.map((s) => {
+                      const u = https(s.url)
+                      return (
+                        <li key={`${s.source}-${s.source_id}`}>
+                          {u ? (
+                            <a href={u} target="_blank" rel="noreferrer">
+                              {s.label} ↗
+                            </a>
+                          ) : (
+                            <span>{s.label}</span>
+                          )}
+                        </li>
+                      )
+                    })}
+                  </ul>
+                </div>
+              )}
+              <p className="ja-meta-inspect">
+                <a className="btn-text" href={inspectHref}>
+                  {l(
+                    'How was this job processed?',
+                    'Hur behandlades annonsen?',
+                  )}
+                </a>
+              </p>
+            </Fold>
+          )}
+
+          {orgNum && (
+            <Fold title={l('About the employer', 'Om arbetsgivaren')}>
+              <EmployerBrick
+                orgNumber={orgNum}
+                userStack={stack}
+                onOpenEmployer={onEmployer}
+              />
+            </Fold>
+          )}
+
+          {relatedContracts.length > 0 && (
+            <Fold
+              title={l(
+                'Related public contracts',
+                'Relaterade offentliga kontrakt',
+              )}
+            >
+              <ul className="ja-similar">
+                {relatedContracts.slice(0, 3).map((c) => (
+                  <li key={`${c.publication_number}::${c.organisation_number}`}>
+                    {onOpenContract ? (
+                      <button
+                        type="button"
+                        className="btn-text"
+                        onClick={() =>
+                          onOpenContract(
+                            c.publication_number,
+                            c.organisation_number,
+                          )
+                        }
+                      >
+                        {c.title ?? c.publication_number}
+                      </button>
+                    ) : (
+                      <span>{c.title ?? c.publication_number}</span>
+                    )}
+                    <span className="ja-muted">
+                      {' · '}+{c.days_after_award}d
+                      {c.buyer ? ` · ${c.buyer}` : ''}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            </Fold>
+          )}
+
+          {similar.length > 0 && (
+            <Fold title={l('Similar ads', 'Liknande annonser')}>
+              <ul className="ja-similar">
+                {similar.map((r) => (
+                  <li key={r.ad.id}>
+                    <a
+                      href={href(r.ad.id)}
+                      onClick={(e) => {
+                        if (
+                          onOpenAd &&
+                          !e.metaKey &&
+                          !e.ctrlKey &&
+                          !e.shiftKey &&
+                          !e.altKey &&
+                          e.button === 0
+                        ) {
+                          e.preventDefault()
+                          onOpenAd(r.ad.id)
+                        }
+                      }}
+                    >
+                      {r.ad.headline}
+                    </a>
+                    <span className="ja-muted"> · {r.ad.employer}</span>
+                  </li>
+                ))}
+              </ul>
+            </Fold>
+          )}
+        </div>
       </div>
     </article>
   )
