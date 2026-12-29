@@ -116,10 +116,11 @@ function isValidArtifact(v: unknown): boolean {
 }
 
 export function OccupationalIntelligence() {
-  const artifact = useFile<EmbeddingArtifact>(
-    base + 'occupation-embeddings.json',
-    isValidArtifact,
-  )
+  const artifactUrl =
+    import.meta.env.VITE_DELIVERY_MODE === 'local'
+      ? '/data/platform/occupation-embeddings.json'
+      : base + 'occupation-embeddings.json'
+  const artifact = useFile<EmbeddingArtifact>(artifactUrl, isValidArtifact)
   const [colorMode, setColorMode] = useState<ColorMode>('family')
   const [familyFilter, setFamilyFilter] = useState<string>('')
   const [onlyUnresolved, setOnlyUnresolved] = useState(false)

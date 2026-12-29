@@ -101,6 +101,8 @@ export default function EmployerBrick({
     )
     .slice(0, 4)
 
+  const cleanName = item.name.replace(/\s+/g, ' ').trim()
+
   return (
     <button
       type="button"
@@ -108,12 +110,11 @@ export default function EmployerBrick({
       data-employer-org={item.org}
       onClick={() => onOpenEmployer(item.org)}
       aria-label={l(
-        `View employer profile for ${item.name}`,
-        `Visa arbetsgivarprofil för ${item.name}`,
+        `View employer profile for ${cleanName}`,
+        `Visa arbetsgivarprofil för ${cleanName}`,
       )}
     >
-      <span className="ja-eb-kicker">{l('Employer', 'Arbetsgivare')}</span>
-      <strong className="ja-eb-name">{item.name}</strong>
+      <strong className="ja-eb-name">{cleanName}</strong>
       {metaParts.length > 0 && (
         <span className="ja-eb-meta">{metaParts.join(' · ')}</span>
       )}

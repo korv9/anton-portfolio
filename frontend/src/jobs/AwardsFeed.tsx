@@ -17,8 +17,8 @@ import BrickSurface from './BrickSurface'
 import type { BrickGroup } from './mapBricks'
 import type { Award, ExpTone, Organisation, Organisations } from './model'
 import type { Query } from './query'
-import { countyOf, type Profile } from './scope'
-import { profileName } from './ScopeBar'
+import { countyOf } from './scope'
+import { roleName } from './roles'
 
 const SHOWN = 400
 
@@ -30,6 +30,7 @@ type Props = {
   /** The first publication day shown (the period). */
   since: string
   onOpenItem: (item: string) => void
+  onPreviewContract?: (pubNum: string, primaryOrgId: string) => void
 }
 
 /** Where an award is performed, in words. */
@@ -52,53 +53,6 @@ function inCounty(a: Award, county: string | null, unknown: boolean) {
   return p.counties.includes(county)
 }
 
-/** Open ads naming the stack, per source; null where the source does not cover the organisation. */
-export function openForStack(o: Organisation, stack: string[]) {
-  const sum = (i: number) =>
-    stack.reduce((n, s) => n + (o.skills?.open[s]?.[i] ?? 0), 0)
-  return {
-    ads: sum(0),
-    elsewhere: sum(1),
-    career_board: o.open.career_board == null ? null : sum(2),
-  }
-}
-
-/** What is open now, said for the stack when there is one, else for every Data/IT ad. */
-export function openText(o: Organisation, stack: string[]) {
-  if (stack.length === 0) {
-    const board = o.open.career_board == null ? '–' : o.open.career_board
-    return l(
-      `Open Data/IT ads: ${o.open.ads} Platsbanken · ${o.open.elsewhere} other boards · ${board} career board`,
-      `Öppna Data/IT-annonser: ${o.open.ads} Platsbanken · ${o.open.elsewhere} andra jobbsajter · ${board} karriärsida`,
-    )
-  }
-  const m = openForStack(o, stack)
-  if (m.ads + m.elsewhere + (m.career_board ?? 0) > 0)
-    return l(
-      `Open ad matching your stack: ${m.ads} Platsbanken · ${m.elsewhere} other boards · ${m.career_board ?? '–'} career board`,
-      `Öppen annons som matchar din stack: ${m.ads} Platsbanken · ${m.elsewhere} andra jobbsajter · ${m.career_board ?? '–'} karriärsida`,
-    )
-  return m.career_board == null
-    ? l(
-        'No matching ad observed on Platsbanken or other boards; its career board is not covered',
-        'Ingen matchande annons observerad på Platsbanken eller andra jobbsajter; karriärsidan täcks inte',
-      )
-    : l(
-        'No matching ad observed in the watched sources',
-        'Ingen matchande annons observerad i bevakade källor',
-      )
-}
-
-function dates(a: Award) {
-  return [
-    l(`published in TED ${a.published}`, `publicerad i TED ${a.published}`),
-    a.decided && l(`awarded ${a.decided}`, `tilldelad ${a.decided}`),
-    a.signed && l(`signed ${a.signed}`, `undertecknad ${a.signed}`),
-  ]
-    .filter(Boolean)
-    .join(' · ')
-}
-
 export default function AwardsFeed({
   orgs,
   stack,
@@ -106,47 +60,93 @@ export default function AwardsFeed({
   counties,
   since,
   onOpenItem,
+  onPreviewContract,
 }: Props) {
   const mine = new Set(stack)
   const county = countyOf(query.place, counties)
-  const rows = Object.entries(orgs.organisations)
-    .flatMap(([id, o]) => o.awards.map((a) => ({ id, o, a })))
-    .filter(
-      ({ a }) =>
-        a.published >= since &&
-        inCounty(a, county, false) &&
-        (!query.role ||
-          (a.roles ?? []).some(([r]) => query.role.split(',').includes(r))),
-    )
-    .map((r) => ({
-      ...r,
-      inNotice: (r.a.skills ?? []).filter((s) => mine.has(s.skill)),
-      inAds: (r.o.skills?.asked ?? []).filter(([s]) => mine.has(s)),
-    }))
-    .filter((r) => !stack.length || r.inNotice.length || r.inAds.length)
-    .sort(
-      (x, y) =>
-        y.a.published.localeCompare(x.a.published) ||
-        x.a.publication_number.localeCompare(y.a.publication_number) ||
-        x.o.name.localeCompare(y.o.name, 'sv'),
-    )
+
+  const groupedContracts = useMemo(() => {
+    const byPub = new Map<
+      string,
+      {
+        a: Award
+        suppliers: {
+          id: string
+          o: Organisation
+          openAds: number
+          inAdsCount: number
+        }[]
+        inNotice: { skill: string; matched: string }[]
+      }
+    >()
+    for (const [id, o] of Object.entries(orgs.organisations)) {
+      for (const a of o.awards) {
+        if (
+          a.published < since ||
+          !inCounty(a, county, false) ||
+          (query.role &&
+            !(a.roles ?? []).some(([r]) => query.role.split(',').includes(r)))
+        ) {
+          continue
+        }
+        const inNotice = (a.skills ?? []).filter((s) => mine.has(s.skill))
+        const inAdsCount = (o.skills?.asked ?? []).filter(([s]) =>
+          mine.has(s),
+        ).length
+        const openAds = o.open.ads + (o.open.career_board ?? 0)
+        const existing = byPub.get(a.publication_number)
+        if (!existing) {
+          byPub.set(a.publication_number, {
+            a,
+            suppliers: [{ id, o, openAds, inAdsCount }],
+            inNotice,
+          })
+        } else {
+          existing.suppliers.push({ id, o, openAds, inAdsCount })
+        }
+      }
+    }
+    return [...byPub.values()]
+      .filter(
+        (c) =>
+          !stack.length ||
+          c.inNotice.length > 0 ||
+          c.suppliers.some((s) => s.inAdsCount > 0),
+      )
+      .map((c) => {
+        c.suppliers.sort(
+          (x, y) =>
+            y.openAds - x.openAds ||
+            y.inAdsCount - x.inAdsCount ||
+            x.o.name.localeCompare(y.o.name, 'sv'),
+        )
+        return c
+      })
+      .sort(
+        (x, y) =>
+          y.a.published.localeCompare(x.a.published) ||
+          x.a.publication_number.localeCompare(y.a.publication_number),
+      )
+  }, [orgs, since, county, query.role, stack])
+
   const [focusedGroup, setFocusedGroup] = useState<string | null>(null)
   const emptyChosen = useMemo(() => new Set<string>(), [])
-  const shownRows = rows.slice(0, SHOWN)
-  const isSingle = (a: Award) =>
-    a.intensity === 'high' || (a.kind !== 'framework' && a.winners === 1)
+  const shownRows = groupedContracts.slice(0, SHOWN)
+  const isSingle = (a: Award, supCount: number) =>
+    a.intensity === 'high' ||
+    (a.kind !== 'framework' && Math.max(a.winners ?? 0, supCount) <= 1)
   const brickGroups: BrickGroup[] = [
     {
       key: 'single',
-      label: l('Single-winner contracts', 'Ensam-vinnare kontrakt'),
+      label: l('Single-winner contracts', 'Direktkontrakt (ensam vinnare)'),
       tone: 'junior' as ExpTone,
-      items: shownRows.filter(({ a }) => isSingle(a)),
+      items: shownRows.filter((c) => isSingle(c.a, c.suppliers.length)),
     },
     {
       key: 'framework',
-      label: l('Framework & multi-winner', 'Ramavtal & flera vinnare'),
+      label: l('Framework & multi-winner', 'Ramavtal & flera leverantörer'),
       tone: 'mid' as ExpTone,
-      items: shownRows.filter(({ a }) => !isSingle(a)),
+      items: shownRows.filter((c) => !isSingle(c.a, c.suppliers.length)),
     },
   ]
     .filter((s) => s.items.length > 0)
@@ -154,27 +154,38 @@ export default function AwardsFeed({
       key: sec.key,
       label: sec.label,
       count: sec.items.length,
-      items: sec.items.map(({ id, o, a, inNotice }) => {
-        const brickId = `contract::${a.publication_number}::${id}`
+      items: sec.items.map(({ a, suppliers, inNotice }) => {
+        const primary = suppliers[0]
+        const brickId = `contract::${a.publication_number}::${primary.id}`
+        const totalWinners = Math.max(a.winners ?? 0, suppliers.length)
+        const totalOpenAds = suppliers.reduce((sum, s) => sum + s.openAds, 0)
         const valueM =
           a.value != null && a.value >= 1_000_000
             ? `${Math.round(a.value / 1_000_000)}`
             : null
-        const skillTags = (stack.length ? inNotice : (a.skills ?? []))
+        const supplierLabel =
+          totalWinners > 1
+            ? `${primary.o.name} +${totalWinners - 1}`
+            : primary.o.name
+        const explicitSkills = (stack.length ? inNotice : (a.skills ?? []))
           .slice(0, 3)
           .map((s) => s.skill)
         const roleTags =
-          skillTags.length > 0
-            ? skillTags
-            : (a.roles ?? [])
-                .slice(0, 2)
-                .map(([r]) => profileName(r as Profile))
+          explicitSkills.length > 0
+            ? explicitSkills
+            : (a.roles ?? []).slice(0, 2).map(([r]) => roleName(r))
         return {
           id: brickId,
           title: a.title ?? l('Untitled procurement', 'Upphandling utan titel'),
-          subtitle: `${o.name} · ${a.buyer ?? '–'} · ${placeText(a)} · ${dates(a)}`,
+          subtitle: [supplierLabel, a.buyer, placeText(a)]
+            .filter(Boolean)
+            .join(' · '),
           tone: sec.tone,
-          skills: roleTags.map((s, i) => ({ name: s, matched: i < 2 })),
+          skills: roleTags.map((s) => ({
+            name: s,
+            matched:
+              explicitSkills.includes(s) && (stack.length === 0 || mine.has(s)),
+          })),
           badge: valueM
             ? {
                 num: valueM,
@@ -187,15 +198,11 @@ export default function AwardsFeed({
                         ? `M ${a.currency}`
                         : 'M kr',
               }
-            : {
-                num:
-                  a.winners === 1
-                    ? '1w'
-                    : a.kind === 'framework'
-                      ? 'FW'
-                      : 'TED',
-                unit: '',
-              },
+            : totalOpenAds > 0
+              ? { num: String(totalOpenAds), unit: l('open', 'öppna') }
+              : totalWinners > 1
+                ? { num: String(totalWinners), unit: l('sup', 'lev') }
+                : { num: a.published.slice(5), unit: '' },
           kind: 'contract' as const,
         }
       }),
@@ -207,7 +214,14 @@ export default function AwardsFeed({
       chosenSet={emptyChosen}
       focusedGroupKey={focusedGroup}
       onOpenCard={(brickId) => {
-        if (brickId.startsWith('contract::')) onOpenItem(brickId)
+        if (brickId.startsWith('contract::')) {
+          const [, pubNum, orgId] = brickId.split('::')
+          if (onPreviewContract && pubNum && orgId) {
+            onPreviewContract(pubNum, orgId)
+          } else {
+            onOpenItem(brickId)
+          }
+        }
       }}
       onCloseCard={() => setFocusedGroup(null)}
       onFocusGroup={(k) => setFocusedGroup((cur) => (cur === k ? null : k))}
