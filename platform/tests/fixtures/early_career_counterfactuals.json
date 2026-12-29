@@ -677,6 +677,58 @@
         "title": "Data Analyst",
         "body": "At least 4 years of industry experience required; hit the ground running."
       }
+    },
+    {
+      "id": "P53",
+      "category": "tech_support_not_mentorship",
+      "lang": "sv",
+      "positive": {
+        "title": "Systemtekniker",
+        "body": "Du får stöd av erfarna kollegor och växer successivt in i rollen med Linux och nätverk."
+      },
+      "negative": {
+        "title": "Systemtekniker",
+        "body": "Du arbetar med teknisk support av kunders utrustning. Krav: god erfarenhet inom industriella nätverk och säkerhet."
+      }
+    },
+    {
+      "id": "P54",
+      "category": "degree_equivalence_vs_domain_exp",
+      "lang": "sv",
+      "positive": {
+        "title": "Säkerhetstekniker",
+        "body": "Vi söker dig som är nyexaminerad inom IT-säkerhet. Erfarenhet av molnmiljöer är meriterande."
+      },
+      "negative": {
+        "title": "Säkerhetstekniker",
+        "body": "Vi söker dig som har: relevant högskoleutbildning eller motsvarande erfarenhet samt god erfarenhet inom säkerhetsområdet och sårbarhetsanalyser."
+      }
+    },
+    {
+      "id": "P55",
+      "category": "inclusive_range_not_barrier",
+      "lang": "sv",
+      "positive": {
+        "title": "Systemutvecklare",
+        "body": "Oavsett om du är nyexaminerad eller har en lång erfarenhet så passar du in i vårt team. Vi värdesätter nyfikenhet och vilja att utvecklas."
+      },
+      "negative": {
+        "title": "Systemutvecklare",
+        "body": "Krav: Du har en lång erfarenhet av systemutveckling och tar eget arkitekturansvar från dag ett."
+      }
+    },
+    {
+      "id": "P56",
+      "category": "multiple_experience_bullets",
+      "lang": "en",
+      "positive": {
+        "title": "IT Compliance Analyst",
+        "body": "Open to recent graduates eager to learn governance, risk and compliance alongside experienced colleagues."
+      },
+      "negative": {
+        "title": "IT Compliance Analyst",
+        "body": "Your experience:\nA university degree or equivalent experience.\nExperience within IT Audit and IT Risk.\nExperience reviewing, assessing or improving control environments."
+      }
     }
   ]
 }

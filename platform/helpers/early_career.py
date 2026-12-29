@@ -159,11 +159,27 @@ _VAGUE_EXP_RE = re.compile(
     r"\b(?:några års? (?:arbetslivs|yrkes)?erfarenhet|ett par års? (?:arbetslivs|yrkes)?erfarenhet|"
     r"flera års? (?:arbetslivs|yrkes)?erfarenhet|mångårig (?:arbetslivs|yrkes)?erfarenhet|"
     r"gedigen (?:arbetslivs|yrkes)?erfarenhet|lång (?:arbetslivs|yrkes)?erfarenhet|"
+    r"god (?:arbetslivs|yrkes)?erfarenhet (?:inom|av)|dokumenterad (?:arbetslivs|yrkes)?erfarenhet (?:inom|av)|"
     r"kommit en bit i din karriär|arbetat några år|"
     r"several years(?:\s+of)?\s+(?:professional |work )?experience|"
     r"a few years(?:\s+of)?\s+(?:professional |work )?experience|"
     r"a couple of years(?:\s+of)?\s+(?:professional |work )?experience|"
-    r"extensive (?:professional |work )?experience)\b",
+    r"(?:extensive|solid|strong|proven) (?:professional |work )?experience(?:\s+(?:in|within|with))?)\b",
+    re.I,
+)
+_INCLUSIVE_RANGE_RE = re.compile(
+    r"\b(?:oavsett (?:om|som) du är nyexaminerad|både nyexaminerade och|"
+    r"whether you are (?:a )?(?:recent|new|fresh) graduate or|"
+    r"whether you are early in your career or)\b",
+    re.I,
+)
+_TECH_SUPPORT_DUTY_RE = re.compile(
+    r"\b(?:teknisk|it[- ]?|kund|användar|system|applikations|drift|1st|2nd|3rd|first|second|third)[- ]?support\b",
+    re.I,
+)
+_REQ_WORKED_BULLET_RE = re.compile(
+    r"\b(?:praktisk vana av|erfarenhet av (?:säkerhetsorienterat |operativt |självständigt )?arbete|"
+    r"experience (?:within|reviewing|assessing|managing|leading))\b",
     re.I,
 )
 _OPEN_OVERRIDE_RE = re.compile(
@@ -252,7 +268,7 @@ _EC_PATTERNS: tuple[tuple[str, re.Pattern[str], str], ...] = (
             r"oavsett var du är i din karriär|tidigt i din karriär|början av din karriär|"
             r"early in your career|start of your career|at the beginning of your career|"
             r"olika erfarenhetsnivåer|all experience levels|both junior and|"
-            r"eller motsvarande (?:erfarenhet|kunskap|utbildning)|equivalent practical experience)\b",
+            r"eller motsvarande utbildning|equivalent education)\b",
             re.I,
         ),
         "positive",
@@ -554,6 +570,10 @@ def extract_evidence(
 
     for sig in base_sigs:
         if sig.name in ("open_to_new", "receives_guidance", "training_offered", "basic_knowledge"):
+            if sig.name == "receives_guidance":
+                _, _, sent_ctx = _clean_quote(body_s, sig.start, sig.end, max_len=240)
+                if _TECH_SUPPORT_DUTY_RE.search(sent_ctx):
+                    continue
             _add(sig.name, sig.section, sig.strength, "positive", sig.start, sig.end)
         elif sig.name == "years":
             _, _, sent_ctx = _clean_quote(body_s, sig.start, sig.end, max_len=240)
@@ -594,7 +614,11 @@ def extract_evidence(
             autonomy_names.add(sig.name)
             _add(sig.name, sig.section, sig.strength, "barrier", sig.start, sig.end)
         elif sig.name == "substantial_experience" and sig.strength == "required":
-            _add("substantial_required", sig.section, "required", "barrier", sig.start, sig.end)
+            _, _, sent_ctx = _clean_quote(body_s, sig.start, sig.end, max_len=240)
+            if _INCLUSIVE_RANGE_RE.search(sent_ctx):
+                _add("open_to_new", sig.section, "stated", "positive", sig.start, sig.end)
+            else:
+                _add("substantial_required", sig.section, "required", "barrier", sig.start, sig.end)
         elif sig.name == "worked_before" and sig.strength == "required":
             worked_req += 1
         elif sig.name == "owns_delivery":
@@ -663,10 +687,18 @@ def extract_evidence(
                 v_str = _sentence_strength(sent, section, vm.start())
                 if v_str == "negated":
                     _add("no_experience_required", section, "negated", "positive", found + vm.start(), found + vm.end())
+                elif _INCLUSIVE_RANGE_RE.search(sent):
+                    _add("open_to_new", section, "stated", "positive", found + vm.start(), found + vm.end())
                 elif _ALT_PATHWAY.search(sent) or _OPEN_OVERRIDE_RE.search(sent) or v_str == "preferred":
                     _add("flexible_experience", section, "preferred", "positive", found + vm.start(), found + vm.end())
                 else:
                     _add("substantial_required", section, "required", "barrier", found + vm.start(), found + vm.end())
+
+            # Mandatory prior-experience bullet in requirements section
+            if section == "requirements":
+                rw = _REQ_WORKED_BULLET_RE.search(sent)
+                if rw and _sentence_strength(sent, section, rw.start()) not in ("negated", "preferred"):
+                    worked_req += 1
 
             # Technology-specific negation ("Du behöver inte tidigare ha arbetat med Azure")
             tm = _TECH_NOT_REQUIRED_RE.search(sent)
@@ -797,6 +829,15 @@ def assess_rule_baseline(
         # Profile B (graduate + 6-12m internship): >=2y mandatory professional experience is a barrier unless alternative pathway exists
         if y_req >= 2.0 and not f["flexible_experience"] and not f["education_accessible"] and f"years_required>={int(y_req)}" not in barriers:
             barriers.append(f"years_required>={int(y_req)}")
+        if (
+            f["worked_required"] >= 2.0
+            and not f["flexible_experience"]
+            and not f["open_to_new"]
+            and not f["no_experience_required"]
+            and not f["junior_title"]
+            and "worked_required" not in barriers
+        ):
+            barriers.append("worked_required")
     elif profile == "C":
         barriers = [b for b in barriers if not (b.startswith("years_required>=") and y_req <= 2.0)]
     elif profile == "D":
